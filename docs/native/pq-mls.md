@@ -1,0 +1,244 @@
+# Hybrid post-quantum MLS
+
+whisp ships hybrid post-quantum MLS with the native rewrite. Classical clients
+(the shipping Expo app) keep working, and every device's existing classical
+state stays readable until its pending whisps drain.
+
+## Suite choice
+
+| Role | Suite | Codepoint |
+| --- | --- | --- |
+| Classical (existing) | `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519` | `0x0001` |
+| Post-quantum (new) | `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519` | `0x004F` |
+
+The PQ suite uses the X-Wing KEM (ML-KEM-768 + X25519, `XWingKemDraft6`) for
+HPKE, and keeps AES-128-GCM, SHA-256 and Ed25519. Reasons:
+
+- **Same signature scheme.** Both suites sign with Ed25519, so one device
+  identity (the registered `signatureKey`, the pinned peer keys, the
+  `BasicCredential`) serves both suites. No device re-registration, no second
+  identity file, no change to `mls.register` or the peer pin format.
+- **Hybrid.** Confidentiality holds if either ML-KEM-768 or X25519 holds.
+  The pure ML-KEM and ML-DSA suites drop the classical safety net (ML-DSA also
+  changes the identity).
+- **Same AEAD/hash** as today, so attachment descriptors, message sizes and
+  the secret tree behave exactly as before. Only HPKE (KeyPackage init keys,
+  path secrets, Welcome) grows: a PQ KeyPackage is about 1.5 KB instead of
+  288 bytes, a Welcome grows by roughly 1.1 KB per new member, and commits with
+  an update path grow by about 1.1 KB per encrypted path secret. All stay far
+  below the 128 KiB KeyPackage and 1.4 MB wire limits.
+- It is available in the pinned stack: `openmls =0.9.0` and
+  `openmls_rust_crypto =0.6.0` behind the `draft-ietf-mls-pq-ciphersuites`
+  feature (`provider.rs` lists it as supported).
+
+**Codepoint risk.** `0x004F` and `XWingKemDraft6` come from IETF drafts, not
+the IANA registry. A later library version may change the codepoint or the
+X-Wing construction, which would make PQ KeyPackages and groups from different
+builds incompatible. Mitigations:
+
+- openmls crates stay pinned exactly (`=0.9.0` / `=0.6.0`); upgrading them is
+  a protocol change that needs this document revisited.
+- The server stores the numeric codepoint everywhere (devices, KeyPackages,
+  conversations), never a boolean, and accepts only an allowlist
+  (`MlsCiphersuite.supported`). A final codepoint is added as a new suite, not
+  by redefining `0x004F`.
+- Moving to a new suite uses the same upgrade path as classical to PQ: new
+  conversations, old ones stay readable.
+
+## Capability advertisement
+
+- Every published KeyPackage is tagged with its suite (`mls_key_package.ciphersuite`).
+  `mls.publish` accepts an optional `ciphersuite` per package (default `0x0001`,
+  which is what the Expo app sends implicitly) and validates it against the
+  bytes (see Validation).
+- A PQ-capable device publishes **both** classical and PQ KeyPackages, keeping
+  each suite's inventory topped up separately (`mls.inventory` takes an optional
+  `ciphersuite`, default classical, and the 64 unused key cap applies per suite).
+  The classical inventory keeps the device reachable from classical
+  conversations (any conversation that includes an Expo device).
+- A device's capability set (`mls_device.ciphersuites`, JSON array of
+  codepoints, default `[1]`) is the union of the suites it has ever published.
+  It only grows: a device identity cannot lose a capability (reinstalling
+  creates a new device), which is what makes downgrade checks meaningful.
+- Classical KeyPackages and leaf nodes advertise exactly the classical
+  capability list the pre-PQ build advertised (`0x0001`, `0x0002`, `0x0003`),
+  so enabling the feature does not change classical bytes. PQ KeyPackages
+  advertise that list plus `0x004F`.
+
+## Conversation suite selection
+
+Each conversation has a fixed suite (`mls_conversation.ciphersuite`); MLS
+groups cannot change suite in place. The server picks it when it creates a
+conversation in `mls.prepare`, over the current roster (every non-revoked
+device of every user in the scope, including the sender's devices):
+
+1. If any device is classical-only, the conversation is classical.
+2. Otherwise, if the conversation replaces a PQ conversation, it is PQ
+   (mandatory; a missing PQ KeyPackage surfaces as the existing
+   "no unused encryption keys" error rather than silently downgrading).
+3. Otherwise it is PQ when every device other than the sender has an unused PQ
+   KeyPackage, and classical otherwise (opportunistic: a device that has not
+   topped up its PQ inventory yet must not block sending).
+
+`beginSend`/`begin` return the conversation suite in the operation, and only
+claim KeyPackages of that suite. Native clients create the group with that
+suite and verify the group they hold matches the declared suite before
+encrypting. Old clients never see a PQ conversation: their own classical
+device is always in the roster.
+
+## Upgrade path
+
+When every device in an active classical conversation becomes PQ-capable and
+every other device has an unused PQ KeyPackage, the next `mls.prepare` for that
+scope retires the classical conversation (scope becomes
+`["retired", scope, id]`, exactly like new-device recovery) and creates a PQ
+replacement with `replacesId` pointing at the old one. The send that triggered
+it establishes the PQ group (Welcomes for every device). This is the
+"maintenance operation": it happens on the next send, needs no extra round
+trip, and needs no old device online.
+
+Retries of a draft stay on the conversation they were prepared for (published
+or joinable), so an in-flight send is never moved mid-flight. Old conversations
+keep their rows, events and Welcomes; deliveries resolve through
+`draft.conversationIds`, so retained classical whisps stay readable on every
+device until they drain, then follow normal retention.
+
+## Downgrade resistance
+
+A PQ scope can only become classical when a classical-only device is
+legitimately added, never silently.
+
+Server (`MlsCiphersuite.select` in `services/mls-ciphersuite.ts`):
+
+- Replacing a PQ conversation with a classical one requires every
+  classical-only device to be absent from the replaced conversation's members
+  (newly added since it went PQ). Capabilities only grow, so a device that was
+  in the PQ group cannot be classical-only; if the data says otherwise the
+  server refuses with `PRECONDITION_FAILED` instead of downgrading.
+- An allowed downgrade is recorded on the new conversation
+  (`mls_conversation.downgrade`: previous conversation, previous suite,
+  classical device IDs) and returned by `mls.prepare` for each conversation
+  (`conversations[].ciphersuite`, `conversations[].downgrade`) and by `mls.sync`
+  (the conversation row), so the UI can say which device lowered protection.
+- `append` checks every Welcome's suite against the conversation suite, so a
+  client cannot establish a classical group inside a PQ conversation.
+
+Client (`whisp_mls`):
+
+- After it creates or joins a PQ group, a device pins the scope (sorted user
+  IDs) together with the device IDs that were members (`suite-pins.json`,
+  sealed with the device storage key).
+- Before creating a classical group for a pinned scope, it requires at least
+  one member device that is not in the pin. Otherwise it fails with
+  `MlsError::Protocol { operation: "post-quantum downgrade verification" }`,
+  keeps all local state, and does not publish anything.
+- It refuses to encrypt when the operation's declared suite and the local
+  group's suite disagree, and verifies a joined group's suite against the
+  conversation suite returned by `sync`.
+
+The server remains trusted for the roster (as today: it can register a new
+device for a user, which every client surfaces through the device list). The
+pin removes the server's ability to downgrade without also adding a device.
+
+## Server schema and API changes
+
+Migration `0009_mls_ciphersuites.sql` (additive, compatible with the running
+server, which ignores the new columns):
+
+| Table | Column | Default | Meaning |
+| --- | --- | --- | --- |
+| `mls_device` | `ciphersuites text NOT NULL` | `'[1]'` | capability set, union of published suites |
+| `mls_key_package` | `ciphersuite integer NOT NULL` | `1` | suite of `data`, validated |
+| `mls_conversation` | `ciphersuite integer NOT NULL` | `1` | fixed group suite |
+| `mls_conversation` | `replacesId text` | `NULL` | conversation this one replaced |
+| `mls_conversation` | `downgrade text` (JSON) | `NULL` | recorded legitimate downgrade |
+
+Existing rows become classical, which is what they are. The `mls_event_epoch`
+trigger from 0005 is untouched: no column it reads or writes changes, and it
+fires for every writer regardless of suite. Old deployed servers that insert
+conversations or KeyPackages during rollout get classical defaults, which
+matches what old clients create.
+
+API (all additive; old clients send and read nothing new):
+
+- `mls.publish`: `packages[].ciphersuite?: 1 | 79`.
+- `mls.inventory`: `ciphersuite?: 1 | 79` (default 1).
+- `mls.prepare`: response `conversations[]` gains `ciphersuite` and `downgrade`.
+- `mls.begin` / `mls.beginSend`: operation gains `ciphersuite`; claimed
+  packages match it.
+- `mls.append`: rejects a Welcome whose suite differs from the conversation's.
+
+### Validation
+
+The server does not run MLS, but the suite is in fixed positions of the TLS
+encoding, so it checks it without a parser dependency:
+
+- KeyPackage: `MLSMessage { version = 0x0001, wire_format = 0x0005,
+  KeyPackage { version = 0x0001, cipher_suite } }`. Bytes 0..6 must be
+  `00 01 00 05 00 01`, bytes 6..8 are the suite. It must be supported and equal
+  the declared suite (or `0x0001` when undeclared). Expo KeyPackages already
+  satisfy this, so validation is on for every publish.
+- Welcome: `MLSMessage { version, wire_format = 0x0003, Welcome { cipher_suite } }`,
+  bytes 4..6 must equal the conversation suite.
+
+Full signature and structure validation still happens on clients
+(`KeyPackageIn::validate`, Welcome processing).
+
+## whisp_mls API
+
+`MlsClient` keeps every existing method and its classical behavior:
+`key_package()` and `create_group()` remain classical. New:
+
+- `enum Ciphersuite { Classical, PostQuantum }` (UniFFI) with codepoints.
+- `key_package_for(ciphersuite)`, `create_group_with(group_id, ciphersuite)`,
+  `ciphersuite()` for the joined group.
+- `add_members` rejects KeyPackages of another suite with an explicit error.
+- Native send (`conversation.rs`) creates groups with the operation's suite,
+  enforces the downgrade pin, and checks suite consistency.
+
+whisp-core follow-up (owned by the core agent): in `maintain_packages`, call
+`mls.inventory` per suite, generate PQ KeyPackages with
+`key_package_for(Ciphersuite::PostQuantum)`, and publish them with
+`ciphersuite: 79`. Until then native devices stay classical-capable only and
+everything keeps working classically.
+
+## Migration
+
+1. Deploy the migration and server (selection is inert until a device
+   publishes a PQ KeyPackage).
+2. Ship native clients that publish both suites. Pairs and groups whose devices
+   are all native upgrade on their next send.
+3. Expo devices keep their conversations classical. When the Expo state
+   migration lands, a migrated device keeps its identity and gains PQ by
+   publishing PQ KeyPackages; its conversations then upgrade.
+
+## Test plan
+
+Rust (`cargo test` in `packages/react-native-whisp-mls/rust`):
+
+- PQ group create/add/send/receive, including removal and a key update.
+- Mixed suites: adding a classical KeyPackage to a PQ group (and vice versa)
+  fails with an explicit error; classical KeyPackages advertise the exact
+  pre-PQ capability list and size.
+- Upgrade: a classical group and a PQ replacement coexist on the same devices;
+  old ciphertext still decrypts after the replacement exists.
+- Classical state still readable: a fixture exported by the pre-PQ build
+  (pending Welcome, joined member with an unprocessed commit and application,
+  sender) restores and decrypts with the PQ-enabled build.
+- Native send honors the operation suite; the downgrade pin blocks a
+  classical replacement without a new device and allows it with one.
+
+API (`bun test` in `packages/api`):
+
+- Publish validation: declared suite must match bytes; unsupported suites and
+  non-KeyPackage bytes are rejected; capability union is recorded.
+- Selection: all PQ devices with PQ keys gives PQ; any classical-only device
+  gives classical; PQ-capable without PQ keys gives classical; begin claims
+  only matching KeyPackages.
+- Upgrade: an active classical conversation is replaced by PQ once ready.
+- Downgrade: a PQ scope gains a new classical-only device, so it is replaced
+  by classical with a recorded `downgrade`; a PQ replacement never silently
+  falls back to classical when PQ keys run out; Welcomes with the wrong suite
+  are rejected.
+- Migration: 0009 applies after 0003 to 0008 on existing rows, defaults them to
+  classical, and keeps the epoch trigger working.
