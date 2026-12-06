@@ -12,12 +12,11 @@ function message(...words: number[]) {
 
 function device(
   deviceId: string,
-  capability: "classical" | "pq" | "pq-without-keys",
+  capability: "classical" | "pq",
 ): MlsSuiteDevice {
   return {
     deviceId,
     ciphersuites: capability === "classical" ? [1] : [1, 0x4f],
-    postQuantumKey: capability === "pq",
   };
 }
 
@@ -59,41 +58,25 @@ describe("conversation suite selection", () => {
     expect(
       select({
         devices: [device("me", "pq"), device("peer", "pq")],
-        senderDeviceId: "me",
       }),
     ).toEqual({ kind: "selected", ciphersuite: postQuantum, downgrade: null });
     expect(
       select({
         devices: [device("me", "pq"), device("peer", "classical")],
-        senderDeviceId: "me",
       }),
     ).toEqual({ kind: "selected", ciphersuite: classical, downgrade: null });
     // The sender's own Expo device keeps its conversations classical.
     expect(
       select({
         devices: [device("me", "classical"), device("peer", "pq")],
-        senderDeviceId: "me",
       }),
     ).toMatchObject({ ciphersuite: classical });
   });
 
-  test("a new scope waits for post-quantum keys instead of blocking", () => {
+  test("a post-quantum replacement stays post-quantum", () => {
     expect(
       select({
-        devices: [
-          device("me", "pq-without-keys"),
-          device("peer", "pq-without-keys"),
-        ],
-        senderDeviceId: "me",
-      }),
-    ).toMatchObject({ ciphersuite: classical });
-  });
-
-  test("a post-quantum replacement never falls back for missing keys", () => {
-    expect(
-      select({
-        devices: [device("me", "pq"), device("peer", "pq-without-keys")],
-        senderDeviceId: "me",
+        devices: [device("me", "pq"), device("peer", "pq")],
         replacing: {
           id: "old",
           ciphersuite: postQuantum,
@@ -111,7 +94,6 @@ describe("conversation suite selection", () => {
           device("peer", "pq"),
           device("expo", "classical"),
         ],
-        senderDeviceId: "me",
         replacing: {
           id: "old",
           ciphersuite: postQuantum,
@@ -133,7 +115,6 @@ describe("conversation suite selection", () => {
     expect(
       select({
         devices: [device("me", "pq"), device("peer", "classical")],
-        senderDeviceId: "me",
         replacing: {
           id: "old",
           ciphersuite: postQuantum,

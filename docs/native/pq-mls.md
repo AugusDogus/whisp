@@ -77,12 +77,12 @@ new-device recovery. A classical-only sender skips the capability reads, so the
 Expo app pays no extra queries.
 
 1. If any device is classical-only, the conversation is classical.
-2. Otherwise, if the conversation replaces a PQ conversation, it is PQ
-   (mandatory; a missing PQ KeyPackage surfaces as the existing
-   "no unused encryption keys" error rather than silently downgrading).
-3. Otherwise it is PQ when every device other than the sender has an unused PQ
-   KeyPackage, and classical otherwise (opportunistic: a device that has not
-   topped up its PQ inventory yet must not block sending).
+2. Otherwise it is PQ. Missing PQ KeyPackages never downgrade it: a device
+   becomes PQ-capable only by publishing a PQ KeyPackage, so "capable without
+   PQ keys" always means exhausted (and any user sharing a scope can drain an
+   inventory through `begin`), never "not yet able". The send surfaces the
+   existing "no unused encryption keys" error until that device tops up, just
+   like classical exhaustion.
 
 `beginSend`/`begin` return the conversation suite in the operation, and only
 claim KeyPackages of that suite. Native clients create the group with that
@@ -92,9 +92,8 @@ device is always in the roster.
 
 ## Upgrade path
 
-When every device in an active classical conversation becomes PQ-capable and
-every other device has an unused PQ KeyPackage, the next `mls.prepare` for that
-scope retires the classical conversation (scope becomes
+When every device in an active classical conversation becomes PQ-capable, the
+next `mls.prepare` for that scope retires the classical conversation (scope becomes
 `["retired", scope, id]`, exactly like new-device recovery) and creates a PQ
 replacement with `replacesId` pointing at the old one. The send that triggered
 it establishes the PQ group (Welcomes for every device). This is the
@@ -247,10 +246,11 @@ API (`bun test` in `packages/api`):
 
 - Publish validation: declared suite must match bytes; unsupported suites and
   non-KeyPackage bytes are rejected; capability union is recorded.
-- Selection: all PQ devices with PQ keys gives PQ; any classical-only device
-  gives classical; PQ-capable without PQ keys gives classical; begin claims
-  only matching KeyPackages.
-- Upgrade: an active classical conversation is replaced by PQ once ready.
+- Selection: all PQ-capable devices gives PQ; any classical-only device
+  gives classical; begin claims only matching KeyPackages.
+- Upgrade: an active classical conversation is replaced by PQ once every
+  device is PQ-capable; a device without PQ keys makes begin fail until it
+  tops up instead of keeping the scope classical.
 - Downgrade: a PQ scope gains a new classical-only device, so it is replaced
   by classical with a recorded `downgrade`; a PQ replacement never silently
   falls back to classical when PQ keys run out; Welcomes with the wrong suite

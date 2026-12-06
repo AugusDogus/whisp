@@ -143,16 +143,26 @@ export function registerCiphersuiteTests() {
       messageId: original.draftId,
       recipientId: "bob",
     });
-    // Capable but without PQ keys: stay classical rather than block.
+    // Capable but without PQ keys (exhausted or drained): the upgrade still
+    // happens, and the send waits for a top-up instead of staying classical.
     await publish(sender, senderDevice, PQ);
     await db
       .update(schema.MlsDevice)
       .set({ ciphersuites: [1, PQ] })
       .where(eq(schema.MlsDevice.id, recipientDevice));
-    expect((await prepare()).conversationId).toBe(original.conversationId);
+    const waiting = await prepare();
+    expect(waiting.encryption[0]).toMatchObject({
+      ciphersuite: PQ,
+      downgrade: null,
+    });
+    await expect(begin(waiting.conversationId)).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+      message: expect.stringContaining("no unused encryption keys"),
+    });
 
     await publish(receiver, recipientDevice, PQ);
     const upgraded = await prepare();
+    expect(upgraded.conversationId).toBe(waiting.conversationId);
     expect(upgraded.conversationId).not.toBe(original.conversationId);
     expect(upgraded.encryption[0]).toMatchObject({
       ciphersuite: PQ,

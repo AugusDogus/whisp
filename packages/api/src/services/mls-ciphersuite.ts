@@ -11,8 +11,6 @@ import type {
 export type MlsSuiteDevice = {
   deviceId: string;
   ciphersuites: number[];
-  /** Has an unused, unexpired post-quantum KeyPackage. */
-  postQuantumKey: boolean;
 };
 
 export type MlsSuiteSelection =
@@ -85,22 +83,23 @@ export const MlsCiphersuite = {
   },
 
   /**
-   * Post-quantum only when every device supports it. A replacement of a
+   * Post-quantum whenever every device supports it. A replacement of a
    * post-quantum conversation stays post-quantum unless a device that was not
    * in it is classical-only; the downgrade is then recorded for the UI.
+   * Missing PQ KeyPackages never downgrade: capability is set by publishing
+   * one, so a capable device without keys is exhausted (possibly drained by a
+   * peer), and `begin` fails with "no unused encryption keys" until top-up.
    */
   select(input: {
     devices: MlsSuiteDevice[];
-    senderDeviceId: string;
     replacing?: Replaced;
   }): MlsSuiteSelection {
-    const { devices, senderDeviceId, replacing } = input;
+    const { devices, replacing } = input;
     const classicalOnly = devices
       .filter((device) => !device.ciphersuites.includes(postQuantum))
       .map((device) => device.deviceId);
-    const wasPostQuantum = replacing?.ciphersuite === postQuantum;
     if (classicalOnly.length) {
-      if (!replacing || !wasPostQuantum)
+      if (replacing?.ciphersuite !== postQuantum)
         return { kind: "selected", ciphersuite: classical, downgrade: null };
       const previous = new Set(replacing.members.map((m) => m.deviceId));
       const stale = classicalOnly.filter((id) => previous.has(id));
@@ -115,15 +114,6 @@ export const MlsCiphersuite = {
         },
       };
     }
-    // A device that has not topped up post-quantum keys yet must not block a
-    // classical send, but never at the cost of an established PQ scope.
-    const ready = devices.every(
-      (device) => device.deviceId === senderDeviceId || device.postQuantumKey,
-    );
-    return {
-      kind: "selected",
-      ciphersuite: wasPostQuantum || ready ? postQuantum : classical,
-      downgrade: null,
-    };
+    return { kind: "selected", ciphersuite: postQuantum, downgrade: null };
   },
 } as const;

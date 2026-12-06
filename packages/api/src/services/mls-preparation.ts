@@ -1,11 +1,10 @@
 /* eslint-disable unicorn/no-array-sort -- Every sorted array is newly allocated. */
-import { and, eq, gt, inArray, isNull } from "@acme/db";
+import { and, eq, inArray, isNull } from "@acme/db";
 import {
   MlsConversation,
   MlsDevice,
   MlsDraft,
   MlsDraftConversation,
-  MlsKeyPackage,
   type MlsCiphersuiteCode,
   type MlsDowngrade,
 } from "@acme/db/schema";
@@ -27,7 +26,7 @@ import {
 
 type Conversation = typeof MlsConversation.$inferSelect;
 
-/** Current devices of `users` with their suites and PQ key availability. */
+/** Current devices of `users` with their suites. */
 async function suiteDevices(tx: MlsDatabase, users: string[]) {
   const devices = await tx
     .select({
@@ -37,23 +36,6 @@ async function suiteDevices(tx: MlsDatabase, users: string[]) {
     })
     .from(MlsDevice)
     .where(and(inArray(MlsDevice.userId, users), isNull(MlsDevice.revokedAt)));
-  const keyed = devices.length
-    ? await tx
-        .select({ deviceId: MlsKeyPackage.deviceId })
-        .from(MlsKeyPackage)
-        .where(
-          and(
-            inArray(
-              MlsKeyPackage.deviceId,
-              devices.map((d) => d.deviceId),
-            ),
-            eq(MlsKeyPackage.ciphersuite, MlsCiphersuite.postQuantum),
-            isNull(MlsKeyPackage.operationId),
-            gt(MlsKeyPackage.expiresAt, new Date()),
-          ),
-        )
-    : [];
-  const withKeys = new Set(keyed.map((k) => k.deviceId));
   const byUser = new Map<string, MlsSuiteDevice[]>();
   for (const device of devices)
     byUser.set(device.userId, [
@@ -61,7 +43,6 @@ async function suiteDevices(tx: MlsDatabase, users: string[]) {
       {
         deviceId: device.deviceId,
         ciphersuites: device.ciphersuites,
-        postQuantumKey: withKeys.has(device.deviceId),
       },
     ]);
   return byUser;
@@ -179,7 +160,6 @@ export async function prepareMlsDraft(
     const known = devicesByUser;
     const selection = MlsCiphersuite.select({
       devices: users.flatMap((user) => known.get(user) ?? []),
-      senderDeviceId: input.deviceId,
       replacing,
     });
     if (selection.kind === "refused")
@@ -219,7 +199,7 @@ export async function prepareMlsDraft(
       .select()
       .from(MlsConversation)
       .where(eq(MlsConversation.scope, scope.scope));
-    // A suite is fixed per group. An upgrade (every device PQ-ready) or a newly
+    // A suite is fixed per group. An upgrade (every device PQ-capable) or a newly
     // added classical-only device replaces the session like a new device does.
     const selection = await choose(scope.users, active);
     if (
