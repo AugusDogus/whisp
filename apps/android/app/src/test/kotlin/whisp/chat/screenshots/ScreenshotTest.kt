@@ -124,7 +124,7 @@ class ScreenshotTest {
 
     private fun capture(name: String, dark: Boolean = false, content: @Composable () -> Unit) {
         compose.setContent { WhispTheme(darkTheme = dark, dynamicColor = false, content = content) }
-        compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
+        compose.onRoot().captureRoboImage("src/test/screenshots/$name.png", ScreenshotOptions.compare)
     }
 
     @Test

@@ -23,6 +23,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import whisp.chat.MainActivity
 import whisp.chat.R
+import whisp.chat.screenshots.ScreenshotOptions
 import androidx.core.splashscreen.R as SplashR
 
 /**
@@ -88,7 +89,7 @@ class SplashScreenshotTest {
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
+        compose.onRoot().captureRoboImage("src/test/screenshots/$name.png", ScreenshotOptions.compare)
     }
 
     @Test
