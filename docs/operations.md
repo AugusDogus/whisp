@@ -215,9 +215,10 @@ Bump `version` in `apps/expo/app.config.ts`, merge to `main`, then run
 - Otherwise it publishes the JavaScript to the `production` update branch, which
   installed builds download on their next launch.
 
-Android submission uses the account's `play-console-service-account` Google
-service account key in EAS. That service account needs release access to
-whisp in Play Console (**Users and permissions**).
+Android submission uses the `whisp-play-publisher@whispchat-fcm` service
+account, whose key is saved in EAS as whisp.chat's Expo Submit key. In Play
+Console it can release whisp to testing tracks only; grant **Release to
+production** before the app ships on the production track.
 
 If a build succeeds but its submission fails, do not start a new release run.
 A new run finds that build by fingerprint, skips submission, and publishes an
