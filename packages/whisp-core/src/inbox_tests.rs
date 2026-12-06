@@ -169,6 +169,7 @@ async fn refresh_inbox_lists_direct_whisps_newest_first() {
                 received_at: crate::timestamp::system_time(1_709_210_096_789),
                 // No identity or descriptor on this device yet.
                 media_kind: None,
+                group_id: None,
             },
             InboxItem {
                 delivery_id: "d-legacy".into(),
@@ -177,6 +178,7 @@ async fn refresh_inbox_lists_direct_whisps_newest_first() {
                 sender_name: None,
                 received_at: crate::timestamp::system_time(1_704_067_200_000),
                 media_kind: Some(MediaKind::Photo),
+                group_id: None,
             },
         ]
     );

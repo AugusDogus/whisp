@@ -19,12 +19,35 @@ mod client;
 pub use client::{DeviceInfo, WhispCore, core_version};
 mod error;
 pub use error::{CoreError, SecureStoreError};
+mod account;
+pub use account::{EncryptionResetPreview, RegisteredDevice};
 mod friends;
-pub use friends::Friend;
+pub use friends::{
+    Friend, FriendActivity, FriendRequest, PendingSendState, Relationship, UserSearchResult,
+};
+mod groups;
+pub use groups::{GroupDetails, GroupMember, GroupMemberAvatar, GroupSendRequest, GroupSummary};
 mod inbox;
 pub use inbox::{InboxItem, OpenedWhisp};
 mod listeners;
-pub use listeners::{InboxListener, OutboxListener, SessionListener, Subscription};
+mod media;
+pub use listeners::{
+    FriendRequestsListener, FriendsListener, GroupsListener, InboxCountsListener, InboxListener,
+    OutboxListener, SessionListener, Subscription,
+};
+mod notifications;
+pub use notifications::{
+    ApnsEnvironment, NotificationPreferences, NotificationTarget, PushRegistration, PushService,
+    parse_notification,
+};
+mod profile;
+pub use profile::{DiscordCosmetics, DiscordProfile, GuildTag, ProfileRefresh};
+mod safety;
+pub use safety::{BlockedUser, ReportReason, ReportRequest, SafetyStatus, content_policy_version};
+mod sent;
+pub use sent::SentWhisp;
+mod views;
+pub use views::InboxCounts;
 mod secure_store;
 pub use secure_store::SecureStore;
 mod send;

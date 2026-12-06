@@ -164,6 +164,20 @@ impl Api {
         Ok(AuthResponse { body, set_cookie })
     }
 
+    /// `POST` JSON to a third-party service (no cookies, no whisp headers).
+    pub(crate) async fn external_post(
+        &self,
+        url: &str,
+        body: &Value,
+    ) -> Result<Response, CoreError> {
+        self.client()?
+            .post(url)
+            .json(body)
+            .send()
+            .await
+            .map_err(network)
+    }
+
     /// Streams `url` into the new private file `destination` (mode 0600).
     /// No cookies are sent: media URLs are capability URLs for ciphertext.
     /// Removes the partial file on any failure.

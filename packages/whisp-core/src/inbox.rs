@@ -36,6 +36,9 @@ pub struct InboxItem {
     /// Known once the authenticated descriptor is available locally; `None`
     /// means the type is not verified yet (render a generic tile).
     pub media_kind: Option<MediaKind>,
+    /// Set for group whisps (`group_inbox`); `None` in the direct inbox.
+    #[uniffi(default)]
+    pub group_id: Option<String>,
 }
 
 /// A decrypted whisp ready for display.
@@ -51,21 +54,51 @@ pub struct OpenedWhisp {
     pub media_kind: MediaKind,
     /// Absolute path inside `CoreConfig::cache_dir`. `.jpg` for photos, `.mp4` for videos.
     pub plaintext_path: String,
+    /// Video length from the MP4 header, for the viewer's progress ring.
+    /// `None` for photos or when the header is unreadable.
+    #[uniffi(default)]
+    pub duration_ms: Option<u64>,
+    /// Set for group whisps.
+    #[uniffi(default)]
+    pub group_id: Option<String>,
 }
 
 /// A `messages.inbox` row (superjson `createdAt` decoded to Unix ms).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Delivery {
-    delivery_id: String,
+    pub delivery_id: String,
     message_id: String,
-    sender_id: String,
-    group_id: Option<String>,
+    pub sender_id: String,
+    pub group_id: Option<String>,
     file_url: String,
     mime_type: Option<String>,
-    created_at: i64,
+    pub created_at: i64,
     /// Direct MLS session locator, present for encrypted direct whisps.
     conversation_id: Option<String>,
+}
+
+impl Delivery {
+    /// The list item; `verified` is the authenticated media kind of an
+    /// encrypted whisp, if known.
+    pub(crate) fn item(
+        &self,
+        sender_name: Option<String>,
+        verified: Option<MediaKind>,
+    ) -> InboxItem {
+        InboxItem {
+            delivery_id: self.delivery_id.clone(),
+            message_id: self.message_id.clone(),
+            sender_id: self.sender_id.clone(),
+            sender_name,
+            received_at: crate::timestamp::system_time(self.created_at),
+            media_kind: match self.mime_type.as_deref() {
+                Some(ENCRYPTED_MIME) => verified,
+                other => media_kind(other),
+            },
+            group_id: self.group_id.clone(),
+        }
+    }
 }
 
 /// `mls.delivery`: fresh authorization for this device to open a delivery.
@@ -122,35 +155,24 @@ impl WhispCore {
             self.api
                 .query::<Vec<FriendRow>>(&session.cookie, "friends.list", None),
         );
-        let deliveries = self.authorized(&session, deliveries).await?;
-        let names: HashMap<String, String> = self
-            .authorized(&session, friends)
-            .await?
-            .into_iter()
-            .map(|row| {
-                let friend = crate::Friend::from(row);
-                (friend.id, friend.name)
-            })
-            .collect();
-        // Group whisps arrive in a later phase; this inbox lists direct whisps.
-        let mut deliveries: Vec<Delivery> = deliveries
-            .into_iter()
-            .filter(|d| d.group_id.is_none())
+        let mut deliveries = self.authorized(&session, deliveries).await?;
+        let friend_rows = self.authorized(&session, friends).await?;
+        let names: HashMap<String, String> = friend_rows
+            .iter()
+            .map(|row| (row.id.clone(), row.name.clone()))
             .collect();
         deliveries.sort_by_key(|d| std::cmp::Reverse(d.created_at));
-        let kinds = self.verified_kinds(&session, &deliveries).await;
-        let items: Vec<InboxItem> = deliveries
+        // The direct inbox lists direct whisps; group whisps are cached for
+        // `open_whisp` and listed per group by `group_inbox`.
+        let direct: Vec<&Delivery> = deliveries.iter().filter(|d| d.group_id.is_none()).collect();
+        let kinds = self.verified_kinds(&session, &direct).await;
+        let items: Vec<InboxItem> = direct
             .iter()
-            .map(|d| InboxItem {
-                delivery_id: d.delivery_id.clone(),
-                message_id: d.message_id.clone(),
-                sender_id: d.sender_id.clone(),
-                sender_name: names.get(&d.sender_id).cloned(),
-                received_at: crate::timestamp::system_time(d.created_at),
-                media_kind: match d.mime_type.as_deref() {
-                    Some(ENCRYPTED_MIME) => kinds.get(&d.message_id).copied(),
-                    other => media_kind(other),
-                },
+            .map(|d| {
+                d.item(
+                    names.get(&d.sender_id).cloned(),
+                    kinds.get(&d.message_id).copied(),
+                )
             })
             .collect();
         self.in_account(epoch, "inbox refresh", || {
@@ -166,6 +188,9 @@ impl WhispCore {
                 .map(|d| (d.delivery_id.clone(), d))
                 .collect();
             self.inbox.publish(items.clone());
+            drop(acknowledged);
+            self.store_friend_rows(friend_rows)?;
+            self.publish_views();
             Ok(items)
         })
     }
@@ -177,7 +202,7 @@ impl WhispCore {
     async fn verified_kinds(
         &self,
         session: &ActiveSession,
-        deliveries: &[Delivery],
+        deliveries: &[&Delivery],
     ) -> HashMap<String, MediaKind> {
         let mut wanted: BTreeMap<&str, Vec<&Delivery>> = BTreeMap::new();
         for delivery in deliveries {
@@ -345,6 +370,14 @@ impl WhispCore {
             sender_id: delivery.sender_id,
             media_kind: kind,
             plaintext_path: plaintext.to_string_lossy().into_owned(),
+            group_id: delivery.group_id,
+            duration_ms: match kind {
+                MediaKind::Video => {
+                    let path = plaintext.clone();
+                    blocking(move || Ok(crate::media::mp4_duration_ms(&path))).await?
+                }
+                MediaKind::Photo => None,
+            },
         };
         let record = OpenedRecord {
             plaintext: plaintext.clone(),
@@ -426,6 +459,11 @@ impl WhispCore {
                         .collect(),
                 );
             }
+            if let Some(group) = &record.whisp.group_id {
+                self.decrement_group_unread(group);
+            }
+            drop(acknowledged);
+            self.publish_views();
         }
         // Retire the consumed media key (README: consumed descriptors are retired locally).
         if let Some(conversation) = record.conversation_id {
@@ -564,7 +602,7 @@ impl WhispCore {
     }
 }
 
-fn media_kind(mime_type: Option<&str>) -> Option<MediaKind> {
+pub(crate) fn media_kind(mime_type: Option<&str>) -> Option<MediaKind> {
     let mime = mime_type?;
     if mime.starts_with("image/") {
         Some(MediaKind::Photo)
@@ -623,6 +661,8 @@ impl OpenedRecord {
                 sender_id: "sender".into(),
                 media_kind: MediaKind::Photo,
                 plaintext_path: plaintext.to_string_lossy().into_owned(),
+                group_id: None,
+                duration_ms: None,
             },
             plaintext,
             device: Device {

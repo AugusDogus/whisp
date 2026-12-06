@@ -32,6 +32,9 @@ pub struct OutboxItem {
     pub recipient_ids: Vec<String>,
     pub created_at: SystemTime,
     pub status: OutboxStatus,
+    /// Set for group whisps (`enqueue_group_send`); `recipient_ids` is then empty.
+    #[uniffi(default)]
+    pub group_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]

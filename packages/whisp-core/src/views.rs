@@ -1,0 +1,248 @@
+//! Derived, push-based view state: friend rows (ported from Expo's
+//! `hooks/useFriendRows.ts`) and badge counts. Recomputed from the latest
+//! friends, inbox, outbox, groups, and requests snapshots whenever one changes.
+use crate::{
+    CoreError, Friend, FriendActivity, InboxCountsListener, InboxItem, OutboxItem, OutboxStatus,
+    PendingSendState, SessionState, Subscription, WhispCore, friends::FriendRow,
+};
+use std::{collections::HashMap, sync::Arc, time::SystemTime};
+
+/// Badge counts for tabs and the app icon.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, uniffi::Record)]
+pub struct InboxCounts {
+    /// Unread direct whisps (the inbox snapshot).
+    pub direct_unread: u32,
+    /// Unread group whisps across all groups (the groups snapshot).
+    pub group_unread: u32,
+    /// Pending incoming friend requests (the requests snapshot).
+    pub friend_requests: u32,
+}
+
+#[uniffi::export]
+impl WhispCore {
+    /// Badge counts from the latest snapshots, without I/O. Zero for snapshots
+    /// not loaded yet (`refresh_inbox`, `groups`, `friend_requests`).
+    pub fn inbox_counts(&self) -> InboxCounts {
+        self.counts()
+    }
+
+    /// Delivers the current counts immediately (if any snapshot was loaded),
+    /// then every change.
+    pub fn subscribe_inbox_counts(
+        &self,
+        listener: Box<dyn InboxCountsListener>,
+    ) -> Arc<Subscription> {
+        self.counts.subscribe(Arc::from(listener))
+    }
+}
+
+impl WhispCore {
+    /// Recomputes and publishes friend rows (if `friends.list` was loaded) and
+    /// counts. Returns the rows (empty before the first load).
+    pub(crate) fn publish_views(&self) -> Vec<Friend> {
+        let rows = self
+            .friend_rows
+            .lock()
+            .map(|rows| rows.clone())
+            .unwrap_or_default();
+        let friends = rows.map(|rows| {
+            let inbox = self.inbox.latest().unwrap_or_default();
+            let outbox = self.outbox.latest().unwrap_or_default();
+            let me = match self.session.latest() {
+                Some(SessionState::SignedIn { account }) => Some(account.id),
+                _ => None,
+            };
+            let friends = friend_rows(&rows, &inbox, &outbox, me.as_deref());
+            self.friends.publish(friends.clone());
+            friends
+        });
+        self.publish_counts();
+        friends.unwrap_or_default()
+    }
+
+    pub(crate) fn publish_counts(&self) {
+        if self.inbox.latest().is_some()
+            || self.groups.latest().is_some()
+            || self.friend_requests.latest().is_some()
+        {
+            self.counts.publish(self.counts());
+        }
+    }
+
+    fn counts(&self) -> InboxCounts {
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        InboxCounts {
+            direct_unread: count(self.inbox.latest().map_or(0, |items| items.len())),
+            group_unread: self.groups.latest().map_or(0, |groups| {
+                groups
+                    .iter()
+                    .fold(0u32, |sum, group| sum.saturating_add(group.unread_count))
+            }),
+            friend_requests: count(self.friend_requests.latest().map_or(0, |r| r.len())),
+        }
+    }
+
+    /// Clears derived state for an account switch (called with the epoch locked).
+    pub(crate) fn reset_views(&self) {
+        if let Ok(mut rows) = self.friend_rows.lock() {
+            *rows = None;
+        }
+        if self.friends.latest().is_some() {
+            self.friends.publish(Vec::new());
+        }
+        if self.friend_requests.latest().is_some() {
+            self.friend_requests.publish(Vec::new());
+        }
+        if self.groups.latest().is_some() {
+            self.groups.publish(Vec::new());
+        }
+        if self.counts.latest().is_some() {
+            self.counts.publish(InboxCounts::default());
+        }
+    }
+
+    /// Removes everything from `user_id` from the local snapshots (after a block).
+    pub(crate) fn forget_user(&self, user_id: &str) -> Result<(), CoreError> {
+        if let Some(items) = self.inbox.latest() {
+            self.inbox.publish(
+                items
+                    .into_iter()
+                    .filter(|item| item.sender_id != user_id)
+                    .collect(),
+            );
+        }
+        if let Ok(mut deliveries) = self.deliveries.lock() {
+            deliveries.retain(|_, delivery| delivery.sender_id != user_id);
+        }
+        if let Some(requests) = self.friend_requests.latest() {
+            self.friend_requests.publish(
+                requests
+                    .into_iter()
+                    .filter(|request| request.from_user_id != user_id)
+                    .collect(),
+            );
+        }
+        self.forget_friend_rows(user_id)
+    }
+}
+
+/// `useFriendRows`: one row per friend in server order.
+pub(crate) fn friend_rows(
+    rows: &[FriendRow],
+    inbox: &[InboxItem],
+    outbox: &[OutboxItem],
+    me: Option<&str>,
+) -> Vec<Friend> {
+    let mut unread: HashMap<&str, Vec<&InboxItem>> = HashMap::new();
+    for item in inbox.iter().filter(|item| item.group_id.is_none()) {
+        unread
+            .entry(item.sender_id.as_str())
+            .or_default()
+            .push(item);
+    }
+    // The newest direct job per recipient decides the outbox override.
+    let mut latest_job: HashMap<&str, &OutboxItem> = HashMap::new();
+    for job in outbox.iter().filter(|job| job.group_id.is_none()) {
+        for recipient in &job.recipient_ids {
+            let slot = latest_job.entry(recipient.as_str()).or_insert(job);
+            if job.created_at > slot.created_at {
+                *slot = job;
+            }
+        }
+    }
+    rows.iter()
+        .map(|row| {
+            let mut friend = row.base();
+            let messages = unread.get(row.id.as_str()).map_or(&[][..], Vec::as_slice);
+            friend.unread_count = u32::try_from(messages.len()).unwrap_or(u32::MAX);
+            friend.activity = activity(
+                row,
+                messages,
+                latest_job.get(row.id.as_str()).copied(),
+                outbox,
+                me == Some(row.id.as_str()),
+            );
+            friend
+        })
+        .collect()
+}
+
+fn activity(
+    row: &FriendRow,
+    unread: &[&InboxItem],
+    job: Option<&OutboxItem>,
+    outbox: &[OutboxItem],
+    is_self: bool,
+) -> Option<FriendActivity> {
+    if let Some(job) = job {
+        let pending = match &job.status {
+            OutboxStatus::Sending { last_error: None } => Some(PendingSendState::Uploading),
+            OutboxStatus::Sending {
+                last_error: Some(_),
+            } => Some(PendingSendState::Retrying),
+            OutboxStatus::Blocked { .. } => Some(PendingSendState::Blocked),
+            OutboxStatus::Sent | OutboxStatus::Failed { .. } => None,
+        };
+        if let Some(state) = pending {
+            return Some(FriendActivity::Sending {
+                media_kind: job.media_kind,
+                state,
+            });
+        }
+        if matches!(job.status, OutboxStatus::Failed { .. }) {
+            return Some(FriendActivity::SendFailed {
+                media_kind: job.media_kind,
+            });
+        }
+    }
+    // Sending to yourself shows the server state, never "sent" from the outbox.
+    let sent_job = job.filter(|job| !is_self && job.status == OutboxStatus::Sent);
+    let incoming = unread.iter().max_by_key(|item| item.received_at);
+    let incoming_ms = incoming.map_or(0, |item| ms(item.received_at));
+    let outgoing_ms = row.last_activity_timestamp.unwrap_or(0);
+    let partner_ms = row.partner_last_activity_timestamp.unwrap_or(0);
+    let outbox_ms = sent_job.map_or(0, |job| ms(job.created_at));
+    let effective_outgoing = outgoing_ms.max(outbox_ms);
+    let latest = incoming_ms.max(partner_ms).max(effective_outgoing);
+    if latest <= 0 {
+        return None;
+    }
+    let at = crate::timestamp::system_time(latest);
+    let last_mime_kind = crate::inbox::media_kind(row.last_mime_type.as_deref());
+    if effective_outgoing > 0 && effective_outgoing == latest {
+        let media_kind = match sent_job {
+            Some(job) => Some(job.media_kind),
+            None => row
+                .last_message_id
+                .as_deref()
+                .and_then(|id| outbox.iter().find(|job| job.job_id == id))
+                .map(|job| job.media_kind)
+                .or(last_mime_kind),
+        };
+        return Some(FriendActivity::Sent {
+            media_kind,
+            at,
+            opened: is_self || (row.last_sent_opened == Some(true) && outgoing_ms >= outbox_ms),
+        });
+    }
+    if let Some(item) = incoming.filter(|_| incoming_ms == latest) {
+        return Some(FriendActivity::Received {
+            media_kind: item.media_kind,
+            at,
+            unread: true,
+        });
+    }
+    Some(FriendActivity::Received {
+        media_kind: last_mime_kind,
+        at,
+        unread: false,
+    })
+}
+
+fn ms(time: SystemTime) -> i64 {
+    i64::try_from(crate::session::unix_ms(time)).unwrap_or(i64::MAX)
+}
+
+#[cfg(test)]
+#[path = "views_tests.rs"]
+mod tests;

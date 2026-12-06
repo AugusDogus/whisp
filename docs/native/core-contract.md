@@ -117,9 +117,12 @@ The module brings `net.java.dev.jna:jna:5.17.0@aar` and
       `SignedOut`. On `ProtectedDataUnavailable`, wait for protected data
       (`UIApplication.protectedDataDidBecomeAvailableNotification`) and retry.
    3. If signed in: `prepareDevice()`, then `outbox()` and schedule a worker
-      for every job in `Sending`, then `refreshInbox()`.
+      for every job in `Sending`, then `refreshInbox()` (also loads friend
+      rows), `friendRequests()`, `groups()`, and, when notification permission
+      is granted, `registerPushToken`.
 3. **Every foreground activation**: `prepareDevice()` (coalesced; keeps keys
-   topped up), `refreshInbox()`.
+   topped up), `refreshInbox()`, `friendRequests()`, `groups()`,
+   `registerPushToken` (when permitted).
 4. **Background workers** use the same instance and call only the worker entry
    points below. They need no prior `restoreSession()`: worker calls load the
    session themselves and fail with `ProtectedDataUnavailable` while locked.
@@ -189,7 +192,47 @@ Android use `filesDir/whisp` with backups disabled.
 | `async current_account() -> Account` | `currentAccount()` | `currentAccount()` | real |
 | `async sign_out()` | `signOut()` | `signOut()` | real |
 | `async prepare_device() -> DeviceInfo` | `prepareDevice()` | `prepareDevice()` | real |
+| `async devices() -> Vec<RegisteredDevice>` | `devices()` | `devices()` | real |
+| `async revoke_device(device_id)` | `revokeDevice(deviceId:)` | `revokeDevice(deviceId)` | real |
+| `async encryption_reset_preview() -> EncryptionResetPreview` | `encryptionResetPreview()` | `encryptionResetPreview()` | real |
+| `async reset_encryption(confirmed_device_id?) -> DeviceInfo` | `resetEncryption(confirmedDeviceId:)` | `resetEncryption(confirmedDeviceId)` | real |
+| `async delete_account()` | `deleteAccount()` | `deleteAccount()` | real |
+| `async discord_profile(user_id) -> DiscordProfile` | `discordProfile(userId:)` | `discordProfile(userId)` | real |
+| `async refresh_discord_profile(user_id, ProfileRefresh) -> DiscordProfile` | `refreshDiscordProfile(userId:mode:)` | `refreshDiscordProfile(userId, mode)` | real |
 | `async friends() -> Vec<Friend>` | `friends()` | `friends()` | real |
+| `subscribe_friends(listener) -> Subscription` | `subscribeFriends(listener:)` | `subscribeFriends(listener)` | real |
+| `async search_users(query) -> Vec<UserSearchResult>` | `searchUsers(query:)` | `searchUsers(query)` | real |
+| `async friend_requests() -> Vec<FriendRequest>` | `friendRequests()` | `friendRequests()` | real |
+| `subscribe_friend_requests(listener) -> Subscription` | `subscribeFriendRequests(listener:)` | `subscribeFriendRequests(listener)` | real |
+| `async send_friend_request(user_id)` | `sendFriendRequest(userId:)` | `sendFriendRequest(userId)` | real |
+| `async accept_friend_request(request_id)` | `acceptFriendRequest(requestId:)` | `acceptFriendRequest(requestId)` | real |
+| `async decline_friend_request(request_id)` | `declineFriendRequest(requestId:)` | `declineFriendRequest(requestId)` | real |
+| `async remove_friend(friend_id)` | `removeFriend(friendId:)` | `removeFriend(friendId)` | real |
+| `async groups() -> Vec<GroupSummary>` | `groups()` | `groups()` | real |
+| `subscribe_groups(listener) -> Subscription` | `subscribeGroups(listener:)` | `subscribeGroups(listener)` | real |
+| `async group(group_id) -> GroupDetails` | `group(groupId:)` | `group(groupId)` | real |
+| `async create_group(name, member_ids) -> String` | `createGroup(name:memberIds:)` | `createGroup(name, memberIds)` | real |
+| `async add_group_members(group_id, user_ids)` | `addGroupMembers(groupId:userIds:)` | `addGroupMembers(groupId, userIds)` | real |
+| `async rename_group(group_id, name)` | `renameGroup(groupId:name:)` | `renameGroup(groupId, name)` | real |
+| `async leave_group(group_id)` | `leaveGroup(groupId:)` | `leaveGroup(groupId)` | real |
+| `async group_inbox(group_id) -> Vec<InboxItem>` | `groupInbox(groupId:)` | `groupInbox(groupId)` | real |
+| `async enqueue_group_send(GroupSendRequest) -> String` | `enqueueGroupSend(request:)` | `enqueueGroupSend(request)` | real |
+| `async safety_status() -> SafetyStatus` | `safetyStatus()` | `safetyStatus()` | real |
+| `async accept_content_policy()` | `acceptContentPolicy()` | `acceptContentPolicy()` | real |
+| `async blocked_users() -> Vec<BlockedUser>` | `blockedUsers()` | `blockedUsers()` | real |
+| `async block_user(user_id)` | `blockUser(userId:)` | `blockUser(userId)` | real |
+| `async unblock_user(user_id)` | `unblockUser(userId:)` | `unblockUser(userId)` | real |
+| `async report_user(ReportRequest)` | `reportUser(report:)` | `reportUser(report)` | real |
+| `content_policy_version() -> String` (free function) | `contentPolicyVersion()` | `contentPolicyVersion()` | real |
+| `async register_push_token(PushRegistration) -> String` | `registerPushToken(registration:)` | `registerPushToken(registration)` | real |
+| `async unregister_push_token(expo_push_token)` | `unregisterPushToken(expoPushToken:)` | `unregisterPushToken(expoPushToken)` | real |
+| `async notification_preferences() -> NotificationPreferences` | `notificationPreferences()` | `notificationPreferences()` | real |
+| `async set_notification_preferences(NotificationPreferences)` | `setNotificationPreferences(preferences:)` | `setNotificationPreferences(preferences)` | real |
+| `async refresh_for_notification(NotificationTarget)` | `refreshForNotification(target:)` | `refreshForNotification(target)` | real |
+| `parse_notification(payload_json) -> NotificationTarget?` (free function) | `parseNotification(payload:)` | `parseNotification(payload)` | real |
+| `inbox_counts() -> InboxCounts` | `inboxCounts()` | `inboxCounts()` | real |
+| `subscribe_inbox_counts(listener) -> Subscription` | `subscribeInboxCounts(listener:)` | `subscribeInboxCounts(listener)` | real |
+| `async sent_whisps() -> Vec<SentWhisp>` | `sentWhisps()` | `sentWhisps()` | real |
 | `async enqueue_send(SendRequest) -> String` | `enqueueSend(request:)` | `enqueueSend(request)` | real |
 | `async outbox() -> Vec<OutboxItem>` | `outbox()` | `outbox()` | real |
 | `async retry_send(job_id)` | `retrySend(jobId:)` | `retrySend(jobId)` | real |
@@ -214,10 +257,36 @@ stays in `CoreError` so the bindings do not change).
 - `AuthProvider`: `Discord`.
 - `SignInRequest { authorizeUrl, callbackScheme }`.
 - `DeviceInfo { deviceId }`.
-- `Friend { id, name, imageUrl?, streak: UInt32 }`.
+- `RegisteredDevice { id, name?, createdAt, isCurrent }`.
+- `EncryptionResetPreview { deviceId?, unsentWhisps: UInt32 }`.
+- `DiscordProfile { name, username?, avatarUrl?, cosmetics?, needsRefresh }`;
+  `DiscordCosmetics { bannerUrl?, accentColor: UInt32? (0xRRGGBB), avatarDecorationUrl?,
+  guildTag: GuildTag { tag, badgeUrl? }?, nameplateUrl?, badges: [String], lastSyncedAt }`;
+  `ProfileRefresh`: `Force` | `IfStale`.
+- `Friend { id, name, imageUrl?, streak: UInt32, discordId?, streakExpiresAt?,
+  bothSentToday, unreadCount: UInt32, activity: FriendActivity? }`.
+- `FriendActivity`: `Sending(mediaKind, state: PendingSendState)` | `SendFailed(mediaKind)` |
+  `Sent(mediaKind?, at, opened)` | `Received(mediaKind?, at, unread)`;
+  `PendingSendState`: `Uploading` | `Retrying` | `Blocked`.
+- `UserSearchResult { id, name, imageUrl?, relationship }`; `Relationship`: `None` | `Friend` | `RequestPending`.
+- `FriendRequest { requestId, fromUserId, fromName }`.
+- `GroupSummary { id, name, memberCount, memberAvatars: [GroupMemberAvatar { userId, imageUrl? }],
+  lastMessageAt?, lastSentByMe, unreadCount }`.
+- `GroupDetails { id, name, createdById, members: [GroupMember { id, name, imageUrl?, discordId? }] }`.
+- `GroupSendRequest { sourcePath, mediaKind, groupId }`.
+- `SafetyStatus`: `Allowed` | `AcceptanceRequired(policyVersion)` | `Suspended` | `Unavailable`.
+- `BlockedUser { id, name, imageUrl? }`; `ReportRequest { userId, reason, details }`;
+  `ReportReason`: `Spam` | `Harassment` | `SexualContent` | `ChildSafety` | `Violence` | `Other`.
+- `PushRegistration { deviceToken, service, installationId, appId, expoProjectId }`;
+  `PushService`: `Apns(environment: ApnsEnvironment)` | `Fcm`; `ApnsEnvironment`: `Development` | `Production`.
+- `NotificationPreferences { messages, friendActivity }`.
+- `NotificationTarget`: `Whisp(senderId, deliveryId?)` | `GroupWhisp(groupId)` |
+  `FriendRequest(requestId?)` | `FriendAccepted`.
+- `InboxCounts { directUnread, groupUnread, friendRequests }` (all `UInt32`).
+- `SentWhisp { messageId, groupId?, sentAt, mediaKind?, openedByAll }`.
 - `MediaKind`: `Photo` | `Video`.
 - `SendRequest { sourcePath, mediaKind, recipientIds }` (1 to 100 friend IDs, absolute path).
-- `OutboxItem { jobId, mediaKind, recipientIds, createdAt: Date/Instant, status }`.
+- `OutboxItem { jobId, mediaKind, recipientIds, createdAt: Date/Instant, status, groupId? }`.
 - `OutboxStatus`: `Sending(lastError?)` | `Blocked(reason)` | `Sent` | `Failed(reason)`.
 - `SendStep`: `Compress(mediaKind, sourcePath, outputPath)` | `Upload(transfer)` |
   `AwaitDeliveryConfirmation` | `Continue` | `RetryLater(reason)` | `Blocked(reason)` |
@@ -225,8 +294,12 @@ stays in `CoreError` so the bindings do not change).
 - `UploadTransfer { tag, jobId, method ("PUT"), url, headers: [HttpHeader], bodyPath }`.
 - `TransferOutcome`: `Completed(httpStatus)` | `TransportError`.
 - `SendInterruption`: `Compression` | `Transfer` | `Storage`.
-- `InboxItem { deliveryId, messageId, senderId, senderName?, receivedAt, mediaKind? }`.
-- `OpenedWhisp { deliveryId, messageId, senderId, mediaKind, plaintextPath }`.
+- `InboxItem { deliveryId, messageId, senderId, senderName?, receivedAt, mediaKind?, groupId? }`.
+- `OpenedWhisp { deliveryId, messageId, senderId, mediaKind, plaintextPath, groupId?, durationMs: UInt64? }`.
+
+Fields added after the first release (`Friend` beyond `streak`, `groupId`,
+`durationMs`) have defaults in the generated Swift initializers and Kotlin
+constructors, so existing construction sites keep compiling.
 
 Timestamps are `Date` (Swift) and `java.time.Instant` (Kotlin). IDs are strings.
 Swift enum cases are lowerCamelCase (`.signedIn(account:)`, `.photo`); Kotlin
@@ -271,11 +344,13 @@ then every distinct change. `subscribeOutbox` / `subscribeInbox` replay the last
 snapshot if Rust has one, then deliver full snapshots whenever contents change;
 `outbox()` and `refreshInbox()` load and publish snapshots. Every send call
 (`enqueueSend`, `advanceSend`, `reportSendInterruption`, `retrySend`,
-`dismissSend`) publishes a fresh outbox snapshot (oldest first);
+`dismissSend`) publishes a fresh outbox snapshot (oldest first) and
+recomputes friend rows;
 `acknowledgeViewed` removes the item from the inbox snapshot, and a
 `refreshInbox` that fetched before the acknowledgment (or a server that still
 lists it) never republishes it in this process. Sign-out, a
-server-rejected session, and switching accounts publish empty snapshots. The `Subscription`
+server-rejected session, and switching accounts publish empty snapshots on
+every channel (friends, requests, groups, and zero counts too). The `Subscription`
 stays active until `cancel()`, or until its last reference is released (Swift
 `deinit`, Kotlin `close()`). Keep it in the view model.
 
@@ -605,6 +680,352 @@ successful display. `releaseWhisp` deletes the plaintext and lets the server
 clean up; it is idempotent and must run when the viewer closes or the app
 backgrounds. `purgePlaintext` at launch removes anything a crash left behind.
 
+## Observable state
+
+Every channel replays its last value to a new subscriber (if one exists), then
+delivers full snapshots on change. Load the first value with the matching call.
+
+| Subscribe | Listener callback | Loaded by | Also updated by |
+| --- | --- | --- | --- |
+| `subscribeSession` | `onSessionChanged(state:)` | `restoreSession` | sign-in/out, 401s, `refreshDiscordProfile` (own) |
+| `subscribeOutbox` | `onOutboxChanged(items:)` | `outbox` | every send call |
+| `subscribeInbox` | `onInboxChanged(items:)` | `refreshInbox` | `acknowledgeViewed`, `blockUser` |
+| `subscribeFriends` | `onFriendsChanged(friends:)` | `friends`, `refreshInbox` | inbox and outbox changes, `removeFriend`, `blockUser` |
+| `subscribeFriendRequests` | `onFriendRequestsChanged(requests:)` | `friendRequests` | accept/decline, `blockUser` |
+| `subscribeGroups` | `onGroupsChanged(groups:)` | `groups` | `renameGroup`, `leaveGroup`, acknowledging a group whisp |
+| `subscribeInboxCounts` | `onInboxCountsChanged(counts:)` | any of `refreshInbox`, `groups`, `friendRequests` | all of the above |
+
+Friend rows are derived in Rust (ported from Expo `useFriendRows`): server
+streak and last-activity fields, unread direct whisps from the inbox snapshot,
+and this device's outbox (a queued, retrying, blocked, or failed job to that
+friend overrides the row; a sent job newer than the server's activity shows
+`Sent(opened: false)`). The same listener-to-stream bridge shown above works
+for every channel:
+
+```swift
+private final class FriendsForwarder: FriendsListener {
+  let continuation: AsyncStream<[Friend]>.Continuation
+  init(_ continuation: AsyncStream<[Friend]>.Continuation) { self.continuation = continuation }
+  func onFriendsChanged(friends: [Friend]) { continuation.yield(friends) }
+}
+let friendRows = AsyncStream { continuation in
+  let subscription = core.subscribeFriends(listener: FriendsForwarder(continuation))
+  continuation.onTermination = { _ in subscription.cancel() }
+}
+```
+
+```kotlin
+fun WhispCore.counts(): Flow<InboxCounts> = callbackFlow {
+    val subscription = subscribeInboxCounts(object : InboxCountsListener {
+        override fun onInboxCountsChanged(counts: InboxCounts) { trySend(counts) }
+    })
+    awaitClose { subscription.close() }
+}
+```
+
+## Friends
+
+Mirrors `friends.*` and Expo `add-friends-panel.tsx`, `useFriendRows.ts`,
+`useRemoveFriend.ts`. `friends()` fetches `friends.list` and publishes rows;
+`refreshInbox()` refetches the list anyway (for sender names) and republishes.
+`searchUsers` matches exact Discord usernames (case-insensitive, trimmed, 1 to
+64 characters). `sendFriendRequest` succeeds silently when already friends or
+already requested; `Server(403)` when the account is unavailable.
+`acceptFriendRequest` and `declineFriendRequest` drop the request from the
+snapshot (decline of a request that is no longer pending throws `NotFound`
+after dropping it). `removeFriend` drops the row; removing yourself is
+`InvalidInput(friend_id)`.
+
+Streaks: `streak` is 0 unless the server shows it (3 days or more);
+`streakExpiresAt` is set only while the streak is at risk (show the hourglass
+and the time left); `bothSentToday` means today is already safe.
+
+```swift
+let rows = try await core.friends()
+let results = try await core.searchUsers(query: "bea")
+if let match = results.first(where: { $0.relationship == .none }) {
+  try await core.sendFriendRequest(userId: match.id)
+}
+let requests = try await core.friendRequests()
+try await core.acceptFriendRequest(requestId: requests[0].requestId)
+try await core.declineFriendRequest(requestId: requests[1].requestId)
+try await core.removeFriend(friendId: rows[0].id)
+switch rows[0].activity {
+case let .sending(kind, state)?: showPending(kind, state)
+case let .sendFailed(kind)?: showFailed(kind)
+case let .sent(kind, at, opened)?: showSent(kind, at, opened)
+case let .received(kind, at, unread)?: showReceived(kind, at, unread)
+case nil: showNew()
+}
+```
+
+```kotlin
+val rows = core.friends()
+val match = core.searchUsers("bea").firstOrNull { it.relationship == Relationship.NONE }
+if (match != null) core.sendFriendRequest(match.id)
+val requests = core.friendRequests()
+core.acceptFriendRequest(requests[0].requestId)
+core.declineFriendRequest(requests[1].requestId)
+core.removeFriend(rows[0].id)
+val label = when (val activity = rows[0].activity) {
+    is FriendActivity.Sending -> "Sending"
+    is FriendActivity.SendFailed -> "Failed"
+    is FriendActivity.Sent -> if (activity.opened) "Opened" else "Sent"
+    is FriendActivity.Received -> if (activity.unread) "New whisp" else "Received"
+    null -> ""
+}
+```
+
+## Groups
+
+Mirrors `groups.*` and Expo `group.tsx`, `group-settings.tsx`,
+`group-add-members.tsx`, `create-group.tsx`. Names are trimmed, 1 to 64
+characters. `createGroup` returns the new group ID (call `groups()` after);
+`Server(403)` while sharing is unavailable, `Server(400)` when a member is not a
+friend. `leaveGroup` and `renameGroup` update the groups snapshot; `group` of a
+group you are not in is `NotFound`.
+
+Group whisps use the same journal and viewer as direct whisps:
+`enqueueGroupSend` creates a `whisp_mls` send job with `groupId` (the server's
+`mls.prepare` resolves the group's MLS conversation and current members), so
+the native worker loop is unchanged and the `OutboxItem` has `groupId` set and
+empty `recipientIds`. `groupInbox(groupId)` lists unread group whisps (newest
+first, `groupId` set, `senderName` from the member list) and caches them for
+`openWhisp`; `acknowledgeViewed` on a group whisp also decrements that group's
+`unreadCount`. Group items never appear in the direct inbox snapshot.
+
+```swift
+let groups = try await core.groups()
+let groupId = try await core.createGroup(name: "climbers", memberIds: ["u2", "u3"])
+let details = try await core.group(groupId: groupId)
+try await core.addGroupMembers(groupId: groupId, userIds: ["u4"])
+try await core.renameGroup(groupId: groupId, name: "boulderers")
+let unread = try await core.groupInbox(groupId: groupId)
+let opened = try await core.openWhisp(deliveryId: unread[0].deliveryId)
+let jobId = try await core.enqueueGroupSend(request: GroupSendRequest(
+  sourcePath: captureURL.path, mediaKind: .video, groupId: groupId))
+try await core.leaveGroup(groupId: groupId)
+```
+
+```kotlin
+val groups = core.groups()
+val groupId = core.createGroup("climbers", listOf("u2", "u3"))
+val details = core.group(groupId)
+core.addGroupMembers(groupId, listOf("u4"))
+core.renameGroup(groupId, "boulderers")
+val unread = core.groupInbox(groupId)
+val opened = core.openWhisp(unread[0].deliveryId)
+val jobId = core.enqueueGroupSend(GroupSendRequest(capture.absolutePath, MediaKind.VIDEO, groupId))
+SendWorker.enqueue(context, jobId)
+core.leaveGroup(groupId)
+```
+
+## Media
+
+No core change is needed for captions or compression: captions are rendered
+natively into the pixels of the photo or video before `enqueueSend` (as Expo's
+caption editor does), and compression runs in the `Compress` step. Videos use
+`MediaKind.Video` end to end: the job, the authenticated descriptor
+(`video/mp4`), `InboxItem.mediaKind` once verified, and `OpenedWhisp`
+(`.mp4`). `OpenedWhisp.durationMs` is read in Rust from the decrypted MP4's
+`moov/mvhd` header (`nil` for photos or an unreadable header); use it for the
+progress ring before the player is ready. The server stores no duration, so
+none is sent.
+
+## Push notifications
+
+The server sends pushes through Expo's push service (`exp.host`), so
+`registerPushToken` first exchanges the native token for an Expo push token
+exactly like `expo-notifications`' `getExpoPushTokenAsync`
+(`POST https://exp.host/--/api/v2/push/getExpoPushToken` with
+`{type: "apns"|"fcm", deviceId: installationId lowercased, development, appId,
+deviceToken, projectId}`; no whisp cookies), then calls
+`notifications.registerPushToken {token, platform}`. It returns the Expo token.
+Registration belongs to the session: sign-out revokes it server-side, so there
+is no unregister on sign-out. Call it after sign-in, on every foreground
+activation, and when the OS rotates the token (Expo does the same). A failed
+exchange is `Server(operation: "push token exchange")` and registers nothing.
+
+- iOS: `deviceToken` is the APNs token as lowercase hex; `environment` follows
+  the `aps-environment` entitlement (`.development` for debug builds).
+- Android: `deviceToken` is the FCM registration token (`PushService.Fcm`).
+- `installationId`: a UUID generated once per install and kept in app storage.
+- `appId`: `whisp.chat`. `expoProjectId`: the EAS project ID from build config.
+
+`parseNotification(payload:)` turns a payload into a `NotificationTarget`
+(`nil` for anything else). Pass JSON of iOS `userInfo` or Android
+`RemoteMessage.data` (Expo nests the data under `body`, as an object on iOS and
+a JSON string on Android) or of the data object itself. Push data is only a
+navigation hint: `refreshForNotification(target:)` refreshes what it affects
+(inbox for whisps; inbox and groups for group whisps; friends and requests for
+friend activity), and the UI opens content only from those authenticated
+results (Expo `useMessageFromNotification`), so an old push cannot bypass a block.
+
+| Target | Navigate to |
+| --- | --- |
+| `Whisp(senderId, deliveryId?)` | Friends; open that sender's unread whisps once `refreshInbox` lists them |
+| `GroupWhisp(groupId)` | The group screen |
+| `FriendRequest(requestId?)` | Friends with the add-friends panel |
+| `FriendAccepted` | Friends |
+
+```swift
+// UIApplicationDelegate
+func application(_ app: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+  let hex = token.map { String(format: "%02x", $0) }.joined()
+  Task {
+    expoToken = try await core.registerPushToken(registration: PushRegistration(
+      deviceToken: hex, service: .apns(environment: .development),
+      installationId: Installation.id, appId: "whisp.chat", expoProjectId: BuildConfig.easProjectId))
+  }
+}
+// UNUserNotificationCenterDelegate
+func userNotificationCenter(_ center: UNUserNotificationCenter,
+                            didReceive response: UNNotificationResponse) async {
+  let userInfo = response.notification.request.content.userInfo
+  guard let data = try? JSONSerialization.data(withJSONObject: userInfo),
+        let target = parseNotification(payload: String(decoding: data, as: UTF8.self)) else { return }
+  try? await core.refreshForNotification(target: target)
+  await router.open(target)
+}
+let preferences = try await core.notificationPreferences()
+try await core.setNotificationPreferences(preferences: NotificationPreferences(messages: true, friendActivity: false))
+try await core.unregisterPushToken(expoPushToken: expoToken) // notifications turned off
+```
+
+```kotlin
+override fun onNewToken(token: String) {
+    scope.launch {
+        expoToken = core.registerPushToken(PushRegistration(
+            token, PushService.Fcm, installationId, "whisp.chat", BuildConfig.EAS_PROJECT_ID))
+    }
+}
+override fun onMessageReceived(message: RemoteMessage) {
+    val target = parseNotification(JSONObject(message.data as Map<*, *>).toString()) ?: return
+    scope.launch { core.refreshForNotification(target) }
+}
+val preferences = core.notificationPreferences()
+core.setNotificationPreferences(preferences.copy(friendActivity = false))
+core.unregisterPushToken(expoToken)
+```
+
+## Safety
+
+Mirrors `safety.*` and Expo `terms-acceptance.tsx`, `content-policy-screen.tsx`,
+`useSendWithTerms.tsx`, `safety-actions.tsx`, `blocked-accounts.tsx`.
+`contentPolicyVersion()` is the policy this build shows and accepts
+(`2026-09-21.1`, checked against `packages/validators` by a test). Check
+`safetyStatus()` before sharing; on `AcceptanceRequired` show the policy and
+call `acceptContentPolicy()`. `Suspended` accounts can still receive.
+`blockUser` removes the friendship and immediately drops the user's whisps,
+requests, and friend row from every local snapshot and the delivery cache;
+`unblockUser` does not restore the friendship. `reportUser` details are
+trimmed, at most 2000 characters; a duplicate report succeeds, and
+`Server(429)` means the daily limit was reached.
+
+```swift
+if case .acceptanceRequired = try await core.safetyStatus() {
+  try await core.acceptContentPolicy()
+}
+try await core.blockUser(userId: "u5")
+try await core.reportUser(report: ReportRequest(userId: "u5", reason: .harassment, details: ""))
+let blocked = try await core.blockedUsers()
+try await core.unblockUser(userId: blocked[0].id)
+```
+
+```kotlin
+if (core.safetyStatus() is SafetyStatus.AcceptanceRequired) core.acceptContentPolicy()
+core.blockUser("u5")
+core.reportUser(ReportRequest("u5", ReportReason.HARASSMENT, ""))
+val blocked = core.blockedUsers()
+core.unblockUser(blocked[0].id)
+```
+
+## Account and profile
+
+`discordProfile(userId:)` returns the saved profile of yourself or a friend
+(`Server(403)` otherwise). When `needsRefresh` is true, call
+`refreshDiscordProfile(userId:, mode: .ifStale)` once per screen visit while
+showing the saved profile (Expo `useDiscordProfile`); use `.force` for an
+explicit "refresh avatar". Failures (`Server(502)` when Discord is unreachable)
+leave the saved profile unchanged. Refreshing your own profile updates the
+stored `Account` and republishes `SignedIn` when the name or avatar changed.
+`accentColor` is `0xRRGGBB`.
+
+`deleteAccount()` deletes the account on the server first; only after it
+confirms does Rust wipe this install's data for that account (encryption
+identity, storage key, queued whisps, transfer receipts, opened plaintext, the
+session) and publish `SignedOut`. If the server call fails, nothing local
+changes. Unregister the push token before calling if you want the native token
+released immediately.
+
+```swift
+let profile = try await core.discordProfile(userId: account.id)
+if profile.needsRefresh {
+  _ = try? await core.refreshDiscordProfile(userId: account.id, mode: .ifStale)
+}
+try await core.deleteAccount() // after the confirmation dialog
+```
+
+```kotlin
+val profile = core.discordProfile(account.id)
+if (profile.needsRefresh) runCatching { core.refreshDiscordProfile(account.id, ProfileRefresh.IF_STALE) }
+core.deleteAccount()
+```
+
+## Devices and encryption recovery
+
+Mirrors `mls.devices` / `mls.revoke` and Expo `devices.tsx`,
+`encryption-recovery.tsx`. `devices()` lists active devices oldest first and
+marks this install (`isCurrent`); call `prepareDevice()` first so this install
+is registered. `revokeDevice` refuses this install (`InvalidInput(device_id)`).
+
+Encryption reset is two-step so the confirmation dialog shows exactly what is
+discarded: `encryptionResetPreview()` (no network, no changes) returns the
+device that would be replaced and the number of unsent whisps that would be
+deleted; after the user confirms, `resetEncryption(confirmedDeviceId:)` with
+the previewed `deviceId` revokes that device, deletes its identity, keys,
+queued whisps, and storage key, then creates and registers a new device. If
+the device changed since the preview, nothing is deleted and it throws
+`AccountChanged`. Whisps received before the reset cannot be opened here.
+
+```swift
+let devices = try await core.devices()
+if let other = devices.first(where: { !$0.isCurrent }) {
+  try await core.revokeDevice(deviceId: other.id)
+}
+let preview = try await core.encryptionResetPreview()
+// "Reset keys? \(preview.unsentWhisps) unsent whisps will be deleted."
+let device = try await core.resetEncryption(confirmedDeviceId: preview.deviceId)
+```
+
+```kotlin
+val devices = core.devices()
+devices.firstOrNull { !it.isCurrent }?.let { core.revokeDevice(it.id) }
+val preview = core.encryptionResetPreview()
+val device = core.resetEncryption(preview.deviceId)
+```
+
+## Counts and sent history
+
+`inboxCounts()` (no I/O) and `subscribeInboxCounts` give badge counts:
+`directUnread` (inbox snapshot), `groupUnread` (sum over the groups snapshot),
+`friendRequests`. Per-friend and per-group counts are `Friend.unreadCount` and
+`GroupSummary.unreadCount`. `sentWhisps()` lists whisps you sent that the
+server still has (`messages.outbox`), newest first; `openedByAll` means every
+recipient opened it. `mediaKind` is known for legacy whisps and for jobs still
+in this device's outbox (the encrypted type is private to recipients).
+
+```swift
+let counts = core.inboxCounts()
+UNUserNotificationCenter.current().setBadgeCount(Int(counts.directUnread + counts.groupUnread))
+let sent = try await core.sentWhisps()
+```
+
+```kotlin
+val counts = core.inboxCounts()
+val sent = core.sentWhisps()
+```
+
 ## Implementation
 
 All methods are implemented and covered by `cargo test` against a local mock
@@ -649,9 +1070,10 @@ HTTP server (`src/test_server.rs`). Summary of behavior native code can rely on:
   `x-uploadthing-version: 7.7.4`. Transfer tags are `<device id>.<job id>`.
   `dismissSend` of a missing job succeeds; `retrySend` of a missing job throws
   `NotFound`.
-- **Inbox**: `refreshInbox` lists unread **direct** whisps (group deliveries are
-  left for the groups phase), newest first, with `senderName` from
-  `friends.list`. `mediaKind` comes from the MIME type for legacy plaintext
+- **Inbox**: `refreshInbox` lists unread **direct** whisps newest first, with
+  `senderName` from `friends.list` (it also republishes friend rows from that
+  list). Group deliveries in `messages.inbox` are cached for `openWhisp` but
+  listed only by `groupInbox`. `mediaKind` comes from the MIME type for legacy plaintext
   whisps and from the authenticated local descriptor for encrypted ones (one
   conversation sync if missing); `nil` means not verified yet.
 - **Opening**: `openWhisp` registers the device if needed, always reauthorizes

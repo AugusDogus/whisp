@@ -1,6 +1,8 @@
 //! Push-based state for native view models. Each channel keeps its latest
 //! value, replays it to new subscribers, and fans out every change.
-use crate::{InboxItem, OutboxItem, SessionState};
+use crate::{
+    Friend, FriendRequest, GroupSummary, InboxCounts, InboxItem, OutboxItem, SessionState,
+};
 use std::sync::{Arc, Mutex, Weak};
 
 /// Receives `SessionState` changes. Called on a Rust-owned thread; hop to the
@@ -20,6 +22,31 @@ pub trait OutboxListener: Send + Sync {
 #[uniffi::export(callback_interface)]
 pub trait InboxListener: Send + Sync {
     fn on_inbox_changed(&self, items: Vec<InboxItem>);
+}
+
+/// Receives the friends list (server order) whenever friends, the inbox, or
+/// the outbox change, because each `Friend` row combines all three.
+#[uniffi::export(callback_interface)]
+pub trait FriendsListener: Send + Sync {
+    fn on_friends_changed(&self, friends: Vec<Friend>);
+}
+
+/// Receives pending incoming friend requests whenever they change.
+#[uniffi::export(callback_interface)]
+pub trait FriendRequestsListener: Send + Sync {
+    fn on_friend_requests_changed(&self, requests: Vec<FriendRequest>);
+}
+
+/// Receives the groups list whenever it changes.
+#[uniffi::export(callback_interface)]
+pub trait GroupsListener: Send + Sync {
+    fn on_groups_changed(&self, groups: Vec<GroupSummary>);
+}
+
+/// Receives badge counts whenever the inbox, groups, or friend requests change.
+#[uniffi::export(callback_interface)]
+pub trait InboxCountsListener: Send + Sync {
+    fn on_inbox_counts_changed(&self, counts: InboxCounts);
 }
 
 /// Keeps a listener registered. Call `cancel()` (Kotlin: also `close()`), or
@@ -130,6 +157,27 @@ impl<V: Clone + PartialEq + Send + 'static, L: ?Sized + Send + Sync + 'static> C
 pub(crate) type SessionChannel = Channel<SessionState, dyn SessionListener>;
 pub(crate) type OutboxChannel = Channel<Vec<OutboxItem>, dyn OutboxListener>;
 pub(crate) type InboxChannel = Channel<Vec<InboxItem>, dyn InboxListener>;
+
+pub(crate) type FriendsChannel = Channel<Vec<Friend>, dyn FriendsListener>;
+pub(crate) type FriendRequestsChannel = Channel<Vec<FriendRequest>, dyn FriendRequestsListener>;
+pub(crate) type GroupsChannel = Channel<Vec<GroupSummary>, dyn GroupsListener>;
+pub(crate) type CountsChannel = Channel<InboxCounts, dyn InboxCountsListener>;
+
+pub(crate) fn friends_channel() -> Arc<FriendsChannel> {
+    Channel::new(None, |l, v| l.on_friends_changed(v))
+}
+
+pub(crate) fn friend_requests_channel() -> Arc<FriendRequestsChannel> {
+    Channel::new(None, |l, v| l.on_friend_requests_changed(v))
+}
+
+pub(crate) fn groups_channel() -> Arc<GroupsChannel> {
+    Channel::new(None, |l, v| l.on_groups_changed(v))
+}
+
+pub(crate) fn counts_channel() -> Arc<CountsChannel> {
+    Channel::new(None, |l, v| l.on_inbox_counts_changed(v))
+}
 
 pub(crate) fn session_channel() -> Arc<SessionChannel> {
     Channel::new(Some(SessionState::Unknown), |l, v| l.on_session_changed(v))

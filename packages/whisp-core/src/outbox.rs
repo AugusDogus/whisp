@@ -37,8 +37,25 @@ impl WhispCore {
         &self,
         request: SendRequest,
     ) -> Result<String, CoreError> {
+        self.enqueue_job(
+            request.source_path,
+            request.media_kind,
+            request.recipient_ids,
+            None,
+        )
+        .await
+    }
+
+    /// Queues a direct (`recipients`) or group (`group_id`) send job.
+    pub(crate) async fn enqueue_job(
+        &self,
+        source_path: String,
+        media_kind: MediaKind,
+        recipients: Vec<String>,
+        group_id: Option<String>,
+    ) -> Result<String, CoreError> {
         let epoch = self.account_epoch();
-        let source = PathBuf::from(&request.source_path);
+        let source = PathBuf::from(&source_path);
         if !blocking(move || Ok(source.is_file())).await? {
             return Err(CoreError::input(
                 "source_path",
@@ -49,13 +66,13 @@ impl WhispCore {
         let input = json!({
             "id": mls::new_id(),
             "deviceId": device.device_id,
-            "source": request.source_path,
-            "kind": match request.media_kind {
+            "source": source_path,
+            "kind": match media_kind {
                 MediaKind::Photo => "photo",
                 MediaKind::Video => "video",
             },
-            "recipients": request.recipient_ids,
-            "groupId": null,
+            "recipients": recipients,
+            "groupId": group_id,
         })
         .to_string();
         let enqueue_config = config.clone();
@@ -71,6 +88,7 @@ impl WhispCore {
             // No identity yet means no jobs were ever queued for this account.
             Err(CoreError::NotFound { .. }) => self.in_account(epoch, "outbox refresh", || {
                 self.outbox.publish(Vec::new());
+                self.publish_views();
                 Ok(Vec::new())
             }),
             Err(other) => Err(other),
@@ -169,6 +187,7 @@ impl WhispCore {
         .await?;
         self.in_account(epoch, "outbox refresh", || {
             self.outbox.publish(items.clone());
+            self.publish_views();
             Ok(())
         })?;
         Ok(items)
@@ -360,6 +379,7 @@ fn outbox_item(job: mls::SendJobStatus) -> OutboxItem {
         created_at: crate::timestamp::system_time(
             i64::try_from(job.created_at).unwrap_or(i64::MAX),
         ),
+        group_id: job.group_id,
         status: match job.status {
             mls::SendStatus::Uploading => OutboxStatus::Sending {
                 last_error: job.error,

@@ -1,13 +1,17 @@
 //! `WhispCore`: the one object native apps construct per process.
 use crate::{
-    Account, AuthProvider, CoreConfig, CoreError, Friend, InboxItem, InboxListener, OpenedWhisp,
+    Account, AuthProvider, CoreConfig, CoreError, InboxItem, InboxListener, OpenedWhisp,
     OutboxItem, OutboxListener, SecureStore, SendInterruption, SendRequest, SendStep,
     SessionListener, SessionState, SignInRequest, Subscription, TransferOutcome,
     api::Api,
     auth::PendingSignIn,
     config::ValidatedConfig,
+    friends::FriendRow,
     inbox::{Delivery, OpenedRecord},
-    listeners::{self, InboxChannel, OutboxChannel, SessionChannel},
+    listeners::{
+        self, CountsChannel, FriendRequestsChannel, FriendsChannel, GroupsChannel, InboxChannel,
+        OutboxChannel, SessionChannel,
+    },
     secure_store::keys,
     send::TransferReceipt,
     session::read_stored,
@@ -38,6 +42,13 @@ pub struct WhispCore {
     pub(crate) session: Arc<SessionChannel>,
     pub(crate) outbox: Arc<OutboxChannel>,
     pub(crate) inbox: Arc<InboxChannel>,
+    pub(crate) friends: Arc<FriendsChannel>,
+    pub(crate) friend_requests: Arc<FriendRequestsChannel>,
+    pub(crate) groups: Arc<GroupsChannel>,
+    pub(crate) counts: Arc<CountsChannel>,
+    /// The last `friends.list` rows; friend rows are derived from them plus
+    /// the inbox and outbox snapshots (`views`).
+    pub(crate) friend_rows: Mutex<Option<Vec<FriendRow>>>,
     /// Whisps currently handed to a viewer, by delivery ID.
     /// `purge_plaintext` never deletes their plaintext.
     pub(crate) opened: Mutex<HashMap<String, OpenedRecord>>,
@@ -60,6 +71,9 @@ pub struct WhispCore {
     /// Serializes every mutation of the stored session (and its publication),
     /// so a late write never resurrects or replaces a newer session.
     pub(crate) session_write: tokio::sync::Mutex<()>,
+    /// Test override for Expo's push token exchange URL.
+    #[cfg(test)]
+    pub(crate) expo_push_token_url: std::sync::OnceLock<String>,
 }
 
 #[uniffi::export(async_runtime = "tokio")]
@@ -86,6 +100,11 @@ impl WhispCore {
             session: listeners::session_channel(),
             outbox: listeners::outbox_channel(),
             inbox: listeners::inbox_channel(),
+            friends: listeners::friends_channel(),
+            friend_requests: listeners::friend_requests_channel(),
+            groups: listeners::groups_channel(),
+            counts: listeners::counts_channel(),
+            friend_rows: Mutex::new(None),
             opened: Mutex::new(HashMap::new()),
             pending_sign_in: Mutex::new(None),
             registered: Mutex::new(HashSet::new()),
@@ -94,6 +113,8 @@ impl WhispCore {
             maintenance: tokio::sync::Mutex::new(()),
             account_epoch: Mutex::new(0),
             session_write: tokio::sync::Mutex::new(()),
+            #[cfg(test)]
+            expo_push_token_url: std::sync::OnceLock::new(),
         }))
     }
 
@@ -199,12 +220,6 @@ impl WhispCore {
     /// foreground activation, and before the first send.
     pub async fn prepare_device(&self) -> Result<DeviceInfo, CoreError> {
         self.prepare_device_impl().await
-    }
-
-    // MARK: Friends
-
-    pub async fn friends(&self) -> Result<Vec<Friend>, CoreError> {
-        self.friends_impl().await
     }
 
     // MARK: Sending (foreground)
@@ -321,13 +336,16 @@ pub fn core_version() -> String {
     env!("CARGO_PKG_VERSION").into()
 }
 
-fn validate_send_request(request: &SendRequest) -> Result<(), CoreError> {
-    if !Path::new(&request.source_path).is_absolute() {
-        return Err(CoreError::input(
-            "source_path",
-            "must be an absolute file path",
-        ));
+pub(crate) fn require_absolute(field: &str, path: &str) -> Result<(), CoreError> {
+    if Path::new(path).is_absolute() {
+        Ok(())
+    } else {
+        Err(CoreError::input(field, "must be an absolute file path"))
     }
+}
+
+fn validate_send_request(request: &SendRequest) -> Result<(), CoreError> {
+    require_absolute("source_path", &request.source_path)?;
     if request.recipient_ids.is_empty() || request.recipient_ids.len() > 100 {
         return Err(CoreError::input(
             "recipient_ids",
@@ -378,6 +396,7 @@ impl WhispCore {
             if self.inbox.latest().is_some() {
                 self.inbox.publish(Vec::new());
             }
+            self.reset_views();
             self.opened
                 .lock()
                 .map(|mut opened| opened.drain().map(|(_, record)| record.plaintext).collect())
