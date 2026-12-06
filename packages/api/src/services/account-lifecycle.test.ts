@@ -460,6 +460,7 @@ test("retention queues media that no viewer will clean up, including after a blo
     return { success: true };
   });
   expect(await database.select().from(schema.Message)).toHaveLength(0);
-  expect(removed.sort()).toEqual(["blocked-file", "legacy-file"]);
+  expect(removed).toHaveLength(2);
+  expect(new Set(removed)).toEqual(new Set(["blocked-file", "legacy-file"]));
   expect(await database.select().from(schema.FileDeletion)).toHaveLength(0);
 });

@@ -310,6 +310,11 @@ export async function prepareMlsDraft(
   };
 }
 
+/** Key of one device's KeyPackages of one suite. */
+function slot(deviceId: string, ciphersuite: MlsCiphersuiteCode) {
+  return `${deviceId}:${ciphersuite}`;
+}
+
 /**
  * A direct conversation is ready when its descriptor is already published, or
  * when every user has an active device and every device that must join has an
@@ -361,8 +366,6 @@ async function conversationReadiness(
   // only its last-resort key, which never runs out.
   const oneTime = new Map<string, number>();
   const lastResort = new Set<string>();
-  const slot = (deviceId: string, ciphersuite: MlsCiphersuiteCode) =>
-    `${deviceId}:${ciphersuite}`;
   const budget = new Map<string, number>();
   if (needKeys.length) {
     const [rows, claims] = await Promise.all([
