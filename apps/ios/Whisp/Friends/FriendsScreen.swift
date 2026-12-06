@@ -1,18 +1,29 @@
 import SwiftUI
 import WhispCore
 
-/// Groups, friends, and their latest activity. Tapping someone with new
-/// whisps opens them; tapping anyone else starts a reply on the camera.
-/// Long-press for the profile, removing, reporting, and blocking.
+/// Home: a hearth that warms with what's waiting, a New rail of everyone with
+/// unread whisps, then groups and friends with their latest activity.
+/// Tapping someone with new whisps opens them; tapping anyone else starts a
+/// reply on the camera. Swipe right to send, long-press for more.
 struct FriendsScreen: View {
   @Environment(AppModel.self) private var model
   @Environment(Router.self) private var router
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.isStill) private var isStill
   @State private var query = ""
   @State private var removing: Friend?
   @State private var leaving: GroupSummary?
   @State private var reporting: SafetySubject?
   @State private var blocking: SafetySubject?
+  @State private var more: FriendRows.Row?
   @State private var problem: Problem?
+  @State private var refreshes = 0
+  /// The rail as it was when the viewer opened. Held until the viewer closes,
+  /// so the zoom returns into the same avatar before it leaves the rail.
+  @State private var heldRail: [RailEntry]?
+
+  /// The add menu and the footer card invite more friends below this many.
+  static let fewFriends = 8
 
   var body: some View {
     @Bindable var router = router
@@ -55,6 +66,19 @@ struct FriendsScreen: View {
     } message: { _ in
       Text("You'll stop getting this group's whisps. If you're the last member, the group is deleted.")
     }
+    .confirmationDialog(
+      more?.friend.name ?? "", isPresented: isPresented($more), titleVisibility: .visible, presenting: more
+    ) { row in
+      moreActions(row)
+    }
+    .onChange(of: router.viewer == nil) { _, closed in
+      if closed {
+        withAnimation(isStill ? nil : .snappy) { heldRail = nil }
+      } else if heldRail == nil {
+        heldRail = liveRail
+      }
+    }
+    .sensoryFeedback(.impact(weight: .light), trigger: refreshes)
     .safetyActions(reporting: $reporting, blocking: $blocking)
     .problemAlert($problem)
   }
@@ -62,92 +86,105 @@ struct FriendsScreen: View {
   @ToolbarContentBuilder
   private var toolbar: some ToolbarContent {
     ToolbarItem(placement: .topBarTrailing) {
-      Button("New Group", systemImage: "person.3") { router.friendsSheet = .createGroup }
-    }
-    ToolbarItem(placement: .topBarTrailing) {
-      Button("Add Friends", systemImage: "person.badge.plus") { router.friendsSheet = .addFriends }
-        .badge(model.requests.count)
-        .accessibilityValue(model.requests.isEmpty ? "" : "\(model.requests.count) requests")
+      Menu {
+        Button {
+          router.friendsSheet = .addFriends
+        } label: {
+          Label("Add Friends", systemImage: "person.badge.plus")
+          if !model.requests.isEmpty {
+            Text(model.requests.count == 1 ? "1 request" : "\(model.requests.count) requests")
+          }
+        }
+        Button("New Group", systemImage: "person.3.fill") { router.friendsSheet = .createGroup }
+      } label: {
+        Label("Add", systemImage: "plus")
+      }
+      .badge(model.requests.count)
+      .accessibilityLabel("Add")
+      .accessibilityValue(model.requests.isEmpty ? "" : "\(model.requests.count) friend requests")
     }
   }
+
+  // MARK: Content
 
   @ViewBuilder
   private var content: some View {
     switch model.friends {
     case .loading where model.inbox.isEmpty && model.groups.isEmpty:
-      placeholderList
+      LoadingFriends()
     case .failed(let problem) where model.inbox.isEmpty && model.groups.isEmpty:
-      ContentUnavailableView {
-        Label(problem.title, systemImage: problem.systemImage)
-      } description: {
-        Text(problem.message)
-      } actions: {
+      ProblemCard(problem: problem) {
         Button("Try Again") { Task { await model.refresh() } }
-          .buttonStyle(.glass)
+          .buttonStyle(.glassProminent)
+          .tint(Theme.emberCTA)
       }
+      .padding(24)
       .refreshablePlaceholder()
-      .refreshable { await model.refresh() }
+      .background { Color(.systemGroupedBackground).ignoresSafeArea() }
+      .refreshable { await refresh() }
     default:
-      list(FriendRows(friends: model.friends.value ?? [], inbox: model.inbox, query: query))
+      let rows = FriendRows(friends: model.friends.value ?? [], inbox: model.inbox, query: query)
+      let groups = model.groups.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
+      if query.isEmpty, rows.isEmpty, groups.isEmpty {
+        NoFriendsYet { router.friendsSheet = .addFriends }
+          .refreshablePlaceholder()
+          .background {
+            ZStack(alignment: .top) {
+              Color(.systemGroupedBackground)
+              EmberGlow(unread: 5, height: 640)
+            }
+            .ignoresSafeArea()
+          }
+          .refreshable { await refresh() }
+      } else {
+        list(rows, groups: groups)
+      }
     }
   }
 
-  private func list(_ rows: FriendRows) -> some View {
-    let groups = model.groups.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
+  private func list(_ rows: FriendRows, groups: [GroupSummary]) -> some View {
+    let rail = query.isEmpty ? displayedRail : []
+    let friendCount = (model.friends.value ?? []).count
     return List {
+      if !rail.isEmpty {
+        railSection(rail)
+      }
+      if !model.requests.isEmpty, query.isEmpty {
+        Section { requestsRow }
+      }
       if let problem = model.inboxProblem {
         Section {
-          Label {
-            VStack(alignment: .leading, spacing: 2) {
-              Text(problem.title).font(.subheadline.weight(.semibold))
-              Text(problem.message).font(.footnote).foregroundStyle(.secondary)
-            }
-          } icon: {
-            Image(systemName: problem.systemImage).foregroundStyle(.secondary)
+          NoticeCard(title: problem.title, message: problem.message, systemImage: problem.systemImage) {
+            Button("Try Again") { Task { await model.refresh() } }
+              .buttonStyle(.glass)
+              .controlSize(.small)
           }
         }
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
       }
       ForEach(model.signedInNotices, id: \.self) { notice in
         Section {
-          HStack(alignment: .top) {
-            Label {
-              VStack(alignment: .leading, spacing: 2) {
-                Text(notice.title).font(.subheadline.weight(.semibold))
-                Text(notice.message).font(.footnote).foregroundStyle(.secondary)
-              }
-            } icon: {
-              Image(systemName: notice.systemImage).foregroundStyle(.secondary)
-            }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 8)
+          NoticeCard(title: notice.title, message: notice.message, systemImage: notice.systemImage) {
             Button("Dismiss", systemImage: "xmark") { model.dismiss(notice) }
               .labelStyle(.iconOnly)
-              .buttonStyle(.borderless)
-              .foregroundStyle(.secondary)
+              .buttonStyle(.glass)
+              .buttonBorderShape(.circle)
+              .controlSize(.small)
           }
         }
-      }
-      if !model.requests.isEmpty, query.isEmpty {
-        Section {
-          Button {
-            router.friendsSheet = .addFriends
-          } label: {
-            Label {
-              Text(model.requests.count == 1 ? "1 friend request" : "\(model.requests.count) friend requests")
-                .font(.body.weight(.semibold))
-            } icon: {
-              Image(systemName: "person.crop.circle.badge.plus").foregroundStyle(Theme.ember)
-            }
-          }
-          .foregroundStyle(.primary)
-        }
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
       }
       if !groups.isEmpty {
         Section("Groups") {
           ForEach(groups, id: \.id) { group in
             GroupRowView(group: group, members: group.memberAvatars.map(model.person(for:))) {
-              router.autoOpenGroup = group.unreadCount > 0 ? group.id : nil
-              router.friendsPath.append(.group(group.id))
+              openGroup(group)
+            }
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+              Button("Send Whisp", systemImage: "camera.fill") { router.compose(to: .group(group.id)) }
+                .tint(Theme.emberCTA)
             }
             .contextMenu { groupMenu(group) }
           }
@@ -156,31 +193,141 @@ struct FriendsScreen: View {
       if !rows.isEmpty {
         Section("Friends") {
           ForEach(rows.rows) { row in
-            FriendRowView(friend: row.friend, retry: { retry(row.friend) }) { model.select(row.friend) }
-              .contextMenu { friendMenu(row) }
+            FriendRowView(friend: row.friend, retry: { retry(row.friend) }) {
+              model.select(row.friend, source: "row-\(row.id)")
+            }
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+              Button("Send Whisp", systemImage: "camera.fill") { router.compose(to: .friends([row.id])) }
+                .tint(Theme.emberCTA)
+            }
+            .swipeActions(edge: .trailing) {
+              Button("More", systemImage: "ellipsis") { more = row }
+                .tint(Color(.systemGray))
+            }
+            .contextMenu { friendMenu(row) } preview: { FriendPreviewCard(friend: row.friend) }
+            .accessibilityActions {
+              if row.isFriend {
+                Button("Send whisp") { router.compose(to: .friends([row.id])) }
+              }
+              Button("More") { more = row }
+            }
           }
         }
+      }
+      if rows.isEmpty, groups.isEmpty, !query.isEmpty {
+        ContentUnavailableView.search(text: query)
+          .listRowBackground(Color.clear)
+      } else if query.isEmpty, friendCount < Self.fewFriends {
+        Section {
+          FewFriendsCard { router.friendsSheet = .addFriends }
+        }
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
       }
     }
     .listStyle(.insetGrouped)
-    .searchable(text: $query, prompt: "Search friends and groups")
-    .refreshable { await model.refresh() }
-    .overlay {
-      if rows.isEmpty && groups.isEmpty {
-        if query.isEmpty {
-          ContentUnavailableView {
-            Label("No friends yet", systemImage: "person.2")
-          } description: {
-            Text("Add friends by their username to start sending whisps.")
-          } actions: {
-            Button("Add Friends") { router.friendsSheet = .addFriends }
-              .buttonStyle(.glassProminent)
-          }
-        } else {
-          ContentUnavailableView.search(text: query)
-        }
+    .scrollContentBackground(.hidden)
+    .background {
+      ZStack(alignment: .top) {
+        Color(.systemGroupedBackground)
+        EmberGlow(unread: model.unreadCount)
       }
+      .ignoresSafeArea()
     }
+    .searchable(text: $query, prompt: "Search friends and groups")
+    .refreshable { await refresh() }
+  }
+
+  // MARK: New rail
+
+  /// Everyone with unread whisps, newest first: friends, people who aren't
+  /// friends, and groups.
+  private var liveRail: [RailEntry] {
+    let rows = FriendRows(friends: model.friends.value ?? [], inbox: model.inbox)
+    var entries: [RailEntry] = rows.rows.compactMap { row in
+      let items = model.inbox.filter { $0.senderId == row.id }
+      let count = max(Int(row.friend.unreadCount), items.count)
+      guard count > 0 else { return nil }
+      let newest = items.max { $0.receivedAt < $1.receivedAt }
+      return RailEntry(
+        id: row.id, name: row.friend.name, count: count, kind: newest?.mediaKind ?? FriendStatus(row.friend).mediaKind,
+        at: newest?.receivedAt ?? FriendStatus(row.friend).date ?? .distantPast,
+        target: .person(Person(row.friend)))
+    }
+    entries += model.groups.filter { $0.unreadCount > 0 }.map { group in
+      RailEntry(
+        id: group.id, name: group.name, count: Int(group.unreadCount), kind: .photo, at: group.lastMessageAt ?? .distantPast,
+        target: .group(group.memberAvatars.map(model.person(for:))))
+    }
+    return entries.sorted { $0.at > $1.at }
+  }
+
+  /// The held rail with live counts (a viewed sender's ring goes out at once).
+  private var displayedRail: [RailEntry] {
+    guard let heldRail else { return liveRail }
+    let live = Dictionary(liveRail.map { ($0.id, $0) }) { first, _ in first }
+    return heldRail.map { held in
+      var entry = held
+      entry.count = live[held.id]?.count ?? 0
+      return entry
+    }
+  }
+
+  private func railSection(_ rail: [RailEntry]) -> some View {
+    Section {
+      if dynamicTypeSize.isAccessibilitySize {
+        ForEach(rail) { entry in
+          Button { open(entry) } label: { RailRow(entry: entry) }
+            .buttonStyle(.plain)
+        }
+      } else {
+        NewRail(entries: rail, open: open)
+          .listRowInsets(EdgeInsets())
+          .listRowBackground(Color.clear)
+      }
+    } header: {
+      Text("New")
+    }
+  }
+
+  private func open(_ entry: RailEntry) {
+    switch entry.target {
+    case .person:
+      model.openWhisps(from: entry.id, source: "rail-\(entry.id)")
+    case .group:
+      if let group = model.groups.first(where: { $0.id == entry.id }) { openGroup(group) }
+    }
+  }
+
+  private func openGroup(_ group: GroupSummary) {
+    router.autoOpenGroup = group.unreadCount > 0 ? group.id : nil
+    router.friendsPath.append(.group(group.id))
+  }
+
+  // MARK: Rows
+
+  private var requestsRow: some View {
+    Button {
+      router.friendsSheet = .addFriends
+    } label: {
+      HStack(spacing: 14) {
+        Image(systemName: "person.crop.circle.badge.plus")
+          .font(.title2)
+          .symbolRenderingMode(.hierarchical)
+          .foregroundStyle(Theme.ember)
+          .frame(width: 52)
+        Text(model.requests.count == 1 ? "1 friend request" : "\(model.requests.count) friend requests")
+          .font(.body.weight(.semibold))
+        Spacer(minLength: 8)
+        Image(systemName: "chevron.right")
+          .font(.footnote.weight(.semibold))
+          .foregroundStyle(.tertiary)
+      }
+      .padding(.vertical, 4)
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .accessibilityHint("Opens Add Friends")
   }
 
   @ViewBuilder
@@ -188,7 +335,7 @@ struct FriendsScreen: View {
     let friend = row.friend
     let subject = SafetySubject(id: friend.id, name: friend.name)
     if friend.unreadCount > 0 || model.inbox.contains(where: { $0.senderId == friend.id }) {
-      Button("View Whisps", systemImage: "eye") { model.openWhisps(from: friend.id) }
+      Button("View Whisps", systemImage: "eye") { model.openWhisps(from: friend.id, source: "row-\(friend.id)") }
     }
     if row.isFriend {
       Button("Send Whisp", systemImage: "camera") { router.compose(to: .friends([friend.id])) }
@@ -210,6 +357,28 @@ struct FriendsScreen: View {
     Button("Block", systemImage: "hand.raised", role: .destructive) { blocking = subject }
   }
 
+  /// The trailing swipe's sheet of actions: the context menu without Discord.
+  @ViewBuilder
+  private func moreActions(_ row: FriendRows.Row) -> some View {
+    let friend = row.friend
+    let subject = SafetySubject(id: friend.id, name: friend.name)
+    if model.inbox.contains(where: { $0.senderId == friend.id }) {
+      Button("View Whisps") { model.openWhisps(from: friend.id, source: "row-\(friend.id)") }
+    }
+    if row.isFriend {
+      Button("Send Whisp") { router.compose(to: .friends([friend.id])) }
+      Button("View Profile") { router.friendsSheet = .profile(Person(friend)) }
+    }
+    if FriendStatus(friend).isPaused {
+      Button("Retry Sending") { retry(friend) }
+    }
+    if row.isFriend {
+      Button("Remove Friend", role: .destructive) { removing = friend }
+    }
+    Button("Report") { reporting = subject }
+    Button("Block", role: .destructive) { blocking = subject }
+  }
+
   @ViewBuilder
   private func groupMenu(_ group: GroupSummary) -> some View {
     Button("Open Group", systemImage: "person.3") { router.friendsPath.append(.group(group.id)) }
@@ -221,18 +390,11 @@ struct FriendsScreen: View {
     Button("Leave Group", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { leaving = group }
   }
 
-  private var placeholderList: some View {
-    List {
-      Section("Friends") {
-        ForEach(Friend.placeholders, id: \.id) { friend in
-          FriendRowView(friend: friend) {}
-        }
-      }
-    }
-    .listStyle(.insetGrouped)
-    .redacted(reason: .placeholder)
-    .disabled(true)
-    .accessibilityLabel("Loading friends")
+  // MARK: Actions
+
+  private func refresh() async {
+    refreshes += 1
+    await model.refresh()
   }
 
   private func retry(_ friend: Friend) {
@@ -250,6 +412,8 @@ struct FriendsScreen: View {
   }
 }
 
+// MARK: - Rows
+
 /// Tapping the row opens whisps or starts a reply; tapping "Send paused ·
 /// Tap to retry" retries the paused sends instead (Expo `FriendListRow`).
 struct FriendRowView: View {
@@ -257,6 +421,7 @@ struct FriendRowView: View {
   var retry: (() -> Void)?
   let action: () -> Void
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @State private var deliveries = 0
 
   private var status: FriendStatus { FriendStatus(friend) }
   private var hasUnread: Bool { friend.unreadCount > 0 }
@@ -281,7 +446,7 @@ struct FriendRowView: View {
           VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
               name.lineLimit(1)
-              if friend.streak > 0 { StreakBadge(friend: friend) }
+              if friend.streak > 0 { StreakBadge(friend: friend).fixedSize() }
             }
             statusLine.lineLimit(1)
           }
@@ -291,11 +456,16 @@ struct FriendRowView: View {
       }
     }
     .foregroundStyle(.primary)
-    .padding(.vertical, 4)
-    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.vertical, 6)
+    .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
     .contentShape(.rect)
     // A gesture, not a Button, so the retry button inside keeps its own taps.
     .onTapGesture(perform: action)
+    .listRowBackground(rowBackground)
+    .onChange(of: status) { old, new in
+      if case .sending = old, case .sent = new { deliveries += 1 }
+    }
+    .sensoryFeedback(.success, trigger: deliveries)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(accessibilityText)
     .accessibilityAddTraits(.isButton)
@@ -308,9 +478,19 @@ struct FriendRowView: View {
     }
   }
 
+  /// A failed send marks the row with a red leading edge.
+  private var rowBackground: some View {
+    Color(.secondarySystemGroupedBackground)
+      .overlay(alignment: .leading) {
+        if status == .failed {
+          Rectangle().fill(.red).frame(width: 3)
+        }
+      }
+  }
+
   private var avatar: some View {
-    Avatar(
-      name: friend.name, imageURL: friend.imageUrl.flatMap(URL.init(string:)), size: 48, showsUnreadRing: hasUnread)
+    EmberRing(Person(friend), diameter: 52, state: RingState(status, unreadCount: Int(friend.unreadCount)))
+      .viewerSource("row-\(friend.id)")
   }
 
   private var name: some View {
@@ -320,20 +500,16 @@ struct FriendRowView: View {
   @ViewBuilder
   private var unreadBadge: some View {
     if hasUnread {
-      Text("\(friend.unreadCount)")
-        .font(.caption.weight(.bold).monospacedDigit())
-        .foregroundStyle(.white)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Theme.ember, in: .capsule)
+      CountBadge(count: Int(friend.unreadCount), kind: status.mediaKind)
     }
   }
 
   @ViewBuilder
   private var statusLine: some View {
     let line = HStack(spacing: 6) {
-      StatusIcon(status: status)
-      statusText
+      StatusGlyph(status: status)
+        .symbolEffect(.bounce.up, value: deliveries)
+      status.line
     }
     .font(.subheadline)
     if let retry, status.isPaused {
@@ -345,21 +521,6 @@ struct FriendRowView: View {
     }
   }
 
-  /// One `Text`, so it wraps as a sentence at large sizes.
-  private var statusText: Text {
-    let label: Text
-    switch status {
-    case .failed:
-      label = Text(status.text).fontWeight(.semibold).foregroundStyle(.red)
-    case .received(let kind, _, true):
-      label = Text(status.text).fontWeight(.semibold).foregroundStyle(kind.tint)
-    default:
-      label = Text(status.text).foregroundStyle(.secondary)
-    }
-    guard let date = status.date else { return label }
-    return Text("\(label) \(Text("· \(RelativeTime.short(date))").foregroundStyle(.secondary))")
-  }
-
   private var accessibilityText: String {
     var parts = [friend.name]
     if hasUnread {
@@ -368,59 +529,9 @@ struct FriendRowView: View {
     parts.append(status.text)
     if let date = status.date { parts.append(date.formatted(.relative(presentation: .named))) }
     if friend.streak > 0 {
-      parts.append("\(friend.streak) day streak")
-      if friend.streakExpiresAt != nil { parts.append("streak ending soon") }
+      parts.append(friend.streakExpiresAt == nil ? "\(friend.streak) day streak" : "\(friend.streak) day streak, ending soon")
     }
     return parts.joined(separator: ", ")
-  }
-}
-
-/// Snapchat-style status glyph (Expo `MessageStatusIcon`).
-private struct StatusIcon: View {
-  let status: FriendStatus
-
-  var body: some View {
-    switch status {
-    case .sending(.blocked):
-      Image(systemName: "pause.circle").foregroundStyle(.secondary)
-    case .sending:
-      ProgressView().controlSize(.mini)
-    case .failed:
-      Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
-    case .needsUpdate:
-      Image(systemName: "arrow.down.circle").foregroundStyle(.secondary)
-    case .sent(let kind, _, let opened):
-      Image(systemName: opened ? "arrowshape.turn.up.right" : "arrowshape.turn.up.right.fill")
-        .foregroundStyle(opened ? Color.secondary : kind.tint)
-    case .received(let kind, _, let unread):
-      RoundedRectangle(cornerRadius: 2)
-        .fill(unread ? kind.tint : .clear)
-        .strokeBorder(unread ? .clear : Color.secondary, lineWidth: 1.5)
-        .frame(width: 10, height: 10)
-    case .idle:
-      EmptyView()
-    }
-  }
-}
-
-/// Flame and day count, with an hourglass while the streak is at risk.
-struct StreakBadge: View {
-  let friend: Friend
-
-  var body: some View {
-    HStack(spacing: 2) {
-      Image(systemName: "flame.fill").foregroundStyle(.orange)
-      Text("\(friend.streak)").monospacedDigit()
-      if let expires = friend.streakExpiresAt {
-        Image(systemName: "hourglass")
-          .font(.caption2)
-          .foregroundStyle(.secondary)
-          .accessibilityLabel("Ends \(expires.formatted(.relative(presentation: .named)))")
-      }
-    }
-    .font(.subheadline.weight(.semibold))
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel("\(friend.streak) day streak")
   }
 }
 
@@ -430,24 +541,26 @@ struct GroupRowView: View {
   let action: () -> Void
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+  private var hasUnread: Bool { group.unreadCount > 0 }
+
   var body: some View {
     Button(action: action) {
       Group {
         if dynamicTypeSize.isAccessibilitySize {
           VStack(alignment: .leading, spacing: 6) {
             HStack {
-              GroupAvatar(members: members, size: 48)
+              avatar
               Spacer()
               unreadBadge
             }
-            Text(group.name).font(.body.weight(group.unreadCount > 0 ? .bold : .semibold))
+            Text(group.name).font(.body.weight(hasUnread ? .bold : .semibold))
             subtitle.font(.subheadline)
           }
         } else {
           HStack(spacing: 14) {
-            GroupAvatar(members: members, size: 48)
+            avatar
             VStack(alignment: .leading, spacing: 3) {
-              Text(group.name).font(.body.weight(group.unreadCount > 0 ? .bold : .semibold)).lineLimit(1)
+              Text(group.name).font(.body.weight(hasUnread ? .bold : .semibold)).lineLimit(1)
               subtitle.font(.subheadline).lineLimit(1)
             }
             Spacer(minLength: 8)
@@ -455,7 +568,8 @@ struct GroupRowView: View {
           }
         }
       }
-      .padding(.vertical, 4)
+      .padding(.vertical, 6)
+      .frame(minHeight: 64)
       .contentShape(.rect)
     }
     .buttonStyle(.plain)
@@ -464,34 +578,262 @@ struct GroupRowView: View {
     .accessibilityAddTraits(.isButton)
   }
 
-  @ViewBuilder
-  private var unreadBadge: some View {
-    if group.unreadCount > 0 {
-      Text("\(group.unreadCount)")
-        .font(.caption.weight(.bold).monospacedDigit())
-        .foregroundStyle(.white)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Theme.ember, in: .capsule)
+  private var avatar: some View {
+    EmberRing(state: RingState(ring: hasUnread ? .unread(.photo, count: Int(group.unreadCount)) : .none), diameter: 52) {
+      GroupAvatar(members: members, size: 52)
     }
   }
 
-  private var subtitle: Text {
-    let members = Text(group.memberCount == 1 ? "1 member" : "\(group.memberCount) members").foregroundStyle(.secondary)
-    guard let at = group.lastMessageAt else { return members }
-    let time = Text("· \(RelativeTime.short(at))").foregroundStyle(.secondary)
-    if group.unreadCount > 0 {
-      return Text("\(Text("New whisp").fontWeight(.semibold).foregroundStyle(Theme.ember)) \(time)")
+  @ViewBuilder
+  private var unreadBadge: some View {
+    if hasUnread { CountBadge(count: Int(group.unreadCount)) }
+  }
+
+  @ViewBuilder
+  private var subtitle: some View {
+    if let at = group.lastMessageAt, hasUnread {
+      let status = FriendStatus.received(.photo, at: at, unread: true)
+      HStack(spacing: 6) {
+        StatusGlyph(status: status)
+        status.line
+      }
+    } else if let at = group.lastMessageAt {
+      // Groups don't report opens: a hollow ash glyph either way.
+      HStack(spacing: 6) {
+        Image(systemName: group.lastSentByMe ? "paperplane" : "square")
+          .imageScale(.small)
+          .fontWeight(.semibold)
+          .foregroundStyle(Theme.ash)
+          .accessibilityHidden(true)
+        Text("\(group.lastSentByMe ? "Sent" : "Received") · \(RelativeTime.short(at))").foregroundStyle(Theme.ash)
+      }
+    } else {
+      Text(group.memberCount == 1 ? "1 member" : "\(group.memberCount) members").foregroundStyle(Theme.ash)
     }
-    return Text("\(Text(group.lastSentByMe ? "Sent" : "Received").foregroundStyle(.secondary)) \(time)")
   }
 
   private var accessibilityText: String {
     var parts = [group.name, "group", group.memberCount == 1 ? "1 member" : "\(group.memberCount) members"]
-    if group.unreadCount > 0 {
+    if hasUnread {
       parts.append(group.unreadCount == 1 ? "1 new whisp" : "\(group.unreadCount) new whisps")
     }
     return parts.joined(separator: ", ")
+  }
+}
+
+/// The context menu's preview of a friend: face, streak, and last activity.
+private struct FriendPreviewCard: View {
+  let friend: Friend
+
+  var body: some View {
+    let status = FriendStatus(friend)
+    VStack(spacing: 14) {
+      EmberRing(Person(friend), diameter: 96, state: RingState(status, unreadCount: Int(friend.unreadCount)))
+      Text(friend.name)
+        .font(.system(.title2, design: .rounded, weight: .bold))
+        .multilineTextAlignment(.center)
+      if friend.streak > 0 { StreakBadge(friend: friend) }
+      HStack(spacing: 6) {
+        StatusGlyph(status: status)
+        status.line
+      }
+      .font(.subheadline)
+    }
+    .padding(28)
+    .frame(width: 280)
+  }
+}
+
+// MARK: - Notices and footer
+
+/// A glass card for something the person should know (an inbox problem, a
+/// migration notice), with one trailing action.
+private struct NoticeCard<Action: View>: View {
+  let title: String
+  let message: String
+  let systemImage: String
+  @ViewBuilder var action: Action
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 14) {
+      Image(systemName: systemImage)
+        .font(.title3)
+        .symbolRenderingMode(.hierarchical)
+        .foregroundStyle(Theme.emberInk)
+        .frame(width: 28)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 3) {
+        Text(title).font(.subheadline.weight(.semibold))
+        Text(message).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }
+      .accessibilityElement(children: .combine)
+      Spacer(minLength: 4)
+      action
+    }
+    .padding(18)
+    .glassEffect(.regular, in: .rect(cornerRadius: 28))
+  }
+}
+
+/// Fills the space under a short friends list with an invitation.
+private struct FewFriendsCard: View {
+  let add: () -> Void
+
+  var body: some View {
+    VStack(spacing: 14) {
+      WhispMark()
+        .foregroundStyle(Theme.ember)
+        .frame(height: 40)
+        .shadow(color: Theme.ember.opacity(0.35), radius: 12)
+      VStack(spacing: 4) {
+        Text("whisp is better with friends.")
+          .font(.system(.headline, design: .rounded, weight: .bold))
+        Text("Add someone by their username.")
+          .font(.subheadline)
+          .foregroundStyle(.secondary)
+      }
+      .multilineTextAlignment(.center)
+      Button("Add Friends", systemImage: "person.badge.plus", action: add)
+        .buttonStyle(.glass)
+        .controlSize(.large)
+    }
+    .frame(maxWidth: .infinity)
+    .padding(.vertical, 36)
+    .padding(.horizontal, 24)
+    .background {
+      RoundedRectangle(cornerRadius: 28)
+        .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6, 6]))
+        .foregroundStyle(Theme.ash.opacity(0.35))
+    }
+    .padding(.top, 8)
+    .accessibilityElement(children: .contain)
+  }
+}
+
+/// No friends at all: the hearth, an orbiting invitation, one action.
+private struct NoFriendsYet: View {
+  let add: () -> Void
+  @Environment(\.isStill) private var isStill
+
+  var body: some View {
+    ZStack {
+      VStack(spacing: 28) {
+        orbit
+        VStack(spacing: 8) {
+          Text("No friends yet")
+            .font(.system(.title2, design: .rounded, weight: .bold))
+            .accessibilityAddTraits(.isHeader)
+          Text("Add friends by their username to start sending whisps.")
+            .font(.body)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+        }
+        Button(action: add) {
+          Label("Add Friends", systemImage: "person.badge.plus")
+            .font(.headline)
+            .padding(.horizontal, 8)
+        }
+        .buttonStyle(.glassProminent)
+        .tint(Theme.emberCTA)
+        .controlSize(.extraLarge)
+      }
+      .padding(32)
+      .frame(maxWidth: 480)
+    }
+  }
+
+  /// `person.badge.plus` with three dotted glass circles circling it.
+  private var orbit: some View {
+    AmbientClock { t in
+      let base = t / 12 * 2 * .pi
+      ZStack {
+        ForEach(0..<3, id: \.self) { index in
+          let angle = base + Double(index) * 2 * .pi / 3
+          Circle()
+            .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [3, 4]))
+            .foregroundStyle(Theme.ember.opacity(0.6))
+            .frame(width: 36, height: 36)
+            .glassEffect(.regular, in: .circle)
+            .offset(x: cos(angle - .pi / 2) * 78, y: sin(angle - .pi / 2) * 78)
+        }
+        Image(systemName: "person.badge.plus")
+          .font(.system(size: 48, weight: .medium))
+          .symbolRenderingMode(.hierarchical)
+          .foregroundStyle(Theme.emberInk)
+          .frame(width: 112, height: 112)
+          .glassEffect(.regular, in: .circle)
+      }
+      .frame(width: 200, height: 200)
+    }
+    .accessibilityHidden(true)
+  }
+}
+
+/// Placeholder rows and rail while friends first load, with a warm shimmer.
+private struct LoadingFriends: View {
+  var body: some View {
+    List {
+      Section {
+        HStack(spacing: 16) {
+          ForEach(0..<4, id: \.self) { _ in
+            VStack(spacing: 8) {
+              Circle().fill(.quaternary).frame(width: 64, height: 64)
+              Capsule().fill(.quaternary).frame(width: 44, height: 10)
+            }
+            .frame(width: 80)
+          }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets())
+      } header: {
+        Text("New")
+      }
+      Section("Friends") {
+        ForEach(Friend.placeholders, id: \.id) { friend in
+          FriendRowView(friend: friend) {}
+        }
+      }
+    }
+    .listStyle(.insetGrouped)
+    .scrollContentBackground(.hidden)
+    .background(Color(.systemGroupedBackground))
+    .redacted(reason: .placeholder)
+    .emberShimmer()
+    .disabled(true)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("Loading friends")
+  }
+}
+
+extension View {
+  /// A warm sweep across placeholder content (off with Reduce Motion).
+  func emberShimmer() -> some View {
+    modifier(EmberShimmer())
+  }
+}
+
+private struct EmberShimmer: ViewModifier {
+  @Environment(\.isStill) private var isStill
+
+  func body(content: Content) -> some View {
+    content.overlay {
+      if !isStill {
+        AmbientClock { t in
+          let phase = (t / 1.2).truncatingRemainder(dividingBy: 1)
+          GeometryReader { proxy in
+            LinearGradient(
+              colors: [.clear, Theme.ember.opacity(0.16), .clear], startPoint: .leading, endPoint: .trailing
+            )
+            .frame(width: proxy.size.width * 0.6)
+            .offset(x: (phase * 1.6 - 0.6) * proxy.size.width)
+          }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+      }
+    }
   }
 }
 

@@ -137,6 +137,64 @@ import WhispCore
     }
   }
 
+  /// Every friend row state, light and dark.
+  @Test func friendRowsAll() async throws {
+    for (name, style) in [("friend-rows-all", UIUserInterfaceStyle.light), ("friend-rows-all-dark", .dark)] {
+      try await render(name, style: style) {
+        List {
+          Section("Friends") {
+            ForEach(PreviewData.friends(), id: \.id) { friend in
+              FriendRowView(friend: friend, retry: {}) {}
+            }
+          }
+        }
+        .listStyle(.insetGrouped)
+        .previewEnvironment(.signedIn)
+      }
+    }
+  }
+
+  /// Three friends: the footer card fills the space under the list.
+  @Test func friendsFew() async throws {
+    for (name, style) in [("friends-few", UIUserInterfaceStyle.light), ("friends-few-dark", .dark)] {
+      try await render(name, style: style) {
+        let model = PreviewEnvironment.signedIn.makeModel()
+        let friends = PreviewData.friends().filter { ["u-maya", "u-jordan", "u-noah"].contains($0.id) }
+        model.seedForPreview(
+          session: .signedIn(account: PreviewData.account), friends: .loaded(friends),
+          inbox: PreviewData.inbox().filter { $0.senderId == "u-maya" })
+        return FriendsScreen().environment(model).environment(model.router)
+      }
+    }
+  }
+
+  /// Nothing unread: no rail, and the hearth is calm.
+  @Test func friendsNothingUnread() async throws {
+    try await render("friends-nothing-unread") {
+      let model = PreviewEnvironment.signedIn.makeModel()
+      let friends = PreviewData.friends().map { friend in
+        var friend = friend
+        friend.unreadCount = 0
+        if case .received(let kind, let at, true)? = friend.activity {
+          friend.activity = .received(mediaKind: kind, at: at, unread: false)
+        }
+        return friend
+      }
+      model.seedForPreview(
+        session: .signedIn(account: PreviewData.account), friends: .loaded(friends),
+        groups: PreviewData.groups().map { group in
+          var group = group
+          group.unreadCount = 0
+          return group
+        })
+      return FriendsScreen().environment(model).environment(model.router)
+    }
+  }
+
+  @Test func friendsLoading() async throws {
+    try await render("friends-loading") { FriendsScreen().previewEnvironment(.loadingFriends) }
+  }
+
   @Test func friendsEmpty() async throws {
     try await render("friends-empty") { FriendsScreen().previewEnvironment(.empty) }
   }
@@ -348,7 +406,9 @@ import WhispCore
     window.frame = CGRect(origin: .zero, size: isPad ? scene.screen.bounds.size : Self.phoneSize)
     window.overrideUserInterfaceStyle = style
     // A bare hosting controller reports `.background`; screens here are on screen.
-    window.rootViewController = UIHostingController(rootView: content().environment(\.scenePhase, .active))
+    // Ambient motion (rings, glows, sparks) holds still so renders are stable.
+    window.rootViewController = UIHostingController(
+      rootView: content().environment(\.scenePhase, .active).environment(\.motionFrozen, true))
     window.makeKeyAndVisible()
     defer {
       window.isHidden = true
