@@ -34,7 +34,11 @@ import { parsePlan, seed } from "./seed";
 import { ensureCertificates } from "./tls";
 
 type ProcessName = "sqld" | "services" | "api";
-type State = { pids: Record<ProcessName, number>; startedAt: string };
+const processNames: readonly ProcessName[] = ["sqld", "services", "api"];
+// A process is recorded only once it has started, so a failed `up` never
+// leaves a placeholder pid that `down` would turn into kill(-0), which signals
+// the caller's own process group.
+type State = { pids: Partial<Record<ProcessName, number>>; startedAt: string };
 
 const info = (message: string) => console.error(`[native-dev] ${message}`);
 
@@ -52,7 +56,10 @@ function readState(): State | undefined {
   }
 }
 
+const isPid = (pid: number) => Number.isInteger(pid) && pid > 0;
+
 const alive = (pid: number) => {
+  if (!isPid(pid)) return false;
   try {
     process.kill(pid, 0);
     return true;
@@ -103,14 +110,18 @@ function start(
     detached: true,
     stdio: ["ignore", fd, fd],
   });
-  if (child.pid === undefined)
-    fail(`Could not start ${name} (${file}). Is it installed and on PATH?`);
+  const pid = child.pid;
+  if (pid === undefined)
+    return fail(
+      `Could not start ${name} (${file}). Is it installed and on PATH?`,
+    );
   child.unref();
-  return { pid: child.pid ?? 0, log };
+  return { pid, log };
 }
 
 async function stopAll(state: State) {
   for (const [name, pid] of Object.entries(state.pids)) {
+    if (!isPid(pid)) continue;
     try {
       process.kill(-pid, "SIGTERM");
       info(`stopping ${name} (process group ${pid})`);
@@ -148,7 +159,13 @@ async function down() {
 
 async function up() {
   const existing = readState();
-  if (existing && Object.values(existing.pids).every(alive)) {
+  if (
+    existing &&
+    processNames.every((name) => {
+      const pid = existing.pids[name];
+      return pid !== undefined && alive(pid);
+    })
+  ) {
     info("Already running.");
     await status();
     return;
@@ -192,7 +209,7 @@ async function up() {
     process.execPath,
     join(toolDir, "services.ts"),
   ]);
-  const pids = { sqld: sqld.pid, services: services.pid, api: 0 };
+  const pids: State["pids"] = { sqld: sqld.pid, services: services.pid };
   const save = () =>
     writeFileSync(
       paths.state,
