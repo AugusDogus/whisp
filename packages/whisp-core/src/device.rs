@@ -14,17 +14,26 @@ use std::{
     time::{Duration, SystemTime},
 };
 use whisp_mls::{
-    DeviceLease, MlsClient, decode_base64, encode_base64, generate_storage_key, new_id,
-    write_private_file,
+    DeviceLease, MlsCiphersuite, MlsClient, decode_base64, encode_base64, generate_storage_key,
+    new_id, write_private_file,
 };
 
 /// The `uploadthing` package version the server runs (bun.lock); sent as
 /// `x-uploadthing-version` with upload authorization and the upload itself.
 pub(crate) const UPLOADTHING_VERSION: &str = "7.7.4";
-/// Publish KeyPackages when fewer than this many are unclaimed on the server.
+/// Publish KeyPackages of a suite when fewer than this many are unclaimed on
+/// the server.
 const KEY_PACKAGE_LOW_WATER: usize = 16;
-/// Top up to this many unclaimed KeyPackages.
+/// Top up each suite to this many unclaimed KeyPackages (`mls.publish` takes at
+/// most 32 per call).
 const KEY_PACKAGE_TARGET: usize = 32;
+/// Suites this device publishes KeyPackages for, in publication order.
+/// Classical keeps the device reachable from conversations with classical-only
+/// devices; post-quantum lets the server select hybrid PQ conversations
+/// (docs/native/pq-mls.md). Classical goes first so a failed PQ publication
+/// never leaves the device unreachable.
+const KEY_PACKAGE_SUITES: [MlsCiphersuite; 2] =
+    [MlsCiphersuite::Classical, MlsCiphersuite::PostQuantum];
 /// Unpublished private KeyPackages younger than this survive cleanup, so an
 /// interrupted maintenance run never deletes keys the server may hand out.
 const KEY_PACKAGE_GRACE: Duration = Duration::from_secs(3_600);
@@ -192,17 +201,20 @@ fn open_locked(
 struct PackageUpload {
     id: String,
     data: String,
+    /// MLS codepoint of the suite `data` encodes; the server checks it.
+    ciphersuite: u16,
 }
 
-/// Deletes stale private KeyPackages and generates new ones when the server
-/// inventory is low. Private halves are durable before anything is published.
-/// The caller holds the device lease.
+/// Deletes stale private KeyPackages and generates new ones for each suite
+/// whose server inventory (`available`, unclaimed count per suite) is low.
+/// Returns one non-empty batch per suite, in `available` order. Private halves
+/// are durable before anything is published. The caller holds the device lease.
 fn maintain_packages(
     device: &Device,
     retained: &HashSet<String>,
-    available: usize,
+    available: &[(MlsCiphersuite, usize)],
     now: SystemTime,
-) -> Result<Vec<PackageUpload>, CoreError> {
+) -> Result<Vec<Vec<PackageUpload>>, CoreError> {
     let packages = device.root.join("packages");
     let cutoff = now
         .checked_sub(KEY_PACKAGE_GRACE)
@@ -226,22 +238,29 @@ fn maintain_packages(
             }
         }
     }
-    if available >= KEY_PACKAGE_LOW_WATER {
-        return Ok(Vec::new());
-    }
-    (available..KEY_PACKAGE_TARGET)
-        .map(|_| {
-            let participant = device.restore_identity()?;
-            let id = new_id();
-            let data = encode_base64(participant.key_package()?);
-            write_private_file(
-                packages
-                    .join(format!("{id}.age"))
-                    .to_string_lossy()
-                    .into_owned(),
-                encode_base64(participant.export_state(device.storage_key.clone())?),
-            )?;
-            Ok(PackageUpload { id, data })
+    available
+        .iter()
+        .filter(|(_, count)| *count < KEY_PACKAGE_LOW_WATER)
+        .map(|&(suite, count)| {
+            (count..KEY_PACKAGE_TARGET)
+                .map(|_| {
+                    let participant = device.restore_identity()?;
+                    let id = new_id();
+                    let data = encode_base64(participant.key_package_for(suite)?);
+                    write_private_file(
+                        packages
+                            .join(format!("{id}.age"))
+                            .to_string_lossy()
+                            .into_owned(),
+                        encode_base64(participant.export_state(device.storage_key.clone())?),
+                    )?;
+                    Ok(PackageUpload {
+                        id,
+                        data,
+                        ciphersuite: suite.codepoint(),
+                    })
+                })
+                .collect()
         })
         .collect()
 }
@@ -344,28 +363,47 @@ impl WhispCore {
         let session = self.active_session().await?;
         let device = self.device(&session, DeviceAccess::CreateIfMissing).await?;
         self.register_device(&session, &device).await?;
-        let input = json!({"deviceId": device.device_id});
-        let (retained, available) = tokio::join!(
-            self.api
-                .query::<Vec<String>>(&session.cookie, "mls.retainedKeys", Some(input.clone())),
-            self.api
-                .query::<Vec<String>>(&session.cookie, "mls.inventory", Some(input)),
+        let inventory = |suite: MlsCiphersuite| {
+            self.api.query::<Vec<String>>(
+                &session.cookie,
+                "mls.inventory",
+                Some(json!({"deviceId": device.device_id, "ciphersuite": suite.codepoint()})),
+            )
+        };
+        let [classical, post_quantum] = KEY_PACKAGE_SUITES;
+        let (retained, classical_ids, post_quantum_ids) = tokio::join!(
+            self.api.query::<Vec<String>>(
+                &session.cookie,
+                "mls.retainedKeys",
+                Some(json!({"deviceId": device.device_id})),
+            ),
+            inventory(classical),
+            inventory(post_quantum),
         );
         let retained: HashSet<String> = self
             .authorized(&session, retained)
             .await?
             .into_iter()
             .collect();
-        let available = self.authorized(&session, available).await?.len();
+        let available = [
+            (
+                classical,
+                self.authorized(&session, classical_ids).await?.len(),
+            ),
+            (
+                post_quantum,
+                self.authorized(&session, post_quantum_ids).await?.len(),
+            ),
+        ];
         let lease = lease(&device.root).await?;
         let locked = device.clone();
-        let packages = blocking(move || {
-            let packages = maintain_packages(&locked, &retained, available, SystemTime::now());
+        let batches = blocking(move || {
+            let batches = maintain_packages(&locked, &retained, &available, SystemTime::now());
             drop(lease);
-            packages
+            batches
         })
         .await?;
-        if !packages.is_empty() {
+        for packages in batches {
             self.ensure_device_current(&device, "encryption key publication")
                 .await?;
             let result = self

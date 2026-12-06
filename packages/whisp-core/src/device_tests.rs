@@ -5,17 +5,50 @@ use crate::{
 };
 use std::sync::Mutex;
 
-fn mls_server(inventory: Arc<Mutex<Vec<String>>>, retained: Vec<String>) -> MockServer {
+/// Unclaimed KeyPackage IDs the mock server reports, per suite.
+#[derive(Default)]
+struct Inventory {
+    classical: Vec<String>,
+    post_quantum: Vec<String>,
+}
+
+fn healthy() -> Vec<String> {
+    (0..16).map(|_| new_id()).collect()
+}
+
+fn mls_server(inventory: Arc<Mutex<Inventory>>, retained: Vec<String>) -> MockServer {
     MockServer::start(move |request| match request.path.as_str() {
         "/api/trpc/mls.register" | "/api/trpc/mls.publish" => {
             Response::trpc(json!({"ok": true}), None)
         }
         "/api/trpc/mls.inventory" => {
-            Response::trpc(json!(*inventory.lock().expect("inventory")), None)
+            let inventory = inventory.lock().expect("inventory");
+            match request.input()["ciphersuite"].as_u64() {
+                Some(1) => Response::trpc(json!(inventory.classical), None),
+                Some(79) => Response::trpc(json!(inventory.post_quantum), None),
+                _ => Response::trpc_error(400, "inventory needs an explicit ciphersuite"),
+            }
         }
         "/api/trpc/mls.retainedKeys" => Response::trpc(json!(retained), None),
         _ => Response::json(404, &Value::Null),
     })
+}
+
+/// MLSMessage(KeyPackage) puts the KeyPackage cipher_suite at bytes 6..8.
+fn key_package_codepoint(data: &Value) -> u16 {
+    let bytes = decode_base64(data.as_str().expect("data").into()).expect("base64");
+    assert_eq!(&bytes[..6], &[0, 1, 0, 5, 0, 1]);
+    u16::from_be_bytes([bytes[6], bytes[7]])
+}
+
+/// The `mls.publish` inputs so far, in order.
+fn publishes(server: &MockServer) -> Vec<Value> {
+    server
+        .requests()
+        .iter()
+        .filter(|r| r.path == "/api/trpc/mls.publish")
+        .map(|r| r.input())
+        .collect()
 }
 
 fn account_root(root: &Path) -> PathBuf {
@@ -24,8 +57,8 @@ fn account_root(root: &Path) -> PathBuf {
 }
 
 #[tokio::test]
-async fn prepare_device_creates_registers_and_publishes_key_packages() {
-    let inventory = Arc::new(Mutex::new(Vec::new()));
+async fn prepare_device_creates_registers_and_publishes_key_packages_for_both_suites() {
+    let inventory = Arc::new(Mutex::new(Inventory::default()));
     let server = mls_server(Arc::clone(&inventory), Vec::new());
     let root = tempfile::tempdir().expect("temp dir");
     let store = MemoryStore::default();
@@ -53,15 +86,17 @@ async fn prepare_device_creates_registers_and_publishes_key_packages() {
             .expect("key"),
     );
 
-    // retainedKeys and inventory run concurrently, so compare as a set.
+    // retainedKeys and both inventories run concurrently, so compare as a set.
     let mut routes = server.routes();
-    routes[1..3].sort();
+    routes[1..4].sort();
     assert_eq!(
         routes,
         [
             "POST /api/trpc/mls.register",
             "GET /api/trpc/mls.inventory",
+            "GET /api/trpc/mls.inventory",
             "GET /api/trpc/mls.retainedKeys",
+            "POST /api/trpc/mls.publish",
             "POST /api/trpc/mls.publish",
         ]
     );
@@ -75,33 +110,52 @@ async fn prepare_device_creates_registers_and_publishes_key_packages() {
         json!({"deviceId": info.device_id, "signatureKey": signature_key, "name": "Test device"})
     );
     assert_eq!(register.header("cookie"), Some(SESSION_COOKIE));
-    let publish = requests
+    let mut inventories: Vec<Value> = requests
         .iter()
-        .find(|r| r.path == "/api/trpc/mls.publish")
-        .expect("publish");
-    let input = publish.input();
-    assert_eq!(input["deviceId"], json!(info.device_id));
-    let packages = input["packages"].as_array().expect("packages");
-    assert_eq!(packages.len(), 32);
-    for package in packages {
-        let id = package["id"].as_str().expect("id");
-        assert!(uuid::Uuid::parse_str(id).is_ok());
-        assert!(
-            mls_root
-                .join("packages")
-                .join(format!("{id}.age"))
-                .is_file(),
-            "private half is durable before publication"
-        );
+        .filter(|r| r.path == "/api/trpc/mls.inventory")
+        .map(|r| r.input())
+        .collect();
+    inventories.sort_by_key(|input| input["ciphersuite"].as_u64());
+    assert_eq!(
+        inventories,
+        [
+            json!({"deviceId": info.device_id, "ciphersuite": 1}),
+            json!({"deviceId": info.device_id, "ciphersuite": 79}),
+        ]
+    );
+
+    // Classical first, so the device stays reachable from classical
+    // conversations even if the post-quantum publication fails.
+    let published = publishes(&server);
+    for (input, codepoint) in published.iter().zip([0x0001, 0x004F]) {
+        assert_eq!(input["deviceId"], json!(info.device_id));
+        let packages = input["packages"].as_array().expect("packages");
+        assert_eq!(packages.len(), 32);
+        for package in packages {
+            assert_eq!(package["ciphersuite"], json!(codepoint));
+            assert_eq!(key_package_codepoint(&package["data"]), codepoint);
+            let id = package["id"].as_str().expect("id");
+            assert!(uuid::Uuid::parse_str(id).is_ok());
+            assert!(
+                mls_root
+                    .join("packages")
+                    .join(format!("{id}.age"))
+                    .is_file(),
+                "private half is durable before publication"
+            );
+        }
     }
 
-    // Healthy inventory: no new packages, and registration is not repeated.
-    *inventory.lock().expect("inventory") = (0..16).map(|_| new_id()).collect();
+    // Healthy inventories: no new packages, and registration is not repeated.
+    *inventory.lock().expect("inventory") = Inventory {
+        classical: healthy(),
+        post_quantum: healthy(),
+    };
     let again = core.prepare_device().await.expect("prepare again");
     assert_eq!(again, info);
     let routes = server.routes();
     assert_eq!(
-        routes[4..]
+        routes[6..]
             .iter()
             .filter(|r| r.contains("register") || r.contains("publish"))
             .count(),
@@ -111,12 +165,70 @@ async fn prepare_device_creates_registers_and_publishes_key_packages() {
 }
 
 #[tokio::test]
+async fn a_device_with_only_classical_keys_tops_up_post_quantum_keys_that_join_pq_groups() {
+    // A device published by a pre-PQ build has classical keys but no PQ keys.
+    let inventory = Arc::new(Mutex::new(Inventory {
+        classical: healthy(),
+        post_quantum: Vec::new(),
+    }));
+    let server = mls_server(Arc::clone(&inventory), Vec::new());
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let core = core_at(&server, root.path(), &store);
+    let info = core.prepare_device().await.expect("prepare");
+
+    let published = publishes(&server);
+    assert_eq!(published.len(), 1, "{published:?}");
+    let packages = published[0]["packages"].as_array().expect("packages");
+    assert_eq!(packages.len(), 32);
+    assert!(packages.iter().all(|p| p["ciphersuite"] == json!(79)));
+
+    // The private half the native send path restores joins a PQ group.
+    let key = store.values.lock().expect("values")["whisp.core.mls.v1.dXNlci0x"].clone();
+    let storage_key = String::from_utf8(key).expect("utf8 key");
+    let package = &packages[0];
+    let private = fs::read_to_string(
+        account_root(root.path())
+            .join("packages")
+            .join(format!("{}.age", package["id"].as_str().expect("id"))),
+    )
+    .expect("private half");
+    let joiner = MlsClient::restore_state(decode_base64(private).expect("base64"), storage_key)
+        .expect("restore");
+    let creator = MlsClient::new(new_id()).expect("creator");
+    creator
+        .create_group_with(b"pq".to_vec(), MlsCiphersuite::PostQuantum)
+        .expect("create");
+    let invitation = creator
+        .add_member(decode_base64(package["data"].as_str().expect("data").into()).expect("base64"))
+        .expect("add");
+    joiner.join_group(invitation.welcome).expect("join");
+    assert_eq!(
+        joiner.ciphersuite().expect("suite"),
+        MlsCiphersuite::PostQuantum
+    );
+    assert_eq!(
+        joiner
+            .members()
+            .expect("members")
+            .iter()
+            .filter(|m| m.device_id == info.device_id)
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
 async fn key_package_cleanup_keeps_retained_and_recent_private_keys() {
     let root = tempfile::tempdir().expect("temp dir");
     let store = MemoryStore::default();
     sign_in(&store);
     let server = mls_server(
-        Arc::new(Mutex::new((0..16).map(|_| new_id()).collect())),
+        Arc::new(Mutex::new(Inventory {
+            classical: healthy(),
+            post_quantum: healthy(),
+        })),
         vec!["retained".into()],
     );
     let core = core_at(&server, root.path(), &store);
@@ -140,7 +252,7 @@ async fn key_package_cleanup_keeps_retained_and_recent_private_keys() {
 
 #[tokio::test]
 async fn a_missing_storage_key_never_replaces_an_existing_identity() {
-    let server = mls_server(Arc::new(Mutex::new(Vec::new())), Vec::new());
+    let server = mls_server(Arc::default(), Vec::new());
     let root = tempfile::tempdir().expect("temp dir");
     let store = MemoryStore::default();
     sign_in(&store);
