@@ -455,6 +455,7 @@ private struct ShutterButton: View {
           zoomBase = camera.zoom
           holdTask = Task {
             do { try await Task.sleep(for: Self.holdDelay) } catch { return }
+            guard !Task.isCancelled else { return }
             await record()
           }
         }
@@ -469,10 +470,12 @@ private struct ShutterButton: View {
         pressStart = nil
         holdTask?.cancel()
         holdTask = nil
-        if camera.isRecording {
-          Task { await camera.stopRecording() }
-        } else if let started, Date.now.timeIntervalSince(started) < 0.2 {
+        let isTap = started.map { Date.now.timeIntervalSince($0) < 0.2 } ?? false
+        if isTap, !camera.isRecording {
           Task { await takePhoto() }
+        } else {
+          // Also stops a recording that is still starting (microphone prompt).
+          Task { await camera.stopRecording() }
         }
       }
   }

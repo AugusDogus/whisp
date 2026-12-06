@@ -36,7 +36,12 @@ final class CameraModel {
   /// Current zoom factor (1 = no zoom), driven by dragging the shutter up.
   private(set) var zoom: CGFloat = 1
 
+  /// A recording start in flight (microphone prompt, camera hop), and
+  /// whether the shutter was released during it.
+  private enum PendingStart { case starting, stopRequested }
+
   @ObservationIgnored private var recordingDone: Task<Void, Never>?
+  @ObservationIgnored private var pendingStart: PendingStart?
   @ObservationIgnored private var sampleStop: AsyncStream<Void>.Continuation?
 
   var isRecording: Bool { recordingStarted != nil }
@@ -129,11 +134,16 @@ final class CameraModel {
   }
 
   /// Starts a video while the shutter is held. The microphone is requested
-  /// on first use; without it the video is silent.
+  /// on first use; without it the video is silent. A `stopRecording()` while
+  /// this is still starting cancels or ends the recording.
   func startRecording() async throws {
     guard !isCapturing, capture == nil, status == .running, recordingStarted == nil, recordingDone == nil else { return }
     isCapturing = true
-    defer { isCapturing = false }
+    pendingStart = .starting
+    defer {
+      isCapturing = false
+      pendingStart = nil
+    }
     let url = try CaptureStore.newFile(extension: "mov")
     let recorded: Task<URL, any Error>
     switch source {
@@ -143,8 +153,13 @@ final class CameraModel {
       {
         await engine.attachMicrophoneIfAllowed()
       }
+      // Released during the microphone prompt: nothing was recorded yet.
+      guard pendingStart == .starting else { return }
       recorded = try await engine.startRecording(to: url, torch: flash == .on && position == .back)
     case .sample:
+      // Like the engine, starting suspends.
+      await Task.yield()
+      guard pendingStart == .starting else { return }
       let (stop, stopper) = AsyncStream<Void>.makeStream()
       sampleStop = stopper
       let seed = shutterCount
@@ -157,11 +172,16 @@ final class CameraModel {
     shutterCount += 1
     recordingStarted = .now
     recordingDone = Task { await self.complete(recorded) }
+    // Released while the camera was starting the file.
+    if pendingStart == .stopRequested { await stopRecording() }
   }
 
   /// Ends the recording and shows it for review. Waits until the file is final.
   func stopRecording() async {
-    guard recordingStarted != nil else { return }
+    guard recordingStarted != nil else {
+      if pendingStart == .starting { pendingStart = .stopRequested }
+      return
+    }
     switch source {
     case .live(let engine): await engine.stopRecording()
     case .sample:

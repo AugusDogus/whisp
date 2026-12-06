@@ -298,6 +298,25 @@ import WhispCore
     #expect(!FileManager.default.fileExists(atPath: capture.fileURL.path(percentEncoded: false)))
   }
 
+  /// Lifting the finger while the start is still in flight (microphone
+  /// prompt, camera hop) must not leave a recording running.
+  @Test func releasingBeforeRecordingStartsRecordsNothing() async throws {
+    let camera = CameraModel(source: .sample)
+    await camera.start()
+
+    let starting = Task { try await camera.startRecording() }
+    await Task.yield()
+    await camera.stopRecording()
+    try await starting.value
+
+    #expect(!camera.isRecording)
+    #expect(camera.capture == nil)
+    try await camera.startRecording()
+    #expect(camera.isRecording, "the next hold still records")
+    await camera.stopRecording()
+    camera.discard()
+  }
+
   /// The core copies captures into its job as `source`, with no extension.
   @Test func videosWithoutAnExtensionCompress() async throws {
     let directory = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
