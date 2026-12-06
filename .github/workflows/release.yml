@@ -1,0 +1,37 @@
+name: Release
+
+# Run from main after the version in apps/expo/app.config.ts is bumped:
+#   gh workflow run release.yml
+on:
+  workflow_dispatch: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  mobile:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Setup
+        uses: ./tooling/github/setup
+
+      - name: Setup EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: 24.7.0
+          token: ${{ secrets.EXPO_TOKEN }}
+          packager: npm
+
+      - name: Build, submit, or update
+        working-directory: apps/expo
+        run: eas workflow:run .eas/workflows/production.yml --non-interactive --wait

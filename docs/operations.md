@@ -204,6 +204,21 @@ using the [Turso Platform API](https://docs.turso.tech/api-reference/introductio
 for [native database branching](https://docs.turso.tech/features/branching) and
 to distinguish a missing database from a failed cleanup request.
 
+### Mobile releases
+
+Bump `version` in `apps/expo/app.config.ts`, merge to `main`, then run
+`gh workflow run release.yml` (or **Actions → Release → Run workflow**). It runs
+`apps/expo/.eas/workflows/production.yml` on EAS:
+
+- When the native fingerprint changed, it makes new store builds. iOS goes to
+  TestFlight automatically.
+- Otherwise it publishes the JavaScript to the `production` update branch, which
+  installed builds download on their next launch.
+
+EAS has no Google Play service account key yet, so upload the Android `.aab`
+from the EAS build page in Play Console. Once a key is saved in EAS, add an
+`android_submit` job with the track the app ships on.
+
 ### Discord profile storage
 
 Discord cosmetics are stored in nullable columns on `user`: `discordBannerUrl`,
