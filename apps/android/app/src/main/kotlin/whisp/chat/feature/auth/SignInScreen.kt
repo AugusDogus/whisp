@@ -320,10 +320,10 @@ private fun ProblemCard(problem: SignInProblem?, onRetry: () -> Unit) {
                     Box(
                         Modifier
                             .size(40.dp)
-                            .background(scheme.errorContainer, MaterialShapes.Sunny.toShape()),
+                            .background(scheme.error, MaterialShapes.Sunny.toShape()),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(icon, contentDescription = null, tint = scheme.onErrorContainer, modifier = Modifier.size(20.dp))
+                        Icon(icon, contentDescription = null, tint = scheme.onError, modifier = Modifier.size(20.dp))
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
