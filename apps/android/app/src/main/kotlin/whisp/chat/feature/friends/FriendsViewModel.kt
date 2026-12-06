@@ -47,8 +47,10 @@ data class FriendsUiState(
 ) {
     private val needle get() = query.trim()
 
+    /** Matching friends in [FriendOrder.list]: waiting whisps first. */
     val visibleFriends: List<Friend>
-        get() = if (needle.isEmpty()) friends else friends.filter { it.name.contains(needle, ignoreCase = true) }
+        get() = (if (needle.isEmpty()) friends else friends.filter { it.name.contains(needle, ignoreCase = true) })
+            .sortedWith(FriendOrder.list)
 
     val visibleGroups: List<GroupSummary>
         get() = if (needle.isEmpty()) groups else groups.filter { it.name.contains(needle, ignoreCase = true) }

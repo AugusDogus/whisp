@@ -3,6 +3,7 @@ package whisp.chat.feature.send
 import whisp.chat.core.Friend
 import whisp.chat.core.GroupSummary
 import whisp.chat.data.UiError
+import whisp.chat.feature.friends.FriendOrder
 
 sealed interface FriendsState {
     data object Loading : FriendsState
@@ -50,11 +51,13 @@ data class RecipientPicker(
 ) {
     private val loaded get() = friends as? FriendsState.Loaded
 
+    /** Matching friends in [FriendOrder.picker]: who can get whisps first, needs-update last. */
     val visibleFriends: List<Friend>
         get() {
             val all = loaded?.friends.orEmpty()
             val needle = query.trim()
-            return if (needle.isEmpty()) all else all.filter { it.name.contains(needle, ignoreCase = true) }
+            val matches = if (needle.isEmpty()) all else all.filter { it.name.contains(needle, ignoreCase = true) }
+            return matches.sortedWith(FriendOrder.picker)
         }
 
     val visibleGroups: List<GroupSummary>
