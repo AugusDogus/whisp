@@ -273,4 +273,74 @@ export function registerCiphersuiteTests() {
       sender.begin({ deviceId: newDevice, conversationId: id, revision: 0 }),
     ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
   });
+
+  test("each suite keeps its own last-resort key and PQ conversations claim only the PQ one", async () => {
+    await publish(sender, senderDevice, PQ);
+    // Bob has classical one-time keys but no PQ ones, only a PQ last-resort key.
+    const lastResort = (ciphersuite: 1 | 0x4f) => ({
+      id: crypto.randomUUID(),
+      data: keyPackage(ciphersuite),
+      ciphersuite,
+      lastResort: true,
+    });
+    const classical = lastResort(1);
+    const pq = lastResort(PQ);
+    await receiver.publish({
+      deviceId: recipientDevice,
+      packages: [classical, pq],
+    });
+    expect(
+      await receiver.lastResortKey({ deviceId: recipientDevice }),
+    ).toMatchObject({ id: classical.id });
+    expect(
+      await receiver.lastResortKey({
+        deviceId: recipientDevice,
+        ciphersuite: PQ,
+      }),
+    ).toMatchObject({ id: pq.id });
+    // Replacing one suite's last-resort key leaves the other suite's in place.
+    const replacement = lastResort(1);
+    await receiver.publish({
+      deviceId: recipientDevice,
+      packages: [replacement],
+    });
+    expect(
+      await receiver.lastResortKey({ deviceId: recipientDevice }),
+    ).toMatchObject({ id: replacement.id });
+    expect(
+      await receiver.lastResortKey({
+        deviceId: recipientDevice,
+        ciphersuite: PQ,
+      }),
+    ).toMatchObject({ id: pq.id });
+
+    const draft = await prepare();
+    expect(draft.encryption[0]?.ciphersuite).toBe(PQ);
+    expect(draft.conversations[0]).toMatchObject({ ready: true });
+    const pending = await begin(draft.conversationId);
+    const [claimed] = await db
+      .select()
+      .from(schema.MlsKeyPackage)
+      .where(
+        eq(schema.MlsKeyPackage.operationId, pending.operation.operationId),
+      );
+    expect(claimed).toMatchObject({ sourceId: pq.id, ciphersuite: PQ });
+  });
+
+  test("readiness counts only keys of the conversation's suite", async () => {
+    await upgradeBoth();
+    // Bob's PQ keys run out while his classical keys remain.
+    await db
+      .delete(schema.MlsKeyPackage)
+      .where(eq(schema.MlsKeyPackage.ciphersuite, PQ));
+    const draft = await prepare();
+    expect(draft.encryption[0]?.ciphersuite).toBe(PQ);
+    expect(draft.conversations[0]).toMatchObject({
+      recipientId: "bob",
+      ready: false,
+    });
+    await expect(begin(draft.conversationId)).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+    });
+  });
 }

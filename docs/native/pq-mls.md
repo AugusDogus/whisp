@@ -56,6 +56,15 @@ builds incompatible. Mitigations:
   `ciphersuite`, default classical, and the 64 unused key cap applies per suite).
   The classical inventory keeps the device reachable from classical
   conversations (any conversation that includes an Expo device).
+- Last-resort KeyPackages (`mls_key_package.lastResort`, from `main`'s
+  `0009_mls_last_resort_keys`) are per suite too. A device keeps one
+  unexpired last-resort key for every suite it supports: `mls.publish` takes at
+  most one `lastResort` package per suite and expires only the previous
+  last-resort key of that suite, and `mls.lastResortKey` takes an optional
+  `ciphersuite` (default classical). `mls.inventory` never counts last-resort
+  keys. `begin` spends one-time keys first, then claims a single-use copy of the
+  last-resort key of the conversation's suite (the copy keeps its suite and
+  `sourceId`), so a PQ conversation never claims a classical last-resort key.
 - A device's capability set (`mls_device.ciphersuites`, JSON array of
   codepoints, default `[1]`) is the union of the suites it has ever published.
   It only grows: a device identity cannot lose a capability (reinstalling
@@ -80,9 +89,14 @@ Expo app pays no extra queries.
 2. Otherwise it is PQ. Missing PQ KeyPackages never downgrade it: a device
    becomes PQ-capable only by publishing a PQ KeyPackage, so "capable without
    PQ keys" always means exhausted (and any user sharing a scope can drain an
-   inventory through `begin`), never "not yet able". The send surfaces the
-   existing "no unused encryption keys" error until that device tops up, just
-   like classical exhaustion.
+   inventory through `begin`), never "not yet able". Native devices also keep a
+   PQ last-resort key, so this only happens when that key is missing or
+   expired. The direct conversation is then reported not ready by `prepare`
+   (readiness counts unused keys of the conversation's suite only), so the
+   recipient is skipped like any friend who cannot receive yet and the rest of
+   the send is delivered; a group send (and `begin` itself) fails with
+   `recipient_update_required` until that device tops up, just like classical
+   exhaustion.
 
 `beginSend`/`begin` return the conversation suite in the operation, and only
 claim KeyPackages of that suite. Native clients create the group with that
@@ -153,7 +167,7 @@ pin removes the server's ability to downgrade without also adding a device.
 
 ## Server schema and API changes
 
-Migration `0009_mls_ciphersuites.sql` (additive, compatible with the running
+Migration `0010_mls_ciphersuites.sql` (additive, compatible with the running
 server, which ignores the new columns):
 
 | Table              | Column                         | Default | Meaning                                   |
@@ -230,7 +244,7 @@ soon as every device in them has published PQ KeyPackages. See
 
 ### Rolling the API back
 
-Migration 0009 stays (never down-migrate it), but a pre-PQ API build does not
+Migration 0010 stays (never down-migrate it), but a pre-PQ API build does not
 know the columns: its `begin` can hand a PQ KeyPackage to a classical group
 (the Expo app cannot decode `0x004F` and native `add_members` rejects it, so
 sends to that device fail), its `inventory` counts PQ KeyPackages toward the
@@ -256,10 +270,13 @@ in PQ groups. Native-to-native sends pause until the PQ API is back.
    alone: they belong to operations and Welcomes. Native clients top up again
    on their next `prepareDevice`.
 
-The migration is numbered 0009 on the native rewrite branch. `main` already has
-`0009_mls_last_resort_keys` (also on `mls_key_package`); when the branches meet,
-renumber this one after it (both are additive `ALTER TABLE ADD` and commute),
-and have last-resort claims also filter by the conversation suite.
+The migration follows `main`'s `0009_mls_last_resort_keys` (also on
+`mls_key_package`); both are additive `ALTER TABLE ADD` and commute. A pre-PQ
+API also ignores the last-resort suite: it may hand a PQ last-resort key to a
+classical group and lets a classical last-resort publish expire the PQ one.
+The `DELETE` above already removes unused PQ last-resort keys (they are never
+claimed directly; claims are copies), and native clients republish one per
+suite on their next `prepareDevice`.
 
 ## Test plan
 
@@ -291,5 +308,8 @@ API (`bun test` in `packages/api`):
   by classical with a recorded `downgrade`; a PQ replacement never silently
   falls back to classical when PQ keys run out; Welcomes with the wrong suite
   are rejected.
-- Migration: 0009 applies after 0003 to 0008 on existing rows, defaults them to
+- Last resort: each suite keeps its own last-resort key, replacing one suite's
+  key leaves the other's, and a PQ conversation claims only the PQ key;
+  readiness counts only keys of the conversation's suite.
+- Migration: 0010 applies after 0003 to 0009 on existing rows, defaults them to
   classical, and keeps the epoch trigger working.
