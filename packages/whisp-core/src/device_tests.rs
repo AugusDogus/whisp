@@ -13,6 +13,9 @@ struct Inventory {
     /// `mls.lastResortKey` results (classical, post-quantum) as superjson
     /// `{json, meta}`; `None` answers 404 like a server without the procedure.
     last_resort: Option<[Value; 2]>,
+    /// `mls.capabilities` answers 404, like a server rolled back to before
+    /// post-quantum support.
+    classical_only_server: bool,
 }
 
 /// A last-resort key result expiring `days` from now.
@@ -39,6 +42,13 @@ fn mls_server(inventory: Arc<Mutex<Inventory>>, retained: Vec<String>) -> MockSe
             }
         }
         "/api/trpc/mls.retainedKeys" => Response::trpc(json!(retained), None),
+        "/api/trpc/mls.capabilities" => {
+            if inventory.lock().expect("inventory").classical_only_server {
+                Response::trpc_error(404, "No procedure found on path")
+            } else {
+                Response::trpc(json!({"ciphersuites": [1, 79]}), None)
+            }
+        }
         "/api/trpc/mls.lastResortKey" => {
             let inventory = inventory.lock().expect("inventory");
             let index = match request.input()["ciphersuite"].as_u64() {
@@ -107,14 +117,15 @@ async fn prepare_device_creates_registers_and_publishes_key_packages_for_both_su
             .expect("key"),
     );
 
-    // retainedKeys, both inventories and both last-resort keys run
-    // concurrently, so compare as a set.
+    // capabilities, retainedKeys, both inventories and both last-resort keys
+    // run concurrently, so compare as a set.
     let mut routes = server.routes();
-    routes[1..6].sort();
+    routes[1..7].sort();
     assert_eq!(
         routes,
         [
             "POST /api/trpc/mls.register",
+            "GET /api/trpc/mls.capabilities",
             "GET /api/trpc/mls.inventory",
             "GET /api/trpc/mls.inventory",
             "GET /api/trpc/mls.lastResortKey",
@@ -174,18 +185,48 @@ async fn prepare_device_creates_registers_and_publishes_key_packages_for_both_su
     *inventory.lock().expect("inventory") = Inventory {
         classical: healthy(),
         post_quantum: healthy(),
-        last_resort: None,
+        ..Inventory::default()
     };
     let again = core.prepare_device().await.expect("prepare again");
     assert_eq!(again, info);
     let routes = server.routes();
     assert_eq!(
-        routes[8..]
+        routes[9..]
             .iter()
             .filter(|r| r.contains("register") || r.contains("publish"))
             .count(),
         0,
         "{routes:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_server_without_post_quantum_support_gets_classical_key_packages_only() {
+    // The API was rolled back: it would store PQ KeyPackages as classical.
+    let inventory = Arc::new(Mutex::new(Inventory {
+        last_resort: Some([Value::Null, Value::Null]),
+        classical_only_server: true,
+        ..Inventory::default()
+    }));
+    let server = mls_server(Arc::clone(&inventory), Vec::new());
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let core = core_at(&server, root.path(), &store);
+
+    core.prepare_device().await.expect("prepare");
+
+    let published = publishes(&server);
+    assert_eq!(published.len(), 1, "{published:?}");
+    let packages = published[0]["packages"].as_array().expect("packages");
+    assert_eq!(packages.len(), 32);
+    assert!(packages.iter().all(|p| p["ciphersuite"] == json!(1)));
+    assert_eq!(
+        packages
+            .iter()
+            .filter(|p| p["lastResort"] == json!(true))
+            .count(),
+        1
     );
 }
 
@@ -196,6 +237,7 @@ async fn a_device_with_only_classical_keys_tops_up_post_quantum_keys_that_join_p
         classical: healthy(),
         post_quantum: Vec::new(),
         last_resort: None,
+        ..Inventory::default()
     }));
     let server = mls_server(Arc::clone(&inventory), Vec::new());
     let root = tempfile::tempdir().expect("temp dir");
@@ -252,6 +294,7 @@ async fn each_suite_keeps_a_last_resort_key_that_joins_several_groups_of_that_su
         classical: Vec::new(),
         post_quantum: healthy(),
         last_resort: Some([last_resort_key(30), Value::Null]),
+        ..Inventory::default()
     }));
     let server = mls_server(Arc::clone(&inventory), Vec::new());
     let root = tempfile::tempdir().expect("temp dir");
@@ -306,6 +349,7 @@ async fn each_suite_keeps_a_last_resort_key_that_joins_several_groups_of_that_su
         classical: (0..3).map(|_| new_id()).collect(),
         post_quantum: healthy(),
         last_resort: Some([last_resort_key(2), last_resort_key(30)]),
+        ..Inventory::default()
     };
     core.prepare_device().await.expect("prepare again");
     let published = publishes(&server);
@@ -332,6 +376,7 @@ async fn key_package_cleanup_keeps_retained_and_recent_private_keys() {
             classical: healthy(),
             post_quantum: healthy(),
             last_resort: None,
+            ..Inventory::default()
         })),
         vec!["retained".into()],
     );

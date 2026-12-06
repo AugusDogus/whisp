@@ -30,7 +30,8 @@ const KEY_PACKAGE_TARGET: usize = 32;
 /// Suites this device publishes KeyPackages for, in publication order.
 /// Classical keeps the device reachable from conversations with classical-only
 /// devices; post-quantum lets the server select hybrid PQ conversations
-/// (docs/native/pq-mls.md). Classical goes first so a failed PQ publication
+/// (docs/native/pq-mls.md), and is published only when `mls.capabilities`
+/// lists it. Classical goes first so a failed PQ publication
 /// never leaves the device unreachable.
 const KEY_PACKAGE_SUITES: [MlsCiphersuite; 2] =
     [MlsCiphersuite::Classical, MlsCiphersuite::PostQuantum];
@@ -218,6 +219,12 @@ struct PackageUpload {
 struct LastResortKey {
     /// Unix milliseconds (superjson `Date`).
     expires_at: i64,
+}
+
+/// `mls.capabilities`: MLS codepoints the server stores KeyPackages for.
+#[derive(Deserialize)]
+struct ServerCapabilities {
+    ciphersuites: Vec<u16>,
 }
 
 /// What one suite needs: its unclaimed one-time KeyPackage count, and whether
@@ -444,7 +451,16 @@ impl WhispCore {
             )
         };
         let [classical, post_quantum] = KEY_PACKAGE_SUITES;
-        let (retained, classical_ids, post_quantum_ids, classical_key, post_quantum_key) = tokio::join!(
+        let (
+            capabilities,
+            retained,
+            classical_ids,
+            post_quantum_ids,
+            classical_key,
+            post_quantum_key,
+        ) = tokio::join!(
+            self.api
+                .query::<ServerCapabilities>(&session.cookie, "mls.capabilities", None),
             self.api.query::<Vec<String>>(
                 &session.cookie,
                 "mls.retainedKeys",
@@ -455,26 +471,32 @@ impl WhispCore {
             last_resort(classical),
             last_resort(post_quantum),
         );
+        let post_quantum_supported = self
+            .server_ciphersuites(&session, capabilities)
+            .await?
+            .contains(&post_quantum.codepoint());
         let retained: HashSet<String> = self
             .authorized(&session, retained)
             .await?
             .into_iter()
             .collect();
         let now = SystemTime::now();
-        let suites = [
-            SuiteInventory::new(
-                classical,
-                self.authorized(&session, classical_ids).await?.len(),
-                self.last_resort_key(&session, classical_key).await?,
-                now,
-            ),
-            SuiteInventory::new(
+        let mut suites = vec![SuiteInventory::new(
+            classical,
+            self.authorized(&session, classical_ids).await?.len(),
+            self.last_resort_key(&session, classical_key).await?,
+            now,
+        )];
+        // A server without post-quantum support ignores the suite and would
+        // store PQ KeyPackages as classical, so its PQ answers are discarded.
+        if post_quantum_supported {
+            suites.push(SuiteInventory::new(
                 post_quantum,
                 self.authorized(&session, post_quantum_ids).await?.len(),
                 self.last_resort_key(&session, post_quantum_key).await?,
                 now,
-            ),
-        ];
+            ));
+        }
         let lease = lease(&device.root).await?;
         let locked = device.clone();
         let batches = blocking(move || {
@@ -499,6 +521,22 @@ impl WhispCore {
         Ok(DeviceInfo {
             device_id: device.device_id,
         })
+    }
+
+    /// Suites the server stores KeyPackages for (`mls.capabilities`). A server
+    /// without the procedure (404) predates post-quantum support: classical.
+    async fn server_ciphersuites(
+        &self,
+        session: &ActiveSession,
+        result: Result<ServerCapabilities, CoreError>,
+    ) -> Result<Vec<u16>, CoreError> {
+        match self.authorized(session, result).await {
+            Ok(capabilities) => Ok(capabilities.ciphersuites),
+            Err(CoreError::Server { status: 404, .. }) => {
+                Ok(vec![MlsCiphersuite::Classical.codepoint()])
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// `None` when the server predates last-resort keys (no such procedure),
