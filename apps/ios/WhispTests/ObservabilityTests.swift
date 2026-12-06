@@ -483,7 +483,7 @@ private final class RejectingTransferCore: StubCore, @unchecked Sendable {
       "NSPrivacyCollectedDataTypeProductInteraction": [Self.analytics],
       "NSPrivacyCollectedDataTypeOtherUsageData": [Self.analytics],
       "NSPrivacyCollectedDataTypeCoarseLocation": [Self.analytics],
-      // Sentry: crashes, errors, breadcrumbs, hangs, sessions. No performance data.
+      // Sentry: crashes, errors, breadcrumbs, sessions. No performance data (no tracing or hangs).
       "NSPrivacyCollectedDataTypeCrashData": [Self.functionality],
       "NSPrivacyCollectedDataTypeOtherDiagnosticData": [Self.functionality],
     ]
@@ -497,6 +497,7 @@ private final class RejectingTransferCore: StubCore, @unchecked Sendable {
   @Test func observabilitySendsNoPerformanceDataAndKeepsGeoIP() {
     let sentry = CrashReporting.options(.init(dsn: "https://key@o1.ingest.sentry.io/1", environment: "test"))
     #expect(!sentry.isTracingEnabled)
+    #expect(!sentry.enableAppHangTracking, "Hang rate is performance data, which the manifest does not declare")
     #expect(!sentry.sendDefaultPii)
 
     let postHog = Analytics.config(.init(apiKey: "phc_test", host: nil, sessionReplay: false))

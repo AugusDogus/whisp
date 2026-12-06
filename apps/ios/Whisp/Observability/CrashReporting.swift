@@ -7,8 +7,8 @@ import WhispCore
 /// app's options except personal data: no default PII, no screenshots or view
 /// hierarchy (they would capture whisps), no failed-request events (their URLs
 /// are signed upload URLs), and everything scrubbed in `beforeSend`. Tracing
-/// stays off, so no performance data is sent. Keep `PrivacyInfo.xcprivacy` in
-/// step with what this sends.
+/// and app hang tracking stay off, so no performance data (which includes hang
+/// rate) is sent. Keep `PrivacyInfo.xcprivacy` in step with what this sends.
 enum CrashReporting {
   static func start(_ settings: ObservabilitySettings.Sentry) {
     SentrySDK.start(options: options(settings))
@@ -23,6 +23,7 @@ enum CrashReporting {
     options.attachViewHierarchy = false
     options.enableCaptureFailedRequests = false
     options.tracesSampleRate = nil
+    options.enableAppHangTracking = false
     options.sessionReplay.sessionSampleRate = 0
     options.sessionReplay.onErrorSampleRate = 0
     options.beforeSend = { event in scrub(event) }

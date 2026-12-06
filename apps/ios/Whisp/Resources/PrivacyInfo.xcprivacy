@@ -147,8 +147,9 @@
 			</array>
 		</dict>
 		<!-- Sentry crash and error reporting (only when the build sets a DSN):
-		     crashes, scrubbed error events and breadcrumbs, hangs, and release
-		     health sessions. Tracing is off, so no performance data. Linked:
+		     crashes, scrubbed error events and breadcrumbs, and release health
+		     sessions. Tracing and app hang tracking are off, so no performance
+		     data. Linked:
 		     events carry the account id (CrashReporting.setUser). -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>

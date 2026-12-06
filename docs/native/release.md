@@ -314,8 +314,8 @@ it on changes the privacy answers below.
   APIs the app and whisp-core call (UserDefaults `CA92.1`, file timestamps
   `C617.1`) and the data collected: Discord name, email and account IDs, a
   per-install device ID and push token, safety report text, and, when their
-  keys are set, Sentry crash and diagnostic data (tracing is off, so no
-  performance data), and PostHog product interaction, other usage data (screens,
+  keys are set, Sentry crash and diagnostic data (tracing and app hang tracking
+  are off, so no performance data), and PostHog product interaction, other usage data (screens,
   and masked session replay when a build turns it on), the coarse location
   PostHog derives from the IP address, and the per-install anonymous IDs both
   SDKs send. `PrivacyManifestTests` checks the file against the Sentry and
