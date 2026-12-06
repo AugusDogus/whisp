@@ -36,10 +36,93 @@ function queuedSend(
     status,
     error,
     createdAt: Date.now(),
+    delivered: [],
   };
 }
 
 export function registerOutboxTests() {
+  test("a partially delivered send shows each friend's own state", async () => {
+    const client = new QueryClient();
+    const reason =
+      "Some friends need to update whisp before they can get this.";
+    const job: SendJob = {
+      ...queuedSend("blocked", reason),
+      recipients: ["bob", "carol"],
+      delivered: ["bob"],
+    };
+    state.nativeJobs = [{ ...job, status: "uploading", delivered: [] }];
+    await reconcileNativeSends(client);
+    state.nativeJobs = [job];
+    await reconcileNativeSends(client);
+    await reconcileNativeSends(client);
+    let outbox = getOutboxStatusSnapshot(client);
+    expect(outbox.bob?.state).toBe("sent");
+    expect(outbox.carol?.state).toBe("blocked");
+    expect(notices.success).toEqual(["whisp sent"]);
+    expect(notices.info).toEqual([reason]);
+    expect(state.acknowledgedJobs).toEqual([]);
+    state.nativeJobs = [
+      { ...job, status: "sent", error: null, delivered: ["bob", "carol"] },
+    ];
+    await reconcileNativeSends(client);
+    outbox = getOutboxStatusSnapshot(client);
+    expect(outbox.carol?.state).toBe("sent");
+    expect(notices.success).toEqual(["whisp sent", "whisp sent"]);
+    expect(state.acknowledgedJobs).toEqual([job.id]);
+    client.clear();
+  });
+  test("restarting does not announce friends a paused send already reached", async () => {
+    const client = new QueryClient();
+    state.nativeJobs = [
+      {
+        ...queuedSend("blocked", "Some friends need to update whisp."),
+        recipients: ["bob", "carol"],
+        delivered: ["bob"],
+      },
+    ];
+    await reconcileNativeSends(client);
+    expect(notices.success).toEqual([]);
+    expect(getOutboxStatusSnapshot(client).bob).toBeUndefined();
+    expect(getOutboxStatusSnapshot(client).carol?.state).toBe("blocked");
+    client.clear();
+  });
+  test("an expired partial send fails only the friends who never got it", async () => {
+    const client = new QueryClient();
+    state.nativeJobs = [
+      {
+        ...queuedSend("failed", "This queued whisp expired after 24 hours."),
+        recipients: ["bob", "carol"],
+        delivered: ["bob"],
+      },
+    ];
+    await reconcileNativeSends(client);
+    const outbox = getOutboxStatusSnapshot(client);
+    expect(outbox.bob?.state).toBe("sent");
+    expect(outbox.carol?.state).toBe("failed");
+    client.clear();
+  });
+  test("manual retry skips a partial send the friend already received", async () => {
+    const client = new QueryClient();
+    const job: SendJob = {
+      ...queuedSend("blocked", "Some friends need to update whisp."),
+      recipients: ["bob", "carol"],
+      delivered: ["bob"],
+    };
+    state.nativeJobs = [job];
+    await reconcileNativeSends(client);
+    await retryMedia(client, "bob");
+    expect(state.retriedJobs).toEqual([]);
+    await retryMedia(client, "carol");
+    expect(state.retriedJobs).toEqual([job.id]);
+    await reconcileNativeSends(client);
+    // bob is never re-announced; carol's paused reason is reported again.
+    expect(notices.success).toEqual([]);
+    expect(notices.info).toEqual([
+      "Some friends need to update whisp.",
+      "Some friends need to update whisp.",
+    ]);
+    client.clear();
+  });
   test("interrupted sends stay pending until automatic recovery reports delivery", async () => {
     const client = new QueryClient();
     const job = queuedSend("uploading", "Connection lost. whisp will retry.");
