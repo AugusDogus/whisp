@@ -100,6 +100,7 @@ fun ViewerRoute(viewModel: ViewerViewModel, items: List<ViewerItem>, onClosed: (
     ViewerScreen(
         state = state,
         senderFor = { index -> items.getOrNull(index)?.let { it.senderName ?: unknown } ?: unknown },
+        onDrawn = viewModel::onDrawn,
         onDisplayed = viewModel::onDisplayed,
         onNext = viewModel::next,
         onClose = viewModel::close,
@@ -112,7 +113,10 @@ fun ViewerRoute(viewModel: ViewerViewModel, items: List<ViewerItem>, onClosed: (
 fun ViewerScreen(
     state: ViewerUiState,
     senderFor: (index: Int) -> String,
-    onDisplayed: () -> Unit,
+    /** The whisp's media first rendered, possibly still fading in. */
+    onDrawn: (deliveryId: String) -> Unit,
+    /** The whisp is fully on screen: acknowledge it. */
+    onDisplayed: (deliveryId: String) -> Unit,
     onNext: () -> Unit,
     onClose: () -> Unit,
     onRetry: () -> Unit,
@@ -167,6 +171,7 @@ fun ViewerScreen(
                         is ViewerUiState.Opening, ViewerUiState.Closed -> Opening()
                         is ViewerUiState.Showing -> {
                             val contentTransition = transition
+                            val deliveryId = current.whisp.deliveryId
                             var drawn by remember { mutableStateOf(false) }
                             if (drawn) {
                                 LaunchedEffect(Unit) {
@@ -176,7 +181,7 @@ fun ViewerScreen(
                                         contentTransition.isRunning || screenTransition?.isRunning == true
                                     }.first { running -> !running }
                                     awaitDrawnFrame()
-                                    onDisplayed()
+                                    onDisplayed(deliveryId)
                                 }
                             }
                             val sender = senderFor(current.position.index)
@@ -185,7 +190,10 @@ fun ViewerScreen(
                                 senderName = sender,
                                 image = image,
                                 video = video,
-                                onDisplayed = { drawn = true },
+                                onDisplayed = {
+                                    drawn = true
+                                    onDrawn(deliveryId)
+                                },
                                 onProgress = { videoProgress = it },
                             )
                         }

@@ -42,8 +42,8 @@ class ViewerViewModelTest {
         assertEquals(ViewerPosition(index = 0, count = 2), showing.position)
         assertEquals(listOf("openWhisp:d1"), core.calls)
 
-        vm.onDisplayed()
-        vm.onDisplayed()
+        vm.onDisplayed("d1")
+        vm.onDisplayed("d1")
         advanceUntilIdle()
         assertEquals(listOf("openWhisp:d1", "acknowledgeViewed:d1"), core.calls)
     }
@@ -52,7 +52,7 @@ class ViewerViewModelTest {
     fun `advancing releases the current whisp and opens the next`() = runTest(main.dispatcher) {
         val vm = viewModel("d1", "d2")
         advanceUntilIdle()
-        vm.onDisplayed()
+        vm.onDisplayed("d1")
 
         vm.next()
         advanceUntilIdle()
@@ -75,6 +75,56 @@ class ViewerViewModelTest {
         assertEquals(ViewerUiState.Closed, vm.state.value)
         assertEquals(1, core.calls.count { it == "releaseWhisp:d1" })
     }
+
+    @Test
+    fun `tapping past a drawn whisp before its fade-in finished still acknowledges it`() = runTest(main.dispatcher) {
+        val vm = viewModel("d1", "d2")
+        advanceUntilIdle()
+        vm.onDrawn("d1")
+
+        vm.next()
+        advanceUntilIdle()
+
+        assertEquals(listOf("openWhisp:d1", "acknowledgeViewed:d1", "releaseWhisp:d1", "openWhisp:d2"), core.calls)
+    }
+
+    @Test
+    fun `closing a drawn whisp before its fade-in finished still acknowledges it`() = runTest(main.dispatcher) {
+        val vm = viewModel("d1")
+        advanceUntilIdle()
+        vm.onDrawn("d1")
+
+        vm.close()
+        vm.onDisplayed("d1")
+        advanceUntilIdle()
+
+        assertEquals(listOf("openWhisp:d1", "acknowledgeViewed:d1", "releaseWhisp:d1"), core.calls)
+    }
+
+    @Test
+    fun `skipping a whisp that was never drawn does not acknowledge it`() = runTest(main.dispatcher) {
+        val vm = viewModel("d1", "d2")
+        advanceUntilIdle()
+
+        vm.next()
+        advanceUntilIdle()
+
+        assertEquals(listOf("openWhisp:d1", "releaseWhisp:d1", "openWhisp:d2"), core.calls)
+    }
+
+    @Test
+    fun `a late display callback from the previous whisp does not acknowledge the current one`() =
+        runTest(main.dispatcher) {
+            val vm = viewModel("d1", "d2")
+            advanceUntilIdle()
+            vm.next()
+            advanceUntilIdle()
+
+            vm.onDisplayed("d1")
+            advanceUntilIdle()
+
+            assertEquals(0, core.calls.count { it.startsWith("acknowledgeViewed") })
+        }
 
     @Test
     fun `a failed whisp can be skipped to the next one`() = runTest(main.dispatcher) {

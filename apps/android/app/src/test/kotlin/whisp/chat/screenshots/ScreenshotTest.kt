@@ -247,6 +247,7 @@ class ScreenshotTest {
         ViewerScreen(
             state = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/whisp.jpg"), ViewerPosition(1, 3)),
             senderFor = { "Avery" },
+            onDrawn = {},
             onDisplayed = {},
             onNext = {},
             onClose = {},
@@ -263,6 +264,7 @@ class ScreenshotTest {
                 ViewerPosition(0, 1),
             ),
             senderFor = { "Riley" },
+            onDrawn = {},
             onDisplayed = {},
             onNext = {},
             onClose = {},
@@ -276,6 +278,7 @@ class ScreenshotTest {
         ViewerScreen(
             ViewerUiState.Failed(UiError.Offline, ViewerPosition(0, 2)),
             senderFor = { "Avery" },
+            onDrawn = {},
             onDisplayed = {},
             onNext = {},
             onClose = {},

@@ -47,6 +47,7 @@ class ViewerViewModel(
     val state: StateFlow<ViewerUiState> = _state.asStateFlow()
 
     private var index = 0
+    private val drawn = mutableSetOf<String>()
     private val acknowledged = mutableSetOf<String>()
     private val released = mutableSetOf<String>()
 
@@ -58,26 +59,25 @@ class ViewerViewModel(
         if (_state.value is ViewerUiState.Failed) open()
     }
 
-    /** Call once the current whisp has been drawn (photo) or rendered its first frame (video). */
-    fun onDisplayed() {
+    /** Call when [deliveryId]'s media first rendered on screen, even partly faded in. */
+    fun onDrawn(deliveryId: String) {
+        drawn += deliveryId
+    }
+
+    /**
+     * Call once [deliveryId] has fully appeared. Acknowledges it only if it is still
+     * the whisp on screen: a late callback from outgoing content must not retire
+     * whichever whisp replaced it.
+     */
+    fun onDisplayed(deliveryId: String) {
         val showing = _state.value as? ViewerUiState.Showing ?: return
-        val id = showing.whisp.deliveryId
-        if (!acknowledged.add(id)) return
-        applicationScope.launch {
-            try {
-                core.acknowledgeViewed(id)
-            } catch (e: CoreException) {
-                // The whisp was seen; the server just doesn't know yet. It stays
-                // unread there and is retried on the next open. Logged for diagnosis.
-                Log.w(TAG, "acknowledgeViewed failed for delivery $id: ${e.message}")
-            }
-        }
+        if (showing.whisp.deliveryId == deliveryId) acknowledge(deliveryId)
     }
 
     /** Tap: release the current whisp and show the next, or close after the last. */
     fun next() {
         if (_state.value == ViewerUiState.Closed) return
-        release(deliveryIds[index])
+        finish(deliveryIds[index])
         if (index + 1 >= deliveryIds.size) {
             _state.value = ViewerUiState.Closed
             return
@@ -90,11 +90,11 @@ class ViewerViewModel(
     fun close() {
         if (_state.value == ViewerUiState.Closed) return
         _state.value = ViewerUiState.Closed
-        release(deliveryIds[index])
+        finish(deliveryIds[index])
     }
 
     override fun onCleared() {
-        if (deliveryIds.isNotEmpty()) release(deliveryIds[index])
+        if (deliveryIds.isNotEmpty()) finish(deliveryIds[index])
     }
 
     private fun position() = ViewerPosition(index, deliveryIds.size)
@@ -118,6 +118,25 @@ class ViewerViewModel(
                     is CoreOutcome.Success -> ViewerUiState.Showing(outcome.value, position)
                     is CoreOutcome.Failure -> ViewerUiState.Failed(outcome.error, position)
                 }
+            }
+        }
+    }
+
+    /** Leaving [id]: it counts as viewed once drawn, even if the fade-in was cut short. */
+    private fun finish(id: String) {
+        if (id in drawn) acknowledge(id)
+        release(id)
+    }
+
+    private fun acknowledge(id: String) {
+        if (!acknowledged.add(id)) return
+        applicationScope.launch {
+            try {
+                core.acknowledgeViewed(id)
+            } catch (e: CoreException) {
+                // The whisp was seen; the server just doesn't know yet. It stays
+                // unread there and is retried on the next open. Logged for diagnosis.
+                Log.w(TAG, "acknowledgeViewed failed for delivery $id: ${e.message}")
             }
         }
     }
