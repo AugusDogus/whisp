@@ -21,6 +21,15 @@ settings:
 packages:
   WhispCore:
     path: ../../packages/whisp-core/apple
+  # Crash and error reporting, and product analytics. Both stay disabled
+  # unless the build sets WHISP_SENTRY_DSN / WHISP_POSTHOG_API_KEY
+  # (see Whisp/Observability/ObservabilitySettings.swift).
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa
+    exactVersion: 9.35.0
+  PostHog:
+    url: https://github.com/PostHog/posthog-ios
+    exactVersion: 4.0.2
 targets:
   Whisp:
     type: application
@@ -36,6 +45,10 @@ targets:
     dependencies:
       - package: WhispCore
         product: WhispCore
+      - package: Sentry
+        product: Sentry
+      - package: PostHog
+        product: PostHog
     settings:
       base:
         PRODUCT_NAME: Whisp
@@ -72,6 +85,12 @@ targets:
         WhispAllowsCleartextHTTP: $(WHISP_ALLOW_CLEARTEXT_HTTP)
         WhispEASProjectID: $(WHISP_EAS_PROJECT_ID)
         WhispAPNsEnvironment: $(WHISP_APS_ENVIRONMENT)
+        # No defaults: set these in Config/Local.xcconfig or on the xcodebuild
+        # command line. Empty values leave Sentry and PostHog off.
+        WhispSentryDSN: $(WHISP_SENTRY_DSN)
+        WhispPostHogAPIKey: $(WHISP_POSTHOG_API_KEY)
+        WhispPostHogHost: $(WHISP_POSTHOG_HOST)
+        WhispPostHogSessionReplay: $(WHISP_POSTHOG_SESSION_REPLAY)
   WhispTests:
     type: bundle.unit-test
     platform: iOS
