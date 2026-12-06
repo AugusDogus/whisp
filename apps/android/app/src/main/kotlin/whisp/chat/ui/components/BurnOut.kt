@@ -19,9 +19,10 @@ const val BURN_MS = 600
 const val BURN_REDUCED_MS = 200
 
 /**
- * Two-octave value noise biased so the burn rises from the bottom. Pixels below
- * the threshold are gone; pixels within 0.07 of it glow toward the flare; what
- * survives drifts upward with the heat.
+ * Three-octave value noise under a strong bottom-to-top bias, so a ragged front
+ * climbs the photo. Behind the front the photo is gone (transparent: the next
+ * whisp or the backdrop shows through). At the front a thin band glows flare to
+ * ember to char, with a wider scorch ahead of it; what survives drifts upward.
  */
 private const val BURN_AGSL = """
 uniform shader content;
@@ -29,6 +30,7 @@ uniform float2 size;
 uniform float t;
 uniform float lift;
 layout(color) uniform half4 flare;
+layout(color) uniform half4 ember;
 
 float hash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
 
@@ -45,16 +47,29 @@ float noise(float2 p) {
 
 half4 main(float2 pos) {
     float2 uv = pos / size;
-    float n = 0.65 * noise(uv * float2(7.0, 11.0)) + 0.35 * noise(uv * float2(19.0, 31.0));
-    float v = n * 0.55 + (1.0 - uv.y) * 0.45;
-    float threshold = t * 1.08;
-    if (v < threshold) {
+    float aspect = size.y / size.x;
+    float2 p = float2(uv.x, uv.y * aspect);
+    float n = 0.55 * noise(p * 6.0) + 0.3 * noise(p * 17.0) + 0.15 * noise(p * 47.0);
+    float v = n * 0.4 + (1.0 - uv.y) * 0.6;
+    float threshold = t * 1.06;
+    float d = v - threshold;
+    if (d < 0.0) {
         return half4(0.0);
     }
     half4 color = content.eval(pos + float2(0.0, lift * t));
-    float edge = 1.0 - smoothstep(threshold, threshold + 0.07, v);
-    half3 burned = mix(color.rgb, flare.rgb * color.a, half(edge * step(0.001, t)));
-    return half4(burned, color.a);
+    half3 charred = half3(0.102, 0.039, 0.020);
+    // Scorch: the photo browns and darkens just ahead of the flame.
+    float scorch = (1.0 - smoothstep(0.0, 0.09, d)) * 0.85;
+    half3 rgb = mix(color.rgb, charred * color.a, half(scorch));
+    // The burning edge: flare at the front, ember, then char.
+    float e = d / 0.025;
+    if (e < 1.0) {
+        half3 glow = e < 0.5 ? mix(flare.rgb, ember.rgb, half(e * 2.0)) : mix(ember.rgb, charred, half((e - 0.5) * 2.0));
+        rgb = glow * color.a;
+    }
+    // A hair of softness so the front is not a hard cut.
+    half alpha = half(smoothstep(0.0, 0.006, d));
+    return half4(rgb, color.a) * alpha;
 }
 """
 
@@ -66,6 +81,7 @@ half4 main(float2 pos) {
 @Composable
 fun Modifier.burnOut(progress: () -> Float, shader: Boolean = true): Modifier {
     val flare = WhispTheme.brand.flare
+    val ember = WhispTheme.brand.ember
     val burn = remember(shader) {
         // Lazy: the shader compiles on the first burning frame, never for a still screen.
         if (shader && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) lazy { BurnEffect() } else null
@@ -73,7 +89,7 @@ fun Modifier.burnOut(progress: () -> Float, shader: Boolean = true): Modifier {
     return graphicsLayer {
         val p = progress().coerceIn(0f, 1f)
         if (burn != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            renderEffect = if (p > 0f) burn.value.effect(width = size.width, height = size.height, t = p, lift = 18.dp.toPx(), flare = flare) else null
+            renderEffect = if (p > 0f) burn.value.effect(width = size.width, height = size.height, t = p, lift = 18.dp.toPx(), flare = flare, ember = ember) else null
         } else {
             alpha = 1f - p
             translationY = -24.dp.toPx() * p
@@ -87,11 +103,12 @@ fun Modifier.burnOut(progress: () -> Float, shader: Boolean = true): Modifier {
 private class BurnEffect {
     private val shader = RuntimeShader(BURN_AGSL)
 
-    fun effect(width: Float, height: Float, t: Float, lift: Float, flare: Color): androidx.compose.ui.graphics.RenderEffect {
+    fun effect(width: Float, height: Float, t: Float, lift: Float, flare: Color, ember: Color): androidx.compose.ui.graphics.RenderEffect {
         shader.setFloatUniform("size", width, height)
         shader.setFloatUniform("t", t)
         shader.setFloatUniform("lift", lift)
         shader.setColorUniform("flare", flare.toArgb())
+        shader.setColorUniform("ember", ember.toArgb())
         return RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
     }
 }
