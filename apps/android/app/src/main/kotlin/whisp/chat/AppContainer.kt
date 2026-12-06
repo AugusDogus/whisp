@@ -79,10 +79,10 @@ class AppContainer(context: Context) {
         registerPush = { push.register() },
         beforeRestore = {
             legacyMigration.run()
-            // Onboarding hook: Expo's `whisp_onboarding_complete` (secure store) should skip
-            // onboarding for an upgraded install, but whisp-core does not report it with the
-            // import yet (LegacyImportReport has no such field). Once it does:
-            // `if ((legacyMigration.outcome.value as? LegacyImportOutcome.Imported)?.report?.onboardingComplete == true) preferences.completeOnboarding()`
+            // Someone who finished onboarding in the Expo app is not asked again.
+            if (legacyMigration.expoOnboardingComplete && !preferences.onboardingComplete.value) {
+                preferences.completeOnboarding()
+            }
         },
     )
 

@@ -122,6 +122,37 @@ class LegacyMigrationTest {
     }
 
     @Test
+    fun `an import that reports Expo onboarding finished skips onboarding`() = runTest {
+        val onboarded = LegacyImportReport(emptyList(), LegacySessionImport.SignedOut, onboardingComplete = true)
+        val outcomes = listOf(
+            LegacyImportOutcome.Imported(onboarded) to LegacyImportStatus.Pending,
+            LegacyImportOutcome.Verified(onboarded, emptyList()) to LegacyImportStatus.Pending,
+            LegacyImportOutcome.NothingToImport to LegacyImportStatus.Finished(onboarded),
+        )
+        for ((outcome, status) in outcomes) {
+            val migration = LegacyMigration(FakeImporter(status, outcome), FakeInstall())
+            migration.run()
+            assertTrue("$outcome", migration.expoOnboardingComplete)
+        }
+    }
+
+    @Test
+    fun `an import without the Expo onboarding flag keeps onboarding`() = runTest {
+        val outcomes = listOf(
+            LegacyImportOutcome.Imported(report) to LegacyImportStatus.Pending,
+            LegacyImportOutcome.NothingToImport to LegacyImportStatus.Pending,
+            LegacyImportOutcome.NothingToImport to LegacyImportStatus.Finished(null),
+            LegacyImportOutcome.Locked to LegacyImportStatus.Pending,
+        )
+        for ((outcome, status) in outcomes) {
+            val migration = LegacyMigration(FakeImporter(status, outcome), FakeInstall())
+            migration.run()
+            assertFalse("$outcome", migration.expoOnboardingComplete)
+        }
+        assertFalse(LegacyMigration(FakeImporter(), FakeInstall()).expoOnboardingComplete)
+    }
+
+    @Test
     fun `core errors are contained so startup continues`() = runTest {
         val importer = object : LegacyImporterInterface {
             override fun status(): LegacyImportStatus = throw CoreException.Storage("legacy import marker read", "unreadable")

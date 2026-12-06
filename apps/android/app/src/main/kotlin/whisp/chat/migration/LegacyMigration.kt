@@ -27,6 +27,19 @@ class LegacyMigration(
     /** The latest result, for the UI. Null until [run] finished once. */
     val outcome: StateFlow<LegacyImportOutcome?> = _outcome.asStateFlow()
 
+    /**
+     * Whether the Expo app had finished onboarding, so it is not shown again. Every
+     * outcome with a report counts, so a crash before the app records it on the
+     * import launch is caught up on the next one.
+     */
+    val expoOnboardingComplete: Boolean
+        get() = when (val outcome = _outcome.value) {
+            is LegacyImportOutcome.Imported -> outcome.report.onboardingComplete
+            is LegacyImportOutcome.Verified -> outcome.report.onboardingComplete
+            is LegacyImportOutcome.Finished -> outcome.report?.onboardingComplete == true
+            is LegacyImportOutcome.NothingToImport, is LegacyImportOutcome.Locked, is LegacyImportOutcome.Failed, null -> false
+        }
+
     suspend fun run() {
         try {
             val status = withContext(Dispatchers.IO) { importer.status() }
