@@ -54,7 +54,7 @@ jobs:
       build_id: ${{ needs.ios_build.outputs.build_id }}
       profile: production
 
-  # Lands as a draft on the beta (open testing) track. Roll it out in Play Console.
+  # Releases to the Play beta (open testing) track.
   android_submit:
     needs: [android_build]
     type: submit

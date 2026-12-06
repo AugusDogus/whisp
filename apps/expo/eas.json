@@ -57,7 +57,7 @@
     "production": {
       "android": {
         "track": "beta",
-        "releaseStatus": "draft"
+        "releaseStatus": "completed"
       },
       "ios": {
         "ascAppId": "6814084087"
