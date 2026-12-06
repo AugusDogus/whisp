@@ -52,7 +52,9 @@ struct TelemetryRecord: Equatable, Sendable {
       (kind, delivery, level) = ("SignInFailed", .event, .warning)
     case .ProtocolFailure(let operation, _):
       data["operation"] = operationName(operation)
-      (kind, delivery, level) = ("ProtocolFailure", .event, .error)
+      // The pending Expo import is expected and shown to the user, not a bug.
+      let pendingImport = operation == CoreError.pendingImportOperation
+      (kind, delivery, level) = ("ProtocolFailure", pendingImport ? .breadcrumb : .event, pendingImport ? .warning : .error)
     case .Storage(let operation, _):
       data["operation"] = operationName(operation)
       (kind, delivery, level) = ("Storage", .event, .error)

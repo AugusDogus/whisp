@@ -83,9 +83,7 @@ struct Problem: Error, Equatable, Hashable, Sendable {
       self.init(kind: .failure, title: "Couldn't save", message: "\(text) Check free space and try again.")
     case .NotFound:
       self.init(kind: .failure, title: "No longer available", message: "\(text) Pull to refresh.")
-    case .ProtocolFailure(operation: "encryption setup", _):
-      // whisp-core's only failure for this operation: the Expo import is still
-      // pending for this account (docs/native/migration.md, "An unfinished import").
+    case .ProtocolFailure(operation: CoreError.pendingImportOperation, _):
       self.init(
         kind: .finishingUpdate, title: "Finishing your upgrade",
         message: "Restart whisp to finish, then try again. Whisps from before the update are kept.")
@@ -122,3 +120,10 @@ enum Loadable<Value: Sendable>: Sendable {
 }
 
 extension Loadable: Equatable where Value: Equatable {}
+
+extension CoreError {
+  /// whisp-core's only `ProtocolFailure` for this operation: the Expo import is
+  /// still pending for this account (docs/native/migration.md, "An unfinished
+  /// import"). An expected state the UI shows as "Finishing your upgrade".
+  static let pendingImportOperation = "encryption setup"
+}

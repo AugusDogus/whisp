@@ -113,6 +113,15 @@ import WhispCore
     }
   }
 
+  @Test func pendingImportRefusalIsAWarningBreadcrumb() {
+    // The expected "Finishing your upgrade" state, not a bug: it must not file an error event.
+    let record = TelemetryRecord.coreError(.ProtocolFailure(operation: "encryption setup", reason: "x"), during: "send whisp")
+    #expect(record.delivery == .breadcrumb)
+    #expect(record.level == .warning)
+    #expect(record.data["operation"] == "encryption setup")
+    #expect(TelemetryRecord.coreError(.ProtocolFailure(operation: "mls.process", reason: "x")).delivery == .event)
+  }
+
   @Test func scrubsOperationNames() {
     let record = TelemetryRecord.coreError(.Storage(operation: "write ana@example.com", reason: "x"))
     #expect(record.data["operation"] == "write [email]")

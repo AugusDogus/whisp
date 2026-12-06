@@ -81,6 +81,16 @@ class TelemetryRecordTest {
     }
 
     @Test
+    fun `the pending import refusal is a warning breadcrumb, other protocol failures stay events`() {
+        // The expected "Finishing your upgrade" state, not a bug: it must not file an error event.
+        val record = TelemetryRecord.coreError(CoreException.ProtocolFailure("encryption setup", "x"), action = "send whisp")
+        assertEquals(BREADCRUMB, record.delivery)
+        assertEquals(TelemetryRecord.Level.WARNING, record.level)
+        assertEquals("encryption setup", record.data["operation"])
+        assertEquals(EVENT, TelemetryRecord.coreError(CoreException.ProtocolFailure("mls.process", "x")).delivery)
+    }
+
+    @Test
     fun `operation names are scrubbed in case one embeds a value`() {
         val record = TelemetryRecord.coreError(CoreException.Storage("write ana@example.com", "x"))
         assertEquals("write [email]", record.data["operation"])

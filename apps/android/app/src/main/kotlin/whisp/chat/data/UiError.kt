@@ -45,7 +45,11 @@ sealed interface UiError {
         }
 
     companion object {
-        private const val PENDING_IMPORT_OPERATION = "encryption setup"
+        /**
+         * whisp-core's only [CoreException.ProtocolFailure] for this operation (migration.rs
+         * `ensure_not_awaiting_import`): an expected state shown as [FinishingUpdate].
+         */
+        const val PENDING_IMPORT_OPERATION = "encryption setup"
 
         private val RETRYABLE = setOf(
             FailureReason.OFFLINE,
@@ -61,7 +65,6 @@ sealed interface UiError {
             is CoreException.NotSignedIn, is CoreException.Unauthorized -> SignedOut
             is CoreException.ProtectedDataUnavailable -> DeviceLocked
             is CoreException.NotFound -> Gone
-            // whisp-core's only failure for this operation (migration.rs `ensure_not_awaiting_import`).
             is CoreException.ProtocolFailure if error.operation == PENDING_IMPORT_OPERATION -> FinishingUpdate
             is CoreException.Server -> error.failure?.takeIf { it != FailureReason.UNKNOWN }?.let(::Failure)
                 ?: Problem(error.toString())

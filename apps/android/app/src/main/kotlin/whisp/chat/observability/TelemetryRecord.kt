@@ -6,6 +6,7 @@ import whisp.chat.core.MediaKind
 import whisp.chat.core.OutboxItem
 import whisp.chat.core.OutboxStatus
 import whisp.chat.core.RecipientStatus
+import whisp.chat.data.UiError
 
 /**
  * What one failure or notable state change contributes to crash reporting: a
@@ -69,7 +70,11 @@ data class TelemetryRecord(
                     kind = "SignInFailed"; delivery = Delivery.EVENT; level = Level.WARNING
                 }
                 is CoreException.ProtocolFailure -> {
-                    kind = "ProtocolFailure"; delivery = Delivery.EVENT; level = Level.ERROR
+                    // The pending Expo import is expected and shown to the user, not a bug.
+                    val pendingImport = error.operation == UiError.PENDING_IMPORT_OPERATION
+                    kind = "ProtocolFailure"
+                    delivery = if (pendingImport) Delivery.BREADCRUMB else Delivery.EVENT
+                    level = if (pendingImport) Level.WARNING else Level.ERROR
                     data["operation"] = operationName(error.operation)
                 }
                 is CoreException.Storage -> {
