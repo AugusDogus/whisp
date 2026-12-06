@@ -21,17 +21,21 @@ pub(super) fn mismatch() -> MlsError {
     MlsError::protocol("conversation ciphersuite verification")
 }
 
-/// Scope key: the sorted distinct users of a roster, independent of the
-/// server's conversation IDs, so a replacement conversation maps to it too.
-type Pins = BTreeMap<String, BTreeSet<String>>;
+/// Every device ID that has been a member of a post-quantum group this device
+/// created or joined. Device capabilities only grow, so none of them can
+/// legitimately be classical-only, whatever conversation or user set it is in.
+type Pins = BTreeSet<String>;
+
+/// Builds before the device-level pin stored the same device IDs per user set.
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum Stored {
+    Devices(Pins),
+    Scoped(BTreeMap<String, Pins>),
+}
 
 fn path(c: &SendConfig) -> String {
     format!("{}/suite-pins.age", c.root.trim_end_matches('/'))
-}
-
-fn scope(members: &[Member]) -> Result<String, MlsError> {
-    let users: BTreeSet<_> = members.iter().map(|m| m.user_id.as_str()).collect();
-    serde_json::to_string(&users).map_err(|_| MlsError::protocol("suite pin scope encoding"))
 }
 
 fn load(c: &SendConfig) -> Result<Pins, MlsError> {
@@ -39,16 +43,18 @@ fn load(c: &SendConfig) -> Result<Pins, MlsError> {
         return Ok(Pins::new());
     }
     let text = open_local(decode_base64(read(&path(c))?)?, c.storage_key.clone())?;
-    serde_json::from_str(&text).map_err(|_| MlsError::protocol("suite pin decoding"))
+    match serde_json::from_str(&text).map_err(|_| MlsError::protocol("suite pin decoding"))? {
+        Stored::Devices(pins) => Ok(pins),
+        Stored::Scoped(scopes) => Ok(scopes.into_values().flatten().collect()),
+    }
 }
 
 /// Remembers that these devices shared a post-quantum group.
 pub(super) fn record(c: &SendConfig, members: &[Member]) -> Result<(), MlsError> {
     let mut pins = load(c)?;
-    let devices = pins.entry(scope(members)?).or_default();
-    let before = devices.len();
-    devices.extend(members.iter().map(|m| m.device_id.clone()));
-    if devices.len() == before {
+    let before = pins.len();
+    pins.extend(members.iter().map(|m| m.device_id.clone()));
+    if pins.len() == before {
         return Ok(());
     }
     let text =
@@ -59,19 +65,17 @@ pub(super) fn record(c: &SendConfig, members: &[Member]) -> Result<(), MlsError>
     )
 }
 
-/// A scope that went post-quantum may only become classical when a device
-/// that was never in its post-quantum group joins; device capabilities only
-/// grow, so only a newly added device can be classical-only.
+/// A classical group is only legitimate when it includes a device that was
+/// never in a post-quantum group: only such a device can be classical-only.
+/// Pinning devices rather than user sets keeps removals (or a new group over
+/// the same devices) from reopening a downgrade.
 pub(super) fn verify_classical(c: &SendConfig, members: &[Member]) -> Result<(), MlsError> {
-    let pins = load(c)?;
-    let Some(pinned) = pins.get(&scope(members)?) else {
-        return Ok(());
-    };
+    let pinned = load(c)?;
     if members.iter().any(|m| !pinned.contains(&m.device_id)) {
         return Ok(());
     }
     Err(MlsError::Protocol {
         operation: "post-quantum downgrade verification".into(),
-        recovery: "This conversation already used post-quantum encryption, and the server asked for classical encryption without adding a device. Nothing was sent and local state is unchanged. Retry later; if it persists, report it.".into(),
+        recovery: "Every device in this conversation already used post-quantum encryption, and the server asked for classical encryption without adding a device. Nothing was sent and local state is unchanged. Retry later; if it persists, report it.".into(),
     })
 }

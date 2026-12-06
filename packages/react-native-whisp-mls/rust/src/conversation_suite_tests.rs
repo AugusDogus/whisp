@@ -202,6 +202,32 @@ fn classical_replacement_of_a_post_quantum_scope_requires_a_new_device() {
 }
 
 #[test]
+fn removing_a_user_from_a_post_quantum_group_does_not_unpin_the_remaining_devices() {
+    let listener = bind();
+    let device = Device::new(&listener);
+    let bob = Peer::new("bob");
+    let carol = Peer::new("carol");
+    let (result, _) = device.send_new(
+        listener,
+        &[&bob, &carol],
+        Some(MlsCiphersuite::PostQuantum),
+        true,
+    );
+    result.unwrap();
+
+    // Carol left; every remaining device was in the PQ group, so a classical
+    // group for them is a downgrade even though the user set changed.
+    let (result, requests) =
+        device.send_new(bind(), &[&bob], Some(MlsCiphersuite::Classical), false);
+    assert!(matches!(
+        result,
+        Err(MlsError::Protocol { ref operation, .. })
+            if operation == "post-quantum downgrade verification"
+    ));
+    assert_eq!(requests.len(), 1, "nothing is appended after a refusal");
+}
+
+#[test]
 fn unknown_operation_ciphersuites_are_rejected_before_encrypting() {
     let listener = bind();
     let device = Device::new(&listener);
@@ -225,4 +251,28 @@ fn unknown_operation_ciphersuites_are_rejected_before_encrypting() {
     );
     assert!(matches!(result, Err(MlsError::Protocol { .. })));
     server.join().unwrap();
+}
+
+#[test]
+fn pins_stored_per_user_set_still_protect_their_devices() {
+    let device = Device::new(&bind());
+    let bob = Peer::new("bob");
+    let legacy = json!({ "[\"alice\",\"bob\"]": [device.member.device_id, bob.member.device_id] });
+    write_private_file(
+        format!("{}/suite-pins.age", device.config.root),
+        encode_base64(
+            crate::seal_local(legacy.to_string(), device.config.storage_key.clone()).unwrap(),
+        ),
+    )
+    .unwrap();
+    let members = [device.member.clone(), bob.member.clone()];
+    assert!(suite::verify_classical(&device.config, &members).is_err());
+    suite::record(&device.config, &members[..1]).unwrap();
+    assert!(suite::verify_classical(&device.config, &members).is_err());
+    let carol = Peer::new("carol");
+    suite::verify_classical(
+        &device.config,
+        &[device.member.clone(), carol.member.clone()],
+    )
+    .unwrap();
 }

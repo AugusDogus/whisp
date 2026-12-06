@@ -129,11 +129,14 @@ Server (`MlsCiphersuite.select` in `services/mls-ciphersuite.ts`):
 
 Client (`whisp_mls`):
 
-- After it creates or joins a PQ group, a device pins the scope (sorted user
-  IDs) together with the device IDs that were members (`suite-pins.age`,
-  sealed with the device storage key).
-- Before creating a classical group for a pinned scope, it requires at least
-  one member device that is not in the pin. Otherwise it fails with
+- After it creates or joins a PQ group, a device pins every member device ID
+  (`suite-pins.age`, one global set sealed with the device storage key). The
+  pin is per device, not per user set or conversation: device capabilities
+  only grow, so a pinned device can never legitimately be classical-only,
+  whichever users are in the new group (a removed member, or a new group over
+  the same devices, does not reopen a downgrade).
+- Before creating any classical group, it requires at least one member device
+  that is not pinned. Otherwise it fails with
   `MlsError::Protocol { operation: "post-quantum downgrade verification" }`,
   keeps all local state, and does not publish anything.
 - It refuses to encrypt when the operation's declared suite and the local
@@ -240,7 +243,8 @@ Rust (`cargo test` in `packages/react-native-whisp-mls/rust`):
   (pending Welcome, joined member with an unprocessed commit and application,
   sender) restores and decrypts with the PQ-enabled build.
 - Native send honors the operation suite; the downgrade pin blocks a
-  classical replacement without a new device and allows it with one.
+  classical replacement without a new device and allows it with one, and
+  still blocks it after a user is removed from the PQ group.
 
 API (`bun test` in `packages/api`):
 
