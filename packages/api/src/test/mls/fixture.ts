@@ -49,7 +49,8 @@ const signatureKey = Buffer.alloc(32, 1).toString("base64");
 const wire = Buffer.from("native-validated-wire").toString("base64");
 await client.executeMultiple(`
 PRAGMA foreign_keys = ON;
-CREATE TABLE user (id TEXT PRIMARY KEY);
+CREATE TABLE user (id TEXT PRIMARY KEY, name TEXT, notifyOnMessages INTEGER);
+CREATE TABLE message (id TEXT PRIMARY KEY, senderId TEXT, groupId TEXT, fileUrl TEXT NOT NULL, fileKey TEXT, mimeType TEXT, thumbhash TEXT, createdAt INTEGER, deletedAt INTEGER);
 CREATE TABLE friendship (id TEXT PRIMARY KEY, userIdA TEXT, userIdB TEXT, createdAt INTEGER, currentStreak INTEGER, lastActivityTimestampA INTEGER, lastActivityTimestampB INTEGER, streakUpdatedAt INTEGER);
 CREATE TABLE group_member (id TEXT PRIMARY KEY, groupId TEXT, userId TEXT, joinedAt INTEGER);
 CREATE TABLE message_delivery (id TEXT PRIMARY KEY, messageId TEXT, recipientId TEXT, groupId TEXT, createdAt INTEGER, readAt INTEGER);
@@ -75,6 +76,14 @@ await client.executeMultiple(
     ),
   ).text(),
 );
+await client.executeMultiple(
+  await Bun.file(
+    new URL(
+      "../../../../db/drizzle/0009_mls_draft_pending_recipients.sql",
+      import.meta.url,
+    ),
+  ).text(),
+);
 // Sending requires current terms acceptance and checks blocks and suspensions.
 await client.executeMultiple(
   await Bun.file(
@@ -88,7 +97,7 @@ await client.executeMultiple(
 );
 beforeEach(async () => {
   await client.executeMultiple(
-    "DELETE FROM mls_draft; DELETE FROM mls_conversation; DELETE FROM mls_key_package; DELETE FROM mls_device; DELETE FROM friendship; DELETE FROM group_member; DELETE FROM message_delivery; DELETE FROM user; INSERT INTO user VALUES ('alice'), ('bob'), ('mallory');",
+    "DELETE FROM message_delivery; DELETE FROM message; DELETE FROM mls_draft; DELETE FROM mls_conversation; DELETE FROM mls_key_package; DELETE FROM mls_device; DELETE FROM friendship; DELETE FROM group_member; DELETE FROM message_delivery; DELETE FROM user; INSERT INTO user (id) VALUES ('alice'), ('bob'), ('mallory');",
   );
   await db.insert(schema.ContentPolicyAcceptance).values(
     ["alice", "bob", "mallory"].map((userId) => ({

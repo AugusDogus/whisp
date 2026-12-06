@@ -280,8 +280,10 @@ export function registerConversationTests() {
             (await validateDraft(db, "alice", draftId)).conversationIds,
           ).toEqual([next.id]);
           expect(
-            (await sender.prepare({ deviceId, ...target })).conversations,
-          ).toEqual([{ id: next.id }]);
+            (await sender.prepare({ deviceId, ...target })).conversations.map(
+              (c) => c.id,
+            ),
+          ).toEqual([next.id]);
           const deliveryId = crypto.randomUUID();
           await db.insert(schema.MessageDelivery).values({
             id: deliveryId,

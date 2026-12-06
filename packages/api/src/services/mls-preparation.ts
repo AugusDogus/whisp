@@ -1,13 +1,16 @@
 /* eslint-disable unicorn/no-array-sort -- Every sorted array is newly allocated. */
-import { eq, inArray } from "@acme/db";
+import { and, eq, gt, inArray, isNull } from "@acme/db";
 import {
   MlsConversation,
+  MlsDevice,
   MlsDraft,
   MlsDraftConversation,
+  MlsKeyPackage,
 } from "@acme/db/schema";
 
 import { ContentAccess } from "./content-access";
 import {
+  directRecipient,
   mlsConflict,
   requireDevice,
   resolveRecipients,
@@ -161,5 +164,91 @@ export async function prepareMlsDraft(
       expiresAt: new Date(Date.now() + 86400_000),
     });
   }
-  return { draftId, conversations: conversationIds.map((id) => ({ id })) };
+  return {
+    draftId,
+    conversations: await conversationReadiness(tx, me, {
+      deviceId: input.deviceId,
+      conversationIds,
+      published: new Set(published.map((entry) => entry.conversationId)),
+      group: Boolean(input.groupId),
+    }),
+  };
+}
+
+/**
+ * A direct conversation is ready when its descriptor is already published, or
+ * when every user has an active device and every device that must join has an
+ * unused KeyPackage. Clients send only to ready conversations, so a friend who
+ * has not upgraded stays pending instead of pausing the whole send. Readiness
+ * is advisory: begin still enforces it, and a lost race is retried.
+ */
+async function conversationReadiness(
+  tx: MlsDatabase,
+  me: string,
+  input: {
+    deviceId: string;
+    conversationIds: string[];
+    published: ReadonlySet<string>;
+    group: boolean;
+  },
+) {
+  if (input.group)
+    return input.conversationIds.map((id) => ({
+      id,
+      recipientId: null,
+      ready: true,
+    }));
+  const conversations = await tx
+    .select()
+    .from(MlsConversation)
+    .where(inArray(MlsConversation.id, input.conversationIds));
+  const users = [...new Set(conversations.flatMap((c) => c.users))];
+  const devices = await tx
+    .select({ id: MlsDevice.id, userId: MlsDevice.userId })
+    .from(MlsDevice)
+    .where(and(inArray(MlsDevice.userId, users), isNull(MlsDevice.revokedAt)));
+  const joining = (conversation: Conversation) =>
+    devices.filter(
+      (device) =>
+        conversation.users.includes(device.userId) &&
+        device.id !== input.deviceId &&
+        !conversation.members.some((m) => m.deviceId === device.id),
+    );
+  const needKeys = [
+    ...new Set(conversations.flatMap((c) => joining(c).map((d) => d.id))),
+  ];
+  // Each joining device spends one KeyPackage per conversation, so a device
+  // shared by several new conversations (for example, the sender's other
+  // phone) is counted down rather than treated as available everywhere.
+  const keys = new Map<string, number>();
+  if (needKeys.length)
+    for (const row of await tx
+      .select({ deviceId: MlsKeyPackage.deviceId })
+      .from(MlsKeyPackage)
+      .where(
+        and(
+          inArray(MlsKeyPackage.deviceId, needKeys),
+          isNull(MlsKeyPackage.operationId),
+          gt(MlsKeyPackage.expiresAt, new Date()),
+        ),
+      ))
+      keys.set(row.deviceId, (keys.get(row.deviceId) ?? 0) + 1);
+  return input.conversationIds.map((id) => {
+    const conversation = conversations.find((c) => c.id === id);
+    if (!conversation)
+      mlsConflict(
+        "The encrypted conversation is unavailable. Refresh and retry.",
+      );
+    const recipientId = directRecipient(conversation.users, me);
+    if (input.published.has(id)) return { id, recipientId, ready: true };
+    const newcomers = joining(conversation);
+    const ready =
+      conversation.users.every((userId) =>
+        devices.some((device) => device.userId === userId),
+      ) && newcomers.every((device) => (keys.get(device.id) ?? 0) > 0);
+    if (ready)
+      for (const device of newcomers)
+        keys.set(device.id, (keys.get(device.id) ?? 0) - 1);
+    return { id, recipientId, ready };
+  });
 }
