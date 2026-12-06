@@ -1,3 +1,4 @@
+import type { GroupMemberAvatar } from "../services/member";
 import type { TRPCRouterRecord } from "@trpc/server";
 
 import { TRPCError } from "@trpc/server";
@@ -10,7 +11,6 @@ import { Blocking } from "../services/blocking";
 import { ContentAccess } from "../services/content-access";
 import { getFriendIds } from "../services/friendship";
 import { GroupMetadata } from "../services/group-metadata";
-import type { GroupMemberAvatar } from "../services/member";
 import {
   getGroupMemberAvatars,
   getGroupMembersWithDiscordIds,
