@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { eq } from "@acme/db";
+import { eq, sql } from "@acme/db";
 import { Enforcement } from "@acme/db/enforcement";
 import * as schema from "@acme/db/schema";
 
@@ -71,12 +71,6 @@ test("ordinary deletion erases linked data and queues media, without retaining i
     { messageId: "group", recipientId: "carol", groupId: "owned" },
     { messageId: "received", recipientId: "alice" },
   ]);
-  await database.insert(schema.BackgroundUploadTestFile).values({
-    userId: "alice",
-    fileKey: "test-file",
-    fileUrl: "https://test.ufs.sh/f/test-file",
-    originalFileName: "private.jpg",
-  });
   await AccountDeletion.remove(database, "alice", undefined);
   for (const table of [
     schema.account,
@@ -88,7 +82,6 @@ test("ordinary deletion erases linked data and queues media, without retaining i
     schema.Group,
     schema.GroupMember,
     schema.MessageDelivery,
-    schema.BackgroundUploadTestFile,
     schema.AbuseEnforcement,
   ]) {
     expect(await database.select().from(table)).toHaveLength(0);
@@ -102,7 +95,7 @@ test("ordinary deletion erases linked data and queues media, without retaining i
         (file) => file.fileKey,
       ),
     ),
-  ).toEqual(new Set(["sent-file", "group-file", "test-file"]));
+  ).toEqual(new Set(["sent-file", "group-file"]));
   expect(await ContentAccess.status(database, "alice")).toEqual({
     status: "unavailable",
   });
@@ -113,7 +106,15 @@ test("ordinary deletion erases linked data and queues media, without retaining i
       .execute(),
   ).rejects.toThrow();
   await AccountDeletion.remove(database, "alice", undefined);
-  expect(await database.select().from(schema.FileDeletion)).toHaveLength(3);
+  expect(await database.select().from(schema.FileDeletion)).toHaveLength(2);
+});
+
+test("migrations drop the background upload test table that account deletion no longer reads", async () => {
+  expect(
+    await database.all(
+      sql`SELECT name FROM sqlite_master WHERE name = 'background_upload_test_file'`,
+    ),
+  ).toEqual([]);
 });
 
 const enforcementConfig = {
