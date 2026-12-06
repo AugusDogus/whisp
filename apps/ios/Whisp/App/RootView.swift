@@ -1,0 +1,93 @@
+import SwiftUI
+import WhispCore
+
+/// Chooses the top-level screen from the core's session state.
+struct RootView: View {
+  @Environment(AppModel.self) private var model
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    Group {
+      switch model.session {
+      case .unknown:
+        LaunchView()
+      case .signedOut:
+        SignInView()
+      case .signedIn:
+        MainTabView()
+      }
+    }
+    .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.session)
+    .task { await model.start() }
+    .onChange(of: scenePhase) { old, new in
+      guard new == .active, old != .active else { return }
+      Task { await model.activate() }
+    }
+  }
+}
+
+/// Shown while the session is restored, and when restoring needs help.
+struct LaunchView: View {
+  @Environment(AppModel.self) private var model
+  @State private var signOutProblem: Problem?
+
+  var body: some View {
+    ZStack {
+      AmbientBackground()
+      WhispMark()
+        .foregroundStyle(.white)
+        .frame(height: 88)
+      if let problem = model.startupProblem {
+        VStack {
+          Spacer()
+          ProblemCard(problem: problem) {
+            if problem.kind != .locked {
+              HStack {
+                Button("Sign Out", role: .destructive) {
+                  Task {
+                    do { try await model.signOut() } catch { signOutProblem = Problem(error) }
+                  }
+                }
+                .buttonStyle(.glass)
+                Button("Try Again") { Task { await model.restoreSession() } }
+                  .buttonStyle(.glassProminent)
+              }
+            }
+          }
+          .padding()
+        }
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+      }
+    }
+    .preferredColorScheme(.dark)
+    .problemAlert($signOutProblem)
+  }
+}
+
+/// The build is misconfigured; tells the developer how to fix it.
+struct LaunchFailureView: View {
+  let problem: Problem
+
+  var body: some View {
+    ZStack {
+      AmbientBackground()
+      ProblemCard(problem: problem).padding()
+    }
+    .environment(\.colorScheme, .dark)
+  }
+}
+
+#if DEBUG
+  #Preview("Launch") {
+    LaunchView().previewEnvironment(.restoring)
+  }
+
+  #Preview("Launch, locked") {
+    LaunchView().previewEnvironment(.locked)
+  }
+
+  #Preview("Misconfigured") {
+    LaunchFailureView(problem: LaunchFailure.missingSetting(key: BuildSettings.apiBaseURLKey).problem)
+  }
+#endif

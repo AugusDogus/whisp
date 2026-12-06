@@ -1,0 +1,12 @@
+// Debug builds talk to a local or preview backend, never production.
+// Put machine-specific overrides (for example a tunnel URL that Discord OAuth
+// can reach) in Config/Local.xcconfig, which is gitignored:
+//   WHISP_API_BASE_URL = https:/$()/your-tunnel.example
+//   WHISP_ALLOW_CLEARTEXT_HTTP = NO
+// `/$()/` keeps xcconfig from reading `//` as a comment.
+PRODUCT_BUNDLE_IDENTIFIER = whisp.chat.dev
+WHISP_DISPLAY_NAME = whisp dev
+WHISP_API_BASE_URL = http:/$()/localhost:3000
+WHISP_ALLOW_CLEARTEXT_HTTP = YES
+
+#include? "Local.xcconfig"

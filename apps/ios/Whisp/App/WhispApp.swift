@@ -1,0 +1,51 @@
+import SwiftUI
+import UIKit
+
+@main
+struct WhispApp: App {
+  @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
+  var body: some Scene {
+    WindowGroup {
+      switch appDelegate.launch {
+      case .ready(let runtime):
+        RootView()
+          .environment(runtime.model)
+          .environment(runtime.model.router)
+      case .failed(let failure):
+        LaunchFailureView(problem: failure.problem)
+      case .testing:
+        Color.clear
+      }
+    }
+  }
+}
+
+@MainActor
+final class AppDelegate: NSObject, UIApplicationDelegate {
+  /// Built on first access, which is `didFinishLaunching` for both foreground
+  /// and background launches, so the background URLSession reconnects early.
+  private(set) lazy var launch = Launch.make()
+
+  func application(
+    _ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+  ) -> Bool {
+    if case .ready(let runtime) = launch {
+      runtime.scheduler?.registerBackgroundTask()
+    }
+    return true
+  }
+
+  func application(
+    _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+    completionHandler: @escaping () -> Void
+  ) {
+    guard identifier == TransferQueue.sessionIdentifier, case .ready(let runtime) = launch,
+      let scheduler = runtime.scheduler
+    else {
+      completionHandler()
+      return
+    }
+    scheduler.backgroundEvents.add(completionHandler)
+  }
+}

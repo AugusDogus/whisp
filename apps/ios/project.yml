@@ -1,0 +1,100 @@
+# Generate the Xcode project with `xcodegen generate` (from apps/ios).
+# Whisp.xcodeproj is a build output and is gitignored.
+name: Whisp
+options:
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+  groupSortPosition: top
+configs:
+  Debug: debug
+  Release: release
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_UPCOMING_FEATURE_EXISTENTIAL_ANY: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Automatic
+packages:
+  WhispCore:
+    path: ../../packages/whisp-core/apple
+targets:
+  Whisp:
+    type: application
+    platform: iOS
+    sources:
+      - path: Whisp
+        excludes:
+          - Info.plist
+    configFiles:
+      Debug: Config/Debug.xcconfig
+      Release: Config/Release.xcconfig
+    dependencies:
+      - package: WhispCore
+        product: WhispCore
+    settings:
+      base:
+        PRODUCT_NAME: Whisp
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: NO
+        SUPPORTS_MACCATALYST: NO
+    info:
+      path: Whisp/Info.plist
+      properties:
+        CFBundleDisplayName: $(WHISP_DISPLAY_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: whisp.chat.auth
+            CFBundleURLSchemes: [whisp]
+        ITSAppUsesNonExemptEncryption: false
+        LSRequiresIPhoneOS: true
+        NSCameraUsageDescription: whisp needs access to your Camera to capture and send photos and videos to your friends.
+        NSMicrophoneUsageDescription: whisp needs access to your Microphone to record videos with sound.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UIBackgroundModes: [processing, remote-notification]
+        BGTaskSchedulerPermittedIdentifiers: [whisp.chat.send]
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIStatusBarStyle: UIStatusBarStyleDefault
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        WhispAPIBaseURL: $(WHISP_API_BASE_URL)
+        WhispAllowsCleartextHTTP: $(WHISP_ALLOW_CLEARTEXT_HTTP)
+  WhispTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: WhispTests
+    dependencies:
+      - target: Whisp
+      - package: WhispCore
+        product: WhispCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: whisp.chat.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Whisp:
+    build:
+      targets:
+        Whisp: all
+        WhispTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - WhispTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

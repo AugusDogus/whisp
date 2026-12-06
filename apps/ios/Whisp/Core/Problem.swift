@@ -1,0 +1,104 @@
+import AuthenticationServices
+import Foundation
+import WhispCore
+
+/// A failure phrased for people: what happened and what to do next.
+/// Built from `CoreError` cases, never by parsing text.
+struct Problem: Error, Equatable, Hashable, Sendable {
+  enum Kind: Equatable, Hashable, Sendable {
+    /// The core has not implemented this yet. Nothing changed.
+    case unavailable
+    /// No usable connection; retrying later is expected to work.
+    case offline
+    /// The session is gone; sign in again.
+    case signedOut
+    /// Protected data (Keychain) is locked.
+    case locked
+    /// Anything else.
+    case failure
+  }
+
+  var kind: Kind
+  var title: String
+  var message: String
+
+  init(kind: Kind, title: String, message: String) {
+    self.kind = kind
+    self.title = title
+    self.message = message
+  }
+
+  init(_ error: any Error) {
+    switch error {
+    case let problem as Problem:
+      self = problem
+    case let error as CoreError:
+      self.init(core: error)
+    case let error as ASWebAuthenticationSessionError where error.code == .presentationContextInvalid:
+      self.init(kind: .failure, title: "Couldn't open sign-in", message: "whisp couldn't show the Discord sign-in page. Try again.")
+    case let error as URLError where error.code == .notConnectedToInternet:
+      self.init(kind: .offline, title: "You're offline", message: "Check your connection and try again.")
+    default:
+      self.init(kind: .failure, title: "Something went wrong", message: error.localizedDescription)
+    }
+  }
+
+  private init(core error: CoreError) {
+    let text = error.localizedDescription
+    switch error {
+    case .NotImplemented:
+      self.init(
+        kind: .unavailable, title: "Not available yet",
+        message: "This part of whisp is still being built. Nothing was changed.")
+    case .Network:
+      self.init(
+        kind: .offline, title: "Can't reach whisp",
+        message: "Check your connection and try again. Anything queued is kept.")
+    case .NotSignedIn, .Unauthorized:
+      self.init(
+        kind: .signedOut, title: "Signed out",
+        message: "Sign in again to continue. Queued whisps are kept.")
+    case .ProtectedDataUnavailable:
+      self.init(
+        kind: .locked, title: "Unlock your iPhone",
+        message: "whisp needs your iPhone unlocked to use its encryption keys.")
+    case .SignInFailed:
+      self.init(kind: .failure, title: "Sign-in didn't finish", message: "\(text) Try again.")
+    case .Server:
+      self.init(kind: .failure, title: "whisp had a problem", message: "\(text) Try again in a moment.")
+    case .Storage:
+      self.init(kind: .failure, title: "Couldn't save", message: "\(text) Check free space and try again.")
+    case .NotFound:
+      self.init(kind: .failure, title: "No longer available", message: "\(text) Pull to refresh.")
+    case .ProtocolFailure, .AccountChanged, .InvalidInput:
+      self.init(kind: .failure, title: "Something went wrong", message: text)
+    }
+  }
+
+  var systemImage: String {
+    switch kind {
+    case .unavailable: "hammer"
+    case .offline: "wifi.slash"
+    case .signedOut: "person.crop.circle.badge.exclamationmark"
+    case .locked: "lock"
+    case .failure: "exclamationmark.triangle"
+    }
+  }
+}
+
+/// A value that loads asynchronously and can fail.
+enum Loadable<Value: Sendable>: Sendable {
+  case loading
+  case loaded(Value)
+  case failed(Problem)
+
+  var value: Value? {
+    if case .loaded(let value) = self { value } else { nil }
+  }
+
+  var problem: Problem? {
+    if case .failed(let problem) = self { problem } else { nil }
+  }
+}
+
+extension Loadable: Equatable where Value: Equatable {}
