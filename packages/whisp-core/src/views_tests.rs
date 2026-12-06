@@ -1,4 +1,5 @@
-//! Friend row derivation, ported from `apps/expo/src/hooks/useFriendRows.test.tsx`.
+//! Friend row derivation, ported from the removed Expo app's
+//! `apps/expo/src/hooks/useFriendRows.test.tsx` (in git history).
 use super::*;
 use crate::{MediaKind, RecipientDelivery};
 

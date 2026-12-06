@@ -1,5 +1,6 @@
-//! Better Auth Discord sign-in, mirroring `@better-auth/expo` 1.6's client
-//! (`apps/expo/src/utils/auth.ts`) and the server's Expo authorization proxy
+//! Better Auth Discord sign-in, mirroring `@better-auth/expo` 1.6's client as
+//! the removed Expo app used it (`apps/expo/src/utils/auth.ts` in git history)
+//! and the server's Expo authorization proxy
 //! (`packages/auth/src/expo-oauth-proxy.ts`):
 //!
 //! 1. `POST /api/auth/sign-in/social` returns the provider URL and may set the

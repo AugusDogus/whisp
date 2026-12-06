@@ -1,6 +1,6 @@
 //! Friends, friend requests, user search, and streaks (`friends.*` tRPC),
-//! mirroring `apps/expo/src/components/add-friends-panel.tsx`,
-//! `hooks/useFriendRows.ts`, and `hooks/useRemoveFriend.ts`.
+//! with the behavior of the removed Expo app (`apps/expo/src/components/add-friends-panel.tsx`,
+//! `hooks/useFriendRows.ts`, and `hooks/useRemoveFriend.ts` in git history).
 use crate::{
     CoreError, FriendRequestsListener, FriendsListener, MediaKind, Subscription, WhispCore,
 };

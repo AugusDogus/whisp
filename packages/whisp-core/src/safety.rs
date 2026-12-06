@@ -1,6 +1,7 @@
 //! Safety (`safety.*` tRPC): sharing status and content policy acceptance,
-//! blocking, and reports. Mirrors `apps/expo/src/components/terms-acceptance.tsx`,
-//! `content-policy-screen.tsx`, `safety-actions.tsx`, and `app/blocked-accounts.tsx`.
+//! blocking, and reports, with the behavior of the removed Expo app
+//! (`apps/expo/src/components/terms-acceptance.tsx`, `content-policy-screen.tsx`,
+//! `safety-actions.tsx`, and `app/blocked-accounts.tsx` in git history).
 use crate::{CoreError, WhispCore, friends::require_id};
 use serde::Deserialize;
 use serde_json::{Value, json};

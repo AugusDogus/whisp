@@ -1,5 +1,5 @@
-//! Derived, push-based view state: friend rows (ported from Expo's
-//! `hooks/useFriendRows.ts`) and badge counts. Recomputed from the latest
+//! Derived, push-based view state: friend rows (the rules of the removed Expo
+//! app's `hooks/useFriendRows.ts`, in git history) and badge counts. Recomputed from the latest
 //! friends, inbox, outbox, groups, and requests snapshots whenever one changes.
 use crate::{
     CoreError, FailureReason, Friend, FriendActivity, InboxCountsListener, InboxItem, OutboxItem,

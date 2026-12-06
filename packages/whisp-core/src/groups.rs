@@ -1,5 +1,6 @@
-//! Groups (`groups.*` tRPC), mirroring `apps/expo/src/app/group*.tsx`,
-//! `create-group.tsx`, and `hooks/useGroupMessageViewer.ts`. Group whisps are
+//! Groups (`groups.*` tRPC), with the behavior of the removed Expo app
+//! (`apps/expo/src/app/group*.tsx`, `create-group.tsx`, and
+//! `hooks/useGroupMessageViewer.ts` in git history). Group whisps are
 //! `whisp_mls` send jobs with a `groupId`: the server's `mls.prepare` resolves
 //! the group's MLS conversation and members, so sending and opening reuse the
 //! direct-whisp journal and `open_whisp`.

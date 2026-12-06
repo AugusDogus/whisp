@@ -1,5 +1,6 @@
-//! Push notifications (`notifications.*` tRPC), mirroring
-//! `apps/expo/src/utils/push-notifications.ts` and `hooks/usePushNotifications.ts`.
+//! Push notifications (`notifications.*` tRPC), registering exactly like the
+//! removed Expo app (`apps/expo/src/utils/push-notifications.ts` and
+//! `hooks/usePushNotifications.ts` in git history).
 //!
 //! The server delivers pushes through Expo's push service, so the native
 //! APNs/FCM device token is exchanged for an Expo push token exactly like

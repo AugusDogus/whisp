@@ -491,7 +491,8 @@ class KeystoreStore(context: Context) : SecureStore {
 ## Sign-in (Better Auth expo flow)
 
 Mirrors `@better-auth/expo` 1.6 as used by the Expo app
-(`apps/expo/src/utils/auth.ts`, `packages/auth/src/expo-oauth-proxy.ts`):
+(`apps/expo/src/utils/auth.ts`, removed with the Expo app and kept in git
+history, and `packages/auth/src/expo-oauth-proxy.ts`):
 
 1. `beginSignIn(.discord)`: Rust POSTs `/api/auth/sign-in/social`
    (`{provider: "discord", callbackURL: "<scheme>://auth/callback"}` with headers

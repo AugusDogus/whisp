@@ -1,7 +1,8 @@
-//! Fixtures are written exactly as the Expo app writes them
-//! (`apps/expo/src/utils/mls-device.ts`, `mls-native-config.ts`,
-//! `@better-auth/expo` 1.6 `getSetCookie` / `storageAdapter`), with the same
-//! `whisp_mls` functions its native module calls.
+//! Fixtures are written exactly as the Expo app writes them (its
+//! `apps/expo/src/utils/mls-device.ts` and `mls-native-config.ts`, removed from
+//! the tree and kept in git history, and `@better-auth/expo` 1.6
+//! `getSetCookie` / `storageAdapter`), with the same `whisp_mls` functions its
+//! native module called.
 use super::*;
 use crate::{
     MediaKind, OutboxStatus, SessionState,

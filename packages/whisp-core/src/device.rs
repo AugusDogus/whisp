@@ -1,6 +1,8 @@
-//! This install's MLS device for the signed-in account, ported from
-//! `apps/expo/src/utils/mls-device.ts`: per-account identity on disk, storage
-//! key in `SecureStore`, server registration, and KeyPackage maintenance.
+//! This install's MLS device for the signed-in account: per-account identity
+//! on disk, storage key in `SecureStore`, server registration, and KeyPackage
+//! maintenance. The on-disk layout is the removed Expo app's
+//! (`apps/expo/src/utils/mls-device.ts` in git history), which is what lets
+//! `migration.rs` move Expo identities verbatim.
 use crate::{
     CoreError, DeviceInfo, SecureStore, WhispCore, client::blocking, session::ActiveSession,
 };

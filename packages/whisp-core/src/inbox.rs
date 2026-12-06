@@ -1,6 +1,6 @@
 //! Received whisps: inbox listing, opening (decrypt to a private file), and
-//! view acknowledgment. Ported from `apps/expo/src/utils/mls-media.ts`:
-//! opening always reauthorizes the delivery with the server, checks message,
+//! view acknowledgment, with the checks of the removed Expo app
+//! (`apps/expo/src/utils/mls-media.ts` in git history): opening always reauthorizes the delivery with the server, checks message,
 //! sender and group IDs against the authenticated descriptor, and marks the
 //! delivery read only when native acknowledges a successful display.
 use crate::{

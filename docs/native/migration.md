@@ -18,9 +18,12 @@ Code:
 ## What the Expo app left behind
 
 Sources read for this: `apps/expo/src/utils/{auth,mls-device,mls-native-config,native-send,session-store,profile-cache-storage}.ts`,
-the React Native bridges `packages/react-native-whisp-mls/{ios,android}` and `packages/react-native-uploadthing-background/{ios,android}` (removed at the cutover; see git history),
-and the installed `expo-secure-store` 15.0.7, `@better-auth/expo` 1.6.33, and
-`expo-file-system` 19 sources in `node_modules`.
+the React Native bridges `packages/react-native-whisp-mls/{ios,android}` and
+`packages/react-native-uploadthing-background/{ios,android}` (all removed at
+the cutover; see git history), and the `expo-secure-store` 15.0.7,
+`@better-auth/expo` 1.6.33, and `expo-file-system` 19 sources the Expo app
+installed (no longer in `node_modules`; `npx opensrc <package>@<version>`
+fetches them).
 
 ### Secure storage (expo-secure-store)
 

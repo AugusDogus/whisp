@@ -1,6 +1,6 @@
-//! Discord profiles (`auth.discordProfile`, `auth.refreshAvatar`), mirroring
-//! `apps/expo/src/hooks/useDiscordProfile.ts` and
-//! `components/discord-profile-card.tsx`.
+//! Discord profiles (`auth.discordProfile`, `auth.refreshAvatar`), with the behavior
+//! of the removed Expo app (`apps/expo/src/hooks/useDiscordProfile.ts` and
+//! `components/discord-profile-card.tsx` in git history).
 use crate::{CoreError, WhispCore, friends::require_id, session::Replace};
 use serde::Deserialize;
 use serde_json::json;
