@@ -31,6 +31,7 @@ targets:
       - path: Whisp
         excludes:
           - Info.plist
+          - Whisp.entitlements
     configFiles:
       Debug: Config/Debug.xcconfig
       Release: Config/Release.xcconfig
@@ -44,6 +45,7 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: NO
         SUPPORTS_MACCATALYST: NO
+        CODE_SIGN_ENTITLEMENTS: Whisp/Whisp.entitlements
     info:
       path: Whisp/Info.plist
       properties:
@@ -57,6 +59,7 @@ targets:
         LSRequiresIPhoneOS: true
         NSCameraUsageDescription: whisp needs access to your Camera to capture and send photos and videos to your friends.
         NSMicrophoneUsageDescription: whisp needs access to your Microphone to record videos with sound.
+        NSPhotoLibraryAddUsageDescription: whisp saves photos and videos you choose to your library.
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UIBackgroundModes: [processing, remote-notification]
@@ -67,6 +70,8 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         WhispAPIBaseURL: $(WHISP_API_BASE_URL)
         WhispAllowsCleartextHTTP: $(WHISP_ALLOW_CLEARTEXT_HTTP)
+        WhispEASProjectID: $(WHISP_EAS_PROJECT_ID)
+        WhispAPNsEnvironment: $(WHISP_APS_ENVIRONMENT)
   WhispTests:
     type: bundle.unit-test
     platform: iOS

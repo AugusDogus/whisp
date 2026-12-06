@@ -41,13 +41,15 @@ enum CaptureEngineError: Error, LocalizedError {
   case cannotAddInput
   case cannotAddOutput
   case captureFailed(String)
+  case recordingFailed(String)
 
   var errorDescription: String? {
     switch self {
     case .noCamera: "This device has no camera whisp can use."
     case .cannotAddInput: "The camera is in use by something else. Close other camera apps and try again."
-    case .cannotAddOutput: "The camera couldn't be set up for photos."
+    case .cannotAddOutput: "The camera couldn't be set up for photos and videos."
     case .captureFailed(let reason): "The photo couldn't be taken (\(reason)). Try again."
+    case .recordingFailed(let reason): "The video couldn't be recorded (\(reason)). Try again."
     }
   }
 }
@@ -62,9 +64,15 @@ actor CaptureEngine {
   /// Handed to the preview layer on the main thread, which AVFoundation supports.
   nonisolated let session = AVCaptureSession()
   private let photoOutput = AVCapturePhotoOutput()
+  private let movieOutput = AVCaptureMovieFileOutput()
   private var input: AVCaptureDeviceInput?
+  private var audioInput: AVCaptureDeviceInput?
   private var isConfigured = false
   private var inFlight: PhotoCaptureDelegate?
+  private var recording: MovieRecordingDelegate?
+
+  /// Longest video a hold on the shutter records.
+  static let maxRecordingDuration = CMTime(seconds: 60, preferredTimescale: 600)
 
   static var hasCamera: Bool {
     AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .unspecified) != nil
@@ -76,19 +84,96 @@ actor CaptureEngine {
     if !isConfigured {
       session.beginConfiguration()
       defer { session.commitConfiguration() }
-      session.sessionPreset = .photo
+      // `.high` serves both outputs, so a hold can switch to video instantly.
+      // Photos are downscaled to 1280 px before sending anyway.
+      session.sessionPreset = .high
       try attachInput(position)
-      guard session.canAddOutput(photoOutput) else { throw CaptureEngineError.cannotAddOutput }
+      guard session.canAddOutput(photoOutput), session.canAddOutput(movieOutput) else {
+        throw CaptureEngineError.cannotAddOutput
+      }
       session.addOutput(photoOutput)
+      session.addOutput(movieOutput)
+      movieOutput.maxRecordedDuration = Self.maxRecordingDuration
       photoOutput.maxPhotoQualityPrioritization = .balanced
       isConfigured = true
     }
+    attachMicrophoneIfAllowed()
     if !session.isRunning { session.startRunning() }
     return input?.device.hasFlash ?? false
   }
 
   func stop() {
+    if movieOutput.isRecording { movieOutput.stopRecording() }
     if session.isRunning { session.stopRunning() }
+  }
+
+  /// Adds the microphone once access is granted; videos without it are silent.
+  func attachMicrophoneIfAllowed() {
+    guard audioInput == nil, AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+      let microphone = AVCaptureDevice.default(for: .audio),
+      let input = try? AVCaptureDeviceInput(device: microphone)
+    else { return }
+    session.beginConfiguration()
+    defer { session.commitConfiguration() }
+    guard session.canAddInput(input) else { return }
+    session.addInput(input)
+    audioInput = input
+  }
+
+  /// Starts recording into `url`. The returned task finishes when recording
+  /// stops (by `stopRecording`, the duration limit, or an interruption).
+  func startRecording(to url: URL, torch: Bool) throws -> Task<URL, any Error> {
+    guard !movieOutput.isRecording else { throw CaptureEngineError.recordingFailed("already recording") }
+    if let connection = movieOutput.connection(with: .video) {
+      if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
+      if connection.isVideoMirroringSupported {
+        connection.automaticallyAdjustsVideoMirroring = false
+        connection.isVideoMirrored = input?.device.position == .front
+      }
+    }
+    setTorch(torch)
+    let (stream, continuation) = AsyncThrowingStream<URL, any Error>.makeStream()
+    let delegate = MovieRecordingDelegate(continuation)
+    recording = delegate
+    movieOutput.startRecording(to: url, recordingDelegate: delegate)
+    return Task {
+      defer { finishRecording() }
+      for try await url in stream { return url }
+      throw CaptureEngineError.recordingFailed("no file")
+    }
+  }
+
+  func stopRecording() {
+    if movieOutput.isRecording { movieOutput.stopRecording() }
+  }
+
+  private func finishRecording() {
+    recording = nil
+    setTorch(false)
+  }
+
+  private func setTorch(_ on: Bool) {
+    guard let device = input?.device, device.hasTorch, device.isTorchModeSupported(on ? .on : .off) else { return }
+    do {
+      try device.lockForConfiguration()
+      device.torchMode = on ? .on : .off
+      device.unlockForConfiguration()
+    } catch {
+      Logger.camera.notice("Torch unavailable: \(error.localizedDescription, privacy: .public)")
+    }
+  }
+
+  /// Zoom factor clamped to what the active camera supports.
+  func zoom(to factor: CGFloat) {
+    guard let device = input?.device else { return }
+    let clamped = min(max(factor, device.minAvailableVideoZoomFactor), min(device.maxAvailableVideoZoomFactor, 10))
+    do {
+      try device.lockForConfiguration()
+      device.videoZoomFactor = clamped
+      device.unlockForConfiguration()
+    } catch {
+      Logger.camera.notice("Zoom unavailable: \(error.localizedDescription, privacy: .public)")
+    }
   }
 
   /// Switches cameras and returns whether the new one has a flash.
@@ -156,6 +241,28 @@ private final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegat
       continuation.resume(returning: data)
     } else {
       continuation.resume(throwing: CaptureEngineError.captureFailed("no image data"))
+    }
+  }
+}
+
+private final class MovieRecordingDelegate: NSObject, AVCaptureFileOutputRecordingDelegate, Sendable {
+  private let continuation: AsyncThrowingStream<URL, any Error>.Continuation
+
+  init(_ continuation: AsyncThrowingStream<URL, any Error>.Continuation) {
+    self.continuation = continuation
+  }
+
+  func fileOutput(
+    _ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL, from connections: [AVCaptureConnection],
+    error: (any Error)?
+  ) {
+    // Hitting the duration limit reports an error but the file is complete.
+    let finished = (error as NSError?)?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool
+    if error == nil || finished == true {
+      continuation.yield(outputFileURL)
+      continuation.finish()
+    } else {
+      continuation.finish(throwing: CaptureEngineError.recordingFailed(error?.localizedDescription ?? "unknown error"))
     }
   }
 }

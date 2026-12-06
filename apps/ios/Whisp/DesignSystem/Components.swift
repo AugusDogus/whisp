@@ -155,3 +155,79 @@ extension View {
     .padding()
   }
 }
+
+/// A short confirmation shown at the top of the screen.
+struct Toast: Equatable, Identifiable {
+  let id = UUID()
+  let text: String
+  let systemImage: String
+}
+
+/// Shows `toast` in a glass capsule for a few seconds and announces it.
+struct ToastView: View {
+  @Binding var toast: Toast?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    if let toast {
+      Label(toast.text, systemImage: toast.systemImage)
+        .font(.subheadline.weight(.semibold))
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.top, 8)
+        .transition(.move(edge: .top).combined(with: .opacity))
+        .accessibilityAddTraits(.updatesFrequently)
+        .onAppear { AccessibilityNotification.Announcement(toast.text).post() }
+        .task(id: toast.id) {
+          do { try await Task.sleep(for: .seconds(2.5)) } catch { return }
+          withAnimation(.glass(reduceMotion: reduceMotion)) { self.toast = nil }
+        }
+    }
+  }
+}
+
+/// Two to four overlapping member avatars for a group.
+struct GroupAvatar: View {
+  let members: [Person]
+  var size: CGFloat = 44
+
+  var body: some View {
+    let shown = Array(members.prefix(members.count > 4 ? 3 : 4))
+    let small = size * (shown.count <= 2 ? 0.68 : 0.54)
+    ZStack {
+      Circle().fill(.quaternary)
+      if shown.isEmpty {
+        Image(systemName: "person.3.fill")
+          .font(.system(size: size * 0.38))
+          .foregroundStyle(.secondary)
+      } else {
+        ForEach(Array(shown.enumerated()), id: \.element.id) { index, person in
+          Avatar(name: person.name, imageURL: person.imageURL, size: small)
+            .overlay { Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5) }
+            .offset(Self.offset(index: index, count: shown.count, size: size, small: small))
+        }
+        if members.count > 4 {
+          Text("+\(members.count - 3)")
+            .font(.system(size: small * 0.36, weight: .bold, design: .rounded))
+            .frame(width: small, height: small)
+            .background(.thinMaterial, in: .circle)
+            .offset(Self.offset(index: 3, count: 4, size: size, small: small))
+        }
+      }
+    }
+    .frame(width: size, height: size)
+    .accessibilityHidden(true)
+  }
+
+  private static func offset(index: Int, count: Int, size: CGFloat, small: CGFloat) -> CGSize {
+    let d = (size - small) / 2
+    switch count {
+    case 1: return .zero
+    case 2: return index == 0 ? CGSize(width: -d, height: -d) : CGSize(width: d, height: d)
+    case 3: return [CGSize(width: 0, height: -d), CGSize(width: -d, height: d), CGSize(width: d, height: d)][index]
+    default:
+      return [CGSize(width: -d, height: -d), CGSize(width: d, height: -d), CGSize(width: -d, height: d), CGSize(width: d, height: d)][index]
+    }
+  }
+}

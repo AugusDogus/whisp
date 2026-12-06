@@ -1,0 +1,202 @@
+import SwiftUI
+import WhispCore
+
+/// Who a safety action is about.
+struct SafetySubject: Identifiable, Hashable {
+  let id: String
+  let name: String
+}
+
+/// Report and block for one account (Expo `safety-actions.tsx`). Attach to a
+/// view, then set `reporting` / `blocking` from a menu.
+struct SafetyActions: ViewModifier {
+  @Binding var reporting: SafetySubject?
+  @Binding var blocking: SafetySubject?
+  var onBlocked: (SafetySubject) -> Void = { _ in }
+
+  @Environment(AppModel.self) private var model
+  @State private var problem: Problem?
+  @State private var isBlocking = false
+
+  func body(content: Content) -> some View {
+    content
+      .sheet(item: $reporting) { subject in
+        ReportSheet(subject: subject)
+      }
+      .confirmationDialog(
+        blocking.map { "Block \($0.name)?" } ?? "", isPresented: isPresented($blocking), titleVisibility: .visible,
+        presenting: blocking
+      ) { subject in
+        Button("Block", role: .destructive) {
+          Task { await block(subject) }
+        }
+      } message: { _ in
+        Text(
+          "They won't be able to send you whisps or friend requests, and you won't see each other's whisps in shared groups. This also removes your friendship. Unblocking later won't restore it."
+        )
+      }
+      .problemAlert($problem)
+      .sensoryFeedback(.success, trigger: isBlocking) { old, new in old && !new && problem == nil }
+  }
+
+  private func block(_ subject: SafetySubject) async {
+    isBlocking = true
+    defer { isBlocking = false }
+    do {
+      try await model.block(subject.id)
+      onBlocked(subject)
+    } catch {
+      problem = Problem(
+        kind: error.kind, title: "Couldn't block \(subject.name)", message: error.message)
+    }
+  }
+}
+
+extension View {
+  func safetyActions(
+    reporting: Binding<SafetySubject?>, blocking: Binding<SafetySubject?>,
+    onBlocked: @escaping (SafetySubject) -> Void = { _ in }
+  ) -> some View {
+    modifier(SafetyActions(reporting: reporting, blocking: blocking, onBlocked: onBlocked))
+  }
+}
+
+/// `Binding<Bool>` for "an item is presented"; setting false clears it.
+func isPresented<Value>(_ item: Binding<Value?>) -> Binding<Bool> {
+  item.isPresent
+}
+
+extension Optional {
+  fileprivate var isPresent: Bool {
+    get { self != nil }
+    set { if !newValue { self = nil } }
+  }
+}
+
+extension ReportReason: @retroactive CaseIterable {
+  public static var allCases: [ReportReason] { [.spam, .harassment, .sexualContent, .childSafety, .violence, .other] }
+
+  var label: String {
+    switch self {
+    case .spam: "Spam or scams"
+    case .harassment: "Harassment or bullying"
+    case .sexualContent: "Sexual or non-consensual content"
+    case .childSafety: "Child safety"
+    case .violence: "Violence or threats"
+    case .other: "Something else"
+    }
+  }
+}
+
+/// Report an account to the whisp team.
+struct ReportSheet: View {
+  let subject: SafetySubject
+
+  @Environment(AppModel.self) private var model
+  @Environment(\.dismiss) private var dismiss
+  @State private var reason: ReportReason?
+  @State private var details = ""
+  @State private var phase = Phase.editing
+
+  enum Phase: Equatable {
+    case editing
+    case sending
+    case failed(String)
+    case sent
+  }
+
+  var body: some View {
+    NavigationStack {
+      Group {
+        if phase == .sent {
+          sent
+        } else {
+          form
+        }
+      }
+      .navigationTitle("Report")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button(role: .close) { dismiss() }.disabled(phase == .sending)
+        }
+        if phase != .sent {
+          ToolbarItem(placement: .confirmationAction) {
+            Button("Submit", systemImage: "paperplane") { Task { await submit() } }
+              .buttonStyle(.glassProminent)
+              .disabled(reason == nil || phase == .sending)
+          }
+        }
+      }
+    }
+    .interactiveDismissDisabled(phase == .sending)
+    .sensoryFeedback(.success, trigger: phase) { _, new in new == .sent }
+  }
+
+  private var form: some View {
+    Form {
+      Section {
+        Picker("Reason", selection: $reason) {
+          ForEach(ReportReason.allCases, id: \.self) { reason in
+            Text(reason.label).tag(Optional(reason))
+          }
+        }
+        .pickerStyle(.inline)
+        .labelsHidden()
+      } header: {
+        Text("Why are you reporting \(subject.name)?")
+          .font(.headline)
+          .foregroundStyle(.primary)
+          .textCase(nil)
+      } footer: {
+        Text("Only the whisp team sees reports. Photos and videos aren't attached or saved.")
+      }
+      Section {
+        TextField(
+          "What happened? Don't include passwords or sensitive images.", text: $details, axis: .vertical
+        )
+        .lineLimit(4...10)
+        .onChange(of: details) { _, text in
+          if text.count > 2000 { details = String(text.prefix(2000)) }
+        }
+      } header: {
+        Text("Details (optional)")
+      }
+      if case .failed(let message) = phase {
+        Section {
+          Label(message, systemImage: "exclamationmark.triangle.fill")
+            .foregroundStyle(.red)
+            .font(.footnote)
+        }
+      }
+    }
+    .disabled(phase == .sending)
+  }
+
+  private var sent: some View {
+    ContentUnavailableView {
+      Label("Thanks for letting us know", systemImage: "checkmark.circle.fill")
+        .symbolRenderingMode(.multicolor)
+    } description: {
+      Text("The whisp team will review your report. \(subject.name) won't see it.")
+    } actions: {
+      Button("Done") { dismiss() }.buttonStyle(.glassProminent)
+    }
+  }
+
+  private func submit() async {
+    guard let reason else { return }
+    phase = .sending
+    do {
+      try await model.core.reportUser(report: ReportRequest(userId: subject.id, reason: reason, details: details))
+      phase = .sent
+    } catch {
+      let problem = Problem(error)
+      if case CoreError.Server(_, 429, _) = error {
+        phase = .failed("You've sent the maximum number of reports for today. Try again tomorrow.")
+      } else {
+        phase = .failed(problem.message)
+      }
+    }
+  }
+}

@@ -105,30 +105,21 @@ import WhispCore
 @Suite struct FriendRowsTests {
   let now = Date(timeIntervalSince1970: 1_000_000)
 
-  func item(_ id: String, from sender: String, name: String? = nil, ago seconds: TimeInterval) -> InboxItem {
-    InboxItem(
-      deliveryId: id, messageId: "m-\(id)", senderId: sender, senderName: name,
-      receivedAt: now.addingTimeInterval(-seconds), mediaKind: .photo)
-  }
-
-  @Test func unreadFirstNewestOnTopOthersAlphabetical() {
+  @Test func keepsCoreOrderAndAddsUnknownSendersFirst() {
     let friends = [
       Friend(id: "b", name: "Bea", imageUrl: nil, streak: 0),
       Friend(id: "a", name: "Abe", imageUrl: nil, streak: 3),
-      Friend(id: "c", name: "Cat", imageUrl: nil, streak: 0),
     ]
-    let rows = FriendRows(
-      friends: friends,
-      inbox: [item("1", from: "c", ago: 600), item("2", from: "b", ago: 60), item("3", from: "c", ago: 30)])
-    #expect(rows.unread.map(\.id) == ["c", "b"])
-    #expect(rows.unread[0].unread.map(\.deliveryId) == ["1", "3"], "oldest first, so the viewer opens in order")
-    #expect(rows.others.map(\.id) == ["a"])
-  }
-
-  @Test func includesSendersWhoAreNotFriends() {
-    let rows = FriendRows(friends: [], inbox: [item("1", from: "z", name: "Zoe", ago: 5)])
-    #expect(rows.unread.map(\.name) == ["Zoe"])
-    #expect(rows.unread[0].isFriend == false)
+    let inbox = [
+      InboxItem(
+        deliveryId: "1", messageId: "m1", senderId: "z", senderName: "Zoe", receivedAt: now, mediaKind: .video),
+      InboxItem(deliveryId: "2", messageId: "m2", senderId: "b", senderName: "Bea", receivedAt: now, mediaKind: .photo),
+    ]
+    let rows = FriendRows(friends: friends, inbox: inbox)
+    #expect(rows.rows.map(\.id) == ["z", "b", "a"])
+    #expect(rows.rows[0].isFriend == false)
+    #expect(rows.rows[0].friend.unreadCount == 1)
+    #expect(rows.rows[0].friend.activity == .received(mediaKind: .video, at: now, unread: true))
   }
 
   @Test func filtersByQuery() {
@@ -136,6 +127,112 @@ import WhispCore
       Friend(id: "a", name: "Maya Chen", imageUrl: nil, streak: 0),
       Friend(id: "b", name: "Theo", imageUrl: nil, streak: 0),
     ]
-    #expect(FriendRows(friends: friends, inbox: [], query: "chen").others.map(\.id) == ["a"])
+    #expect(FriendRows(friends: friends, inbox: [], query: "chen").rows.map(\.id) == ["a"])
+  }
+
+  @Test func statusTextFollowsExpo() {
+    #expect(FriendStatus(.sending(mediaKind: .photo, state: .uploading)).text == "Sending…")
+    #expect(FriendStatus(.sending(mediaKind: .photo, state: .retrying)).text == "Waiting to retry…")
+    #expect(FriendStatus(.sending(mediaKind: .photo, state: .blocked)).text == "Send paused")
+    #expect(FriendStatus(.sendFailed(mediaKind: .video)).text == "Failed to send")
+    #expect(FriendStatus(.sent(mediaKind: .photo, at: now, opened: false)).text == "Sent")
+    #expect(FriendStatus(.sent(mediaKind: nil, at: now, opened: true)).text == "Opened")
+    #expect(FriendStatus(.received(mediaKind: .video, at: now, unread: true)).text == "New video")
+    #expect(FriendStatus(.received(mediaKind: .photo, at: now, unread: true)).text == "New whisp")
+    #expect(FriendStatus(.received(mediaKind: nil, at: now, unread: false)).text == "Received")
+    #expect(FriendStatus(nil).text == "Tap to send a whisp")
+  }
+
+  @Test func relativeTimeMatchesExpo() {
+    #expect(RelativeTime.short(now.addingTimeInterval(30), now: now) == "Just now")
+    #expect(RelativeTime.short(now.addingTimeInterval(-59), now: now) == "Just now")
+    #expect(RelativeTime.short(now.addingTimeInterval(-3 * 60), now: now) == "3m ago")
+    #expect(RelativeTime.short(now.addingTimeInterval(-2 * 3600), now: now) == "2h ago")
+    #expect(RelativeTime.short(now.addingTimeInterval(-86400), now: now) == "1d ago")
+    #expect(RelativeTime.short(now.addingTimeInterval(-15 * 86400), now: now) == "2w ago")
+    #expect(!RelativeTime.short(now.addingTimeInterval(-60 * 86400), now: now).hasSuffix("ago"))
   }
 }
+
+@Suite struct PushSettingsTests {
+  @Test func readsPushSettings() throws {
+    let settings = try BuildSettings.parse(infoDictionary: [
+      "WhispAPIBaseURL": "https://a.example", "WhispEASProjectID": "9D685BE4-A82E-4A29-885F-4FBB76FB008C",
+      "WhispAPNsEnvironment": "production",
+    ]).get()
+    #expect(settings.easProjectID == "9d685be4-a82e-4a29-885f-4fbb76fb008c")
+    #expect(settings.apnsEnvironment == .production)
+  }
+
+  @Test func missingOrMalformedProjectSkipsPush() throws {
+    let settings = try BuildSettings.parse(infoDictionary: [
+      "WhispAPIBaseURL": "https://a.example", "WhispEASProjectID": "$(WHISP_EAS_PROJECT_ID)",
+    ]).get()
+    #expect(settings.easProjectID == nil)
+    #expect(settings.apnsEnvironment == .development)
+  }
+
+  @Test func rejectsUnknownAPNsEnvironment() {
+    #expect(
+      BuildSettings.parse(infoDictionary: ["WhispAPIBaseURL": "https://a.example", "WhispAPNsEnvironment": "staging"])
+        == .failure(.invalidSetting(key: "WhispAPNsEnvironment", value: "staging")))
+  }
+
+  @Test func bundledDebugBuildConfiguresPush() throws {
+    let settings = try BuildSettings.parse(infoDictionary: Bundle.main.infoDictionary ?? [:]).get()
+    #expect(settings.easProjectID != nil)
+    #expect(settings.apnsEnvironment == .development)
+  }
+
+  /// iOS `userInfo` as Expo delivers it, through the real core parser.
+  @Test func expoPayloadsBecomeTargets() throws {
+    let whisp: [AnyHashable: Any] = [
+      "aps": ["alert": ["title": "New whisp"]], "body": ["type": "message", "senderId": "u1", "deliveryId": "d1"],
+    ]
+    let group: [AnyHashable: Any] = ["body": ["type": "message", "senderId": "u1", "groupId": "g1"]]
+    let request: [AnyHashable: Any] = ["body": ["type": "friend_request"]]
+    #expect(try parseNotification(payload: #require(PushCoordinator.payload(whisp))) == .whisp(senderId: "u1", deliveryId: "d1"))
+    #expect(try parseNotification(payload: #require(PushCoordinator.payload(group))) == .groupWhisp(groupId: "g1"))
+    #expect(try parseNotification(payload: #require(PushCoordinator.payload(request))) == .friendRequest(requestId: nil))
+    #expect(try parseNotification(payload: #require(PushCoordinator.payload(["aps": [:]]))) == nil)
+  }
+}
+
+#if DEBUG
+  @Suite struct DeveloperSignInTests {
+    @Test func onlyLocalHostsWithDevelopmentTransport() {
+      let local = BuildSettings(apiBaseURL: "http://localhost:3000", transportSecurity: .allowCleartextForDevelopment)
+      #expect(DeveloperSignIn.isAvailable(local))
+      #expect(
+        DeveloperSignIn.isAvailable(
+          BuildSettings(apiBaseURL: "http://192.168.1.20:3000", transportSecurity: .allowCleartextForDevelopment)))
+      #expect(
+        !DeveloperSignIn.isAvailable(
+          BuildSettings(apiBaseURL: "http://localhost:3000", transportSecurity: .requireHttps)))
+      #expect(
+        !DeveloperSignIn.isAvailable(
+          BuildSettings(apiBaseURL: "https://whisp.chat", transportSecurity: .allowCleartextForDevelopment)))
+      #expect(
+        !DeveloperSignIn.isAvailable(
+          BuildSettings(apiBaseURL: "http://172.32.0.1", transportSecurity: .allowCleartextForDevelopment)))
+    }
+
+    @Test func readsTheLaunchArgument() {
+      #expect(DeveloperSignIn.launchToken(arguments: ["app", "-WhispDevSessionToken", " abc.def "]) == "abc.def")
+      #expect(DeveloperSignIn.launchToken(arguments: ["app", "-WhispDevSessionToken"]) == nil)
+      #expect(DeveloperSignIn.launchToken(arguments: ["app"]) == nil)
+    }
+
+    @Test @MainActor func signsInWithASeededToken() async throws {
+      let core = PreviewCore(storedSession: .signedOut, latency: .zero)
+      let model = makeModel(core)
+      await model.start()
+      try await waitUntil { model.session == .signedOut }
+
+      await model.signIn(devSessionToken: "  token.signature\n")
+
+      try await waitUntil { model.account != nil }
+      #expect(model.signInProblem == nil)
+    }
+  }
+#endif

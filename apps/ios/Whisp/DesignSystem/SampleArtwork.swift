@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import UIKit
 
@@ -9,6 +10,70 @@ enum SampleArtwork {
     let renderer = ImageRenderer(content: Scene(seed: seed).frame(width: 1080, height: 1920))
     renderer.scale = 1
     return renderer.uiImage?.jpegData(compressionQuality: 0.9)
+  }
+
+  static let videoDuration: Double = 2
+  static let videoSize = CGSize(width: 360, height: 640)
+
+  /// Writes a short silent H.264 movie (a drifting sun over a gradient) for
+  /// previews, tests, and the Simulator, which cannot record.
+  static func writeVideo(to url: URL, seed: Int, size: CGSize = videoSize, transform: CGAffineTransform = .identity)
+    async throws
+  {
+    if FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) {
+      try FileManager.default.removeItem(at: url)
+    }
+    let writer = try AVAssetWriter(outputURL: url, fileType: url.pathExtension == "mp4" ? .mp4 : .mov)
+    let input = AVAssetWriterInput(
+      mediaType: .video,
+      outputSettings: [
+        AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: Int(size.width), AVVideoHeightKey: Int(size.height),
+      ])
+    input.transform = transform
+    input.expectsMediaDataInRealTime = false
+    let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+      assetWriterInput: input,
+      sourcePixelBufferAttributes: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+        kCVPixelBufferWidthKey as String: Int(size.width), kCVPixelBufferHeightKey as String: Int(size.height),
+      ])
+    writer.add(input)
+    guard writer.startWriting() else {
+      throw writer.error ?? CocoaError(.fileWriteUnknown)
+    }
+    writer.startSession(atSourceTime: .zero)
+    let fps: Int32 = 15
+    let frames = Int(videoDuration * Double(fps))
+    let hues: [CGFloat] = [0.62, 0.52, 0.85]
+    let hue = hues[abs(seed) % hues.count]
+    for frame in 0..<frames {
+      while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+      guard let pool = adaptor.pixelBufferPool else { throw CocoaError(.fileWriteUnknown) }
+      var buffer: CVPixelBuffer?
+      CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
+      guard let buffer else { throw CocoaError(.fileWriteUnknown) }
+      CVPixelBufferLockBaseAddress(buffer, [])
+      if let context = CGContext(
+        data: CVPixelBufferGetBaseAddress(buffer), width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
+        bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+      {
+        let progress = CGFloat(frame) / CGFloat(frames)
+        context.setFillColor(UIColor(hue: hue, saturation: 0.6, brightness: 0.35, alpha: 1).cgColor)
+        context.fill(CGRect(origin: .zero, size: size))
+        context.setFillColor(UIColor(hue: 0.08, saturation: 0.7, brightness: 1, alpha: 1).cgColor)
+        let radius = size.width * 0.18
+        context.fillEllipse(
+          in: CGRect(
+            x: size.width * (0.2 + 0.6 * progress) - radius, y: size.height * 0.45 - radius, width: radius * 2,
+            height: radius * 2))
+      }
+      CVPixelBufferUnlockBaseAddress(buffer, [])
+      adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: fps))
+    }
+    input.markAsFinished()
+    await writer.finishWriting()
+    if writer.status != .completed { throw writer.error ?? CocoaError(.fileWriteUnknown) }
   }
 
   /// A dusk landscape whose palette shifts with `seed`.

@@ -1,41 +1,82 @@
 import SwiftUI
 import WhispCore
 
-/// Friends and unread whisps. Tapping someone with a new whisp opens it;
-/// tapping anyone else starts a reply on the camera.
+/// Groups, friends, and their latest activity. Tapping someone with new
+/// whisps opens them; tapping anyone else starts a reply on the camera.
+/// Long-press for the profile, removing, reporting, and blocking.
 struct FriendsScreen: View {
   @Environment(AppModel.self) private var model
   @Environment(Router.self) private var router
   @State private var query = ""
+  @State private var removing: Friend?
+  @State private var leaving: GroupSummary?
+  @State private var reporting: SafetySubject?
+  @State private var blocking: SafetySubject?
+  @State private var problem: Problem?
 
   var body: some View {
-    NavigationStack {
+    @Bindable var router = router
+    NavigationStack(path: $router.friendsPath) {
       content
         .navigationTitle("Friends")
-        .toolbar {
-          ToolbarItem(placement: .topBarLeading) {
-            Button {
-              router.showingProfile = true
-            } label: {
-              Avatar(name: model.account?.name ?? "", imageURL: model.account?.imageUrl.flatMap(URL.init(string:)), size: 32)
-            }
-            .accessibilityLabel("Profile")
-          }
-          .sharedBackgroundVisibility(.hidden)
-          ToolbarItem(placement: .topBarTrailing) {
-            Button("Camera", systemImage: "camera") { router.tab = .camera }
+        .toolbar { toolbar }
+        .navigationDestination(for: FriendsRoute.self) { route in
+          switch route {
+          case .group(let id): GroupScreen(groupId: id)
+          case .groupSettings(let id): GroupSettingsScreen(groupId: id)
+          case .addMembers(let id): AddMembersScreen(groupId: id)
           }
         }
+    }
+    .sheet(item: $router.friendsSheet) { sheet in
+      switch sheet {
+      case .addFriends: AddFriendsSheet()
+      case .createGroup: CreateGroupSheet()
+      case .profile(let person): FriendProfileSheet(person: person)
+      }
+    }
+    .confirmationDialog(
+      removing.map { "Remove \($0.name)?" } ?? "", isPresented: isPresented($removing), titleVisibility: .visible,
+      presenting: removing
+    ) { friend in
+      Button("Remove Friend", role: .destructive) {
+        perform { try await model.removeFriend(friend.id) }
+      }
+    } message: { friend in
+      Text("\(friend.name) will be removed from your friends. You can add them again later.")
+    }
+    .confirmationDialog(
+      leaving.map { "Leave \($0.name)?" } ?? "", isPresented: isPresented($leaving), titleVisibility: .visible,
+      presenting: leaving
+    ) { group in
+      Button("Leave Group", role: .destructive) {
+        perform { try await leave(group) }
+      }
+    } message: { _ in
+      Text("You'll stop getting this group's whisps. If you're the last member, the group is deleted.")
+    }
+    .safetyActions(reporting: $reporting, blocking: $blocking)
+    .problemAlert($problem)
+  }
+
+  @ToolbarContentBuilder
+  private var toolbar: some ToolbarContent {
+    ToolbarItem(placement: .topBarTrailing) {
+      Button("New Group", systemImage: "person.3") { router.friendsSheet = .createGroup }
+    }
+    ToolbarItem(placement: .topBarTrailing) {
+      Button("Add Friends", systemImage: "person.badge.plus") { router.friendsSheet = .addFriends }
+        .badge(model.requests.count)
+        .accessibilityValue(model.requests.isEmpty ? "" : "\(model.requests.count) requests")
     }
   }
 
   @ViewBuilder
   private var content: some View {
-    let rows = FriendRows(friends: model.friends.value ?? [], inbox: model.inbox, query: query)
     switch model.friends {
-    case .loading where model.inbox.isEmpty:
+    case .loading where model.inbox.isEmpty && model.groups.isEmpty:
       placeholderList
-    case .failed(let problem) where model.inbox.isEmpty:
+    case .failed(let problem) where model.inbox.isEmpty && model.groups.isEmpty:
       ContentUnavailableView {
         Label(problem.title, systemImage: problem.systemImage)
       } description: {
@@ -46,12 +87,13 @@ struct FriendsScreen: View {
       }
       .refreshable { await model.refresh() }
     default:
-      list(rows)
+      list(FriendRows(friends: model.friends.value ?? [], inbox: model.inbox, query: query))
     }
   }
 
   private func list(_ rows: FriendRows) -> some View {
-    List {
+    let groups = model.groups.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
+    return List {
       if let problem = model.inboxProblem {
         Section {
           Label {
@@ -64,30 +106,55 @@ struct FriendsScreen: View {
           }
         }
       }
-      if !rows.unread.isEmpty {
-        Section("New whisps") {
-          ForEach(rows.unread) { row in
-            FriendRowView(row: row) { model.open(row) }
+      if !model.requests.isEmpty, query.isEmpty {
+        Section {
+          Button {
+            router.friendsSheet = .addFriends
+          } label: {
+            Label {
+              Text(model.requests.count == 1 ? "1 friend request" : "\(model.requests.count) friend requests")
+                .font(.body.weight(.semibold))
+            } icon: {
+              Image(systemName: "person.crop.circle.badge.plus").foregroundStyle(Theme.ember)
+            }
+          }
+          .foregroundStyle(.primary)
+        }
+      }
+      if !groups.isEmpty {
+        Section("Groups") {
+          ForEach(groups, id: \.id) { group in
+            GroupRowView(group: group, members: group.memberAvatars.map(model.person(for:))) {
+              router.autoOpenGroup = group.unreadCount > 0 ? group.id : nil
+              router.friendsPath.append(.group(group.id))
+            }
+            .contextMenu { groupMenu(group) }
           }
         }
       }
-      if !rows.others.isEmpty {
+      if !rows.isEmpty {
         Section("Friends") {
-          ForEach(rows.others) { row in
-            FriendRowView(row: row) { model.reply(to: row) }
+          ForEach(rows.rows) { row in
+            FriendRowView(friend: row.friend) { model.select(row.friend) }
+              .contextMenu { friendMenu(row) }
           }
         }
       }
     }
     .listStyle(.insetGrouped)
-    .searchable(text: $query, prompt: "Search friends")
+    .searchable(text: $query, prompt: "Search friends and groups")
     .refreshable { await model.refresh() }
     .overlay {
-      if rows.isEmpty {
+      if rows.isEmpty && groups.isEmpty {
         if query.isEmpty {
-          ContentUnavailableView(
-            "No friends yet", systemImage: "person.2",
-            description: Text("Friends you add on whisp show up here."))
+          ContentUnavailableView {
+            Label("No friends yet", systemImage: "person.2")
+          } description: {
+            Text("Add friends by their username to start sending whisps.")
+          } actions: {
+            Button("Add Friends") { router.friendsSheet = .addFriends }
+              .buttonStyle(.glassProminent)
+          }
         } else {
           ContentUnavailableView.search(text: query)
         }
@@ -95,11 +162,46 @@ struct FriendsScreen: View {
     }
   }
 
+  @ViewBuilder
+  private func friendMenu(_ row: FriendRows.Row) -> some View {
+    let friend = row.friend
+    let subject = SafetySubject(id: friend.id, name: friend.name)
+    if friend.unreadCount > 0 || model.inbox.contains(where: { $0.senderId == friend.id }) {
+      Button("View Whisps", systemImage: "eye") { model.openWhisps(from: friend.id) }
+    }
+    if row.isFriend {
+      Button("Send Whisp", systemImage: "camera") { router.compose(to: .friends([friend.id])) }
+      Button("View Profile", systemImage: "person.crop.circle") {
+        router.friendsSheet = .profile(Person(friend))
+      }
+      if let discordId = friend.discordId, let url = Links.discordProfile(discordId) {
+        Link(destination: url) { Label("Open in Discord", systemImage: "arrow.up.right.square") }
+      }
+    }
+    Divider()
+    if row.isFriend {
+      Button("Remove Friend", systemImage: "person.badge.minus", role: .destructive) { removing = friend }
+    }
+    Button("Report", systemImage: "flag") { reporting = subject }
+    Button("Block", systemImage: "hand.raised", role: .destructive) { blocking = subject }
+  }
+
+  @ViewBuilder
+  private func groupMenu(_ group: GroupSummary) -> some View {
+    Button("Open Group", systemImage: "person.3") { router.friendsPath.append(.group(group.id)) }
+    Button("Send Whisp", systemImage: "camera") { router.compose(to: .group(group.id)) }
+    Button("Group Settings", systemImage: "gearshape") {
+      router.friendsPath.append(contentsOf: [.group(group.id), .groupSettings(group.id)])
+    }
+    Divider()
+    Button("Leave Group", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { leaving = group }
+  }
+
   private var placeholderList: some View {
     List {
       Section("Friends") {
-        ForEach(FriendRow.placeholders) { row in
-          FriendRowView(row: row) {}
+        ForEach(Friend.placeholders, id: \.id) { friend in
+          FriendRowView(friend: friend) {}
         }
       }
     }
@@ -108,33 +210,53 @@ struct FriendsScreen: View {
     .disabled(true)
     .accessibilityLabel("Loading friends")
   }
+
+  private func leave(_ group: GroupSummary) async throws {
+    try await model.core.leaveGroup(groupId: group.id)
+  }
+
+  private func perform(_ action: @escaping @MainActor () async throws -> Void) {
+    Task {
+      do { try await action() } catch { problem = Problem(error) }
+    }
+  }
 }
 
 struct FriendRowView: View {
-  let row: FriendRow
+  let friend: Friend
   let action: () -> Void
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+  private var status: FriendStatus { FriendStatus(friend.activity) }
+  private var hasUnread: Bool { friend.unreadCount > 0 }
 
   var body: some View {
     Button(action: action) {
       Group {
         if dynamicTypeSize.isAccessibilitySize {
-          // Stack vertically so long names and subtitles get the full width.
+          // Stack vertically so long names and statuses get the full width.
           VStack(alignment: .leading, spacing: 6) {
-            Avatar(name: row.name, imageURL: row.imageURL, size: 48, showsUnreadRing: !row.unread.isEmpty)
-            Text(row.name).font(.body.weight(.semibold))
-            subtitle
-            if row.streak > 0 { StreakBadge(days: row.streak).font(.subheadline.weight(.semibold)) }
+            HStack {
+              avatar
+              Spacer()
+              unreadBadge
+            }
+            name
+            if friend.streak > 0 { StreakBadge(friend: friend) }
+            statusLine
           }
         } else {
           HStack(spacing: 14) {
-            Avatar(name: row.name, imageURL: row.imageURL, size: 48, showsUnreadRing: !row.unread.isEmpty)
+            avatar
             VStack(alignment: .leading, spacing: 3) {
-              Text(row.name).font(.body.weight(.semibold))
-              subtitle.lineLimit(1)
+              HStack(spacing: 6) {
+                name.lineLimit(1)
+                if friend.streak > 0 { StreakBadge(friend: friend) }
+              }
+              statusLine.lineLimit(1)
             }
             Spacer(minLength: 8)
-            if row.streak > 0 { StreakBadge(days: row.streak).font(.subheadline.weight(.semibold)) }
+            unreadBadge
           }
         }
       }
@@ -147,59 +269,189 @@ struct FriendRowView: View {
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(accessibilityText)
     .accessibilityAddTraits(.isButton)
-    .accessibilityHint(row.unread.isEmpty ? "Takes a photo for \(row.name)" : "Opens the whisp. It can be viewed once.")
+    .accessibilityHint(hasUnread ? "Opens the whisps. Each can be viewed once." : "Takes a photo for \(friend.name)")
   }
 
-  private var accessibilityText: String {
-    var parts = [row.name]
-    if let latest = row.latestUnread {
-      parts.append(row.unread.count == 1 ? "New whisp" : "\(row.unread.count) new whisps")
-      parts.append(latest.formatted(.relative(presentation: .named)))
+  private var avatar: some View {
+    Avatar(
+      name: friend.name, imageURL: friend.imageUrl.flatMap(URL.init(string:)), size: 48, showsUnreadRing: hasUnread)
+  }
+
+  private var name: some View {
+    Text(friend.name).font(.body.weight(hasUnread ? .bold : .semibold))
+  }
+
+  @ViewBuilder
+  private var unreadBadge: some View {
+    if hasUnread {
+      Text("\(friend.unreadCount)")
+        .font(.caption.weight(.bold).monospacedDigit())
+        .foregroundStyle(.white)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Theme.ember, in: .capsule)
     }
-    if row.streak > 0 { parts.append("\(row.streak) day streak") }
-    return parts.joined(separator: ", ")
+  }
+
+  private var statusLine: some View {
+    HStack(spacing: 6) {
+      StatusIcon(status: status)
+      statusText
+    }
+    .font(.subheadline)
   }
 
   /// One `Text`, so it wraps as a sentence at large sizes.
-  private var subtitle: Text {
-    if let latest = row.latestUnread {
-      let status = Text(row.unread.count == 1 ? "New whisp" : "\(row.unread.count) new whisps")
-        .fontWeight(.semibold)
-        .foregroundStyle(Theme.ember)
-      let time = Text(latest, format: .relative(presentation: .numeric, unitsStyle: .narrow))
-      let dot = Text(Image(systemName: "circle.fill")).font(.system(size: 8)).foregroundStyle(Theme.ember)
-      return Text("\(dot) \(status) · \(time)")
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
+  private var statusText: Text {
+    let label: Text
+    switch status {
+    case .failed:
+      label = Text(status.text).fontWeight(.semibold).foregroundStyle(.red)
+    case .received(let kind, _, true):
+      label = Text(status.text).fontWeight(.semibold).foregroundStyle(kind.tint)
+    default:
+      label = Text(status.text).foregroundStyle(.secondary)
     }
-    return Text("Tap to send a whisp")
-      .font(.subheadline)
-      .foregroundStyle(.secondary)
+    guard let date = status.date else { return label }
+    return Text("\(label) \(Text("· \(RelativeTime.short(date))").foregroundStyle(.secondary))")
+  }
+
+  private var accessibilityText: String {
+    var parts = [friend.name]
+    if hasUnread {
+      parts.append(friend.unreadCount == 1 ? "1 new whisp" : "\(friend.unreadCount) new whisps")
+    }
+    parts.append(status.text)
+    if let date = status.date { parts.append(date.formatted(.relative(presentation: .named))) }
+    if friend.streak > 0 {
+      parts.append("\(friend.streak) day streak")
+      if friend.streakExpiresAt != nil { parts.append("streak ending soon") }
+    }
+    return parts.joined(separator: ", ")
   }
 }
 
-/// Flame and day count.
+/// Snapchat-style status glyph (Expo `MessageStatusIcon`).
+private struct StatusIcon: View {
+  let status: FriendStatus
+
+  var body: some View {
+    switch status {
+    case .sending(.blocked):
+      Image(systemName: "pause.circle").foregroundStyle(.secondary)
+    case .sending:
+      ProgressView().controlSize(.mini)
+    case .failed:
+      Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
+    case .sent(let kind, _, let opened):
+      Image(systemName: opened ? "arrowshape.turn.up.right" : "arrowshape.turn.up.right.fill")
+        .foregroundStyle(opened ? Color.secondary : kind.tint)
+    case .received(let kind, _, let unread):
+      RoundedRectangle(cornerRadius: 2)
+        .fill(unread ? kind.tint : .clear)
+        .strokeBorder(unread ? .clear : Color.secondary, lineWidth: 1.5)
+        .frame(width: 10, height: 10)
+    case .idle:
+      EmptyView()
+    }
+  }
+}
+
+/// Flame and day count, with an hourglass while the streak is at risk.
 struct StreakBadge: View {
-  let days: UInt32
+  let friend: Friend
 
   var body: some View {
     HStack(spacing: 2) {
-      Image(systemName: "flame.fill")
-      Text("\(days)").monospacedDigit()
+      Image(systemName: "flame.fill").foregroundStyle(.orange)
+      Text("\(friend.streak)").monospacedDigit()
+      if let expires = friend.streakExpiresAt {
+        Image(systemName: "hourglass")
+          .font(.caption2)
+          .foregroundStyle(.secondary)
+          .accessibilityLabel("Ends \(expires.formatted(.relative(presentation: .named)))")
+      }
     }
-    .foregroundStyle(.orange)
+    .font(.subheadline.weight(.semibold))
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("\(days) day streak")
+    .accessibilityLabel("\(friend.streak) day streak")
   }
 }
 
-extension FriendRow {
-  /// Shapes for the loading skeleton.
-  static let placeholders: [FriendRow] = ["Placeholder Name", "Name", "Longer Placeholder", "Someone", "Placeholder"]
-    .enumerated()
-    .map { index, name in
-      FriendRow(id: "placeholder-\(index)", name: name, imageURL: nil, streak: 0, unread: [], isFriend: true)
+struct GroupRowView: View {
+  let group: GroupSummary
+  let members: [Person]
+  let action: () -> Void
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+  var body: some View {
+    Button(action: action) {
+      Group {
+        if dynamicTypeSize.isAccessibilitySize {
+          VStack(alignment: .leading, spacing: 6) {
+            HStack {
+              GroupAvatar(members: members, size: 48)
+              Spacer()
+              unreadBadge
+            }
+            Text(group.name).font(.body.weight(group.unreadCount > 0 ? .bold : .semibold))
+            subtitle.font(.subheadline)
+          }
+        } else {
+          HStack(spacing: 14) {
+            GroupAvatar(members: members, size: 48)
+            VStack(alignment: .leading, spacing: 3) {
+              Text(group.name).font(.body.weight(group.unreadCount > 0 ? .bold : .semibold)).lineLimit(1)
+              subtitle.font(.subheadline).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            unreadBadge
+          }
+        }
+      }
+      .padding(.vertical, 4)
+      .contentShape(.rect)
     }
+    .buttonStyle(.plain)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(accessibilityText)
+    .accessibilityAddTraits(.isButton)
+  }
+
+  @ViewBuilder
+  private var unreadBadge: some View {
+    if group.unreadCount > 0 {
+      Text("\(group.unreadCount)")
+        .font(.caption.weight(.bold).monospacedDigit())
+        .foregroundStyle(.white)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Theme.ember, in: .capsule)
+    }
+  }
+
+  private var subtitle: Text {
+    let members = Text(group.memberCount == 1 ? "1 member" : "\(group.memberCount) members").foregroundStyle(.secondary)
+    guard let at = group.lastMessageAt else { return members }
+    let time = Text("· \(RelativeTime.short(at))").foregroundStyle(.secondary)
+    if group.unreadCount > 0 {
+      return Text("\(Text("New whisp").fontWeight(.semibold).foregroundStyle(Theme.ember)) \(time)")
+    }
+    return Text("\(Text(group.lastSentByMe ? "Sent" : "Received").foregroundStyle(.secondary)) \(time)")
+  }
+
+  private var accessibilityText: String {
+    var parts = [group.name, "group", "\(group.memberCount) members"]
+    if group.unreadCount > 0 { parts.append("\(group.unreadCount) new whisps") }
+    return parts.joined(separator: ", ")
+  }
+}
+
+extension Friend {
+  /// Shapes for the loading skeleton.
+  static let placeholders: [Friend] = ["Placeholder Name", "Name", "Longer Placeholder", "Someone", "Placeholder"]
+    .enumerated()
+    .map { index, name in Friend(id: "placeholder-\(index)", name: name, imageUrl: nil, streak: 0) }
 }
 
 #if DEBUG
@@ -211,7 +463,7 @@ extension FriendRow {
     FriendsScreen().previewEnvironment(.loadingFriends)
   }
 
-  #Preview("Friends, not available") {
-    FriendsScreen().previewEnvironment(.notImplemented)
+  #Preview("Friends, empty") {
+    FriendsScreen().previewEnvironment(.empty)
   }
 #endif

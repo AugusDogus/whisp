@@ -6,17 +6,36 @@
   enum PreviewData {
     static let account = Account(id: "u-me", name: "Alex Rivera", imageUrl: nil, discordUsername: "alexr")
 
-    static let friends: [Friend] = [
-      Friend(id: "u-maya", name: "Maya Chen", imageUrl: nil, streak: 12),
-      Friend(id: "u-theo", name: "Theo Park", imageUrl: nil, streak: 4),
-      Friend(id: "u-jordan", name: "Jordan Lee", imageUrl: nil, streak: 0),
-      Friend(id: "u-priya", name: "Priya Natarajan", imageUrl: nil, streak: 27),
-      Friend(id: "u-sam", name: "Sam Okafor", imageUrl: nil, streak: 0),
-      Friend(id: "u-ava", name: "Ava Thompson", imageUrl: nil, streak: 2),
-      Friend(id: "u-noah", name: "Noah Kim", imageUrl: nil, streak: 0),
-      Friend(id: "u-lena", name: "Lena Fischer", imageUrl: nil, streak: 0),
-      Friend(id: "u-omar", name: "Omar Haddad", imageUrl: nil, streak: 9),
-    ]
+    static func friends(now: Date = .now) -> [Friend] {
+      [
+        Friend(
+          id: "u-maya", name: "Maya Chen", imageUrl: nil, streak: 12, discordId: "100000000000000001",
+          streakExpiresAt: nil, bothSentToday: true, unreadCount: 2,
+          activity: .received(mediaKind: .photo, at: now.addingTimeInterval(-2 * 60), unread: true)),
+        Friend(
+          id: "u-theo", name: "Theo Park", imageUrl: nil, streak: 4, discordId: "100000000000000002",
+          streakExpiresAt: now.addingTimeInterval(2.5 * 3600), unreadCount: 0,
+          activity: .sending(mediaKind: .photo, state: .uploading)),
+        Friend(
+          id: "u-jordan", name: "Jordan Lee", imageUrl: nil, streak: 0,
+          activity: .sent(mediaKind: .video, at: now.addingTimeInterval(-40 * 60), opened: true)),
+        Friend(
+          id: "u-priya", name: "Priya Natarajan", imageUrl: nil, streak: 27, discordId: "100000000000000004",
+          unreadCount: 1, activity: .received(mediaKind: .video, at: now.addingTimeInterval(-3 * 3600), unread: true)),
+        Friend(
+          id: "u-sam", name: "Sam Okafor", imageUrl: nil, streak: 0,
+          activity: .sent(mediaKind: .photo, at: now.addingTimeInterval(-5 * 3600), opened: false)),
+        Friend(
+          id: "u-ava", name: "Ava Thompson", imageUrl: nil, streak: 3, activity: .sendFailed(mediaKind: .photo)),
+        Friend(
+          id: "u-noah", name: "Noah Kim", imageUrl: nil, streak: 0,
+          activity: .received(mediaKind: .photo, at: now.addingTimeInterval(-26 * 3600), unread: false)),
+        Friend(id: "u-lena", name: "Lena Fischer", imageUrl: nil, streak: 0),
+        Friend(
+          id: "u-omar", name: "Omar Haddad", imageUrl: nil, streak: 9,
+          activity: .sending(mediaKind: .photo, state: .blocked)),
+      ]
+    }
 
     static func inbox(now: Date = .now) -> [InboxItem] {
       [
@@ -28,7 +47,7 @@
           receivedAt: now.addingTimeInterval(-2 * 60), mediaKind: .photo),
         InboxItem(
           deliveryId: "d-3", messageId: "m-3", senderId: "u-priya", senderName: "Priya Natarajan",
-          receivedAt: now.addingTimeInterval(-3 * 3600), mediaKind: .photo),
+          receivedAt: now.addingTimeInterval(-3 * 3600), mediaKind: .video),
       ]
     }
 
@@ -39,11 +58,86 @@
           status: .sending(lastError: nil)),
         OutboxItem(
           jobId: "j-2", mediaKind: .photo, recipientIds: ["u-omar"], createdAt: now.addingTimeInterval(-3600),
-          status: .blocked(reason: "Omar hasn't opened the new whisp yet, so they have no encryption keys.")),
+          status: .blocked(reason: "Omar hasn't opened whisp since updating, so they have no encryption keys yet.")),
         OutboxItem(
-          jobId: "j-3", mediaKind: .photo, recipientIds: ["u-maya"], createdAt: now.addingTimeInterval(-7200),
-          status: .sent),
+          jobId: "j-3", mediaKind: .video, recipientIds: [], createdAt: now.addingTimeInterval(-7200), status: .sent,
+          groupId: "g-climb"),
       ]
+    }
+
+    static let requests: [FriendRequest] = [
+      FriendRequest(requestId: "r-1", fromUserId: "u-riley", fromName: "Riley Brooks"),
+      FriendRequest(requestId: "r-2", fromUserId: "u-kai", fromName: "Kai Nakamura"),
+    ]
+
+    static let directory: [UserSearchResult] = [
+      UserSearchResult(id: "u-bea", name: "Bea Alvarez", imageUrl: nil, relationship: .none),
+      UserSearchResult(id: "u-maya", name: "Maya Chen", imageUrl: nil, relationship: .friend),
+      UserSearchResult(id: "u-quinn", name: "Quinn Ellis", imageUrl: nil, relationship: .requestPending),
+    ]
+
+    static func groups(now: Date = .now) -> [GroupSummary] {
+      [
+        GroupSummary(
+          id: "g-climb", name: "Climbing crew", memberCount: 4,
+          memberAvatars: ["u-me", "u-maya", "u-theo", "u-priya"].map { GroupMemberAvatar(userId: $0, imageUrl: nil) },
+          lastMessageAt: now.addingTimeInterval(-15 * 60), lastSentByMe: false, unreadCount: 2),
+        GroupSummary(
+          id: "g-fam", name: "Family", memberCount: 3,
+          memberAvatars: ["u-me", "u-noah", "u-lena"].map { GroupMemberAvatar(userId: $0, imageUrl: nil) },
+          lastMessageAt: now.addingTimeInterval(-6 * 3600), lastSentByMe: true, unreadCount: 0),
+      ]
+    }
+
+    static let groupDetails: [String: GroupDetails] = [
+      "g-climb": GroupDetails(
+        id: "g-climb", name: "Climbing crew", createdById: "u-me",
+        members: [
+          GroupMember(id: "u-me", name: "Alex Rivera", imageUrl: nil, discordId: nil),
+          GroupMember(id: "u-maya", name: "Maya Chen", imageUrl: nil, discordId: nil),
+          GroupMember(id: "u-theo", name: "Theo Park", imageUrl: nil, discordId: nil),
+          GroupMember(id: "u-priya", name: "Priya Natarajan", imageUrl: nil, discordId: nil),
+        ]),
+      "g-fam": GroupDetails(
+        id: "g-fam", name: "Family", createdById: "u-noah",
+        members: [
+          GroupMember(id: "u-me", name: "Alex Rivera", imageUrl: nil, discordId: nil),
+          GroupMember(id: "u-noah", name: "Noah Kim", imageUrl: nil, discordId: nil),
+          GroupMember(id: "u-lena", name: "Lena Fischer", imageUrl: nil, discordId: nil),
+        ]),
+    ]
+
+    static func groupInbox(now: Date = .now) -> [String: [InboxItem]] {
+      [
+        "g-climb": [
+          InboxItem(
+            deliveryId: "gd-1", messageId: "gm-1", senderId: "u-theo", senderName: "Theo Park",
+            receivedAt: now.addingTimeInterval(-15 * 60), mediaKind: .photo, groupId: "g-climb"),
+          InboxItem(
+            deliveryId: "gd-2", messageId: "gm-2", senderId: "u-maya", senderName: "Maya Chen",
+            receivedAt: now.addingTimeInterval(-50 * 60), mediaKind: .video, groupId: "g-climb"),
+        ]
+      ]
+    }
+
+    static let blocked: [BlockedUser] = [BlockedUser(id: "u-spam", name: "Definitely Not Spam", imageUrl: nil)]
+
+    static func devices(now: Date = .now) -> [RegisteredDevice] {
+      [
+        RegisteredDevice(id: "dev-1", name: "Alex's iPhone", createdAt: now.addingTimeInterval(-40 * 86400), isCurrent: true),
+        RegisteredDevice(id: "dev-2", name: "Pixel 9", createdAt: now.addingTimeInterval(-12 * 86400), isCurrent: false),
+        RegisteredDevice(id: "dev-3", name: nil, createdAt: now.addingTimeInterval(-90 * 86400), isCurrent: false),
+      ]
+    }
+
+    static func profile(for userId: String, name: String, now: Date = .now) -> DiscordProfile {
+      DiscordProfile(
+        name: name, username: name.split(separator: " ").first.map { $0.lowercased() }, avatarUrl: nil,
+        cosmetics: DiscordCosmetics(
+          bannerUrl: nil, accentColor: userId == "u-me" ? 0x5B3FD0 : 0xC2410C, avatarDecorationUrl: nil,
+          guildTag: GuildTag(tag: "WHSP", badgeUrl: nil), nameplateUrl: nil,
+          badges: ["HypeSquad Balance", "Active Developer", "Early Supporter"], lastSyncedAt: now),
+        needsRefresh: false)
     }
 
     @MainActor
@@ -53,7 +147,7 @@
       do { try data.write(to: url, options: .atomic) } catch {
         assertionFailure("Writing the preview capture failed: \(error)")
       }
-      return Capture(fileURL: url, image: UIImage(data: data) ?? UIImage(), kind: .photo)
+      return Capture(fileURL: url, media: .photo(UIImage(data: data) ?? UIImage()))
     }
   }
 
@@ -66,12 +160,23 @@
     case reviewing
     case loadingFriends
     case notImplemented
+    case empty
+    /// Signed in, but the content policy must be accepted before sending.
+    case termsRequired
 
     @MainActor
     func makeModel() -> AppModel {
-      let core = PreviewCore(behavior: self == .notImplemented ? .notImplemented : .working)
+      let core = PreviewCore(
+        behavior: self == .notImplemented ? .notImplemented : .working,
+        friends: self == .empty ? [] : PreviewData.friends(),
+        inbox: self == .empty ? [] : PreviewData.inbox(),
+        requests: self == .empty ? [] : PreviewData.requests,
+        groups: self == .empty ? [] : PreviewData.groups(),
+        safety: self == .termsRequired ? .acceptanceRequired(policyVersion: contentPolicyVersion()) : .allowed)
       let model = AppModel(
-        core: core, sends: InProcessSends(core: core), camera: CameraModel(source: .sample), directories: nil)
+        core: core, sends: InProcessSends(core: core), camera: CameraModel(source: .sample), directories: nil,
+        preferences: .ephemeral(onboarded: true),
+        settings: BuildSettings(apiBaseURL: "http://localhost:3000", transportSecurity: .allowCleartextForDevelopment))
       let signedIn = SessionState.signedIn(account: PreviewData.account)
       switch self {
       case .signedOut:
@@ -82,26 +187,50 @@
         model.seedForPreview(session: .unknown, startupProblem: Problem(CoreError.ProtectedDataUnavailable))
       case .signedIn:
         model.seedForPreview(
-          session: signedIn, friends: .loaded(PreviewData.friends), inbox: PreviewData.inbox(),
-          outbox: PreviewData.outbox())
+          session: signedIn, friends: .loaded(PreviewData.friends()), inbox: PreviewData.inbox(),
+          outbox: PreviewData.outbox(), requests: PreviewData.requests, groups: PreviewData.groups())
       case .reviewing:
-        model.seedForPreview(session: signedIn, friends: .loaded(PreviewData.friends), inbox: PreviewData.inbox())
+        model.seedForPreview(
+          session: signedIn, friends: .loaded(PreviewData.friends()), inbox: PreviewData.inbox(),
+          groups: PreviewData.groups())
         model.camera.present(PreviewData.capture)
       case .loadingFriends:
         model.seedForPreview(session: signedIn)
       case .notImplemented:
         model.seedForPreview(
           session: signedIn, friends: .failed(Problem(CoreError.NotImplemented(operation: "friends"))))
+      case .empty:
+        model.seedForPreview(session: signedIn, friends: .loaded([]))
+      case .termsRequired:
+        model.seedForPreview(session: signedIn, friends: .loaded(PreviewData.friends()), groups: PreviewData.groups())
       }
       return model
     }
 
     @MainActor
     func viewerModel() -> ViewerModel {
-      let item = PreviewData.inbox()[1]
       let core = PreviewCore(behavior: self == .notImplemented ? .notImplemented : .working, latency: .zero)
+      let maya = Person(id: "u-maya", name: "Maya Chen", imageURL: nil)
+      let inbox = PreviewData.inbox()
+      let request = ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)])
+      return ViewerModel(request: request, core: core)
+    }
+
+    /// Priya's video whisp.
+    @MainActor
+    func videoViewerModel() -> ViewerModel {
+      let core = PreviewCore(latency: .zero)
+      let item = PreviewData.inbox()[2]
       return ViewerModel(
-        request: ViewerRequest(item: item, senderName: "Maya Chen", senderImageURL: nil), core: core)
+        request: ViewerRequest(ViewerEntry(item: item, sender: Person(id: "u-priya", name: "Priya Natarajan", imageURL: nil))),
+        core: core)
+    }
+  }
+
+  extension Capture {
+    /// The photo, or an empty image for videos (previews only).
+    var displayImage: UIImage {
+      if case .photo(let image) = media { image } else { UIImage() }
     }
   }
 
@@ -119,8 +248,9 @@
     static func make() -> AppRuntime {
       let core = PreviewCore()
       let camera = CaptureEngine.hasCamera ? CameraModel.live() : CameraModel(source: .sample)
-      let model = AppModel(core: core, sends: InProcessSends(core: core), camera: camera, directories: nil)
-      return AppRuntime(model: model, scheduler: nil)
+      let model = AppModel(
+        core: core, sends: InProcessSends(core: core), camera: camera, directories: nil, preferences: .standard)
+      return AppRuntime(model: model, scheduler: nil, push: nil)
     }
   }
 #endif

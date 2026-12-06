@@ -8,6 +8,8 @@ enum Theme {
   static let discord = Color(red: 88 / 255, green: 101 / 255, blue: 242 / 255)
   /// Ember accent (asset `AccentColor`): unread whisps and primary actions.
   static let ember = Color.accentColor
+  /// Video statuses (Expo uses purple for videos, the accent for photos).
+  static let video = Color(red: 0.66, green: 0.33, blue: 0.97)
 
   enum Ink {
     static let deep = Color(red: 0.043, green: 0.043, blue: 0.055)

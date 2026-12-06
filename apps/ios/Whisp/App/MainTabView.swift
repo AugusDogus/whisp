@@ -1,8 +1,8 @@
 import SwiftUI
 import WhispCore
 
-/// Signed-in shell: camera and friends tabs on a Liquid Glass tab bar, plus
-/// the one-time viewer and profile sheet.
+/// Signed-in shell: friends, camera, and profile on a Liquid Glass tab bar,
+/// plus the view-once viewer over everything.
 struct MainTabView: View {
   @Environment(AppModel.self) private var model
   @Environment(Router.self) private var router
@@ -10,32 +10,34 @@ struct MainTabView: View {
   var body: some View {
     @Bindable var router = router
     TabView(selection: $router.tab) {
-      Tab("Camera", systemImage: "camera.fill", value: AppTab.camera) {
-        CameraScreen()
-      }
       Tab("Friends", systemImage: "person.2.fill", value: AppTab.friends) {
         FriendsScreen()
       }
       .badge(model.unreadCount)
+      Tab("Camera", systemImage: "camera.fill", value: AppTab.camera) {
+        CameraScreen()
+      }
+      Tab("Profile", systemImage: "person.crop.circle.fill", value: AppTab.profile) {
+        ProfileScreen()
+      }
     }
     .tabBarMinimizeBehavior(.onScrollDown)
     .modifier(OutboxAccessory())
-    .fullScreenCover(item: $router.viewer, onDismiss: { Task { await model.refreshInbox() } }) { request in
+    .fullScreenCover(item: $router.viewer, onDismiss: { Task { await model.refresh() } }) { request in
       ViewerScreen(model: ViewerModel(request: request, core: model.core))
     }
-    .sheet(isPresented: $router.showingProfile) {
-      ProfileSheet()
-    }
+    .sensoryFeedback(.selection, trigger: router.tab)
   }
 }
 
 /// While whisps are sending, shows their progress above the tab bar.
 private struct OutboxAccessory: ViewModifier {
   @Environment(AppModel.self) private var model
+  @Environment(Router.self) private var router
 
   func body(content: Content) -> some View {
     if #available(iOS 26.1, *) {
-      content.tabViewBottomAccessory(isEnabled: model.activeSends > 0) {
+      content.tabViewBottomAccessory(isEnabled: model.activeSends > 0 && router.tab != .camera) {
         OutboxAccessoryView()
       }
     } else {
@@ -50,7 +52,8 @@ private struct OutboxAccessoryView: View {
 
   var body: some View {
     Button {
-      router.showingProfile = true
+      router.tab = .profile
+      router.profilePath = [.outbox]
     } label: {
       HStack(spacing: 10) {
         ProgressView().controlSize(.small)
@@ -63,11 +66,5 @@ private struct OutboxAccessoryView: View {
       .contentShape(.rect)
     }
     .buttonStyle(.plain)
-  }
-}
-
-extension AppModel {
-  var activeSends: Int {
-    outbox.count { if case .sending = $0.status { true } else { false } }
   }
 }

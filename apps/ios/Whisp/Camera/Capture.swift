@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import ImageIO
 import os
@@ -5,13 +6,34 @@ import UIKit
 import UniformTypeIdentifiers
 import WhispCore
 
-/// A photo waiting to be sent. Its file lives in a private temporary
+/// A photo or video waiting to be sent. Its file lives in a private temporary
 /// directory until the core copies it into a send job.
 struct Capture: Identifiable, Sendable {
+  enum Media: Sendable {
+    /// The decoded photo, already oriented for display.
+    case photo(UIImage)
+    /// A recorded movie; `size` is its display size (track transform applied).
+    case video(duration: Duration, size: CGSize)
+  }
+
   let id = UUID()
   let fileURL: URL
-  let image: UIImage
-  let kind: MediaKind
+  let media: Media
+
+  var kind: MediaKind {
+    switch media {
+    case .photo: .photo
+    case .video: .video
+    }
+  }
+
+  /// Pixel size as displayed.
+  var displaySize: CGSize {
+    switch media {
+    case .photo(let image): CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+    case .video(_, let size): size
+    }
+  }
 }
 
 extension Capture: Equatable {
@@ -24,9 +46,14 @@ enum CaptureStore {
     URL.temporaryDirectory.appending(path: "whisp-captures", directoryHint: .isDirectory)
   }
 
-  static func save(_ data: Data, fileExtension: String) throws -> URL {
+  /// A fresh file URL in the capture directory (the directory is created).
+  static func newFile(extension fileExtension: String) throws -> URL {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let url = directory.appending(path: "\(UUID().uuidString).\(fileExtension)")
+    return directory.appending(path: "\(UUID().uuidString).\(fileExtension)")
+  }
+
+  static func save(_ data: Data, fileExtension: String) throws -> URL {
+    let url = try newFile(extension: fileExtension)
     try data.write(to: url, options: [.atomic, .completeFileProtection])
     return url
   }
@@ -59,5 +86,18 @@ enum CaptureStore {
   static func decodeForDisplay(_ url: URL) async -> UIImage? {
     guard let image = UIImage(contentsOfFile: url.path(percentEncoded: false)) else { return nil }
     return await image.byPreparingForDisplay() ?? image
+  }
+
+  /// Reads a recorded movie's duration and display size.
+  static func videoMedia(_ url: URL) async throws -> Capture.Media {
+    let asset = AVURLAsset(url: url)
+    let duration = try await asset.load(.duration)
+    guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+      throw CaptureEngineError.captureFailed("the recording has no video")
+    }
+    let (natural, transform) = try await track.load(.naturalSize, .preferredTransform)
+    let rect = CGRect(origin: .zero, size: natural).applying(transform)
+    return .video(
+      duration: .milliseconds(Int64(duration.seconds * 1000)), size: CGSize(width: abs(rect.width), height: abs(rect.height)))
   }
 }

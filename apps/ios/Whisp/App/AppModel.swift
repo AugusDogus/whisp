@@ -3,38 +3,23 @@ import Foundation
 import Observation
 import os
 import UIKit
+import UserNotifications
 import WhispCore
 
-enum AppTab: Hashable {
-  case camera, friends
-}
-
-/// A delivery the viewer should open.
-struct ViewerRequest: Identifiable, Hashable {
-  let item: InboxItem
-  let senderName: String
-  let senderImageURL: URL?
-  var id: String { item.deliveryId }
-}
-
-/// Navigation state shared across tabs.
-@Observable @MainActor
-final class Router {
-  var tab: AppTab = .camera
-  var viewer: ViewerRequest?
-  var showingProfile = false
-  /// Friends to preselect in the next send sheet (reply from the friends list).
-  var replyRecipients: [String] = []
-}
-
-/// Owns the core for the UI: mirrors its session, inbox, and outbox into
-/// observable state and runs the lifecycle in core-contract.md.
+/// Owns the core for the UI: mirrors its observable channels (session, inbox,
+/// outbox, friends, requests, groups, counts) into observable state and runs
+/// the lifecycle in core-contract.md. Feature screens call the core through
+/// this model or their own small view models.
 @Observable @MainActor
 final class AppModel {
   let core: any WhispCoreProtocol
   let sends: any SendScheduling
   let camera: CameraModel
   let router = Router()
+  let sendGate: SendGate
+  let preferences: AppPreferences
+  /// Nil in previews and the demo runtime.
+  let settings: BuildSettings?
 
   private(set) var session: SessionState
   /// Why the session could not be restored (locked Keychain, unreadable record).
@@ -43,18 +28,34 @@ final class AppModel {
   private(set) var inbox: [InboxItem] = []
   private(set) var inboxProblem: Problem?
   private(set) var outbox: [OutboxItem] = []
+  private(set) var requests: [FriendRequest] = []
+  private(set) var groups: [GroupSummary] = []
+  private(set) var counts = InboxCounts(directUnread: 0, groupUnread: 0, friendRequests: 0)
   private(set) var isSigningIn = false
+  /// False until permissions and terms were offered once on this install.
+  private(set) var onboardingComplete: Bool
   var signInProblem: Problem?
 
   @ObservationIgnored private let directories: AppDirectories?
   @ObservationIgnored private var observers: [Task<Void, Never>] = []
   @ObservationIgnored private var started = false
+  /// Called after sign-in and every activation, to register for pushes.
+  @ObservationIgnored var onActive: (@MainActor () -> Void)?
+  /// Called with the unread total whenever counts change (app icon badge).
+  @ObservationIgnored var onCountsChanged: (@MainActor (Int) -> Void)?
 
-  init(core: any WhispCoreProtocol, sends: any SendScheduling, camera: CameraModel, directories: AppDirectories?) {
+  init(
+    core: any WhispCoreProtocol, sends: any SendScheduling, camera: CameraModel, directories: AppDirectories?,
+    preferences: AppPreferences, settings: BuildSettings? = nil
+  ) {
     self.core = core
     self.sends = sends
     self.camera = camera
     self.directories = directories
+    self.preferences = preferences
+    self.settings = settings
+    sendGate = SendGate(core: core)
+    onboardingComplete = preferences.onboardingComplete
     session = core.sessionState()
   }
 
@@ -62,7 +63,8 @@ final class AppModel {
     if case .signedIn(let account) = session { account } else { nil }
   }
 
-  var unreadCount: Int { inbox.count }
+  /// Unread direct and group whisps, for the tab badge.
+  var unreadCount: Int { Int(counts.directUnread + counts.groupUnread) }
 
   // MARK: Lifecycle
 
@@ -79,6 +81,9 @@ final class AppModel {
     CaptureStore.purge()
     purgePlaintext()
     await restoreSession()
+    #if DEBUG
+      await signInFromLaunchArgument()
+    #endif
   }
 
   /// Every later foreground activation. Also sweeps plaintext a viewer could
@@ -88,8 +93,9 @@ final class AppModel {
     purgePlaintext()
     guard account != nil else { return }
     sends.runNow(jobIds: nil)
+    onActive?()
     await prepareDevice()
-    await refreshInbox()
+    await refresh()
   }
 
   /// Retries while the Keychain is locked: after the unlock notification, or
@@ -130,34 +136,62 @@ final class AppModel {
         for await state in core.sessionUpdates() { self?.apply(state) }
       },
       Task { [weak self] in
-        for await items in core.inboxUpdates() { self?.inbox = items.sorted { $0.receivedAt < $1.receivedAt } }
+        for await items in core.inboxUpdates() {
+          guard let self, account != nil else { continue }
+          inbox = items.sorted { $0.receivedAt < $1.receivedAt }
+        }
       },
       Task { [weak self] in
         for await items in core.outboxUpdates() { self?.outbox = items.sorted { $0.createdAt > $1.createdAt } }
+      },
+      Task { [weak self] in
+        for await rows in core.friendsUpdates() {
+          guard let self, account != nil else { continue }
+          friends = .loaded(rows)
+        }
+      },
+      Task { [weak self] in
+        for await requests in core.friendRequestUpdates() { self?.requests = requests }
+      },
+      Task { [weak self] in
+        for await groups in core.groupsUpdates() { self?.groups = groups }
+      },
+      Task { [weak self] in
+        for await counts in core.inboxCountUpdates() {
+          guard let self else { continue }
+          self.counts = counts
+          onCountsChanged?(unreadCount)
+        }
       },
     ]
   }
 
   private func apply(_ state: SessionState) {
     let wasSignedIn = account != nil
+    let previousId = account?.id
     session = state
     switch state {
-    case .signedIn where !wasSignedIn:
+    case .signedIn(let account) where !wasSignedIn || account.id != previousId:
       startupProblem = nil
+      if wasSignedIn { clearAccountState() }
       Task { await didSignIn() }
     case .signedOut:
-      friends = .loading
-      inbox = []
-      inboxProblem = nil
-      // The next account must not inherit this one's unsent photo or sheets.
-      camera.discard()
-      router.tab = .camera
-      router.viewer = nil
-      router.showingProfile = false
-      router.replyRecipients = []
+      clearAccountState()
     default:
       break
     }
+  }
+
+  /// The next account must not inherit this one's capture, screens, or lists.
+  private func clearAccountState() {
+    friends = .loading
+    inbox = []
+    inboxProblem = nil
+    requests = []
+    groups = []
+    camera.discard()
+    router.reset()
+    sendGate.cancel()
   }
 
   private func didSignIn() async {
@@ -168,9 +202,8 @@ final class AppModel {
       Logger.app.notice("Loading the outbox failed: \(error.localizedDescription, privacy: .public)")
     }
     sends.runNow(jobIds: nil)
-    async let friends: Void = refreshFriends()
-    async let inbox: Void = refreshInbox()
-    _ = await (friends, inbox)
+    onActive?()
+    await refresh()
   }
 
   private func prepareDevice() async {
@@ -219,7 +252,22 @@ final class AppModel {
     }
   }
 
-  // MARK: Friends and inbox
+  /// Deletes the account on the server; the core wipes this install's data
+  /// for it only after the server confirms, then signs out.
+  func deleteAccount() async throws(Problem) {
+    do {
+      try await core.deleteAccount()
+    } catch {
+      throw Problem(error)
+    }
+  }
+
+  func completeOnboarding() {
+    preferences.onboardingComplete = true
+    onboardingComplete = true
+  }
+
+  // MARK: Refresh
 
   func refreshFriends() async {
     do {
@@ -231,51 +279,149 @@ final class AppModel {
   }
 
   /// The core publishes the result; the inbox listener is the only writer of
-  /// `inbox`, so a slow refresh can't overwrite a newer snapshot.
+  /// `inbox`, so a slow refresh can't overwrite a newer snapshot. Refreshing
+  /// the inbox also republishes friend rows.
   func refreshInbox() async {
     do {
       _ = try await core.refreshInbox()
       inboxProblem = nil
     } catch {
       inboxProblem = Problem(error)
+      if friends.value == nil { await refreshFriends() }
+    }
+  }
+
+  func refreshRequests() async {
+    do { _ = try await core.friendRequests() } catch {
+      Logger.app.notice("Loading friend requests failed: \(error.localizedDescription, privacy: .public)")
+    }
+  }
+
+  func refreshGroups() async {
+    do { _ = try await core.groups() } catch {
+      Logger.app.notice("Loading groups failed: \(error.localizedDescription, privacy: .public)")
     }
   }
 
   func refresh() async {
-    async let friends: Void = refreshFriends()
     async let inbox: Void = refreshInbox()
-    _ = await (friends, inbox)
+    async let requests: Void = refreshRequests()
+    async let groups: Void = refreshGroups()
+    _ = await (inbox, requests, groups)
   }
 
-  /// Opens the oldest unread whisp in `row`.
-  func open(_ row: FriendRow) {
-    guard let item = row.unread.first else { return }
-    router.viewer = ViewerRequest(item: item, senderName: row.name, senderImageURL: row.imageURL)
+  // MARK: Viewing
+
+  /// Opens every unread direct whisp from `senderId`, oldest first.
+  func openWhisps(from senderId: String) {
+    let sender = person(for: senderId)
+    let entries = inbox.filter { $0.senderId == senderId }.map { ViewerEntry(item: $0, sender: sender) }
+    if let request = ViewerRequest(entries: entries) { router.viewer = request }
   }
 
-  /// Switches to the camera with `row` preselected as the recipient.
-  func reply(to row: FriendRow) {
-    router.replyRecipients = [row.id]
-    router.tab = .camera
+  /// Tapping a friend: open their unread whisps, or reply with the camera.
+  func select(_ friend: Friend) {
+    if inbox.contains(where: { $0.senderId == friend.id }) {
+      openWhisps(from: friend.id)
+    } else {
+      router.compose(to: .friends([friend.id]))
+    }
+  }
+
+  func person(for userId: String) -> Person {
+    if let account, account.id == userId {
+      return Person(id: account.id, name: account.name, imageURL: account.imageUrl.flatMap(URL.init(string:)))
+    }
+    if let friend = friends.value?.first(where: { $0.id == userId }) { return Person(friend) }
+    let name = inbox.first { $0.senderId == userId }?.senderName ?? "Someone"
+    return Person(id: userId, name: name, imageURL: nil)
+  }
+
+  /// Display name for a friend ID, for outbox rows.
+  func name(for friendId: String) -> String {
+    friends.value?.first { $0.id == friendId }?.name ?? "a friend"
+  }
+
+  func groupName(for groupId: String) -> String {
+    groups.first { $0.id == groupId }?.name ?? "a group"
+  }
+
+  /// "Maya", "Climbing crew", "Maya and 2 others".
+  func summary(of target: SendTarget) -> String {
+    switch target {
+    case .friends(let ids): RecipientSummary.text(ids.map(name(for:)))
+    case .group(let id): groupName(for: id)
+    }
+  }
+
+  // MARK: Push routing
+
+  /// Navigates for a tapped notification. Content opens only from refreshed,
+  /// authenticated lists, so an old push can't reveal a blocked sender's whisp.
+  func open(_ target: NotificationTarget) async {
+    guard account != nil else { return }
+    do {
+      try await core.refreshForNotification(target: target)
+    } catch {
+      Logger.app.notice("Refreshing for a notification failed: \(error.localizedDescription, privacy: .public)")
+    }
+    router.viewer = nil
+    router.friendsSheet = nil
+    router.tab = .friends
+    switch target {
+    case .whisp(let senderId, _):
+      router.friendsPath = []
+      openWhisps(from: senderId)
+    case .groupWhisp(let groupId):
+      router.friendsPath = [.group(groupId)]
+    case .friendRequest:
+      router.friendsPath = []
+      router.friendsSheet = .addFriends
+    case .friendAccepted:
+      router.friendsPath = []
+    }
+  }
+
+  // MARK: Friends
+
+  func removeFriend(_ friendId: String) async throws(Problem) {
+    do { try await core.removeFriend(friendId: friendId) } catch { throw Problem(error) }
+  }
+
+  /// Blocks `userId`. The core drops them from every local list at once.
+  func block(_ userId: String) async throws(Problem) {
+    do { try await core.blockUser(userId: userId) } catch { throw Problem(error) }
+    if let viewer = router.viewer, viewer.entries.contains(where: { $0.sender.id == userId }) {
+      router.viewer = nil
+    }
+    UNUserNotificationCenterBridge.removeDelivered()
   }
 
   // MARK: Sending
 
-  /// Queues `capture` for `recipients`. On success the capture file is
-  /// deleted (the core copied it) and a background run starts.
-  func send(_ capture: Capture, to recipients: [String]) async throws(Problem) {
+  /// Queues `capture` for `target` after the terms check. On success the
+  /// capture file is deleted (the core copied it) and a background run starts.
+  /// Returns false when the user backed out of the terms prompt.
+  func send(_ capture: Capture, to target: SendTarget) async throws(Problem) -> Bool {
+    guard await sendGate.confirm() else { return false }
     let jobId: String
     do {
-      jobId = try await core.enqueueSend(
-        request: SendRequest(
-          sourcePath: capture.fileURL.path(percentEncoded: false), mediaKind: capture.kind,
-          recipientIds: recipients))
+      let source = capture.fileURL.path(percentEncoded: false)
+      switch target {
+      case .friends(let ids):
+        jobId = try await core.enqueueSend(
+          request: SendRequest(sourcePath: source, mediaKind: capture.kind, recipientIds: ids))
+      case .group(let groupId):
+        jobId = try await core.enqueueGroupSend(
+          request: GroupSendRequest(sourcePath: source, mediaKind: capture.kind, groupId: groupId))
+      }
     } catch {
       throw Problem(error)
     }
     camera.discard()
-    router.replyRecipients = []
+    router.target = nil
     sends.runNow(jobIds: [jobId])
+    return true
   }
 
   func retrySend(_ item: OutboxItem) async throws(Problem) {
@@ -295,9 +441,42 @@ final class AppModel {
     }
   }
 
-  /// Display name for a friend ID, for outbox rows.
-  func name(for friendId: String) -> String {
-    friends.value?.first { $0.id == friendId }?.name ?? "a friend"
+  /// Who an outbox item went to.
+  func recipients(of item: OutboxItem) -> String {
+    if let groupId = item.groupId { return groupName(for: groupId) }
+    return RecipientSummary.text(item.recipientIds.map(name(for:)))
+  }
+
+  // MARK: Developer sign-in
+
+  #if DEBUG
+    /// Whether this build may offer developer sign-in (local API, cleartext dev transport).
+    var allowsDeveloperSignIn: Bool {
+      settings.map(DeveloperSignIn.isAvailable) ?? false
+    }
+
+    func signIn(devSessionToken token: String) async {
+      guard !isSigningIn else { return }
+      isSigningIn = true
+      defer { isSigningIn = false }
+      do {
+        _ = try await core.signInWithDevSession(sessionToken: token.trimmingCharacters(in: .whitespacesAndNewlines))
+      } catch {
+        signInProblem = Problem(error)
+      }
+    }
+
+    private func signInFromLaunchArgument() async {
+      guard allowsDeveloperSignIn, let token = DeveloperSignIn.launchToken() else { return }
+      await signIn(devSessionToken: token)
+    }
+  #endif
+}
+
+/// Clears delivered notifications (after blocking, or once whisps were seen).
+enum UNUserNotificationCenterBridge {
+  @MainActor static func removeDelivered() {
+    UNUserNotificationCenter.current().removeAllDeliveredNotifications()
   }
 }
 
@@ -306,13 +485,18 @@ final class AppModel {
     /// Puts the model straight into a state for previews and snapshots.
     func seedForPreview(
       session: SessionState, startupProblem: Problem? = nil, friends: Loadable<[Friend]> = .loading,
-      inbox: [InboxItem] = [], outbox: [OutboxItem] = []
+      inbox: [InboxItem] = [], outbox: [OutboxItem] = [], requests: [FriendRequest] = [], groups: [GroupSummary] = []
     ) {
       self.session = session
       self.startupProblem = startupProblem
       self.friends = friends
       self.inbox = inbox
       self.outbox = outbox
+      self.requests = requests
+      self.groups = groups
+      counts = InboxCounts(
+        directUnread: UInt32(inbox.count), groupUnread: groups.reduce(0) { $0 + $1.unreadCount },
+        friendRequests: UInt32(requests.count))
     }
   }
 #endif

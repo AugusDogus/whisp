@@ -8,6 +8,7 @@ struct SignInView: View {
   @Environment(AppModel.self) private var model
   @Environment(\.webAuthenticationSession) private var webAuthenticationSession
   @ScaledMetric(relativeTo: .largeTitle) private var markHeight = 104
+  @State private var showingDeveloperSignIn = false
 
   var body: some View {
     @Bindable var model = model
@@ -24,7 +25,10 @@ struct SignInView: View {
     }
     // Signed out, this is the root view, so alerts and the web sheet go dark too.
     .preferredColorScheme(.dark)
-    .problemAlert($model.signInProblem)
+    .problemAlert(showingDeveloperSignIn ? .constant(nil) : $model.signInProblem)
+    #if DEBUG
+      .sheet(isPresented: $showingDeveloperSignIn) { DeveloperSignInSheet() }
+    #endif
   }
 
   private var hero: some View {
@@ -67,6 +71,15 @@ struct SignInView: View {
       Label("End-to-end encrypted", systemImage: "lock.fill")
         .font(.footnote.weight(.medium))
         .foregroundStyle(.white.opacity(0.6))
+
+      #if DEBUG
+        if model.allowsDeveloperSignIn {
+          Button("Developer Sign-In", systemImage: "hammer") { showingDeveloperSignIn = true }
+            .buttonStyle(.glass)
+            .controlSize(.small)
+            .foregroundStyle(.white)
+        }
+      #endif
     }
   }
 

@@ -12,6 +12,7 @@ struct WhispApp: App {
         RootView()
           .environment(runtime.model)
           .environment(runtime.model.router)
+          .environment(\.push, runtime.push)
       case .failed(let failure):
         LaunchFailureView(problem: failure.problem)
       case .testing:
@@ -32,6 +33,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
   ) -> Bool {
     if case .ready(let runtime) = launch {
       runtime.scheduler?.registerBackgroundTask()
+      runtime.push?.install()
     }
     return true
   }
@@ -48,4 +50,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
     scheduler.backgroundEvents.add(completionHandler)
   }
+
+  func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+    if case .ready(let runtime) = launch { runtime.push?.didRegister(deviceToken: deviceToken) }
+  }
+
+  func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
+    if case .ready(let runtime) = launch { runtime.push?.didFailToRegister(error) }
+  }
+}
+
+extension EnvironmentValues {
+  /// Notification permission and registration; nil in previews and the demo.
+  @Entry var push: PushCoordinator?
 }

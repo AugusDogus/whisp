@@ -6,6 +6,8 @@ struct AppRuntime {
   let model: AppModel
   /// The OS-backed scheduler; nil for the in-process demo.
   let scheduler: SendScheduler?
+  /// APNs and notification taps; nil for the in-process demo.
+  let push: PushCoordinator?
 }
 
 enum Launch {
@@ -36,8 +38,19 @@ enum Launch {
     } catch {
       return .failed(.core(.InvalidInput(field: "config", requirement: error.localizedDescription)))
     }
+    let preferences = AppPreferences.standard
     let scheduler = SendScheduler(core: core, receiptDirectory: directories.transferReceipts)
-    let model = AppModel(core: core, sends: scheduler, camera: .live(), directories: directories)
-    return .ready(AppRuntime(model: model, scheduler: scheduler))
+    let model = AppModel(
+      core: core, sends: scheduler, camera: .live(), directories: directories, preferences: preferences,
+      settings: settings)
+    let push = PushCoordinator(
+      core: core, preferences: preferences,
+      configuration: .init(
+        expoProjectId: settings.easProjectID, environment: settings.apnsEnvironment,
+        appId: bundle.bundleIdentifier ?? "whisp.chat"))
+    push.model = model
+    model.onActive = { [weak push] in push?.refreshRegistration() }
+    model.onCountsChanged = { [weak push] count in push?.updateBadge(count) }
+    return .ready(AppRuntime(model: model, scheduler: scheduler, push: push))
   }
 }

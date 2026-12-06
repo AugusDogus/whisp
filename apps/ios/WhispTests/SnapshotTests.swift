@@ -9,14 +9,51 @@ import UIKit
 /// window, not `ImageRenderer`, keeps UIKit-backed views (lists, tab bars,
 /// sheets, Liquid Glass) intact.
 @Suite(.serialized) @MainActor struct SnapshotTests {
+  /// A photo with captions, as the review screen shows it.
+  private struct CaptionEditorPreview: View {
+    @State var captions: [Caption]
+    @State private var editing: Caption.ID?
+
+    var body: some View {
+      SampleArtwork.Scene(seed: 2)
+        .overlay { CaptionEditor(captions: $captions, editing: $editing) }
+        .ignoresSafeArea()
+    }
+  }
+
   static let size = CGSize(width: 402, height: 874)  // iPhone 17 Pro points
 
   @Test func signIn() async throws {
     try await render("sign-in") { SignInView().previewEnvironment(.signedOut) }
   }
 
+  @Test func developerSignIn() async throws {
+    try await render("developer-sign-in", style: .dark, settle: .seconds(1.5)) {
+      Color.black
+        .sheet(isPresented: .constant(true)) { DeveloperSignInSheet() }
+        .previewEnvironment(.signedOut)
+    }
+  }
+
   @Test func launchLocked() async throws {
     try await render("launch-locked") { LaunchView().previewEnvironment(.locked) }
+  }
+
+  @Test func onboardingSteps() async throws {
+    for step in [OnboardingView.Step.camera, .microphone, .notifications] {
+      try await render("onboarding-\(step)") { OnboardingView(initialStep: step).previewEnvironment(.signedIn) }
+    }
+  }
+
+  @Test func contentPolicy() async throws {
+    try await render("onboarding-terms", settle: .seconds(1.5)) {
+      ZStack {
+        AmbientBackground()
+        ContentPolicyView {}
+      }
+      .preferredColorScheme(.dark)
+      .environment(PreviewEnvironment.termsRequired.makeModel())
+    }
   }
 
   @Test func camera() async throws {
@@ -27,16 +64,33 @@ import UIKit
     try await render("camera-review") { MainTabView().previewEnvironment(.reviewing) }
   }
 
-  @Test func friends() async throws {
-    try await render("friends") {
-      FriendsScreen().previewEnvironment(.signedIn)
+  @Test func cameraReplyTarget() async throws {
+    try await render("camera-reply-target") {
+      let model = PreviewEnvironment.signedIn.makeModel()
+      model.router.target = .group("g-climb")
+      return MainTabView().environment(model).environment(model.router)
     }
   }
 
-  @Test func friendsDark() async throws {
-    try await render("friends-dark", style: .dark) {
-      FriendsScreen().previewEnvironment(.signedIn)
+  @Test func captionEditor() async throws {
+    try await render("caption-editor") {
+      CaptionEditorPreview(captions: [
+        Caption(text: "golden hour at the crag", y: 0.18),
+        Caption(text: "send it!!", y: 0.62),
+      ])
     }
+  }
+
+  @Test func friends() async throws {
+    try await render("friends") { FriendsScreen().previewEnvironment(.signedIn) }
+  }
+
+  @Test func friendsDark() async throws {
+    try await render("friends-dark", style: .dark) { FriendsScreen().previewEnvironment(.signedIn) }
+  }
+
+  @Test func friendsEmpty() async throws {
+    try await render("friends-empty") { FriendsScreen().previewEnvironment(.empty) }
   }
 
   @Test func friendsNotAvailable() async throws {
@@ -51,37 +105,145 @@ import UIKit
     }
   }
 
-  @Test func sendSheet() async throws {
-    let capture = PreviewData.capture
-    try await render("send-sheet", settle: .seconds(1.5)) {
-      Image(uiImage: capture.image)
-        .resizable()
-        .scaledToFill()
-        .ignoresSafeArea()
+  @Test func addFriends() async throws {
+    try await render("add-friends", settle: .seconds(1.5)) {
+      Color(.systemBackground)
+        .sheet(isPresented: .constant(true)) { AddFriendsSheet() }
+        .previewEnvironment(.signedIn)
+    }
+  }
+
+  @Test func friendProfile() async throws {
+    try await render("friend-profile", settle: .seconds(2)) {
+      Color(.systemBackground)
         .sheet(isPresented: .constant(true)) {
-          SendSheet(capture: capture, initialSelection: ["u-maya", "u-theo"]) { _ in }
+          FriendProfileSheet(person: Person(id: "u-maya", name: "Maya Chen", imageURL: nil))
+            .presentationDetents([.large])
         }
         .previewEnvironment(.signedIn)
     }
   }
 
-  @Test func profile() async throws {
-    try await render("profile", settle: .seconds(1.5)) {
+  @Test func createGroup() async throws {
+    try await render("create-group", settle: .seconds(1.5)) {
       Color(.systemBackground)
-        .sheet(isPresented: .constant(true)) { ProfileSheet().presentationDetents([.large]) }
+        .sheet(isPresented: .constant(true)) { CreateGroupSheet() }
         .previewEnvironment(.signedIn)
     }
   }
 
+  @Test func group() async throws {
+    try await render("group", settle: .seconds(2)) {
+      NavigationStack { GroupScreen(groupId: "g-climb") }.previewEnvironment(.signedIn)
+    }
+  }
+
+  @Test func groupEmpty() async throws {
+    try await render("group-empty", settle: .seconds(2)) {
+      NavigationStack { GroupScreen(groupId: "g-fam") }.previewEnvironment(.signedIn)
+    }
+  }
+
+  @Test func groupSettings() async throws {
+    try await render("group-settings", settle: .seconds(2)) {
+      NavigationStack { GroupSettingsScreen(groupId: "g-climb") }.previewEnvironment(.signedIn)
+    }
+  }
+
+  @Test func addMembers() async throws {
+    try await render("group-add-members", settle: .seconds(2)) {
+      NavigationStack { AddMembersScreen(groupId: "g-climb") }.previewEnvironment(.signedIn)
+    }
+  }
+
+  @Test func sendSheet() async throws {
+    let capture = PreviewData.capture
+    try await render("send-sheet", settle: .seconds(1.5)) {
+      Image(uiImage: capture.displayImage)
+        .resizable()
+        .scaledToFill()
+        .ignoresSafeArea()
+        .sheet(isPresented: .constant(true)) {
+          SendSheet(capture: capture, initialTarget: .friends(["u-maya", "u-theo"])) { _ in true }
+            .presentationDetents([.large])
+        }
+        .previewEnvironment(.signedIn)
+    }
+  }
+
+  @Test func sendSheetGroup() async throws {
+    let capture = PreviewData.capture
+    try await render("send-sheet-group", settle: .seconds(1.5)) {
+      Color.black
+        .sheet(isPresented: .constant(true)) {
+          SendSheet(capture: capture, initialTarget: .group("g-climb")) { _ in true }
+        }
+        .previewEnvironment(.signedIn)
+    }
+  }
+
+  @Test func termsPrompt() async throws {
+    let model = PreviewEnvironment.termsRequired.makeModel()
+    let pending = Task { await model.sendGate.confirm() }
+    defer {
+      model.sendGate.cancel()
+      pending.cancel()
+    }
+    try await render("terms-prompt", settle: .seconds(1.5)) {
+      Color.black.sendGatePrompt(model.sendGate).environment(model)
+    }
+  }
+
+  @Test func report() async throws {
+    try await render("report", settle: .seconds(1.5)) {
+      Color(.systemBackground)
+        .sheet(isPresented: .constant(true)) { ReportSheet(subject: SafetySubject(id: "u-sam", name: "Sam Okafor")) }
+        .previewEnvironment(.signedIn)
+    }
+  }
+
+  @Test func profile() async throws {
+    try await render("profile", settle: .seconds(1.5)) { ProfileScreen().previewEnvironment(.signedIn) }
+  }
+
+  @Test func profileDark() async throws {
+    try await render("profile-dark", style: .dark, settle: .seconds(1.5)) {
+      ProfileScreen().previewEnvironment(.signedIn)
+    }
+  }
+
+  @Test func settingsScreens() async throws {
+    try await render("account") { NavigationStack { AccountScreen() }.previewEnvironment(.signedIn) }
+    try await render("blocked-accounts", settle: .seconds(1.5)) {
+      NavigationStack { BlockedAccountsScreen() }.previewEnvironment(.signedIn)
+    }
+    try await render("devices", settle: .seconds(2)) {
+      NavigationStack { DevicesScreen() }.previewEnvironment(.signedIn)
+    }
+    try await render("encryption-recovery") {
+      NavigationStack { EncryptionRecoveryScreen() }.previewEnvironment(.signedIn)
+    }
+    try await render("notifications", settle: .seconds(1.5)) {
+      NavigationStack { NotificationSettingsScreen() }.previewEnvironment(.signedIn)
+    }
+    try await render("outbox") { NavigationStack { OutboxScreen() }.previewEnvironment(.signedIn) }
+  }
+
   @Test func viewer() async throws {
     try await render("viewer", settle: .seconds(1.5)) {
-      ViewerScreen(model: PreviewEnvironment.signedIn.viewerModel())
+      ViewerScreen(model: PreviewEnvironment.signedIn.viewerModel()).previewEnvironment(.signedIn)
+    }
+  }
+
+  @Test func viewerVideo() async throws {
+    try await render("viewer-video", settle: .seconds(2.5)) {
+      ViewerScreen(model: PreviewEnvironment.signedIn.videoViewerModel()).previewEnvironment(.signedIn)
     }
   }
 
   @Test func viewerFailed() async throws {
     try await render("viewer-not-available") {
-      ViewerScreen(model: PreviewEnvironment.notImplemented.viewerModel())
+      ViewerScreen(model: PreviewEnvironment.notImplemented.viewerModel()).previewEnvironment(.signedIn)
     }
   }
 
@@ -93,7 +255,8 @@ import UIKit
     let window = UIWindow(windowScene: scene)
     window.frame = CGRect(origin: .zero, size: Self.size)
     window.overrideUserInterfaceStyle = style
-    window.rootViewController = UIHostingController(rootView: content())
+    // A bare hosting controller reports `.background`; screens here are on screen.
+    window.rootViewController = UIHostingController(rootView: content().environment(\.scenePhase, .active))
     window.makeKeyAndVisible()
     defer {
       window.isHidden = true

@@ -14,11 +14,14 @@ struct RootView: View {
         LaunchView()
       case .signedOut:
         SignInView()
+      case .signedIn where !model.onboardingComplete:
+        OnboardingView()
       case .signedIn:
         MainTabView()
       }
     }
     .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.session)
+    .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.onboardingComplete)
     .task { await model.start() }
     .onChange(of: scenePhase) { old, new in
       guard new == .active, old != .active else { return }

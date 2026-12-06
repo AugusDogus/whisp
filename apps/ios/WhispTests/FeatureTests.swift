@@ -1,0 +1,358 @@
+import AVFoundation
+import Foundation
+import Testing
+import UIKit
+import WhispCore
+
+@testable import Whisp
+
+@Suite @MainActor struct SendGateTests {
+  @Test func allowedResolvesWithoutPrompting() async {
+    let gate = SendGate(core: SafetyCore([.success(.allowed)]))
+    #expect(await gate.confirm())
+    #expect(gate.prompt == nil)
+  }
+
+  @Test func acceptanceRequiredPromptsThenAcceptsAndRechecks() async throws {
+    let core = SafetyCore([.success(.acceptanceRequired(policyVersion: contentPolicyVersion())), .success(.allowed)])
+    let gate = SendGate(core: core)
+    let result = Task { await gate.confirm() }
+    try await waitUntil { gate.prompt == .terms(saving: false, error: nil) }
+
+    await gate.accept()
+
+    #expect(await result.value)
+    #expect(core.acceptCount == 1)
+    #expect(gate.prompt == nil)
+  }
+
+  @Test func suspensionDuringAcceptanceStillBlocks() async throws {
+    let core = SafetyCore([.success(.acceptanceRequired(policyVersion: "v")), .success(.suspended)])
+    let gate = SendGate(core: core)
+    let result = Task { await gate.confirm() }
+    try await waitUntil { gate.prompt != nil }
+
+    await gate.accept()
+
+    guard case .unavailable(_, _, let canRetry)? = gate.prompt else {
+      Issue.record("expected the suspension prompt")
+      return
+    }
+    #expect(!canRetry)
+    gate.cancel()
+    #expect(await result.value == false)
+  }
+
+  @Test func cancellingSendsNothing() async throws {
+    let gate = SendGate(core: SafetyCore([.success(.acceptanceRequired(policyVersion: "v"))]))
+    let result = Task { await gate.confirm() }
+    try await waitUntil { gate.prompt != nil }
+    gate.cancel()
+    #expect(await result.value == false)
+  }
+
+  @Test func failedCheckOffersRetry() async throws {
+    let gate = SendGate(core: SafetyCore([.failure(.Network(reason: "offline")), .success(.allowed)]))
+    let result = Task { await gate.confirm() }
+    try await waitUntil { gate.prompt != nil }
+    guard case .unavailable(_, _, true)? = gate.prompt else {
+      Issue.record("expected a retryable prompt")
+      return
+    }
+    await gate.retry()
+    #expect(await result.value)
+  }
+
+  @Test func failedAcceptanceKeepsTheTermsPromptWithAnError() async throws {
+    let core = SafetyCore(
+      [.success(.acceptanceRequired(policyVersion: "v"))], accept: .failure(.Network(reason: "offline")))
+    let gate = SendGate(core: core)
+    let result = Task { await gate.confirm() }
+    try await waitUntil { gate.prompt != nil }
+    await gate.accept()
+    guard case .terms(saving: false, let error?)? = gate.prompt else {
+      Issue.record("expected the terms prompt with an error")
+      return
+    }
+    #expect(error.contains("Nothing was sent"))
+    gate.cancel()
+    _ = await result.value
+  }
+
+  @Test func sendStopsWhenTermsAreDeclined() async throws {
+    let core = PreviewCore(safety: .acceptanceRequired(policyVersion: "v"), latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    await model.camera.start()
+    try await model.camera.shoot()
+    let capture = try #require(model.camera.capture)
+
+    let sending = Task { try await model.send(capture, to: .friends(["u-maya"])) }
+    try await waitUntil { model.sendGate.prompt != nil }
+    model.sendGate.cancel()
+
+    #expect(try await sending.value == false)
+    #expect(model.camera.capture == capture, "the capture stays for another try")
+    #expect(try await core.outbox().isEmpty)
+  }
+}
+
+@Suite @MainActor struct GroupAndRoutingTests {
+  @Test func groupSendsUseTheGroupJournal() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    await model.camera.start()
+    try await model.camera.shoot()
+    let capture = try #require(model.camera.capture)
+    model.router.target = .group("g-climb")
+
+    #expect(try await model.send(capture, to: .group("g-climb")))
+
+    let queued = try #require(try await core.outbox().first)
+    #expect(queued.groupId == "g-climb")
+    #expect(queued.recipientIds.isEmpty)
+    #expect(model.router.target == nil)
+  }
+
+  @Test func whispNotificationOpensThatSendersUnreadWhisps() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    try await waitUntil { !model.inbox.isEmpty && model.friends.value != nil }
+    model.router.friendsPath = [.group("g-fam")]
+
+    await model.open(.whisp(senderId: "u-maya", deliveryId: "d-2"))
+
+    #expect(model.router.tab == .friends)
+    #expect(model.router.friendsPath.isEmpty)
+    #expect(model.router.viewer?.entries.map(\.item.deliveryId) == ["d-1", "d-2"])
+    #expect(model.router.viewer?.entries.first?.sender.name == "Maya Chen")
+  }
+
+  @Test func groupAndRequestNotificationsNavigate() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    try await waitUntil { model.account != nil }
+
+    await model.open(.groupWhisp(groupId: "g-climb"))
+    #expect(model.router.friendsPath == [.group("g-climb")])
+
+    await model.open(.friendRequest(requestId: nil))
+    #expect(model.router.friendsSheet == .addFriends)
+    #expect(model.router.friendsPath.isEmpty)
+  }
+
+  @Test func whispNotificationForABlockedSenderOpensNothing() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    try await waitUntil { !model.inbox.isEmpty }
+
+    try await model.block("u-maya")
+    try await waitUntil { !model.inbox.contains { $0.senderId == "u-maya" } }
+    await model.open(.whisp(senderId: "u-maya", deliveryId: "d-1"))
+
+    #expect(model.router.viewer == nil)
+  }
+
+  @Test func blockingTheSenderClosesTheirViewer() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    try await waitUntil { !model.inbox.isEmpty && model.friends.value != nil }
+    model.openWhisps(from: "u-priya")
+    #expect(model.router.viewer != nil)
+
+    try await model.block("u-priya")
+
+    #expect(model.router.viewer == nil)
+    try await waitUntil { model.friends.value?.contains { $0.id == "u-priya" } == false }
+  }
+
+  @Test func tappingAFriendWithoutWhispsStartsAReply() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    try await waitUntil { model.friends.value != nil && !model.inbox.isEmpty }
+    let lena = try #require(model.friends.value?.first { $0.id == "u-lena" })
+
+    model.select(lena)
+
+    #expect(model.router.tab == .camera)
+    #expect(model.router.target == .friends(["u-lena"]))
+  }
+}
+
+@Suite @MainActor struct ViewerQueueTests {
+  @Test func advancingReleasesThePreviousWhispAndOpensTheNext() async throws {
+    let core = PreviewCore(latency: .zero)
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+
+    await viewer.open()
+    let first = try await core.openWhisp(deliveryId: "d-1")
+    await viewer.didDisplay()
+    #expect(await viewer.advance())
+
+    #expect(viewer.index == 1)
+    #expect(!FileManager.default.fileExists(atPath: first.plaintextPath), "moving on deletes the previous plaintext")
+    #expect(try await core.refreshInbox().map(\.deliveryId) == ["d-2", "d-3"], "the second is unread until displayed")
+    #expect(await viewer.advance() == false, "no more whisps")
+  }
+
+  @Test func videosOpenAsVideoWithTheirDuration() async throws {
+    let core = PreviewCore(latency: .zero)
+    let item = PreviewData.inbox()[2]
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: item, sender: Person(id: "u-priya", name: "Priya", imageURL: nil))),
+      core: core)
+
+    await viewer.open()
+
+    guard case .showing(.video(let url, let duration)) = viewer.phase else {
+      Issue.record("expected a video, got \(viewer.phase)")
+      return
+    }
+    #expect(FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
+    #expect(duration == .seconds(2))
+    await viewer.close()
+    #expect(!FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
+  }
+}
+
+@Suite @MainActor struct VideoCaptureTests {
+  @Test func holdingTheShutterRecordsAVideoForReview() async throws {
+    let camera = CameraModel(source: .sample)
+    await camera.start()
+
+    try await camera.startRecording()
+    #expect(camera.isRecording)
+    await camera.stopRecording()
+
+    #expect(!camera.isRecording)
+    let capture = try #require(camera.capture)
+    #expect(capture.kind == .video)
+    guard case .video(let duration, let size) = capture.media else {
+      Issue.record("expected a video capture")
+      return
+    }
+    #expect(duration > .seconds(1))
+    #expect(size == SampleArtwork.videoSize)
+    camera.discard()
+    #expect(!FileManager.default.fileExists(atPath: capture.fileURL.path(percentEncoded: false)))
+  }
+
+  @Test func videosCompressToMP4() async throws {
+    let source = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
+    try await SampleArtwork.writeVideo(to: source, seed: 1)
+    let output = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).mp4")
+
+    try await MediaCompressor.compress(.video, from: source.path(percentEncoded: false), to: output.path(percentEncoded: false))
+
+    let asset = AVURLAsset(url: output)
+    #expect(try await asset.load(.duration).seconds > 1)
+    #expect(try await !asset.loadTracks(withMediaType: .video).isEmpty)
+  }
+}
+
+@Suite @MainActor struct CaptionTests {
+  @Test func visibleRectIsTheAspectFillCrop() {
+    // A 1000x1000 photo filling a 100x200 canvas shows its middle 500x1000.
+    let rect = CaptionRenderer.visibleRect(media: CGSize(width: 1000, height: 1000), canvas: CGSize(width: 100, height: 200))
+    #expect(rect == CGRect(x: 250, y: 0, width: 500, height: 1000))
+  }
+
+  @Test func captionsStayInsideTheMargins() {
+    let canvas = CGSize(width: 400, height: 800)
+    #expect(CaptionStyle.clampedY(-1, text: "hi", canvas: canvas) == CaptionStyle.margin / 800)
+    let bottom = CaptionStyle.clampedY(2, text: "hi", canvas: canvas) * 800
+    #expect(bottom + CaptionStyle.barHeight(for: "hi", width: 400) == 800 - CaptionStyle.margin)
+  }
+
+  @Test func longCaptionsWrapToTallerBars() {
+    let one = CaptionStyle.barHeight(for: "short", width: 300)
+    let many = CaptionStyle.barHeight(for: String(repeating: "a long caption ", count: 12), width: 300)
+    #expect(one == CaptionStyle.minimumHeight)
+    #expect(many > one * 2)
+  }
+
+  @Test func photoCaptionsAreDrawnWhereTheyWereShown() async throws {
+    let source = try TestImages.jpeg(width: 400, height: 800, orientation: 1)
+    let image = try #require(UIImage(contentsOfFile: source.path(percentEncoded: false)))
+    let capture = Capture(fileURL: source, media: .photo(image))
+    let canvas = CGSize(width: 200, height: 400)
+
+    let rendered = try await CaptionRenderer.render(
+      capture, captions: [Caption(text: "hello", y: 0.1), Caption(text: "  ", y: 0.5)], canvas: canvas)
+
+    #expect(rendered.fileURL != capture.fileURL)
+    let output = try #require(UIImage(contentsOfFile: rendered.fileURL.path(percentEncoded: false))?.cgImage)
+    #expect(output.width == 400 && output.height == 800)
+    // Bar at 10% (pixel row 80 + a few), photo untouched at 50%.
+    #expect(try brightness(output, x: 5, y: 90) < 0.6 * brightness(output, x: 5, y: 400))
+  }
+
+  @Test func nothingToDrawKeepsTheOriginal() async throws {
+    let source = try TestImages.jpeg(width: 40, height: 80, orientation: 1)
+    let capture = Capture(fileURL: source, media: .photo(UIImage()))
+    let rendered = try await CaptionRenderer.render(capture, captions: [Caption(y: 0.3)], canvas: CGSize(width: 20, height: 40))
+    #expect(rendered == capture)
+  }
+
+  /// Recorded videos carry their rotation in the track transform.
+  @Test func videoCaptionsFollowTheDisplayOrientation() async throws {
+    let source = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
+    // Landscape pixels rotated to portrait, like the camera's movie output.
+    try await SampleArtwork.writeVideo(
+      to: source, seed: 0, size: CGSize(width: 640, height: 360),
+      transform: CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 360, ty: 0))
+    let capture = Capture(fileURL: source, media: try await CaptureStore.videoMedia(source))
+    #expect(capture.displaySize == CGSize(width: 360, height: 640))
+
+    let rendered = try await CaptionRenderer.render(
+      capture, captions: [Caption(text: "top", y: 0.05)], canvas: CGSize(width: 180, height: 320))
+
+    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: rendered.fileURL))
+    generator.appliesPreferredTrackTransform = true
+    let frame = try await generator.image(at: .zero).image
+    #expect(frame.width == 360 && frame.height == 640)
+    // Bar near the top-left of the displayed frame; the sun is right of center.
+    #expect(try brightness(frame, x: 10, y: 45) < 0.6 * brightness(frame, x: 10, y: 600))
+  }
+
+  private func brightness(_ image: CGImage, x: Int, y: Int) throws -> Double {
+    var pixel = [UInt8](repeating: 0, count: 4)
+    let context = try #require(
+      CGContext(
+        data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.draw(image, in: CGRect(x: -x, y: -(image.height - 1 - y), width: image.width, height: image.height))
+    return (Double(pixel[0]) + Double(pixel[1]) + Double(pixel[2])) / (3 * 255)
+  }
+}
+
+@Suite struct SettingsCopyTests {
+  @Test func encryptionResetNamesUnsentWhisps() {
+    #expect(!EncryptionRecoveryScreen.confirmation(unsent: 0).contains("unsent"))
+    #expect(EncryptionRecoveryScreen.confirmation(unsent: 1).hasSuffix("1 unsent whisp will be deleted."))
+    #expect(EncryptionRecoveryScreen.confirmation(unsent: 3).hasSuffix("3 unsent whisps will be deleted."))
+  }
+
+  @Test func installationIdIsStablePerInstall() {
+    let preferences = AppPreferences.ephemeral(onboarded: false)
+    let first = preferences.installationId
+    #expect(UUID(uuidString: first) != nil)
+    #expect(preferences.installationId == first)
+    #expect(first == first.lowercased())
+  }
+
+  @Test func reportReasonsCoverEveryServerReason() {
+    #expect(ReportReason.allCases.count == 6)
+    #expect(Set(ReportReason.allCases.map(\.label)).count == 6)
+  }
+}

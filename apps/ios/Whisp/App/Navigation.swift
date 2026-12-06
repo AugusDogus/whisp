@@ -1,0 +1,118 @@
+import Foundation
+import Observation
+import WhispCore
+
+enum AppTab: Hashable {
+  case friends, camera, profile
+}
+
+/// Someone shown in the UI: a friend, a group member, or a sender.
+struct Person: Identifiable, Hashable, Sendable {
+  let id: String
+  let name: String
+  let imageURL: URL?
+
+  init(id: String, name: String, imageURL: URL?) {
+    self.id = id
+    self.name = name
+    self.imageURL = imageURL
+  }
+
+  init(_ friend: Friend) {
+    self.init(id: friend.id, name: friend.name, imageURL: friend.imageUrl.flatMap(URL.init(string:)))
+  }
+
+  init(_ member: GroupMember) {
+    self.init(id: member.id, name: member.name, imageURL: member.imageUrl.flatMap(URL.init(string:)))
+  }
+}
+
+/// One unread whisp in a viewer queue.
+struct ViewerEntry: Hashable, Sendable {
+  let item: InboxItem
+  let sender: Person
+}
+
+/// Whisps to view in order, story style. Never empty.
+struct ViewerRequest: Identifiable, Hashable, Sendable {
+  let id: UUID
+  let entries: [ViewerEntry]
+
+  init?(entries: [ViewerEntry]) {
+    guard let first = entries.first else { return nil }
+    self.init(first, Array(entries.dropFirst()))
+  }
+
+  init(_ first: ViewerEntry, _ rest: [ViewerEntry] = []) {
+    id = UUID()
+    entries = [first] + rest
+  }
+}
+
+/// Who the next capture goes to without opening the send sheet's picker.
+enum SendTarget: Hashable, Sendable {
+  case friends([String])
+  case group(String)
+}
+
+enum FriendsRoute: Hashable {
+  case group(String)
+  case groupSettings(String)
+  case addMembers(String)
+}
+
+enum ProfileRoute: Hashable {
+  case account
+  case blocked
+  case devices
+  case encryption
+  case notifications
+  case outbox
+}
+
+enum FriendsSheet: Identifiable, Hashable {
+  case addFriends
+  case createGroup
+  case profile(Person)
+
+  var id: String {
+    switch self {
+    case .addFriends: "add-friends"
+    case .createGroup: "create-group"
+    case .profile(let person): "profile-\(person.id)"
+    }
+  }
+}
+
+/// Navigation state shared across tabs.
+@Observable @MainActor
+final class Router {
+  var tab: AppTab = .camera
+  var friendsPath: [FriendsRoute] = []
+  var profilePath: [ProfileRoute] = []
+  var friendsSheet: FriendsSheet?
+  var viewer: ViewerRequest?
+  /// Preselected recipients for the next capture (reply from friends or a group).
+  var target: SendTarget?
+  /// A group screen about to open should start the viewer on its unread whisps.
+  var autoOpenGroup: String?
+
+  /// Back to the camera with nothing open (sign-out, account switch).
+  func reset() {
+    tab = .camera
+    friendsPath = []
+    profilePath = []
+    friendsSheet = nil
+    viewer = nil
+    target = nil
+    autoOpenGroup = nil
+  }
+
+  /// Switches to the camera with `target` preselected.
+  func compose(to target: SendTarget) {
+    self.target = target
+    viewer = nil
+    friendsSheet = nil
+    tab = .camera
+  }
+}

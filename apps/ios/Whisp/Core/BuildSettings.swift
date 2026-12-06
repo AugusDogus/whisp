@@ -7,9 +7,16 @@ import WhispCore
 struct BuildSettings: Equatable, Sendable {
   static let apiBaseURLKey = "WhispAPIBaseURL"
   static let cleartextKey = "WhispAllowsCleartextHTTP"
+  static let easProjectKey = "WhispEASProjectID"
+  static let apnsEnvironmentKey = "WhispAPNsEnvironment"
 
   var apiBaseURL: String
   var transportSecurity: TransportSecurity
+  /// The EAS project UUID push tokens are exchanged under. Optional: without
+  /// it push registration is skipped.
+  var easProjectID: String? = nil
+  /// Matches the `aps-environment` entitlement of this build.
+  var apnsEnvironment: ApnsEnvironment = .development
 
   /// Reads the settings from an Info.plist dictionary. The core validates the
   /// URL itself (origin only, https unless cleartext is allowed); this only
@@ -28,10 +35,21 @@ struct BuildSettings: Equatable, Sendable {
     case let value as String where ["NO", "false", "0", ""].contains(value): allowsCleartext = false
     case let value?: return .failure(.invalidSetting(key: cleartextKey, value: "\(value)"))
     }
+
+    let environment: ApnsEnvironment
+    switch info[apnsEnvironmentKey] as? String {
+    case nil, "development": environment = .development
+    case "production": environment = .production
+    case let value?: return .failure(.invalidSetting(key: apnsEnvironmentKey, value: value))
+    }
+
+    let project = (info[easProjectKey] as? String)?.trimmingCharacters(in: .whitespaces)
+    let easProjectID = project.flatMap { UUID(uuidString: $0) == nil ? nil : $0.lowercased() }
     return .success(
       BuildSettings(
         apiBaseURL: base,
-        transportSecurity: allowsCleartext ? .allowCleartextForDevelopment : .requireHttps))
+        transportSecurity: allowsCleartext ? .allowCleartextForDevelopment : .requireHttps,
+        easProjectID: easProjectID, apnsEnvironment: environment))
   }
 }
 
@@ -105,7 +123,7 @@ enum LaunchFailure: Error, Equatable, Sendable {
     case .invalidSetting(let key, let value):
       Problem(
         kind: .failure, title: "whisp isn't configured",
-        message: "\(key) has the unsupported value \"\(value)\". Use YES or NO in apps/ios/Config/*.xcconfig.")
+        message: "\(key) has the unsupported value \"\(value)\". Fix it in apps/ios/Config/*.xcconfig and rebuild.")
     case .core(let error):
       Problem(
         kind: .failure, title: "whisp isn't configured",

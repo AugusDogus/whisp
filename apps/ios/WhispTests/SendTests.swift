@@ -136,22 +136,43 @@ import WhispCore
   }
 }
 
+@MainActor
+func makeModel(_ core: any WhispCoreProtocol, camera: CameraModel = CameraModel(source: .sample)) -> AppModel {
+  AppModel(
+    core: core, sends: InProcessSends(core: core), camera: camera, directories: nil,
+    preferences: .ephemeral(onboarded: true))
+}
+
+@MainActor
+func waitUntil(timeout: Duration = .seconds(5), _ condition: () -> Bool) async throws {
+  let deadline = ContinuousClock.now + timeout
+  while !condition() {
+    guard ContinuousClock.now < deadline else {
+      Issue.record("condition not met within \(timeout)")
+      return
+    }
+    try await Task.sleep(for: .milliseconds(20))
+  }
+}
+
 @Suite @MainActor struct AppFlowTests {
-  @Test func startRestoresSessionAndLoadsFriendsAndInbox() async throws {
+  @Test func startRestoresSessionAndLoadsEveryChannel() async throws {
     let core = PreviewCore(latency: .zero)
-    let model = AppModel(core: core, sends: InProcessSends(core: core), camera: CameraModel(source: .sample), directories: nil)
+    let model = makeModel(core)
 
     await model.start()
-    try await waitUntil { model.friends.value != nil && !model.inbox.isEmpty }
+    try await waitUntil { model.friends.value != nil && !model.inbox.isEmpty && !model.groups.isEmpty }
 
     #expect(model.account == PreviewData.account)
-    #expect(model.friends.value?.count == PreviewData.friends.count)
-    #expect(model.unreadCount == 3)
+    #expect(model.friends.value?.count == PreviewData.friends().count)
+    #expect(model.requests.count == PreviewData.requests.count)
+    #expect(model.unreadCount == 3 + 2, "direct inbox plus group unread")
+    #expect(model.counts.friendRequests == 2)
   }
 
   @Test func notImplementedFriendsBecomeAFailedLoadable() async throws {
     let core = PreviewCore(behavior: .notImplemented, latency: .zero)
-    let model = AppModel(core: core, sends: InProcessSends(core: core), camera: CameraModel(source: .sample), directories: nil)
+    let model = makeModel(core)
 
     await model.start()
     try await waitUntil { model.friends.problem != nil }
@@ -162,7 +183,8 @@ import WhispCore
   @Test func viewerAcknowledgesOnlyAfterDisplayAndDeletesPlaintextOnClose() async throws {
     let core = PreviewCore(latency: .zero)
     let item = PreviewData.inbox()[0]
-    let viewer = ViewerModel(request: ViewerRequest(item: item, senderName: "Maya", senderImageURL: nil), core: core)
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let viewer = ViewerModel(request: ViewerRequest(ViewerEntry(item: item, sender: maya)), core: core)
 
     await viewer.open()
     guard case .showing = viewer.phase else {
@@ -175,8 +197,7 @@ import WhispCore
     #expect(try await !core.refreshInbox().contains { $0.deliveryId == item.deliveryId })
 
     let opened = try await core.openWhisp(deliveryId: PreviewData.inbox()[1].deliveryId)
-    let second = ViewerModel(
-      request: ViewerRequest(item: PreviewData.inbox()[1], senderName: "Maya", senderImageURL: nil), core: core)
+    let second = ViewerModel(request: ViewerRequest(ViewerEntry(item: PreviewData.inbox()[1], sender: maya)), core: core)
     await second.open()
     await second.close()
     #expect(!FileManager.default.fileExists(atPath: opened.plaintextPath))
@@ -184,40 +205,45 @@ import WhispCore
 
   @Test func sendQueuesTheCaptureAndClearsIt() async throws {
     let core = PreviewCore(latency: .zero)
-    let model = AppModel(core: core, sends: InProcessSends(core: core), camera: CameraModel(source: .sample), directories: nil)
+    let model = makeModel(core)
     await model.start()
     await model.camera.start()
     try await model.camera.shoot()
     let capture = try #require(model.camera.capture)
 
-    try await model.send(capture, to: ["u-maya"])
+    #expect(try await model.send(capture, to: .friends(["u-maya"])))
 
     #expect(model.camera.capture == nil)
     #expect(!FileManager.default.fileExists(atPath: capture.fileURL.path(percentEncoded: false)))
     try await waitUntil { model.outbox.first?.status == .sent }
   }
 
-  @Test func signOutDropsTheCaptureAndClosesProfile() async throws {
+  @Test func signOutDropsTheCaptureAndResetsNavigation() async throws {
     let core = PreviewCore(latency: .zero)
-    let model = AppModel(core: core, sends: InProcessSends(core: core), camera: CameraModel(source: .sample), directories: nil)
+    let model = makeModel(core)
     await model.start()
     try await waitUntil { model.account != nil }
     await model.camera.start()
     try await model.camera.shoot()
     let capture = try #require(model.camera.capture)
-    model.router.showingProfile = true
+    model.router.tab = .profile
+    model.router.profilePath = [.devices]
+    model.router.target = .group("g-climb")
 
     try await model.signOut()
     try await waitUntil { model.session == .signedOut }
 
     #expect(model.camera.capture == nil)
     #expect(!FileManager.default.fileExists(atPath: capture.fileURL.path(percentEncoded: false)))
-    #expect(!model.router.showingProfile)
+    #expect(model.router.tab == .camera)
+    #expect(model.router.profilePath.isEmpty)
+    #expect(model.router.target == nil)
+    #expect(model.groups.isEmpty && model.requests.isEmpty)
   }
 
   @Test func everyActivationPurgesLeftoverPlaintext() async {
     let core = ScriptedCore(steps: [])
-    let model = AppModel(core: core, sends: InProcessSends(core: core), camera: CameraModel(source: .sample), directories: nil)
+    let model = makeModel(core)
     await model.start()
     await model.activate()
     await model.activate()
@@ -226,24 +252,13 @@ import WhispCore
 
   @Test func lockedRestoreBacksOffAndStopsWhenCancelled() async throws {
     let core = ScriptedCore(steps: [], restore: .failure(.ProtectedDataUnavailable))
-    let model = AppModel(core: core, sends: InProcessSends(core: core), camera: CameraModel(source: .sample), directories: nil)
+    let model = makeModel(core)
     let restoring = Task { await model.restoreSession() }
     try await Task.sleep(for: .milliseconds(300))
     restoring.cancel()
     await restoring.value
     #expect(core.restores == 1, "protected data reports available in tests, so the retry must wait")
     #expect(model.startupProblem?.kind == .locked)
-  }
-
-  private func waitUntil(timeout: Duration = .seconds(5), _ condition: () -> Bool) async throws {
-    let deadline = ContinuousClock.now + timeout
-    while !condition() {
-      guard ContinuousClock.now < deadline else {
-        Issue.record("condition not met within \(timeout)")
-        return
-      }
-      try await Task.sleep(for: .milliseconds(20))
-    }
   }
 }
 
@@ -277,63 +292,4 @@ enum TestImages {
     try #require(CGImageDestinationFinalize(destination))
     return url
   }
-}
-
-/// Returns scripted `advanceSend` results, then `NotImplemented` like today's stubs.
-final class ScriptedCore: WhispCoreProtocol {
-  private let steps: Mutex<[Result<SendStep, CoreError>]>
-  private let recorded = Mutex<[SendInterruption]>([])
-  private let interruptionStep: SendStep
-  private let restore: Result<SessionState, CoreError>
-  private let counts = Mutex((purges: 0, restores: 0))
-
-  init(
-    steps: [Result<SendStep, CoreError>], interruptionStep: SendStep = .blocked(reason: "interrupted"),
-    restore: Result<SessionState, CoreError> = .success(.signedOut)
-  ) {
-    self.steps = Mutex(steps)
-    self.interruptionStep = interruptionStep
-    self.restore = restore
-  }
-
-  var interruptions: [SendInterruption] { recorded.withLock { $0 } }
-  var purges: Int { counts.withLock { $0.purges } }
-  var restores: Int { counts.withLock { $0.restores } }
-
-  func advanceSend(jobId: String) async throws -> SendStep {
-    let next = steps.withLock { $0.isEmpty ? nil : $0.removeFirst() }
-    guard let next else { throw CoreError.NotImplemented(operation: "advance_send") }
-    return try next.get()
-  }
-
-  func reportSendInterruption(jobId: String, reason: SendInterruption) async throws -> SendStep {
-    recorded.withLock { $0.append(reason) }
-    return interruptionStep
-  }
-
-  private func stub(_ operation: String) -> CoreError { .NotImplemented(operation: operation) }
-  func acknowledgeViewed(deliveryId: String) async throws { throw stub("acknowledge_viewed") }
-  func beginSignIn(provider: AuthProvider) async throws -> SignInRequest { throw stub("begin_sign_in") }
-  func completeSignIn(callbackUrl: String) async throws -> Account { throw stub("complete_sign_in") }
-  func currentAccount() async throws -> Account { throw stub("current_account") }
-  func dismissSend(jobId: String) async throws { throw stub("dismiss_send") }
-  func enqueueSend(request: SendRequest) async throws -> String { throw stub("enqueue_send") }
-  func friends() async throws -> [Friend] { throw stub("friends") }
-  func openWhisp(deliveryId: String) async throws -> OpenedWhisp { throw stub("open_whisp") }
-  func outbox() async throws -> [OutboxItem] { throw stub("outbox") }
-  func prepareDevice() async throws -> DeviceInfo { throw stub("prepare_device") }
-  func purgePlaintext() throws { counts.withLock { $0.purges += 1 } }
-  func recordTransferResult(transferTag: String, outcome: TransferOutcome) throws {}
-  func refreshInbox() async throws -> [InboxItem] { throw stub("refresh_inbox") }
-  func releaseWhisp(deliveryId: String) async throws {}
-  func restoreSession() async throws -> SessionState {
-    counts.withLock { $0.restores += 1 }
-    return try restore.get()
-  }
-  func retrySend(jobId: String) async throws { throw stub("retry_send") }
-  func sessionState() -> SessionState { .signedOut }
-  func signOut() async throws {}
-  func subscribeInbox(listener: any InboxListener) -> Subscription { Subscription(noHandle: .init()) }
-  func subscribeOutbox(listener: any OutboxListener) -> Subscription { Subscription(noHandle: .init()) }
-  func subscribeSession(listener: any SessionListener) -> Subscription { Subscription(noHandle: .init()) }
 }

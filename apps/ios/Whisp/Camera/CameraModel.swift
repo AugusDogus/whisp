@@ -31,6 +31,15 @@ final class CameraModel {
   private(set) var capture: Capture?
   /// Increments on every shutter press, for haptics and the shutter flash.
   private(set) var shutterCount = 0
+  /// When the current video recording started; nil while not recording.
+  private(set) var recordingStarted: Date?
+  /// Current zoom factor (1 = no zoom), driven by dragging the shutter up.
+  private(set) var zoom: CGFloat = 1
+
+  @ObservationIgnored private var recordingDone: Task<Void, Never>?
+  @ObservationIgnored private var sampleStop: AsyncStream<Void>.Continuation?
+
+  var isRecording: Bool { recordingStarted != nil }
 
   init(source: Source) {
     self.source = source
@@ -73,6 +82,7 @@ final class CameraModel {
     guard case .live(let engine) = source, status == .running else { return }
     status = .idle
     await engine.stop()
+    await recordingDone?.value
   }
 
   func flip() async {
@@ -81,9 +91,11 @@ final class CameraModel {
       position = next
       return
     }
+    guard !isRecording else { return }
     do {
       hasFlash = try await engine.switchTo(next)
       position = next
+      zoom = 1
     } catch {
       Logger.camera.error("Switching cameras failed: \(error.localizedDescription, privacy: .public)")
     }
@@ -113,14 +125,103 @@ final class CameraModel {
       CaptureStore.remove(url)
       throw CaptureEngineError.captureFailed("unreadable image")
     }
-    capture = Capture(fileURL: url, image: image, kind: .photo)
+    capture = Capture(fileURL: url, media: .photo(image))
   }
 
-  /// Drops the capture and deletes its file.
+  /// Starts a video while the shutter is held. The microphone is requested
+  /// on first use; without it the video is silent.
+  func startRecording() async throws {
+    guard !isCapturing, capture == nil, status == .running, recordingStarted == nil, recordingDone == nil else { return }
+    isCapturing = true
+    defer { isCapturing = false }
+    let url = try CaptureStore.newFile(extension: "mov")
+    let recorded: Task<URL, any Error>
+    switch source {
+    case .live(let engine):
+      if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined,
+        await AVCaptureDevice.requestAccess(for: .audio)
+      {
+        await engine.attachMicrophoneIfAllowed()
+      }
+      recorded = try await engine.startRecording(to: url, torch: flash == .on && position == .back)
+    case .sample:
+      let (stop, stopper) = AsyncStream<Void>.makeStream()
+      sampleStop = stopper
+      let seed = shutterCount
+      recorded = Task {
+        for await _ in stop { break }
+        try await SampleArtwork.writeVideo(to: url, seed: seed)
+        return url
+      }
+    }
+    shutterCount += 1
+    recordingStarted = .now
+    recordingDone = Task { await self.complete(recorded) }
+  }
+
+  /// Ends the recording and shows it for review. Waits until the file is final.
+  func stopRecording() async {
+    guard recordingStarted != nil else { return }
+    switch source {
+    case .live(let engine): await engine.stopRecording()
+    case .sample:
+      sampleStop?.yield()
+      sampleStop?.finish()
+      sampleStop = nil
+    }
+    await recordingDone?.value
+  }
+
+  /// Most recent recording failure, shown by the camera screen.
+  private(set) var recordingProblem: Problem?
+
+  func clearRecordingProblem() { recordingProblem = nil }
+
+  private func complete(_ recorded: Task<URL, any Error>) async {
+    defer {
+      recordingStarted = nil
+      recordingDone = nil
+    }
+    do {
+      let url = try await recorded.value
+      let media = try await CaptureStore.videoMedia(url)
+      guard capture == nil else {
+        CaptureStore.remove(url)
+        return
+      }
+      capture = Capture(fileURL: url, media: media)
+    } catch {
+      Logger.camera.error("Recording failed: \(error.localizedDescription, privacy: .public)")
+      recordingProblem = Problem(kind: .failure, title: "Video not recorded", message: error.localizedDescription)
+    }
+  }
+
+  /// Sets the zoom factor (clamped by the camera).
+  func setZoom(_ factor: CGFloat) {
+    zoom = max(1, factor)
+    if case .live(let engine) = source {
+      let value = zoom
+      Task { await engine.zoom(to: value) }
+    }
+  }
+
+  /// Drops the capture and deletes its file. Stops a recording in progress.
   func discard() {
+    if isRecording {
+      Task {
+        await stopRecording()
+        discard()
+      }
+    }
     guard let capture else { return }
     self.capture = nil
     CaptureStore.remove(capture.fileURL)
+  }
+
+  /// Replaces the capture with a version that has captions drawn in.
+  func replace(with rendered: Capture) {
+    if let capture, capture.fileURL != rendered.fileURL { CaptureStore.remove(capture.fileURL) }
+    capture = rendered
   }
 
   /// Shows a capture without taking one (previews and snapshots).

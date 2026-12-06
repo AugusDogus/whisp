@@ -5,22 +5,38 @@ import WhispCore
 /// snapshot matters, so each stream keeps just the newest value.
 extension WhispCoreProtocol {
   func sessionUpdates() -> AsyncStream<SessionState> {
-    AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
-      let subscription = subscribeSession(listener: Forwarder(continuation))
-      continuation.onTermination = { _ in subscription.cancel() }
-    }
+    stream { subscribeSession(listener: Forwarder($0)) }
   }
 
   func outboxUpdates() -> AsyncStream<[OutboxItem]> {
-    AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
-      let subscription = subscribeOutbox(listener: Forwarder(continuation))
-      continuation.onTermination = { _ in subscription.cancel() }
-    }
+    stream { subscribeOutbox(listener: Forwarder($0)) }
   }
 
   func inboxUpdates() -> AsyncStream<[InboxItem]> {
+    stream { subscribeInbox(listener: Forwarder($0)) }
+  }
+
+  func friendsUpdates() -> AsyncStream<[Friend]> {
+    stream { subscribeFriends(listener: Forwarder($0)) }
+  }
+
+  func friendRequestUpdates() -> AsyncStream<[FriendRequest]> {
+    stream { subscribeFriendRequests(listener: Forwarder($0)) }
+  }
+
+  func groupsUpdates() -> AsyncStream<[GroupSummary]> {
+    stream { subscribeGroups(listener: Forwarder($0)) }
+  }
+
+  func inboxCountUpdates() -> AsyncStream<InboxCounts> {
+    stream { subscribeInboxCounts(listener: Forwarder($0)) }
+  }
+
+  private func stream<Value: Sendable>(
+    _ subscribe: (AsyncStream<Value>.Continuation) -> Subscription
+  ) -> AsyncStream<Value> {
     AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
-      let subscription = subscribeInbox(listener: Forwarder(continuation))
+      let subscription = subscribe(continuation)
       continuation.onTermination = { _ in subscription.cancel() }
     }
   }
@@ -41,4 +57,20 @@ extension Forwarder: OutboxListener where Value == [OutboxItem] {
 
 extension Forwarder: InboxListener where Value == [InboxItem] {
   func onInboxChanged(items: [InboxItem]) { continuation.yield(items) }
+}
+
+extension Forwarder: FriendsListener where Value == [Friend] {
+  func onFriendsChanged(friends: [Friend]) { continuation.yield(friends) }
+}
+
+extension Forwarder: FriendRequestsListener where Value == [FriendRequest] {
+  func onFriendRequestsChanged(requests: [FriendRequest]) { continuation.yield(requests) }
+}
+
+extension Forwarder: GroupsListener where Value == [GroupSummary] {
+  func onGroupsChanged(groups: [GroupSummary]) { continuation.yield(groups) }
+}
+
+extension Forwarder: InboxCountsListener where Value == InboxCounts {
+  func onInboxCountsChanged(counts: InboxCounts) { continuation.yield(counts) }
 }
