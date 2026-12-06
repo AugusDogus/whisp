@@ -2,6 +2,7 @@
 import { describe } from "bun:test";
 
 import { registerApplicationTests } from "../test/mls/applications";
+import { registerCiphersuiteTests } from "../test/mls/ciphersuites";
 import { registerConversationTests } from "../test/mls/conversations";
 import { registerDeviceTests } from "../test/mls/devices";
 import { registerDraftTests } from "../test/mls/drafts";
@@ -18,3 +19,4 @@ describe("sharing", registerSharingTests);
 describe("partial delivery", registerPartialDeliveryTests);
 describe("last-resort keys", registerLastResortTests);
 describe("failure reasons", registerFailureReasonTests);
+describe("ciphersuites", registerCiphersuiteTests);

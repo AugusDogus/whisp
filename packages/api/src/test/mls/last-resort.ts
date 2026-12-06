@@ -10,11 +10,11 @@ import {
   outsider,
   senderDevice,
   signatureKey,
-  wire,
+  keyPackage,
   begin,
 } from "./fixture";
 
-const key = () => ({ id: crypto.randomUUID(), data: wire });
+const key = () => ({ id: crypto.randomUUID(), data: keyPackage() });
 
 /** mallory is a friend in a direct conversation and a group with alice. */
 async function malloryDevice() {

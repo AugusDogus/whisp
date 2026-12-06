@@ -13,6 +13,7 @@ import {
   recipientDevice,
   signatureKey,
   wire,
+  keyPackage,
   prepare,
   begin,
   metrics,
@@ -217,7 +218,7 @@ export function registerDraftTests() {
     await outsider.register({ deviceId: otherDevice, signatureKey });
     await outsider.publish({
       deviceId: otherDevice,
-      packages: [{ id: crypto.randomUUID(), data: wire }],
+      packages: [{ id: crypto.randomUUID(), data: keyPackage() }],
     });
     const draft = await sender.prepare({
       deviceId: senderDevice,
@@ -361,7 +362,7 @@ export function registerDraftTests() {
     await receiver.register({ deviceId: secondRecipientDevice, signatureKey });
     await receiver.publish({
       deviceId: secondRecipientDevice,
-      packages: [{ id: crypto.randomUUID(), data: wire }],
+      packages: [{ id: crypto.randomUUID(), data: keyPackage() }],
     });
     const draft = await prepare();
     const pending = await begin(draft.conversationId);

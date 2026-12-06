@@ -59,6 +59,8 @@ export async function beginMlsOperation(
       .where(
         and(
           eq(MlsKeyPackage.deviceId, device.deviceId),
+          // A group's suite is fixed, so only matching KeyPackages can join.
+          eq(MlsKeyPackage.ciphersuite, conversation.ciphersuite),
           isNull(MlsKeyPackage.operationId),
           gt(MlsKeyPackage.expiresAt, new Date()),
         ),
@@ -97,6 +99,7 @@ export async function beginMlsOperation(
         id: crypto.randomUUID(),
         deviceId: key.deviceId,
         data: key.data,
+        ciphersuite: key.ciphersuite,
         expiresAt: key.expiresAt,
         operationId,
         sourceId: key.id,
@@ -119,5 +122,10 @@ export async function beginMlsOperation(
       });
     packages.push({ ...device, keyPackageId: key.id, data: key.data });
   }
-  return { operationId, members: desired, packages };
+  return {
+    operationId,
+    members: desired,
+    packages,
+    ciphersuite: conversation.ciphersuite,
+  };
 }

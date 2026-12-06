@@ -23,6 +23,7 @@ import {
   requireDevice,
   type MlsDatabase,
 } from "../services/mls";
+import { MlsCiphersuite } from "../services/mls-ciphersuite";
 import { registerMlsDevice, signatureKey } from "../services/mls-device";
 import { beginMlsOperation } from "../services/mls-operation";
 import {
@@ -449,6 +450,14 @@ export const mlsConversationsRouter = {
           )
             mlsConflict(
               "An MLS commit includes an unauthorized device identity.",
+            );
+          // The server cannot read the group, but a Welcome names its suite.
+          if (
+            entry.welcome !== undefined &&
+            MlsCiphersuite.ofWelcome(entry.welcome) !== conversation.ciphersuite
+          )
+            mlsConflict(
+              "A Welcome uses a different encryption suite than this conversation. Nothing was published and the conversation is unchanged. Sync and encrypt again.",
             );
         }
         const packages = await tx

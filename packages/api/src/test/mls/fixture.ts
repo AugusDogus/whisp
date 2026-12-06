@@ -46,7 +46,21 @@ const outsider: Caller = router.createCaller({
 const senderDevice = crypto.randomUUID();
 const recipientDevice = crypto.randomUUID();
 const signatureKey = Buffer.alloc(32, 1).toString("base64");
-const wire = Buffer.from("native-validated-wire").toString("base64");
+// The server reads only fixed MLS header fields; clients validate the rest.
+function mlsMessage(header: number[], body: string) {
+  const bytes = Buffer.alloc(header.length * 2);
+  header.forEach((word, index) => bytes.writeUInt16BE(word, index * 2));
+  return Buffer.concat([bytes, Buffer.from(body)]).toString("base64");
+}
+/** Commit, application and classical Welcome bytes. */
+const wire = mlsMessage([1, 3, 1], "native-validated-wire");
+/** MLSMessage(KeyPackage) with the given suite, unique per call. */
+function keyPackage(ciphersuite: 1 | 0x4f = 1) {
+  return mlsMessage([1, 5, 1, ciphersuite], crypto.randomUUID());
+}
+function welcome(ciphersuite: 1 | 0x4f) {
+  return mlsMessage([1, 3, ciphersuite], "native-validated-welcome");
+}
 await client.executeMultiple(`
 PRAGMA foreign_keys = ON;
 CREATE TABLE user (id TEXT PRIMARY KEY, name TEXT, notifyOnMessages INTEGER);
@@ -95,6 +109,14 @@ await client.executeMultiple(
 await client.executeMultiple(
   "ALTER TABLE account_suspension ADD expiresAt INTEGER; ALTER TABLE account_suspension ADD enforcementId TEXT;",
 );
+await client.executeMultiple(
+  await Bun.file(
+    new URL(
+      "../../../../db/drizzle/0010_mls_ciphersuites.sql",
+      import.meta.url,
+    ),
+  ).text(),
+);
 beforeEach(async () => {
   await client.executeMultiple(
     "DELETE FROM message_delivery; DELETE FROM message; DELETE FROM mls_draft; DELETE FROM mls_conversation; DELETE FROM mls_key_package; DELETE FROM mls_device; DELETE FROM friendship; DELETE FROM group_member; DELETE FROM message_delivery; DELETE FROM user; INSERT INTO user (id) VALUES ('alice'), ('bob'), ('mallory');",
@@ -114,7 +136,7 @@ beforeEach(async () => {
     deviceId: recipientDevice,
     packages: Array.from({ length: 4 }, () => ({
       id: crypto.randomUUID(),
-      data: wire,
+      data: keyPackage(),
     })),
   });
 });
@@ -145,7 +167,13 @@ async function begin(conversationId: string, revision = 0) {
     request: {
       operationId: operation.operationId,
       deviceId: senderDevice,
-      commits: [{ data: wire, members: operation.members, welcome: wire }],
+      commits: [
+        {
+          data: wire,
+          members: operation.members,
+          welcome: welcome(operation.ciphersuite),
+        },
+      ],
       welcomes: operation.packages.map((p) => ({
         keyPackageId: p.keyPackageId,
         commitIndex: 0,
@@ -164,6 +192,8 @@ export {
   recipientDevice,
   signatureKey,
   wire,
+  keyPackage,
+  welcome,
   prepare,
   begin,
   metrics,

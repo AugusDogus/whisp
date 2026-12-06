@@ -13,6 +13,7 @@ import {
   recipientDevice,
   signatureKey,
   wire,
+  keyPackage,
   prepare,
   begin,
 } from "./fixture";
@@ -142,7 +143,7 @@ export function registerConversationTests() {
       await sender.register({ deviceId: newDevice, signatureKey });
       await sender.publish({
         deviceId: senderDevice,
-        packages: [{ id: crypto.randomUUID(), data: wire }],
+        packages: [{ id: crypto.randomUUID(), data: keyPackage() }],
       });
       const input = {
         deviceId: newDevice,
@@ -234,7 +235,7 @@ export function registerConversationTests() {
           await sender.register({ deviceId, signatureKey });
           await sender.publish({
             deviceId: senderDevice,
-            packages: [{ id: crypto.randomUUID(), data: wire }],
+            packages: [{ id: crypto.randomUUID(), data: keyPackage() }],
           });
           // Reproduce a durable job already prepared by the old server.
           const draftId = crypto.randomUUID();

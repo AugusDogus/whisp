@@ -1,0 +1,242 @@
+import { expect, test } from "bun:test";
+
+import { eq } from "@acme/db";
+import * as schema from "@acme/db/schema";
+
+import {
+  begin,
+  db,
+  keyPackage,
+  prepare,
+  receiver,
+  recipientDevice,
+  sender,
+  senderDevice,
+  signatureKey,
+  welcome,
+} from "./fixture";
+
+const PQ = 0x4f;
+
+async function publish(
+  caller: typeof sender,
+  deviceId: string,
+  ciphersuite: 1 | 0x4f,
+  count = 2,
+) {
+  await caller.publish({
+    deviceId,
+    packages: Array.from({ length: count }, () => ({
+      id: crypto.randomUUID(),
+      data: keyPackage(ciphersuite),
+      ciphersuite,
+    })),
+  });
+}
+
+/** Both fixture devices become post-quantum capable with PQ keys. */
+async function upgradeBoth() {
+  await publish(sender, senderDevice, PQ);
+  await publish(receiver, recipientDevice, PQ);
+}
+
+async function establish(conversationId: string, draftId: string) {
+  const pending = await begin(conversationId);
+  await sender.append({ ...pending.request, draftId });
+  return pending;
+}
+
+export function registerCiphersuiteTests() {
+  test("KeyPackages must declare the suite their bytes encode", async () => {
+    const reject = (data: string, ciphersuite?: 1 | 0x4f) =>
+      expect(
+        receiver.publish({
+          deviceId: recipientDevice,
+          packages: [{ id: crypto.randomUUID(), data, ciphersuite }],
+        }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await reject(keyPackage(1), PQ);
+    // Undeclared means classical, as published by the Expo app.
+    await reject(keyPackage(PQ));
+    await reject(welcome(1));
+    await reject(Buffer.from("not an MLS message").toString("base64"));
+    expect(
+      (await receiver.devices()).find((d) => d.id === recipientDevice)
+        ?.ciphersuites,
+    ).toEqual([1]);
+    await publish(receiver, recipientDevice, PQ, 1);
+    expect(
+      (await receiver.devices()).find((d) => d.id === recipientDevice)
+        ?.ciphersuites,
+    ).toEqual([1, PQ]);
+    // Each suite has its own inventory; classical stays the legacy default.
+    expect(
+      await receiver.inventory({ deviceId: recipientDevice }),
+    ).toHaveLength(4);
+    expect(
+      await receiver.inventory({ deviceId: recipientDevice, ciphersuite: PQ }),
+    ).toHaveLength(1);
+  });
+
+  test("a conversation is post-quantum only when every device can do it", async () => {
+    // Bob can, Alice's device is still classical-only.
+    await publish(receiver, recipientDevice, PQ);
+    const classical = await prepare();
+    expect(classical.encryption).toEqual([
+      {
+        conversationId: classical.conversationId,
+        ciphersuite: 1,
+        downgrade: null,
+      },
+    ]);
+    const operation = await sender.begin({
+      deviceId: senderDevice,
+      conversationId: classical.conversationId,
+      revision: 0,
+    });
+    expect(operation.ciphersuite).toBe(1);
+    const [claimed] = await db
+      .select()
+      .from(schema.MlsKeyPackage)
+      .where(eq(schema.MlsKeyPackage.operationId, operation.operationId));
+    expect(claimed?.ciphersuite).toBe(1);
+  });
+
+  test("all post-quantum devices get a post-quantum conversation and PQ keys", async () => {
+    await upgradeBoth();
+    const draft = await prepare();
+    expect(draft.encryption[0]?.ciphersuite).toBe(PQ);
+    const pending = await begin(draft.conversationId);
+    expect(pending.operation.ciphersuite).toBe(PQ);
+    const [claimed] = await db
+      .select()
+      .from(schema.MlsKeyPackage)
+      .where(
+        eq(schema.MlsKeyPackage.operationId, pending.operation.operationId),
+      );
+    expect(claimed?.ciphersuite).toBe(PQ);
+    // A classical Welcome cannot establish a post-quantum conversation.
+    const first = pending.request.commits[0];
+    if (!first) throw new Error("Missing commit");
+    await expect(
+      sender.append({
+        ...pending.request,
+        draftId: draft.draftId,
+        commits: [{ ...first, welcome: welcome(1) }],
+      }),
+    ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await sender.append({ ...pending.request, draftId: draft.draftId });
+    const synced = await receiver.sync({
+      deviceId: recipientDevice,
+      conversationId: draft.conversationId,
+      after: 0,
+    });
+    expect(synced.conversation.ciphersuite).toBe(PQ);
+  });
+
+  test("a classical conversation is replaced once every device is post-quantum", async () => {
+    const original = await prepare();
+    await establish(original.conversationId, original.draftId);
+    const deliveryId = crypto.randomUUID();
+    await db.insert(schema.MessageDelivery).values({
+      id: deliveryId,
+      messageId: original.draftId,
+      recipientId: "bob",
+    });
+    // Capable but without PQ keys: stay classical rather than block.
+    await publish(sender, senderDevice, PQ);
+    await db
+      .update(schema.MlsDevice)
+      .set({ ciphersuites: [1, PQ] })
+      .where(eq(schema.MlsDevice.id, recipientDevice));
+    expect((await prepare()).conversationId).toBe(original.conversationId);
+
+    await publish(receiver, recipientDevice, PQ);
+    const upgraded = await prepare();
+    expect(upgraded.conversationId).not.toBe(original.conversationId);
+    expect(upgraded.encryption[0]).toMatchObject({
+      ciphersuite: PQ,
+      downgrade: null,
+    });
+    const [replacement] = await db
+      .select()
+      .from(schema.MlsConversation)
+      .where(eq(schema.MlsConversation.id, upgraded.conversationId));
+    expect(replacement?.replacesId).toBe(original.conversationId);
+    // Retained classical deliveries still resolve to their conversation.
+    expect(
+      await receiver.delivery({ deviceId: recipientDevice, deliveryId }),
+    ).toMatchObject({ kind: "mls", conversationId: original.conversationId });
+    // The upgrade is stable: the next send stays on the PQ conversation.
+    await establish(upgraded.conversationId, upgraded.draftId);
+    expect((await prepare()).conversationId).toBe(upgraded.conversationId);
+  });
+
+  test("a newly added classical device downgrades visibly, never silently", async () => {
+    await upgradeBoth();
+    const pq = await prepare();
+    await establish(pq.conversationId, pq.draftId);
+
+    // Bob installs the Expo app on another phone: classical-only.
+    const expoDevice = crypto.randomUUID();
+    await receiver.register({ deviceId: expoDevice, signatureKey });
+    await publish(receiver, expoDevice, 1);
+    const downgraded = await prepare();
+    expect(downgraded.conversationId).not.toBe(pq.conversationId);
+    expect(downgraded.encryption[0]).toEqual({
+      conversationId: downgraded.conversationId,
+      ciphersuite: 1,
+      downgrade: {
+        previousConversationId: pq.conversationId,
+        previousCiphersuite: PQ,
+        classicalDeviceIds: [expoDevice],
+      },
+    });
+    const synced = await sender.sync({
+      deviceId: senderDevice,
+      conversationId: downgraded.conversationId,
+      after: 0,
+    });
+    expect(synced.conversation.downgrade?.classicalDeviceIds).toEqual([
+      expoDevice,
+    ]);
+  });
+
+  test("a device from the post-quantum group cannot be reported as classical-only", async () => {
+    await upgradeBoth();
+    const pq = await prepare();
+    await establish(pq.conversationId, pq.draftId);
+    await db
+      .update(schema.MlsDevice)
+      .set({ ciphersuites: [1] })
+      .where(eq(schema.MlsDevice.id, recipientDevice));
+    await expect(prepare()).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+    });
+    expect(await db.select().from(schema.MlsConversation)).toHaveLength(1);
+  });
+
+  test("a post-quantum replacement waits for PQ keys instead of falling back", async () => {
+    await upgradeBoth();
+    const pq = await prepare();
+    await establish(pq.conversationId, pq.draftId);
+    // Use up Bob's remaining PQ keys.
+    await db
+      .delete(schema.MlsKeyPackage)
+      .where(eq(schema.MlsKeyPackage.ciphersuite, PQ));
+    // Alice's new PQ device is not in the group, so it needs a replacement.
+    const newDevice = crypto.randomUUID();
+    await sender.register({ deviceId: newDevice, signatureKey });
+    await publish(sender, newDevice, PQ);
+    const draft = await sender.prepare({
+      deviceId: newDevice,
+      recipients: ["bob"],
+    });
+    expect(draft.encryption[0]?.ciphersuite).toBe(PQ);
+    const id = draft.conversations[0]?.id;
+    if (!id) throw new Error("Missing conversation");
+    await expect(
+      sender.begin({ deviceId: newDevice, conversationId: id, revision: 0 }),
+    ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+  });
+}
