@@ -17,8 +17,12 @@ sealed interface Route : NavKey {
     @Serializable
     data object AddFriends : Route
 
+    /**
+     * [source]: the avatar it was opened from ("rail-<id>", "row-<id>", "hearth"),
+     * whose face flies into the viewer header; null opens without a shared element.
+     */
     @Serializable
-    data class Viewer(val items: List<ViewerItem>) : Route
+    data class Viewer(val items: List<ViewerItem>, val source: String? = null) : Route
 
     /** [autoOpenUnread]: start the viewer on the group's unread whisps once loaded (Expo `autoOpenUnread`). */
     @Serializable

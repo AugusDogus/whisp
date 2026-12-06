@@ -2,6 +2,15 @@ package whisp.chat.ui.app
 
 import whisp.chat.migration.MigrationNotice
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.material3.MotionScheme
+import androidx.compose.runtime.saveable.rememberSaveable
+import whisp.chat.data.inboxCountSnapshots
+import whisp.chat.ui.theme.LocalReduceMotion
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -203,11 +212,22 @@ private fun SignedInGraph(container: AppContainer, account: Account, notices: Li
 @Composable
 private fun SignedInNavigation(container: AppContainer, account: Account, notices: List<MigrationNotice>) {
     val graph = viewModel { SignedInViewModel() }
-    val backStack = rememberNavBackStack(Route.Camera)
-    val navigator = remember(backStack) { Navigator(backStack, graph.cameraTarget) }
+    val cameraStack = rememberNavBackStack(Route.Camera)
+    val friendsStack = rememberNavBackStack(Route.Friends)
+    val profileStack = rememberNavBackStack(Route.Profile)
+    val selected = rememberSaveable { mutableStateOf(TopLevel.Camera) }
+    val navigator = remember(cameraStack, friendsStack, profileStack) {
+        Navigator(
+            stacks = mapOf(TopLevel.Camera to cameraStack, TopLevel.Friends to friendsStack, TopLevel.Profile to profileStack),
+            current = selected,
+            _cameraTarget = graph.cameraTarget,
+        )
+    }
     var reviewingCapture by remember { mutableStateOf(false) }
+    var cameraImmersive by remember { mutableStateOf(false) }
     var friendProfileOpen by remember { mutableStateOf(false) }
-    val top = backStack.lastOrNull()
+    val entries = navigator.entries
+    val top = entries.lastOrNull()
     TrackScreen(
         Screen.of(onboarded = true, top = top, hasCapture = reviewingCapture, friendProfileOpen = friendProfileOpen && top == Route.Friends),
     )
@@ -218,15 +238,52 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
         val target = notification ?: return@LaunchedEffect
         val routes = routesFor(container.core, target)
         container.consumeNotification(target)
-        navigator.resetTo(*routes.toTypedArray())
+        navigator.openNotification(routes)
     }
+    val counts by remember(container.core) { container.core.inboxCountSnapshots() }.collectAsStateWithLifecycle(null)
+    val unread = counts?.let { (it.directUnread + it.groupUnread).toInt() } ?: 0
+    val chrome = when {
+        top is Route.Viewer -> ChromeMode.Hidden
+        navigator.topLevel == TopLevel.Camera -> if (cameraImmersive) ChromeMode.Hidden else ChromeMode.Floating
+        else -> ChromeMode.Docked
+    }
+    val motion = MaterialTheme.motionScheme
+    val reduceMotion = LocalReduceMotion.current
+    NavigationShell(
+        selected = navigator.topLevel,
+        chrome = chrome,
+        unreadCount = unread,
+        account = account,
+        onSelect = navigator::select,
+    ) {
+    SharedTransitionLayout {
+    CompositionLocalProvider(LocalSharedTransitionScope provides this) {
     NavDisplay(
-        backStack = backStack,
+        backStack = entries,
         onBack = { navigator.back() },
         entryDecorators = listOf(
             rememberSaveableStateHolderNavEntryDecorator(),
             rememberViewModelStoreNavEntryDecorator(),
         ),
+        transitionSpec = {
+            when {
+                reduceMotion -> EnterTransition.None togetherWith ExitTransition.None
+                navigator.change == NavChange.TopLevel -> TopLevelTransition(motion)
+                else -> (slideInHorizontally(motion.defaultSpatialSpec()) { it / 4 } + fadeIn(motion.defaultEffectsSpec())) togetherWith
+                    fadeOut(motion.fastEffectsSpec())
+            }
+        },
+        popTransitionSpec = {
+            when {
+                reduceMotion -> EnterTransition.None togetherWith ExitTransition.None
+                navigator.change == NavChange.TopLevel -> TopLevelTransition(motion)
+                else -> fadeIn(motion.defaultEffectsSpec()) togetherWith
+                    (slideOutHorizontally(motion.defaultSpatialSpec()) { it / 4 } + fadeOut(motion.fastEffectsSpec()))
+            }
+        },
+        predictivePopTransitionSpec = {
+            fadeIn(motion.defaultEffectsSpec()) togetherWith scaleOut(targetScale = 0.9f) + fadeOut(motion.fastEffectsSpec())
+        },
         entryProvider = entryProvider {
             entry<Route.Camera> {
                 CameraRoute(
@@ -243,11 +300,13 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     },
                     account = account,
                     sendNotices = container.sendNotices.notices,
-                    onOpenFriends = { navigator.push(Route.Camera, Route.Friends) },
-                    onOpenProfile = { navigator.push(Route.Camera, Route.Profile) },
+                    onOpenFriends = { navigator.select(TopLevel.Friends) },
+                    onOpenWhisps = { items -> navigator.push(Route.Camera, Route.Viewer(items, source = HEARTH_SOURCE)) },
+                    onAddFriends = { navigator.openFromFriends(Route.AddFriends) },
                     initialLens = container.preferences.cameraLens,
                     onLensChange = { lens -> container.preferences.cameraLens = lens },
                     onReviewingChange = { reviewingCapture = it },
+                    onImmersiveChange = { cameraImmersive = it },
                 )
             }
             entry<Route.Friends> {
@@ -257,8 +316,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     account = account,
                     sendNotices = container.sendNotices.notices,
                     navigation = FriendsNavigation(
-                        onBack = { navigator.pop(Route.Friends) },
-                        onOpenWhisps = { items -> navigator.push(Route.Friends, Route.Viewer(items)) },
+                        onOpenWhisps = { items, source -> navigator.push(Route.Friends, Route.Viewer(items, source)) },
                         onSendTo = { friend -> navigator.openCamera(SendTarget.Friend(friend.id, friend.name)) },
                         onSendToGroup = { group -> navigator.openCamera(SendTarget.Group(group.id, group.name)) },
                         onOpenGroup = { group ->
@@ -267,7 +325,6 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                         onGroupSettings = { group -> navigator.push(Route.Friends, Route.GroupSettings(group.id)) },
                         onAddFriends = { navigator.push(Route.Friends, Route.AddFriends) },
                         onNewGroup = { navigator.push(Route.Friends, Route.CreateGroup) },
-                        onProfile = { navigator.push(Route.Friends, Route.Profile) },
                     ),
                     migrationNotices = notices,
                     onDismissNotice = container.migrationNotices::dismiss,
@@ -289,7 +346,10 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     onBack = { navigator.pop(route) },
                     autoOpenUnread = route.autoOpenUnread,
                     onOpen = { senders ->
-                        val items = senders.flatMap { sender -> sender.items.map { ViewerItem(it.deliveryId, it.senderId, sender.name) } }
+                        val reply = SendTarget.Group(route.groupId, route.name)
+                        val items = senders.flatMap { sender ->
+                            sender.items.map { ViewerItem(it.deliveryId, it.senderId, sender.name, replyTo = reply) }
+                        }
                         navigator.push(route, Route.Viewer(items))
                     },
                     onSend = { navigator.openCamera(SendTarget.Group(route.groupId, route.name)) },
@@ -335,7 +395,6 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                         buildType = BuildConfig.BUILD_TYPE,
                     ),
                     navigation = ProfileNavigation(
-                        onBack = { navigator.pop(Route.Profile) },
                         onAccount = { navigator.push(Route.Profile, Route.Account) },
                         onBlocked = { navigator.push(Route.Profile, Route.BlockedAccounts) },
                         onDevices = { navigator.push(Route.Profile, Route.Devices) },
@@ -382,18 +441,33 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     items = route.items,
                     safety = viewModel { UserSafetyViewModel(container.core) },
                     onClosed = { navigator.pop(route) },
+                    onReply = { target -> navigator.openCamera(target) },
                 )
             }
         },
     )
+    }
+    }
+    }
 }
 
-/** The viewer zooms up out of the list and fades away, rather than sliding. */
+/** The shared-element source key of the camera's hearth pill. */
+const val HEARTH_SOURCE = "hearth"
+
+/** Fade-through between top-level destinations. */
+private fun TopLevelTransition(motion: MotionScheme): ContentTransform =
+    (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.96f)) togetherWith
+        fadeOut(motion.fastEffectsSpec())
+
+/**
+ * The viewer grows up out of the avatar it was opened from (a shared element) and
+ * fades away, rather than sliding. Predictive back shrinks the media to 0.88.
+ */
 private val ViewerTransitions: Map<String, Any> =
     NavDisplay.transitionSpec {
         ContentTransform(fadeIn() + scaleIn(initialScale = 0.92f), fadeOut())
     } + NavDisplay.popTransitionSpec {
-        ContentTransform(fadeIn(), fadeOut() + scaleOut(targetScale = 0.92f))
+        ContentTransform(fadeIn(), fadeOut() + scaleOut(targetScale = 0.88f))
     } + NavDisplay.predictivePopTransitionSpec {
-        ContentTransform(fadeIn(), fadeOut() + scaleOut(targetScale = 0.92f))
+        ContentTransform(fadeIn(), fadeOut() + scaleOut(targetScale = 0.88f))
     }

@@ -105,6 +105,12 @@ import whisp.chat.feature.viewer.ViewerScreen
 import whisp.chat.feature.viewer.ViewerUiState
 import whisp.chat.migration.MigrationNotice
 import whisp.chat.ui.theme.WhispTheme
+import whisp.chat.ui.app.ChromeMode
+import whisp.chat.ui.app.NavigationShell
+import whisp.chat.ui.app.TopLevel
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import java.io.File
 import java.time.Instant
 
@@ -122,8 +128,17 @@ class ScreenshotTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private fun capture(name: String, dark: Boolean = false, content: @Composable () -> Unit) {
-        compose.setContent { WhispTheme(darkTheme = dark, dynamicColor = false, reduceMotion = true, content = content) }
+    private fun capture(name: String, dark: Boolean = false, fontScale: Float? = null, content: @Composable () -> Unit) {
+        compose.setContent {
+            WhispTheme(darkTheme = dark, dynamicColor = false, reduceMotion = true) {
+                if (fontScale == null) {
+                    content()
+                } else {
+                    val density = LocalDensity.current
+                    CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale), content = content)
+                }
+            }
+        }
         compose.onRoot().captureRoboImage("src/test/screenshots/$name.png", ScreenshotOptions.compare)
     }
 
@@ -307,6 +322,63 @@ class ScreenshotTest {
         FriendsScreen(FriendsUiState(loading = false), Account, SnackbarHostState(), FriendsActions(), now = Now)
     }
 
+    /** Three people waiting: the New rail, the hearth at its warmest, the shell's badge. */
+    @Test
+    fun friendsRail() = capture("friends_rail") {
+        Shell(TopLevel.Friends, unread = RailState.totalUnread) {
+            FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+        }
+    }
+
+    @Test
+    fun friendsRailDark() = capture("friends_rail_dark", dark = true) {
+        Shell(TopLevel.Friends, unread = RailState.totalUnread) {
+            FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+        }
+    }
+
+    /** Every row status in the grammar, with nothing unread: no rail, a faint hearth. */
+    @Test
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    fun friendsStatuses() = capture("friends_statuses") {
+        FriendsScreen(
+            FriendsUiState(friends = StatusFriends, loading = false),
+            Account, SnackbarHostState(), FriendsActions(), now = Now,
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    fun friendsStatusesDark() = capture("friends_statuses_dark", dark = true) {
+        FriendsScreen(
+            FriendsUiState(friends = StatusFriends, loading = false),
+            Account, SnackbarHostState(), FriendsActions(), now = Now,
+        )
+    }
+
+    /** Font scale 2: the rail becomes full-width rows and rows grow. */
+    @Test
+    fun friendsLargeText() = capture("friends_large_text", fontScale = 2f) {
+        FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+    }
+
+    @Test
+    fun friendsSearchEmpty() = capture("friends_search_empty") {
+        FriendsScreen(FriendsList.copy(query = "zed"), Account, SnackbarHostState(), FriendsActions(), now = Now)
+    }
+
+    @Test
+    fun friendsLoading() = capture("friends_loading") {
+        FriendsScreen(FriendsUiState(), Account, SnackbarHostState(), FriendsActions(), now = Now)
+    }
+
+    @Test
+    fun friendsEmptyDark() = capture("friends_empty_dark", dark = true) {
+        Shell(TopLevel.Friends) {
+            FriendsScreen(FriendsUiState(loading = false), Account, SnackbarHostState(), FriendsActions(), now = Now)
+        }
+    }
+
     @Test
     fun viewer() = capture("viewer") {
         ViewerScreen(
@@ -425,7 +497,7 @@ class ScreenshotTest {
         )
     }
 
-    private val profileNavigation = ProfileNavigation({}, {}, {}, {}, {}, {})
+    private val profileNavigation = ProfileNavigation({}, {}, {}, {}, {})
 
     @Test
     fun profile() = capture("profile") {
@@ -533,6 +605,11 @@ class ScreenshotTest {
     }
 
     @Composable
+    private fun Shell(selected: TopLevel, unread: Int = 0, chrome: ChromeMode = ChromeMode.Docked, content: @Composable () -> Unit) {
+        NavigationShell(selected = selected, chrome = chrome, unreadCount = unread, account = Account, onSelect = {}, content = content)
+    }
+
+    @Composable
     private fun SendSheet(picker: RecipientPicker) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
@@ -594,6 +671,58 @@ class ScreenshotTest {
                 GroupMember("u2", "Jordan", null, null),
                 GroupMember("u4", "Riley", null, null),
             ),
+        )
+        val RailFriends = listOf(
+            Friend(
+                "u10", "maya", null, 41u,
+                unreadCount = 3u,
+                activity = FriendActivity.Received(MediaKind.PHOTO, Now.minusSeconds(120), unread = true),
+            ),
+            Friend(
+                "u11", "theo", null, 5u,
+                unreadCount = 1u,
+                activity = FriendActivity.Received(MediaKind.VIDEO, Now.minusSeconds(600), unread = true),
+            ),
+            Friend(
+                "u1", "avery", null, 12u,
+                streakExpiresAt = Now.plusSeconds(2 * 3_600),
+                activity = FriendActivity.Sent(MediaKind.PHOTO, Now.minusSeconds(60), opened = false),
+            ),
+        )
+        val RailState = FriendsUiState(
+            friends = RailFriends,
+            groups = listOf(
+                GroupSummary(
+                    "g1", "climbing crew", 4u,
+                    listOf(GroupMemberAvatar("u10", null, "maya"), GroupMemberAvatar("u11", null, "theo"), GroupMemberAvatar("u9", null)),
+                    Now.minusSeconds(300), lastSentByMe = false, unreadCount = 2u,
+                ),
+            ),
+            inbox = listOf(
+                InboxItem("d1", "m1", "u10", "maya", Now.minusSeconds(240), MediaKind.PHOTO),
+                InboxItem("d2", "m2", "u10", "maya", Now.minusSeconds(180), MediaKind.PHOTO),
+                InboxItem("d3", "m3", "u10", "maya", Now.minusSeconds(120), MediaKind.PHOTO),
+                InboxItem("d4", "m4", "u11", "theo", Now.minusSeconds(600), MediaKind.VIDEO),
+            ),
+            requestCount = 2,
+            loading = false,
+        )
+        val StatusFriends = listOf(
+            Friend("s1", "riley", null, 41u, unreadCount = 1u, activity = FriendActivity.Received(MediaKind.PHOTO, Now.minusSeconds(300), unread = true)),
+            Friend("s2", "jules", null, 0u, unreadCount = 1u, activity = FriendActivity.Received(MediaKind.VIDEO, Now.minusSeconds(300), unread = true)),
+            Friend("s3", "morgan", null, 0u, activity = FriendActivity.Received(MediaKind.PHOTO, Now.minusSeconds(90_000), unread = false)),
+            Friend("s4", "avery", null, 12u, activity = FriendActivity.Sent(MediaKind.PHOTO, Now.minusSeconds(60), opened = false)),
+            Friend("s5", "kai", null, 7u, activity = FriendActivity.Sent(MediaKind.VIDEO, Now.minusSeconds(3_600), opened = true)),
+            Friend("s6", "jordan", null, 3u, activity = FriendActivity.Sending(MediaKind.PHOTO, PendingSendState.UPLOADING)),
+            Friend("s7", "noor", null, 0u, activity = FriendActivity.Sending(MediaKind.PHOTO, PendingSendState.RETRYING)),
+            Friend(
+                "s8", "casey", null, 4u,
+                streakExpiresAt = Now.plusSeconds(3 * 3_600),
+                activity = FriendActivity.Sending(MediaKind.PHOTO, PendingSendState.BLOCKED),
+            ),
+            Friend("s9", "sam", null, 0u, activity = FriendActivity.SendFailed(MediaKind.PHOTO, FailureReason.EXPIRED)),
+            Friend("s10", "dave", null, 0u, activity = FriendActivity.SendFailed(MediaKind.PHOTO, FailureReason.RECIPIENT_UPDATE_REQUIRED)),
+            Friend("s11", "carol", null, 0u),
         )
         val FriendsList = FriendsUiState(
             friends = Friends,

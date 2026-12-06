@@ -3,6 +3,7 @@ package whisp.chat.push
 import whisp.chat.core.NotificationTarget
 import whisp.chat.core.WhispCoreInterface
 import whisp.chat.data.CoreOutcome
+import whisp.chat.feature.send.SendTarget
 import whisp.chat.feature.viewer.ViewerItem
 import whisp.chat.ui.app.Route
 
@@ -17,9 +18,20 @@ suspend fun routesFor(core: WhispCoreInterface, target: NotificationTarget): Lis
     return when (target) {
         is NotificationTarget.Whisp -> {
             val inbox = (CoreOutcome.of { core.refreshInbox() } as? CoreOutcome.Success)?.value.orEmpty()
+            // Reply goes to the sender only when they are a friend you can send to.
+            val friend = (CoreOutcome.of { core.friends() } as? CoreOutcome.Success)?.value.orEmpty()
+                .firstOrNull { it.id == target.senderId }
             val items = inbox.filter { it.senderId == target.senderId }
                 .sortedBy { it.receivedAt }
-                .map { ViewerItem(it.deliveryId, it.senderId, it.senderName) }
+                .map {
+                    ViewerItem(
+                        it.deliveryId,
+                        it.senderId,
+                        it.senderName,
+                        replyTo = friend?.let { f -> SendTarget.Friend(f.id, f.name) },
+                        senderImageUrl = friend?.imageUrl,
+                    )
+                }
             if (items.isEmpty()) listOf(Route.Friends) else listOf(Route.Friends, Route.Viewer(items))
         }
         is NotificationTarget.GroupWhisp -> {

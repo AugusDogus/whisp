@@ -60,6 +60,7 @@ import whisp.chat.feature.safety.SafetyUser
 import whisp.chat.feature.safety.UserSafetyViewModel
 import whisp.chat.feature.send.SendNotice
 import whisp.chat.feature.viewer.ViewerItem
+import whisp.chat.feature.send.SendTarget
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.ConfirmDialog
 import whisp.chat.ui.components.EncryptionRow
@@ -67,16 +68,14 @@ import whisp.chat.ui.components.GroupAvatar
 
 /** Where the friends list can take the user. */
 data class FriendsNavigation(
-    val onBack: () -> Unit,
-    /** Opens the viewer on these whisps, oldest first. */
-    val onOpenWhisps: (List<ViewerItem>) -> Unit,
+    /** Opens the viewer on these whisps, oldest first, out of the avatar keyed by the source. */
+    val onOpenWhisps: (List<ViewerItem>, String?) -> Unit,
     val onSendTo: (Friend) -> Unit,
     val onSendToGroup: (GroupSummary) -> Unit,
     val onOpenGroup: (GroupSummary) -> Unit,
     val onGroupSettings: (GroupSummary) -> Unit,
     val onAddFriends: () -> Unit,
     val onNewGroup: () -> Unit,
-    val onProfile: () -> Unit,
 )
 
 private sealed interface FriendsSheet {
@@ -112,9 +111,17 @@ fun FriendsRoute(
     LaunchedEffect(friendProfileOpen) { onFriendProfileChange(friendProfileOpen) }
     // Leaving the friends list (to the viewer, camera) with the sheet open.
     DisposableEffect(Unit) { onDispose { onFriendProfileChange(false) } }
-    val openWhisps = { friend: Friend ->
-        val items = state.unreadFrom(friend.id).map { ViewerItem(it.deliveryId, it.senderId, it.senderName ?: friend.name) }
-        if (items.isNotEmpty()) navigation.onOpenWhisps(items) else navigation.onSendTo(friend)
+    val openWhisps = { friend: Friend, source: String? ->
+        val reply = SendTarget.Friend(friend.id, friend.name)
+        val items = state.unreadFrom(friend.id).map {
+            ViewerItem(it.deliveryId, it.senderId, it.senderName ?: friend.name, replyTo = reply, senderImageUrl = friend.imageUrl)
+        }
+        if (items.isNotEmpty()) navigation.onOpenWhisps(items, source) else navigation.onSendTo(friend)
+    }
+    val openStranger = { senderId: String, name: String?, source: String ->
+        // Not a friend: no Reply (a whisp to them would not be delivered).
+        val items = state.unreadFrom(senderId).filter { it.groupId == null }.map { ViewerItem(it.deliveryId, it.senderId, it.senderName ?: name) }
+        if (items.isNotEmpty()) navigation.onOpenWhisps(items, source)
     }
     // Coming back from the viewer or another screen: pick up what changed meanwhile.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
@@ -144,17 +151,16 @@ fun FriendsRoute(
         account = account,
         snackbarHostState = snackbar,
         actions = FriendsActions(
-            onBack = navigation.onBack,
             onRefresh = viewModel::refresh,
             onQueryChange = viewModel::setQuery,
             onOpenWhisps = openWhisps,
+            onOpenStranger = openStranger,
             onSendTo = navigation.onSendTo,
             onFriendMenu = { sheet = FriendsSheet.FriendMenu(it) },
             onOpenGroup = navigation.onOpenGroup,
             onGroupMenu = { sheet = FriendsSheet.GroupMenu(it) },
             onAddFriends = navigation.onAddFriends,
             onNewGroup = navigation.onNewGroup,
-            onProfile = navigation.onProfile,
             onRetrySend = viewModel::retrySend,
             onRetryFriend = { viewModel.retryFriend(it.id) },
             onDismissSend = viewModel::dismissSend,
@@ -172,7 +178,7 @@ fun FriendsRoute(
             onDismiss = { sheet = null },
             onSend = {
                 sheet = null
-                if (current.friend.unreadCount > 0u) openWhisps(current.friend) else navigation.onSendTo(current.friend)
+                if (current.friend.unreadCount > 0u) openWhisps(current.friend, null) else navigation.onSendTo(current.friend)
             },
             onDiscord = current.friend.discordId?.let { id ->
                 {

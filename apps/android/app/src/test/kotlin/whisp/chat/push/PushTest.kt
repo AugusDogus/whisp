@@ -11,6 +11,8 @@ import whisp.chat.core.NotificationTarget
 import whisp.chat.core.PushRegistration
 import whisp.chat.core.PushService
 import whisp.chat.feature.viewer.ViewerItem
+import whisp.chat.feature.send.SendTarget
+import whisp.chat.core.Friend
 import whisp.chat.testing.FakeCore
 import whisp.chat.ui.app.Route
 import java.time.Instant
@@ -76,6 +78,22 @@ class PushTest {
 
         assertEquals(
             listOf(Route.Friends, Route.Viewer(listOf(ViewerItem("d1", "u1", "Avery"), ViewerItem("d2", "u1", "Avery")))),
+            routes,
+        )
+    }
+
+    @Test
+    fun `a whisp from a friend can be replied to from the viewer`() = runTest {
+        val now = Instant.parse("2026-12-05T12:00:00Z")
+        core.onRefreshForNotification = {}
+        core.onRefreshInbox = { listOf(InboxItem("d1", "m1", "u1", "Avery", now, MediaKind.PHOTO)) }
+        core.onFriends = { listOf(Friend("u1", "Avery", "https://cdn.example/a.png", 4u)) }
+
+        val routes = routesFor(core, NotificationTarget.Whisp("u1", "d1"))
+
+        val reply = SendTarget.Friend("u1", "Avery")
+        assertEquals(
+            listOf(Route.Friends, Route.Viewer(listOf(ViewerItem("d1", "u1", "Avery", reply, "https://cdn.example/a.png")))),
             routes,
         )
     }

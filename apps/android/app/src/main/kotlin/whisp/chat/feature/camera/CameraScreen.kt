@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -120,6 +121,7 @@ import whisp.chat.feature.send.SendSheetContent
 import whisp.chat.feature.send.SendStatus
 import whisp.chat.feature.send.SendTarget
 import whisp.chat.feature.send.TermsDialog
+import whisp.chat.feature.viewer.ViewerItem
 import whisp.chat.media.WhispPlayer
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.LightSystemBarIcons
@@ -134,7 +136,6 @@ data class CameraActions(
     val onFlipLens: () -> Unit = {},
     val onCycleFlash: () -> Unit = {},
     val onOpenFriends: () -> Unit = {},
-    val onOpenProfile: () -> Unit = {},
     val onClearTarget: () -> Unit = {},
     val onDiscard: () -> Unit = {},
     val onSave: () -> Unit = {},
@@ -165,13 +166,19 @@ fun CameraRoute(
     account: Account,
     /** Background send results, shown here while the camera is on screen. */
     sendNotices: Flow<SendNotice>,
+    /** Only group whisps are waiting: the hearth pill goes to Friends. */
     onOpenFriends: () -> Unit,
-    onOpenProfile: () -> Unit,
+    /** Opens the viewer on unread direct whisps, oldest first (the hearth pill). */
+    onOpenWhisps: (List<ViewerItem>) -> Unit = {},
+    /** The empty send sheet's Add friends. */
+    onAddFriends: () -> Unit = {},
     /** The camera last used, and where to remember a switch. */
     initialLens: Lens = Lens.Back,
     onLensChange: (Lens) -> Unit = {},
     /** Whether a capture is under review (the Expo app's Media screen), for screen analytics. */
     onReviewingChange: (Boolean) -> Unit = {},
+    /** Recording or reviewing: the navigation bar steps aside. */
+    onImmersiveChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -199,6 +206,9 @@ fun CameraRoute(
     var lens by rememberSaveable { mutableStateOf(initialLens) }
     var flash by rememberSaveable { mutableStateOf(FlashMode.Off) }
     var shutter by remember { mutableStateOf<ShutterState>(ShutterState.Idle) }
+    val immersive = reviewing || shutter is ShutterState.Recording
+    LaunchedEffect(immersive) { onImmersiveChange(immersive) }
+    DisposableEffect(Unit) { onDispose { onImmersiveChange(false) } }
     var recordingJob by remember { mutableStateOf<Job?>(null) }
     var recordingStartedAt by remember { mutableStateOf(0L) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -337,7 +347,6 @@ fun CameraRoute(
             },
             onCycleFlash = { flash = flash.next() },
             onOpenFriends = onOpenFriends,
-            onOpenProfile = onOpenProfile,
             onClearTarget = viewModel::forgetTarget,
             onDiscard = viewModel::discard,
             onSave = viewModel::save,
@@ -587,16 +596,7 @@ private fun BoxScope.ViewfinderControls(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = actions.onOpenProfile, modifier = Modifier.size(48.dp)) {
-            Avatar(
-                name = account.name,
-                id = account.id,
-                imageUrl = account.imageUrl,
-                size = 40.dp,
-                shape = CircleShape,
-                modifier = Modifier.semantics { contentDescription = account.name },
-            )
-        }
+        Spacer(Modifier.size(48.dp))
         AnimatedVisibility(visible = target != null, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
             if (target != null) TargetChip(target, onClear = actions.onClearTarget)
         }

@@ -14,8 +14,11 @@ import kotlinx.coroutines.launch
 import whisp.chat.core.ConversationEncryption
 import whisp.chat.core.ConversationTarget
 import whisp.chat.core.Friend
+import whisp.chat.core.FriendActivity
 import whisp.chat.core.GroupSummary
 import whisp.chat.core.InboxItem
+import whisp.chat.core.MediaKind
+import java.time.Instant
 import whisp.chat.core.OutboxItem
 import whisp.chat.core.OutboxStatus
 import whisp.chat.core.WhispCoreInterface
@@ -56,11 +59,68 @@ data class FriendsUiState(
 
     val unreadCount: Int get() = inbox.size
 
+    /** Every unopened whisp, direct and group: the header line and the hearth's warmth. */
+    val totalUnread: Int
+        get() = inbox.count { it.groupId == null } + groups.sumOf { it.unreadCount.toInt() }
+
+    /**
+     * The New rail: friends, groups and strangers with unopened whisps, newest
+     * first. Hidden while searching.
+     */
+    val newRail: List<RailItem>
+        get() {
+            if (needle.isNotEmpty()) return emptyList()
+            val direct = inbox.filter { it.groupId == null }
+            val friendIds = friends.map { it.id }.toSet()
+            val fromFriends = friends.filter { it.unreadCount > 0u }.map { friend ->
+                val items = direct.filter { it.senderId == friend.id }
+                val newest = items.maxByOrNull { it.receivedAt }
+                RailItem.FromFriend(
+                    friend,
+                    friend.unreadCount.toInt(),
+                    newest?.mediaKind ?: (friend.activity as? FriendActivity.Received)?.mediaKind,
+                    newest?.receivedAt ?: (friend.activity as? FriendActivity.Received)?.at,
+                )
+            }
+            val fromStrangers = direct.filter { it.senderId !in friendIds }.groupBy { it.senderId }.map { (id, items) ->
+                val newest = items.maxBy { it.receivedAt }
+                RailItem.FromStranger(id, items.firstNotNullOfOrNull { it.senderName }, items.size, newest.mediaKind, newest.receivedAt)
+            }
+            val fromGroups = groups.filter { it.unreadCount > 0u }.map { RailItem.FromGroup(it, it.lastMessageAt) }
+            return (fromFriends + fromStrangers + fromGroups).sortedByDescending { it.at ?: Instant.MIN }
+        }
+
     /** [friendId]'s unread direct whisps, oldest first (viewing order). */
     fun unreadFrom(friendId: String): List<InboxItem> =
         inbox.filter { it.senderId == friendId }.sortedBy { it.receivedAt }
 
     fun nameOf(userId: String): String? = friends.firstOrNull { it.id == userId }?.name
+}
+
+/** Someone (or a group) in the New rail, with when their newest whisp arrived. */
+sealed interface RailItem {
+    /** Stable list key, also the shared-avatar source ("rail-<id>"). */
+    val key: String
+    val at: Instant?
+
+    data class FromFriend(val friend: Friend, val count: Int, val kind: MediaKind?, override val at: Instant?) : RailItem {
+        override val key get() = "rail-${friend.id}"
+    }
+
+    /** Someone who is not your friend (yet) sent you a whisp. */
+    data class FromStranger(
+        val senderId: String,
+        val name: String?,
+        val count: Int,
+        val kind: MediaKind?,
+        override val at: Instant,
+    ) : RailItem {
+        override val key get() = "rail-$senderId"
+    }
+
+    data class FromGroup(val group: GroupSummary, override val at: Instant?) : RailItem {
+        override val key get() = "rail-group-${group.id}"
+    }
 }
 
 /** One-shot results shown in a snackbar. */

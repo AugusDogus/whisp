@@ -83,18 +83,36 @@ import whisp.chat.feature.safety.SafetyUser
 import whisp.chat.feature.safety.UserSafetyViewModel
 import whisp.chat.media.WhispPlayer
 import whisp.chat.ui.components.Avatar
+import whisp.chat.feature.send.SendTarget
 import whisp.chat.ui.components.ErrorPane
 import whisp.chat.ui.components.LightSystemBarIcons
 import whisp.chat.ui.components.SecureWindow
 import whisp.chat.ui.theme.WhispTheme
 import java.io.File
 
-/** One whisp in a viewer queue, with who sent it (group queues mix senders). */
+/**
+ * One whisp in a viewer queue, with who sent it (group queues mix senders).
+ * [replyTo]: where Reply sends (the friend, or the group); null when the sender is
+ * not someone you can send to, such as a stranger.
+ */
 @Serializable
-data class ViewerItem(val deliveryId: String, val senderId: String, val senderName: String?)
+data class ViewerItem(
+    val deliveryId: String,
+    val senderId: String,
+    val senderName: String?,
+    val replyTo: SendTarget? = null,
+    val senderImageUrl: String? = null,
+)
 
 @Composable
-fun ViewerRoute(viewModel: ViewerViewModel, items: List<ViewerItem>, safety: UserSafetyViewModel, onClosed: () -> Unit) {
+fun ViewerRoute(
+    viewModel: ViewerViewModel,
+    items: List<ViewerItem>,
+    safety: UserSafetyViewModel,
+    onClosed: () -> Unit,
+    /** Reply from the viewer: the camera, aimed at the sender or group. */
+    onReply: (SendTarget) -> Unit = {},
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // Blocking the sender drops their whisps, so the viewer closes (Expo `onBlocked`).
     SafetyPrompts(safety) { message -> if (message is SafetyMessage.Blocked) viewModel.close() }

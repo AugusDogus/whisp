@@ -306,3 +306,21 @@ fun PersonEmberAvatar(
         Avatar(name = name, id = id, imageUrl = imageUrl, size = size, shape = androidx.compose.ui.graphics.RectangleShape)
     }
 }
+
+/**
+ * A navigation or action badge in ember with dark digits. Fixed size: at large font
+ * scales a growing badge would clip against the bar.
+ */
+@Composable
+fun EmberBadge(count: Int, modifier: Modifier = Modifier) {
+    val brand = WhispTheme.brand
+    val fontSize = with(LocalDensity.current) { 11.dp.toSp() }
+    androidx.compose.material3.Badge(containerColor = brand.ember, contentColor = brand.onEmber, modifier = modifier) {
+        Text(
+            if (count > 99) "99+" else count.toString(),
+            fontSize = fontSize,
+            lineHeight = fontSize,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}

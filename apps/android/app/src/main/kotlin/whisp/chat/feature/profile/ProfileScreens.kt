@@ -130,7 +130,8 @@ data class BuildInfo(val version: String, val coreVersion: String, val server: S
 @Composable
 fun SettingsScaffold(
     title: String,
-    onBack: () -> Unit,
+    /** Null on a top-level root (Profile), which never shows a back arrow. */
+    onBack: (() -> Unit)?,
     snackbarHostState: SnackbarHostState? = null,
     content: LazyListScope.() -> Unit,
 ) {
@@ -142,8 +143,10 @@ fun SettingsScaffold(
             MediumFlexibleTopAppBar(
                 title = { Text(title) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                        }
                     }
                 },
                 scrollBehavior = scrollBehavior,
@@ -230,7 +233,6 @@ private fun External() = Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescr
 // ---------------------------------------------------------------- Profile
 
 data class ProfileNavigation(
-    val onBack: () -> Unit,
     val onAccount: () -> Unit,
     val onBlocked: () -> Unit,
     val onDevices: () -> Unit,
@@ -282,7 +284,7 @@ fun ProfileScreen(
     val appTitle = stringResource(R.string.profile_app_settings)
     val supportTitle = stringResource(R.string.profile_support)
     val buildTitle = stringResource(R.string.profile_developer)
-    SettingsScaffold(stringResource(R.string.profile_title), navigation.onBack, snackbarHostState) {
+    SettingsScaffold(stringResource(R.string.profile_title), onBack = null, snackbarHostState) {
         item(key = "card") {
             val profile = (state.profile as? Load.Loaded)?.value
             DiscordProfileCard(
