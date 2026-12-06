@@ -1,20 +1,41 @@
 import SwiftUI
 import WhispCore
 
-/// Full-screen, view-once whisps, story style. Tap to go to the next one (or
-/// close after the last); leaving the app closes the viewer, and moving on
-/// or closing deletes the decrypted file.
+/// Full-screen, view-once whisps, story style. Each one decrypts around the
+/// sender's face, sharpens into view, and burns away when you tap on. Reply
+/// arms the camera for the sender. Leaving the app closes the viewer, and
+/// moving on or closing deletes the decrypted file. Every animation here is
+/// cosmetic: when a whisp counts as viewed is `ViewerModel`'s business.
 struct ViewerScreen: View {
   @State var model: ViewerModel
+  @Environment(AppModel.self) private var app
+  @Environment(Router.self) private var router
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var reporting: SafetySubject?
   @State private var blocking: SafetySubject?
+  /// The photo that was just left, burning away over the next one.
+  @State private var burning: BurningFrame?
+  /// The last photo is burning; the viewer closes when it's gone.
+  @State private var isClosing = false
+  @State private var reveals = 0
+  @State private var burns = 0
+  @State private var replies = 0
 
   var body: some View {
     ZStack {
-      Color.black.ignoresSafeArea()
+      ViewerBackdrop(sender: model.current.sender)
       content
+        .opacity(isClosing ? 0 : 1)
+        .animation(Motion.reveal(reduceMotion), value: model.phase)
+      if let burning {
+        Burning(style: .photo, onFinish: { if self.burning?.id == burning.id { self.burning = nil } }) {
+          ViewerPhoto(image: burning.image)
+        }
+        .ignoresSafeArea()
+        .id(burning.id)
+      }
       scrims
     }
     .overlay(alignment: .top) { header }
@@ -22,6 +43,12 @@ struct ViewerScreen: View {
     .contentShape(.rect)
     .onTapGesture { next() }
     .accessibilityAction(.escape) { close() }
+    .accessibilityAction(.magicTap) { next() }
+    .accessibilityActions {
+      Button(model.isLast ? "Close" : "Next") { next() }
+      Button("Reply") { reply() }
+      Button("Close") { close() }
+    }
     .task { await model.open() }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active { close() }
@@ -31,6 +58,9 @@ struct ViewerScreen: View {
     .persistentSystemOverlays(.hidden)
     .environment(\.colorScheme, .dark)
     .sensoryFeedback(.selection, trigger: model.index)
+    .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.6), trigger: reveals)
+    .sensoryFeedback(.impact(flexibility: .solid, intensity: 0.4), trigger: burns)
+    .sensoryFeedback(.impact(weight: .medium), trigger: replies)
     .safetyActions(reporting: $reporting, blocking: $blocking) { _ in close() }
   }
 
@@ -38,45 +68,47 @@ struct ViewerScreen: View {
   private var content: some View {
     switch model.phase {
     case .opening:
-      VStack(spacing: 14) {
-        ProgressView().controlSize(.large).tint(.white)
-        Text("Decrypting…")
-          .font(.subheadline.weight(.medium))
-          .foregroundStyle(.white.opacity(0.7))
-      }
-      .accessibilityElement(children: .combine)
+      DecryptingView(sender: model.current.sender)
+        .transition(.scale(scale: 0.4, anchor: .topLeading).combined(with: .opacity))
     case .showing(.photo(let image)):
-      Color.clear
-        .overlay {
-          Image(uiImage: image)
-            .resizable()
-            .scaledToFill()
-        }
-        .clipped()
+      ViewerPhoto(image: image, reveals: true)
         .ignoresSafeArea()
         .accessibilityElement()
         .accessibilityLabel("Photo from \(model.current.sender.name)")
         .accessibilityAddTraits(.isImage)
         // The image was decoded before this view exists, so appearing means
         // it is being displayed. Acknowledge only now.
-        .onAppear { Task { await model.didDisplay() } }
+        .onAppear {
+          Task { await model.didDisplay() }
+          revealed(kind: "Photo")
+        }
         .id(model.current.item.deliveryId)
     case .showing(.video(let url, _)):
       LoopingVideo(
         url: url, isPlaying: scenePhase == .active && reporting == nil && blocking == nil,
-        onReadyForDisplay: { Task { await model.didDisplay() } },
+        onReadyForDisplay: {
+          Task { await model.didDisplay() }
+          revealed(kind: "Video")
+        },
         onProgress: { model.updateProgress($0) }
       )
       .ignoresSafeArea()
       .accessibilityElement()
       .accessibilityLabel("Video from \(model.current.sender.name)")
       .accessibilityAddTraits(.startsMediaSession)
+      .transition(.opacity)
       .id(model.current.item.deliveryId)
     case .failed(let problem):
-      ProblemCard(problem: problem) {
-        Button(model.isLast ? "Close" : "Next") { next() }.buttonStyle(.glassProminent)
+      ProblemCard(problem: problem, systemImage: problem == FailureCopy.alreadyOpened ? "flame" : nil) {
+        HStack(spacing: 12) {
+          Button(model.isLast ? "Close" : "Next") { next() }
+            .buttonStyle(.glassProminent)
+          Button("Reply", systemImage: "arrowshape.turn.up.left.fill") { reply() }
+            .buttonStyle(.glass)
+        }
+        .controlSize(.large)
       }
-      .padding()
+      .padding(24)
     case .closed:
       EmptyView()
     }
@@ -86,13 +118,13 @@ struct ViewerScreen: View {
   private var scrims: some View {
     VStack(spacing: 0) {
       LinearGradient(
-        stops: [.init(color: .black.opacity(0.6), location: 0), .init(color: .black.opacity(0.35), location: 0.6), .init(color: .clear, location: 1)],
+        stops: [.init(color: .black.opacity(0.55), location: 0), .init(color: .black.opacity(0.3), location: 0.6), .init(color: .clear, location: 1)],
         startPoint: .top, endPoint: .bottom
       )
-      .frame(height: 220)
+      .frame(height: 200)
       Spacer(minLength: 0)
       LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .top, endPoint: .bottom)
-        .frame(height: 140)
+        .frame(height: 160)
     }
     .ignoresSafeArea()
     .allowsHitTesting(false)
@@ -100,20 +132,28 @@ struct ViewerScreen: View {
   }
 
   private var header: some View {
-    VStack(spacing: 10) {
+    VStack(spacing: 12) {
       if model.request.entries.count > 1 || model.current.item.mediaKind == .video {
-        progressBars
+        Fuse(count: model.request.entries.count, index: model.index, progress: model.progress)
       }
       GlassEffectContainer(spacing: 12) {
         HStack(spacing: 12) {
           HStack(spacing: 10) {
-            Avatar(name: model.current.sender.name, imageURL: model.current.sender.imageURL, size: 32)
+            Avatar(model.current.sender, size: 32)
             VStack(alignment: .leading, spacing: 0) {
               Text(model.current.sender.name)
-                .font(.subheadline.weight(.semibold))
-              Text(model.current.item.receivedAt, format: .relative(presentation: .named))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.headline)
+                .lineLimit(1)
+              Group {
+                if let groupId = model.current.item.groupId {
+                  Text("\(RelativeTime.short(model.current.item.receivedAt)) in \(app.groupName(for: groupId))")
+                } else {
+                  Text(RelativeTime.short(model.current.item.receivedAt))
+                }
+              }
+              .font(.caption)
+              .foregroundStyle(.white.opacity(0.7))
+              .lineLimit(1)
             }
           }
           .padding(.leading, 6)
@@ -121,7 +161,7 @@ struct ViewerScreen: View {
           .padding(.vertical, 6)
           .glassEffect(.regular, in: .capsule)
           .accessibilityElement(children: .combine)
-          Spacer()
+          Spacer(minLength: 0)
           Menu {
             let subject = SafetySubject(id: model.current.sender.id, name: model.current.sender.name)
             Button("Report", systemImage: "flag") { reporting = subject }
@@ -141,56 +181,235 @@ struct ViewerScreen: View {
     .padding(.horizontal, 16)
     .padding(.top, 8)
     .foregroundStyle(.white)
+    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
   }
 
-  private var progressBars: some View {
+  @ViewBuilder
+  private var footer: some View {
+    let showing: Bool = {
+      if case .showing = model.phase { true } else { false }
+    }()
+    let failed: Bool = {
+      if case .failed = model.phase { true } else { false }
+    }()
+    if !failed, !isClosing {
+      GlassEffectContainer(spacing: 10) {
+        HStack(spacing: 10) {
+          if showing {
+            Label(model.isLast ? "Viewing once · tap to close" : "Viewing once · tap for next", systemImage: "eye")
+              .font(.footnote.weight(.medium))
+              .foregroundStyle(.white.opacity(0.85))
+              .lineLimit(1)
+              .padding(.horizontal, 14)
+              .frame(minHeight: 44)
+              .glassEffect(.regular, in: .capsule)
+              .accessibilityHidden(true)
+          }
+          Spacer(minLength: 0)
+          Button {
+            reply()
+          } label: {
+            Label("Reply", systemImage: "arrowshape.turn.up.left.fill")
+              .font(.subheadline.weight(.semibold))
+              .foregroundStyle(.white)
+              .padding(.horizontal, 18)
+              .frame(minHeight: 44)
+              .contentShape(.capsule)
+          }
+          .buttonStyle(.plain)
+          .glassEffect(.regular.interactive(), in: .capsule)
+          .accessibilityHint("Takes a photo for \(model.current.sender.name)")
+        }
+      }
+      .padding(.horizontal, 16)
+      .padding(.bottom, 8)
+      .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+  }
+
+  // MARK: Actions
+
+  private func revealed(kind: String) {
+    reveals += 1
+    let count = model.request.entries.count
+    let position = count > 1 ? ", whisp \(model.index + 1) of \(count)" : ""
+    AccessibilityNotification.Announcement("\(kind) from \(model.current.sender.name)\(position)").post()
+  }
+
+  /// Burns the photo being left (never delaying the next one), then moves on
+  /// or, after the last, closes once it has burned.
+  private func next() {
+    guard !isClosing else { return }
+    if case .showing(.photo(let image)) = model.phase {
+      burning = BurningFrame(image: image)
+      burns += 1
+    }
+    guard !model.isLast else {
+      if burning != nil {
+        isClosing = true
+        Task {
+          do { try await Task.sleep(for: .seconds(Motion.burnDuration(reduceMotion))) } catch { return }
+          close()
+        }
+      } else {
+        close()
+      }
+      return
+    }
+    Task { _ = await model.advance() }
+  }
+
+  private func reply() {
+    replies += 1
+    let target: SendTarget = model.current.item.groupId.map { .group($0) } ?? .friends([model.current.sender.id])
+    Task { await model.close() }
+    router.compose(to: target)
+  }
+
+  private func close() {
+    Task { await model.close() }
+    dismiss()
+  }
+}
+
+/// A photo that has just left, burning away.
+private struct BurningFrame: Identifiable {
+  let id = UUID()
+  let image: UIImage
+}
+
+/// A photo edge to edge. On iPad it fits over a blurred fill copy instead of
+/// cropping or letterboxing in black. `reveals` sharpens it from a blur.
+private struct ViewerPhoto: View {
+  let image: UIImage
+  var reveals = false
+  @Environment(\.horizontalSizeClass) private var sizeClass
+  @Environment(\.isStill) private var isStill
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var isSharp = false
+
+  var body: some View {
+    let sharp = !reveals || isSharp || isStill
+    Color.clear
+      .overlay {
+        if sizeClass == .regular {
+          ZStack {
+            Image(uiImage: image).resizable().scaledToFill().blur(radius: 60).brightness(-0.2)
+            Image(uiImage: image).resizable().scaledToFit()
+          }
+        } else {
+          Image(uiImage: image).resizable().scaledToFill()
+        }
+      }
+      .clipped()
+      .blur(radius: sharp || reduceMotion ? 0 : 24)
+      .scaleEffect(sharp || reduceMotion ? 1 : 1.04)
+      .opacity(sharp || !reduceMotion ? 1 : 0)
+      .onAppear {
+        guard reveals, !isSharp else { return }
+        withAnimation(Motion.reveal(reduceMotion)) { isSharp = true }
+      }
+  }
+}
+
+/// The sender's palette, blurred: never a flat black screen.
+private struct ViewerBackdrop: View {
+  let sender: Person
+
+  var body: some View {
+    let palette = Avatar.palettes[Avatar.stableIndex(sender.name, count: Avatar.palettes.count)]
+    Avatar.mesh(sender.isUnknown ? [Color(.systemGray3), Color(.systemGray)] : palette)
+      .blur(radius: 60)
+      .overlay(Color.black.opacity(0.55))
+      .ignoresSafeArea()
+      .accessibilityHidden(true)
+  }
+}
+
+/// Opening: the sender's face inside a fast-turning ember ring, locked.
+private struct DecryptingView: View {
+  let sender: Person
+  @Environment(\.isStill) private var isStill
+
+  var body: some View {
+    VStack(spacing: 18) {
+      ZStack {
+        AmbientClock { t in
+          Circle()
+            .strokeBorder(
+              AngularGradient(
+                colors: [Theme.ember, Theme.flare, Theme.ember.opacity(0.35), Theme.ember], center: .center,
+                angle: .radians(t / 2.6 * 2 * .pi)),
+              lineWidth: 4)
+            .shadow(color: Theme.ember.opacity(0.6), radius: 14)
+        }
+        .frame(width: 110, height: 110)
+        Avatar(sender, size: 96)
+      }
+      .overlay(alignment: .bottomTrailing) {
+        Image(systemName: "lock.fill")
+          .font(.system(size: 13, weight: .bold))
+          .foregroundStyle(.white)
+          .frame(width: 30, height: 30)
+          .glassEffect(.regular.tint(Theme.emberCTA), in: .circle)
+          .offset(x: 2, y: 2)
+      }
+      Text("Decrypting…")
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(.white.opacity(0.7))
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("Decrypting a whisp from \(sender.name)")
+  }
+}
+
+/// Progress segments; the active one burns like a fuse, with a spark at its
+/// head (hidden with Reduce Motion).
+private struct Fuse: View {
+  let count: Int
+  let index: Int
+  let progress: Double
+
+  var body: some View {
     HStack(spacing: 4) {
-      ForEach(Array(model.request.entries.indices), id: \.self) { index in
+      ForEach(0..<count, id: \.self) { segment in
         Capsule()
-          .fill(.white.opacity(0.28))
+          .fill(.white.opacity(0.25))
           .overlay(alignment: .leading) {
             GeometryReader { proxy in
+              let fill = segment < index ? 1 : segment > index ? 0 : max(0.04, progress)
               Capsule()
                 .fill(.white)
-                .frame(width: proxy.size.width * fill(for: index))
+                .frame(width: proxy.size.width * fill)
+                .overlay(alignment: .trailing) {
+                  if segment == index, fill < 1 { Spark().offset(x: 3) }
+                }
             }
           }
           .frame(height: 3)
       }
     }
     .accessibilityElement()
-    .accessibilityLabel("Whisp \(model.index + 1) of \(model.request.entries.count)")
+    .accessibilityLabel("Whisp \(index + 1) of \(count)")
   }
+}
 
-  private func fill(for index: Int) -> Double {
-    if index < model.index { return 1 }
-    if index > model.index { return 0 }
-    return max(0.06, model.progress)
-  }
+private struct Spark: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  @ViewBuilder
-  private var footer: some View {
-    if case .showing = model.phase {
-      Label(model.isLast ? "Viewing once · tap to close" : "Viewing once · tap for next", systemImage: "eye")
-        .font(.footnote.weight(.medium))
-        .foregroundStyle(.white.opacity(0.8))
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .glassEffect(.regular, in: .capsule)
-        .padding(.bottom, 12)
-        .accessibilityHidden(true)
+  var body: some View {
+    if !reduceMotion {
+      AmbientClock { t in
+        let flicker = Int(t / 0.14) % 2 == 0 ? 1.0 : 0.8
+        Circle()
+          .fill(RadialGradient(colors: [Theme.flare, Theme.ember, .clear], center: .center, startRadius: 0, endRadius: 5))
+          .frame(width: 10, height: 10)
+          .blur(radius: 1)
+          .opacity(flicker)
+      }
+      .frame(width: 10, height: 10)
+      .accessibilityHidden(true)
     }
-  }
-
-  private func next() {
-    Task {
-      if await !model.advance() { close() }
-    }
-  }
-
-  private func close() {
-    Task { await model.close() }
-    dismiss()
   }
 }
 

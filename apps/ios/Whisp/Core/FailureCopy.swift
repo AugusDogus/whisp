@@ -35,12 +35,15 @@ enum FailureCopy {
     }
   }
 
+  /// Opening a whisp this account already viewed.
+  static let alreadyOpened = Problem(kind: .failure, title: "Already opened", message: "You already opened this whisp.")
+
   /// A received whisp that could not be opened. It stays unread unless it was
   /// already opened.
   static func open(_ error: any Error) -> Problem {
     Logger.viewer.notice("A whisp could not be opened: \(error.localizedDescription, privacy: .public)")
     if case CoreError.Server(_, _, _, .alreadyViewed?) = error {
-      return Problem(kind: .failure, title: "Already opened", message: "You already opened this whisp.")
+      return alreadyOpened
     }
     let problem = Problem(error)
     switch problem.kind {

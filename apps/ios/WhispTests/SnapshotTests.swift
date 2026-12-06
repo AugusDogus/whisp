@@ -442,6 +442,38 @@ import WhispCore
     }
   }
 
+  /// Decrypting: the sender's face in a turning ring, never a bare spinner.
+  @Test func viewerOpening() async throws {
+    try await render("viewer-opening") {
+      let item = PreviewData.inbox()[0]
+      let request = ViewerRequest(
+        ViewerEntry(item: item, sender: Person(id: "u-maya", name: "Maya Chen", imageURL: nil)),
+        [ViewerEntry(item: PreviewData.inbox()[1], sender: Person(id: "u-maya", name: "Maya Chen", imageURL: nil))])
+      return ViewerScreen(model: ViewerModel(request: request, core: PreviewCore(latency: .seconds(30))))
+        .previewEnvironment(.signedIn)
+    }
+  }
+
+  /// Already opened elsewhere: a spent ember, Next or Close, and Reply.
+  @Test func viewerAlreadyOpened() async throws {
+    try await render("viewer-already-opened") {
+      let item = PreviewData.inbox()[0]
+      let request = ViewerRequest(ViewerEntry(item: item, sender: Person(id: "u-maya", name: "Maya Chen", imageURL: nil)))
+      return ViewerScreen(model: ViewerModel(request: request, core: AlreadyViewedCore()))
+        .previewEnvironment(.signedIn)
+    }
+  }
+
+  /// A group whisp: the header names the group.
+  @Test func viewerGroup() async throws {
+    try await render("viewer-group", settle: .seconds(1.5)) {
+      let item = PreviewData.groupInbox()["g-climb"]?.first ?? PreviewData.inbox()[0]
+      let request = ViewerRequest(ViewerEntry(item: item, sender: Person(id: "u-theo", name: "Theo Park", imageURL: nil)))
+      return ViewerScreen(model: ViewerModel(request: request, core: PreviewCore(latency: .zero)))
+        .previewEnvironment(.signedIn)
+    }
+  }
+
   private func render(
     _ name: String, style: UIUserInterfaceStyle = .light, settle: Duration = .seconds(1),
     @ViewBuilder _ content: () -> some View
@@ -476,6 +508,13 @@ import WhispCore
       .appending(path: isPad ? "Snapshots/iPad" : "Snapshots", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     try data.write(to: directory.appending(path: "\(name).png"))
+  }
+}
+
+/// Every open finds the whisp already viewed.
+private final class AlreadyViewedCore: StubCore, @unchecked Sendable {
+  override func openWhisp(deliveryId: String) async throws -> OpenedWhisp {
+    throw CoreError.Server(operation: "open_whisp", status: 409, reason: "already viewed", failure: .alreadyViewed)
   }
 }
 
