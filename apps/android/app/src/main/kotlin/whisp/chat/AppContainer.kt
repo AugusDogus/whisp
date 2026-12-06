@@ -27,6 +27,7 @@ import whisp.chat.dev.developerSignIn
 import whisp.chat.feature.auth.DeveloperSignIn
 import whisp.chat.feature.camera.CaptureStore
 import whisp.chat.feature.send.SendScheduler
+import whisp.chat.feature.send.SentJobJanitor
 import java.io.File
 
 /**
@@ -60,6 +61,10 @@ class AppContainer(context: Context) {
     val push = PushRegistrar(core, FirebasePushEnvironment(appContext, preferences))
 
     val bootstrapper = SessionBootstrapper(core, sendScheduler, applicationScope, registerPush = { push.register() })
+
+    init {
+        SentJobJanitor(core).start(applicationScope)
+    }
 
     private val _notificationTargets = MutableStateFlow<NotificationTarget?>(null)
 
