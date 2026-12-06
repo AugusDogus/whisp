@@ -1,0 +1,84 @@
+name: Native iOS
+
+on:
+  pull_request:
+    branches: ["**"]
+    paths:
+      - "apps/ios/**"
+      - "packages/whisp-core/**"
+      - "packages/react-native-whisp-mls/rust/**"
+      - "tooling/ci/setup-rust/**"
+      - "tooling/ci/ios-simulator.sh"
+      - ".github/workflows/native-ios.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "apps/ios/**"
+      - "packages/whisp-core/**"
+      - "packages/react-native-whisp-mls/rust/**"
+      - "tooling/ci/setup-rust/**"
+      - "tooling/ci/ios-simulator.sh"
+      - ".github/workflows/native-ios.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  FORCE_COLOR: 3
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.96.1"
+
+jobs:
+  native-ios:
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select Xcode 26
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.3"
+
+      # build-apple.sh defaults DEVELOPER_DIR to a local install path; point it at the runner's Xcode.
+      - name: Export DEVELOPER_DIR
+        run: echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+
+      - name: Set up Rust
+        uses: ./tooling/ci/setup-rust
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+          workspaces: packages/whisp-core -> target
+
+      - name: Install XcodeGen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+
+      - name: Build whisp-core for iOS
+        run: packages/whisp-core/scripts/build-apple.sh
+
+      - name: Generate the Xcode project
+        working-directory: apps/ios
+        run: xcodegen generate
+
+      - name: Test
+        working-directory: apps/ios
+        run: |
+          udid="$(../../tooling/ci/ios-simulator.sh)"
+          xcodebuild test \
+            -project Whisp.xcodeproj \
+            -scheme Whisp \
+            -destination "id=$udid" \
+            -derivedDataPath build/DerivedData \
+            -resultBundlePath build/WhispTests.xcresult
+
+      - name: Upload snapshots and test results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-test-results
+          path: |
+            apps/ios/Snapshots/*.png
+            apps/ios/build/WhispTests.xcresult
+          if-no-files-found: ignore
