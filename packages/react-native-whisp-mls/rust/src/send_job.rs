@@ -37,8 +37,19 @@ enum Phase {
     Authorize,
     Upload { url: String },
     Confirm,
+    // Uploaded and delivered to ready recipients; `Job::pending` still waits.
+    Deliver,
     Sent,
     Failed { message: String },
+}
+/// Direct recipients who could not receive encrypted whisps when the upload
+/// was sealed (for example, friends who had not upgraded). They are delivered
+/// later from the same upload, so the descriptor is kept until then.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Pending {
+    descriptor: Descriptor,
+    recipients: Vec<String>,
 }
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,6 +62,78 @@ struct Job {
     recipients: Vec<String>,
     group_id: Option<String>,
     phase: Phase,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending: Option<Pending>,
+    /// Recipients with a confirmed delivery, recorded once the upload is sent.
+    #[serde(default)]
+    delivered: Vec<String>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Conversation {
+    id: String,
+    #[serde(default)]
+    recipient_id: Option<String>,
+    // Servers without partial delivery send to every conversation.
+    #[serde(default = "ready_by_default")]
+    ready: bool,
+}
+fn ready_by_default() -> bool {
+    true
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Prepared {
+    conversations: Vec<Conversation>,
+    #[serde(default)]
+    device_identity_validated: bool,
+    #[serde(default)]
+    supports_atomic_begin: bool,
+    #[serde(default)]
+    supports_application_publish: bool,
+    #[serde(default)]
+    supports_partial_delivery: bool,
+}
+/// Caller holds the device lease across preparation and publication.
+fn prepare(c: &SendConfig, api: &Api, job: &Job) -> Result<Prepared, MlsError> {
+    check_device(c)?;
+    let identity = MlsClient::restore_state(
+        decode_base64(
+            fs::read_to_string(Path::new(&c.root).join("identity.age"))
+                .map_err(|_| MlsError::protocol("send identity read"))?,
+        )?,
+        c.storage_key.clone(),
+    )?;
+    let signature_key = encode_base64(identity.signature_key()?);
+    let mut input = json!({"deviceId":c.device_id,"draftId":job.id,"signatureKey":signature_key});
+    if let Some(group) = &job.group_id {
+        input["groupId"] = json!(group);
+    } else {
+        input["recipients"] = json!(job.recipients);
+    }
+    let prepared: Prepared = match api.call("prepare", true, input.clone()) {
+        // Older servers ignore signatureKey. Unregistered devices need
+        // the former registration sequence; revocations still fail.
+        Err(MlsError::Request { status: 412, .. }) => {
+            api.call::<Value>(
+                "register",
+                true,
+                json!({"deviceId":c.device_id,"signatureKey":signature_key}),
+            )?;
+            api.call("prepare", true, input)?
+        }
+        result => result?,
+    };
+    if !prepared.device_identity_validated {
+        // Old prepare responses do not validate the supplied key. Keep
+        // the former identity check before publishing any descriptor.
+        api.call::<Value>(
+            "register",
+            true,
+            json!({"deviceId":c.device_id,"signatureKey":signature_key}),
+        )?;
+    }
+    Ok(prepared)
 }
 fn directory(c: &SendConfig, id: &str) -> Result<PathBuf, MlsError> {
     uuid::Uuid::parse_str(id).map_err(|_| MlsError::protocol("send job ID validation"))?;
@@ -162,6 +245,8 @@ pub fn enqueue_send_job(config: String, input: String) -> Result<String, MlsErro
             recipients: input.recipients,
             group_id: input.group_id,
             phase: Phase::Compress,
+            pending: None,
+            delivered: Vec::new(),
         };
         save(&c, &job)?;
         Ok(job.id)
@@ -194,7 +279,7 @@ pub fn advance_send_job(config: String, id: String) -> Result<SendStep, MlsError
         )
     {
         job.phase = Phase::Failed {
-            message: "This queued whisp expired after 24 hours. Capture and send it again.".into(),
+            message: EXPIRED.into(),
         };
         job.failure = None;
         save(&c, &job)?;
@@ -214,6 +299,16 @@ pub fn advance_send_job(config: String, id: String) -> Result<SendStep, MlsError
         Ok(step) => Ok(step),
         Err(error) => record_failure(&c, &mut job, SendFailure::from_error(error)),
     }
+}
+
+const EXPIRED: &str = "This queued whisp expired after 24 hours. Capture and send it again.";
+
+fn delivered_except(recipients: &[String], pending: &[String]) -> Vec<String> {
+    recipients
+        .iter()
+        .filter(|r| !pending.contains(r))
+        .cloned()
+        .collect()
 }
 
 fn record_failure(
@@ -290,59 +385,15 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
         Phase::Publish { descriptor } => {
             // The same OS lock guards foreground receives, provisioning and reset.
             let _device = DeviceLease::acquire(&c.root)?;
-            check_device(c)?;
-            let identity = MlsClient::restore_state(
-                decode_base64(
-                    fs::read_to_string(Path::new(&c.root).join("identity.age"))
-                        .map_err(|_| MlsError::protocol("send identity read"))?,
-                )?,
-                c.storage_key.clone(),
-            )?;
-            let signature_key = encode_base64(identity.signature_key()?);
-            #[derive(Deserialize)]
-            struct Conversation {
-                id: String,
-            }
-            #[derive(Deserialize)]
-            struct Prepared {
-                conversations: Vec<Conversation>,
-                #[serde(default, rename = "deviceIdentityValidated")]
-                device_identity_validated: bool,
-                #[serde(default, rename = "supportsAtomicBegin")]
-                supports_atomic_begin: bool,
-                #[serde(default, rename = "supportsApplicationPublish")]
-                supports_application_publish: bool,
-            }
-            let mut input =
-                json!({"deviceId":c.device_id,"draftId":id,"signatureKey":signature_key});
-            if let Some(group) = &job.group_id {
-                input["groupId"] = json!(group);
-            } else {
-                input["recipients"] = json!(job.recipients);
-            }
-            let prepared: Prepared = match api.call("prepare", true, input.clone()) {
-                // Older servers ignore signatureKey. Unregistered devices need
-                // the former registration sequence; revocations still fail.
-                Err(MlsError::Request { status: 412, .. }) => {
-                    api.call::<Value>(
-                        "register",
-                        true,
-                        json!({"deviceId":c.device_id,"signatureKey":signature_key}),
-                    )?;
-                    api.call("prepare", true, input)?
-                }
-                result => result?,
-            };
-            if !prepared.device_identity_validated {
-                // Old prepare responses do not validate the supplied key. Keep
-                // the former identity check before publishing any descriptor.
-                api.call::<Value>(
-                    "register",
-                    true,
-                    json!({"deviceId":c.device_id,"signatureKey":signature_key}),
-                )?;
-            }
+            let prepared = prepare(c, &api, job)?;
+            let partial = prepared.supports_partial_delivery && job.group_id.is_none();
+            let mut waiting = Vec::new();
+            let mut sealed = 0;
             for conversation in prepared.conversations {
+                if partial && !conversation.ready {
+                    waiting.extend(conversation.recipient_id);
+                    continue;
+                }
                 conversation::send(
                     &api,
                     &conversation.id,
@@ -350,8 +401,74 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
                     prepared.supports_atomic_begin,
                     prepared.supports_application_publish,
                 )?;
+                sealed += 1;
             }
+            let pending = (!waiting.is_empty()).then(|| Pending {
+                descriptor: descriptor.clone(),
+                recipients: waiting,
+            });
+            if sealed == 0 {
+                // Nothing can be delivered yet, so there is nothing to upload.
+                return record_failure(c, job, SendFailure::awaiting_recipients());
+            }
+            job.pending = pending;
             job.phase = Phase::AuthorizeFresh;
+        }
+        Phase::Deliver => {
+            let Some(mut pending) = job.pending.clone() else {
+                return Err(MlsError::protocol("pending delivery journal validation"));
+            };
+            // The ciphertext is uploaded; late recipients reuse it by reference.
+            remove(&dir.join("ciphertext.age"))?;
+            let _device = DeviceLease::acquire(&c.root)?;
+            let prepared = prepare(c, &api, job)?;
+            for conversation in prepared.conversations {
+                if conversation.ready
+                    && conversation
+                        .recipient_id
+                        .is_some_and(|r| pending.recipients.contains(&r))
+                {
+                    conversation::send(
+                        &api,
+                        &conversation.id,
+                        &pending.descriptor,
+                        prepared.supports_atomic_begin,
+                        prepared.supports_application_publish,
+                    )?;
+                }
+            }
+            #[derive(Deserialize)]
+            #[serde(tag = "status", rename_all = "lowercase")]
+            enum Delivery {
+                Complete,
+                Pending { pending: Vec<String> },
+                Expired { pending: Vec<String> },
+            }
+            let delivery: Delivery = api.call(
+                "deliverPending",
+                true,
+                json!({"deviceId":c.device_id,"draftId":id}),
+            )?;
+            match delivery {
+                Delivery::Complete => {
+                    job.delivered = job.recipients.clone();
+                    job.pending = None;
+                    job.phase = Phase::Sent;
+                }
+                Delivery::Pending { pending: waiting } => {
+                    job.delivered = delivered_except(&job.recipients, &waiting);
+                    pending.recipients = waiting;
+                    job.pending = Some(pending);
+                    return record_failure(c, job, SendFailure::awaiting_recipients());
+                }
+                Delivery::Expired { pending: waiting } => {
+                    job.delivered = delivered_except(&job.recipients, &waiting);
+                    job.pending = None;
+                    job.phase = Phase::Failed {
+                        message: EXPIRED.into(),
+                    };
+                }
+            }
         }
         Phase::AuthorizeFresh => {
             let size = fs::metadata(dir.join("ciphertext.age"))
@@ -371,7 +488,17 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
             }
             let status: DeliveryStatus = api.call("uploadStatus", false, json!({"draftId":id}))?;
             match status {
-                DeliveryStatus::Sent => job.phase = Phase::Sent,
+                DeliveryStatus::Sent => {
+                    job.delivered = delivered_except(
+                        &job.recipients,
+                        job.pending.as_ref().map_or(&[], |p| &p.recipients[..]),
+                    );
+                    job.phase = if job.pending.is_some() {
+                        Phase::Deliver
+                    } else {
+                        Phase::Sent
+                    };
+                }
                 DeliveryStatus::Failed { message } => job.phase = Phase::Failed { message },
                 DeliveryStatus::Pending if expired => {
                     return record_failure(
@@ -474,6 +601,11 @@ pub fn send_job_statuses(config: String) -> Result<Vec<SendJobStatus>, MlsError>
             continue;
         }
         let job = read(&c, &id)?;
+        let delivered = if matches!(job.phase, Phase::Sent) {
+            job.recipients.clone()
+        } else {
+            job.delivered
+        };
         let (status, error) = match job.phase {
             Phase::Sent => (SendStatus::Sent, None),
             Phase::Failed { message } => (SendStatus::Failed, Some(message)),
@@ -491,6 +623,7 @@ pub fn send_job_statuses(config: String) -> Result<Vec<SendJobStatus>, MlsError>
         };
         jobs.push(SendJobStatus {
             id,
+            delivered,
             kind: job.kind,
             recipients: job.recipients,
             group_id: job.group_id,

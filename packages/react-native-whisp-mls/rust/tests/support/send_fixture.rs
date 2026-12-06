@@ -7,6 +7,7 @@ pub struct Fixture {
     pub config: String,
     pub id: String,
     pub device: String,
+    pub recipients: Vec<String>,
 }
 impl Fixture {
     pub fn new(base: &str) -> Self {
@@ -33,10 +34,11 @@ impl Fixture {
             config,
             id: new_id(),
             device,
+            recipients: vec!["bob".into()],
         }
     }
     pub fn enqueue(&self) {
-        enqueue_send_job(self.config.clone(), json!({"id":self.id,"deviceId":self.device,"source":self.root.join("capture"),"kind":"photo","recipients":["bob"],"groupId":null}).to_string()).unwrap();
+        enqueue_send_job(self.config.clone(), json!({"id":self.id,"deviceId":self.device,"source":self.root.join("capture"),"kind":"photo","recipients":self.recipients,"groupId":null}).to_string()).unwrap();
     }
     pub fn advance(&self) -> Value {
         serde_json::to_value(advance_send_job(self.config.clone(), self.id.clone()).unwrap())
@@ -67,6 +69,32 @@ pub fn replace_phase(f: &Fixture, phase: Value, created_at: u64) {
     .unwrap();
     job["phase"] = phase;
     job["createdAt"] = json!(created_at);
+    fs::write(
+        path,
+        encode_base64(seal_local(job.to_string(), key).unwrap()),
+    )
+    .unwrap();
+}
+
+/// Backdates the job without changing its phase.
+#[allow(dead_code)]
+pub fn age_job(f: &Fixture, age_ms: u64) {
+    let config: Value = serde_json::from_str(&f.config).unwrap();
+    let key = config["storageKey"].as_str().unwrap().to_owned();
+    let path = f.dir().join("job.age");
+    let mut job: Value = serde_json::from_str(
+        &open_local(
+            decode_base64(fs::read_to_string(&path).unwrap()).unwrap(),
+            key.clone(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    job["createdAt"] = json!(now - age_ms);
     fs::write(
         path,
         encode_base64(seal_local(job.to_string(), key).unwrap()),
