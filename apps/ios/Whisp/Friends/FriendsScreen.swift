@@ -441,8 +441,10 @@ struct GroupRowView: View {
   }
 
   private var accessibilityText: String {
-    var parts = [group.name, "group", "\(group.memberCount) members"]
-    if group.unreadCount > 0 { parts.append("\(group.unreadCount) new whisps") }
+    var parts = [group.name, "group", group.memberCount == 1 ? "1 member" : "\(group.memberCount) members"]
+    if group.unreadCount > 0 {
+      parts.append(group.unreadCount == 1 ? "1 new whisp" : "\(group.unreadCount) new whisps")
+    }
     return parts.joined(separator: ", ")
   }
 }
