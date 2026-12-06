@@ -868,6 +868,128 @@ async fn a_locked_or_unreadable_keychain_keeps_the_import_pending_for_its_accoun
     }
 }
 
+/// The Expo items as native read them, with `keys` reported unreadable.
+fn with_unreadable(fixture: &Fixture, keys: &[String]) -> LegacySecureItems {
+    LegacySecureItems::Read {
+        items: fixture
+            .legacy_items
+            .iter()
+            .filter(|item| !keys.contains(&item.key))
+            .cloned()
+            .collect(),
+        unreadable_keys: keys.to_vec(),
+    }
+}
+
+#[tokio::test]
+async fn an_unreadable_key_or_cookie_is_read_again_on_the_next_launch() {
+    let mut fixture = Fixture::new();
+    fixture.sign_in_expo(0);
+    let expo = fixture.expo_account(USER, true);
+    let readable = fixture.install.secure_items.clone();
+    // A transient Keystore failure on the first launch.
+    fixture.install.secure_items = with_unreadable(
+        &fixture,
+        &[format!("whisp.mls.v1.{}", expo.name), COOKIE_KEY.into()],
+    );
+    let report = imported(fixture.run(LAUNCH_A));
+    assert_eq!(
+        account_result(&report, USER),
+        LegacyAccountResult::Failed {
+            reason: LegacyAccountFailure::UnreadableKey
+        }
+    );
+    assert_eq!(report.session, LegacySessionImport::Unreadable);
+    // Still pending: no native identity may replace the Expo one meanwhile.
+    assert!(matches!(
+        read_marker(&fixture.config).expect("marker"),
+        Some(Marker::Pending { .. })
+    ));
+    crate::test_server::sign_in(&fixture.store);
+    let core = fixture.core();
+    let session = core.active_session().await.expect("session");
+    assert!(
+        core.device(&session, crate::device::DeviceAccess::CreateIfMissing)
+            .await
+            .is_err()
+    );
+
+    // The next launch reads the items and imports the Expo device.
+    fixture.install.secure_items = readable;
+    let report = imported(fixture.run(LAUNCH_B));
+    assert_eq!(
+        account_result(&report, USER),
+        LegacyAccountResult::Imported {
+            device_id: expo.device_id.clone(),
+            queued_sends: 1
+        }
+    );
+    assert!(matches!(
+        read_marker(&fixture.config).expect("marker"),
+        Some(Marker::Imported { .. })
+    ));
+}
+
+#[tokio::test]
+async fn items_unreadable_on_every_attempt_are_given_up_after_three_launches() {
+    let mut fixture = Fixture::new();
+    let expo = fixture.expo_account(USER, false);
+    fixture.install.secure_items =
+        with_unreadable(&fixture, &[format!("whisp.mls.v1.{}", expo.name)]);
+    for launch in ["launch-1", "launch-2"] {
+        imported(fixture.run(launch));
+        assert!(
+            matches!(
+                read_marker(&fixture.config).expect("marker"),
+                Some(Marker::Pending { .. })
+            ),
+            "{launch}"
+        );
+    }
+    let report = imported(fixture.run("launch-3"));
+    assert_eq!(
+        account_result(&report, USER),
+        LegacyAccountResult::Failed {
+            reason: LegacyAccountFailure::UnreadableKey
+        }
+    );
+    assert!(matches!(
+        read_marker(&fixture.config).expect("marker"),
+        Some(Marker::Imported { .. })
+    ));
+    // The user can now set up encryption again; the Expo copy is retained.
+    crate::test_server::sign_in(&fixture.store);
+    let core = fixture.core();
+    let session = core.active_session().await.expect("session");
+    core.device(&session, crate::device::DeviceAccess::CreateIfMissing)
+        .await
+        .expect("a new device");
+    assert!(expo.dir.join("identity.age").is_file());
+
+    // A secure-storage read that keeps failing is given up the same way.
+    let mut fixture = Fixture::new();
+    fixture.expo_account(USER, false);
+    fixture.install.secure_items = LegacySecureItems::Unavailable {
+        reason: "errSecInternalError".into(),
+    };
+    for launch in ["launch-1", "launch-2"] {
+        assert!(matches!(
+            fixture.run(launch),
+            LegacyImportOutcome::Failed {
+                reason: LegacyImportFailure::Storage { .. }
+            }
+        ));
+    }
+    let report = imported(fixture.run("launch-3"));
+    assert_eq!(
+        account_result(&report, USER),
+        LegacyAccountResult::Failed {
+            reason: LegacyAccountFailure::UnreadableKey
+        }
+    );
+    assert_eq!(report.session, LegacySessionImport::Unreadable);
+}
+
 #[test]
 fn plaintext_left_by_the_expo_viewer_is_deleted_immediately() {
     let fixture = Fixture::new();

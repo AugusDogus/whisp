@@ -137,9 +137,9 @@ with `KEEP` would otherwise keep the Expo periodic work forever).
 ### First launch: import
 
 1. Delete `<caches>/whisp-decrypted/` (plaintext must never outlive a launch).
-2. If there are Expo accounts, write the marker `{"state": "pending",
-"accounts": [<user id>...]}` before anything else can fail. See
-   [An unfinished import](#an-unfinished-import).
+2. If there are Expo accounts, write the marker `pending` with their user IDs
+   (`{"state": "pending", "accounts": [...], "attempts": n}`) before anything
+   else can fail. See [An unfinished import](#an-unfinished-import).
 3. `Locked` secure items: return `Locked`. iOS waits once for
    `protectedDataDidBecomeAvailable` and retries; otherwise the next launch
    retries. `Unavailable` secure items: return `Failed(Storage)`; the next
@@ -175,7 +175,12 @@ with `KEEP` would otherwise keep the Expo periodic work forever).
    session that already exists is kept (`KeptNative`). Otherwise the report says
    `SignedOut`, `Expired`, or `Unreadable` and the user signs in again; a
    revoked session is handled later by the normal `401` path.
-6. Write the marker `imported` and return `Imported(report)`.
+6. If an account is `UnreadableKey`, or the session is `Unreadable` because
+   `whisp_cookie` or `whisp_session_data` could not be decrypted, and this
+   is not the third such launch: keep the marker `pending` for those accounts
+   and return `Imported(report)`, so the next launch reads secure storage
+   again (a Keystore or Keychain failure may be transient). Otherwise write the
+   marker `imported` and return `Imported(report)`.
 
 An install with no Expo account, no signed-in jar, and no Expo files gets the
 marker `finished` with no report and returns `NothingToImport`.
@@ -232,6 +237,15 @@ would create a new device, the next import would keep it
 sent to it would be lost for good. Accounts that already have a native
 identity, and other accounts, are unaffected. An unreadable marker never
 blocks (the import cannot run again until it is deleted).
+
+Retries of unreadable items are capped: the marker counts launches whose
+secure items were `Unavailable` or held an unreadable key or cookie, and the
+third such launch gives up. `Unavailable` items then count as unreadable
+(accounts `UnreadableKey`, session `Unreadable`), the marker becomes
+`imported`, and encryption setup works again with a new device; the Expo
+directory and key of those accounts are retained as for any failed account.
+`Locked` and `Failed(Storage)` from a write are not capped: an unlock or free
+space resolves them.
 
 `LegacyMigration.outcome` (iOS property, Android `StateFlow`) holds the latest
 outcome. The apps only log it today; no screen shows it yet.

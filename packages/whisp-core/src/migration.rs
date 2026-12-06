@@ -49,6 +49,11 @@ const LEGACY_MLS_DIR: &str = "mls-v1";
 const MARKER_FILE: &str = "legacy-import.json";
 /// Staging directory name next to an account's native `mls` root.
 const STAGING_DIR: &str = "mls.importing";
+/// Launches that read secure storage before an item that stays unreadable
+/// (or a read that keeps failing) is given up as `UnreadableKey`/`Unreadable`.
+/// A transient Keystore or Keychain failure must not lose an identity, but a
+/// key that is gone for good must not block encryption forever.
+const MAX_READ_ATTEMPTS: u32 = 3;
 
 /// What native read from the Expo install. Paths are absolute, without `file://`.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -204,11 +209,15 @@ pub enum LegacyImportFailure {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
 enum Marker {
-    /// An import began but did not complete (`Locked`, or a failed read or
-    /// write). No native identity may be created for `accounts` (user IDs)
-    /// meanwhile: it would supersede their Expo identity for good.
+    /// An import began but did not complete (`Locked`, a failed read or
+    /// write, or items it reads again). No native identity may be created for
+    /// `accounts` (user IDs) meanwhile: it would supersede their Expo identity
+    /// for good. `attempts` counts launches whose secure items (or some of
+    /// them) could not be read, up to [`MAX_READ_ATTEMPTS`].
     Pending {
         accounts: Vec<String>,
+        #[serde(default)]
+        attempts: u32,
     },
     /// `launch` identifies the process that imported, so verification only
     /// happens on a later launch.
@@ -301,7 +310,10 @@ pub(crate) fn run(
             report,
         }) if imported == launch => return Ok(LegacyImportOutcome::Imported { report }),
         Some(Marker::Imported { report, .. }) => verify_and_retire(config, store, install, report),
-        None | Some(Marker::Pending { .. }) => import(config, store, install, launch, now),
+        None => import(config, store, install, launch, now, 0),
+        Some(Marker::Pending { attempts, .. }) => {
+            import(config, store, install, launch, now, attempts)
+        }
     };
     match result {
         Err(CoreError::ProtectedDataUnavailable) => Ok(LegacyImportOutcome::Locked),
@@ -334,6 +346,7 @@ fn import(
     install: &LegacyInstall,
     launch: &str,
     now: SystemTime,
+    attempts: u32,
 ) -> Result<LegacyImportOutcome, CoreError> {
     let legacy = LegacyPaths::new(install);
     // Decrypted whisps a crash left behind are plaintext: never keep them.
@@ -346,15 +359,26 @@ fn import(
             config,
             &Marker::Pending {
                 accounts: accounts.iter().map(|a| a.user_id.clone()).collect(),
+                attempts,
             },
         )?;
     }
+    let last_attempt = attempts + 1 >= MAX_READ_ATTEMPTS;
     let items = match &install.secure_items {
         // Without the Keychain the cookie jar and keys are unknown.
         LegacySecureItems::Locked => return Ok(LegacyImportOutcome::Locked),
-        LegacySecureItems::Unavailable { reason } => {
+        LegacySecureItems::Unavailable { reason } if !last_attempt => {
+            write_marker(
+                config,
+                &Marker::Pending {
+                    accounts: accounts.iter().map(|a| a.user_id.clone()).collect(),
+                    attempts: attempts + 1,
+                },
+            )?;
             return Err(CoreError::storage("legacy secure storage read", reason));
         }
+        // Given up: every item counts as unreadable.
+        LegacySecureItems::Unavailable { .. } => SecureItems::unreadable(),
         LegacySecureItems::Read {
             items,
             unreadable_keys,
@@ -382,6 +406,33 @@ fn import(
         accounts: imported,
         session,
     };
+    // An item native could not decrypt may be a transient Keystore failure:
+    // read everything again on the next launch instead of losing the identity.
+    let retry: Vec<String> = report
+        .accounts
+        .iter()
+        .filter(|a| {
+            a.result
+                == LegacyAccountResult::Failed {
+                    reason: LegacyAccountFailure::UnreadableKey,
+                }
+        })
+        .map(|a| a.user_id.clone())
+        .collect();
+    let retry_session = report.session == LegacySessionImport::Unreadable
+        && [COOKIE_KEY, SESSION_DATA_KEY]
+            .iter()
+            .any(|key| matches!(items.get(key), Item::Unreadable));
+    if !last_attempt && (!retry.is_empty() || retry_session) {
+        write_marker(
+            config,
+            &Marker::Pending {
+                accounts: retry,
+                attempts: attempts + 1,
+            },
+        )?;
+        return Ok(LegacyImportOutcome::Imported { report });
+    }
     write_marker(
         config,
         &Marker::Imported {
@@ -407,7 +458,7 @@ pub(crate) fn ensure_not_awaiting_import(
         return Ok(());
     }
     match read_marker(config) {
-        Ok(Some(Marker::Pending { accounts })) if accounts.iter().any(|a| a == user_id) => {
+        Ok(Some(Marker::Pending { accounts, .. })) if accounts.iter().any(|a| a == user_id) => {
             Err(CoreError::ProtocolFailure {
                 operation: "encryption setup".into(),
                 reason: "whisp is still moving this account's encryption from the previous version of the app. Restart whisp to finish the update, then try again; whisps from before the update are kept".into(),
@@ -742,7 +793,14 @@ fn legacy_session(items: &SecureItems, now: SystemTime) -> LegacySession {
 /// The Expo secure-store contents with `@better-auth/expo` chunking undone.
 struct SecureItems {
     values: HashMap<String, String>,
-    unreadable: Vec<String>,
+    unreadable: Unreadable,
+}
+
+/// Which items exist but could not be read.
+enum Unreadable {
+    Keys(Vec<String>),
+    /// The secure store could not be read at all.
+    Everything,
 }
 
 enum Item {
@@ -758,14 +816,24 @@ impl SecureItems {
                 .iter()
                 .map(|item| (item.key.clone(), item.value.clone()))
                 .collect(),
-            unreadable: unreadable.to_vec(),
+            unreadable: Unreadable::Keys(unreadable.to_vec()),
+        }
+    }
+
+    fn unreadable() -> Self {
+        Self {
+            values: HashMap::new(),
+            unreadable: Unreadable::Everything,
         }
     }
 
     fn raw(&self, key: &str) -> Item {
         if let Some(value) = self.values.get(key) {
             Item::Value(value.clone())
-        } else if self.unreadable.iter().any(|k| k == key) {
+        } else if match &self.unreadable {
+            Unreadable::Keys(keys) => keys.iter().any(|k| k == key),
+            Unreadable::Everything => true,
+        } {
             Item::Unreadable
         } else {
             Item::Missing
