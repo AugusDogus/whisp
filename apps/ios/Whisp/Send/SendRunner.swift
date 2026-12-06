@@ -32,8 +32,8 @@ struct SendRunOutcome: Equatable, Sendable {
   }
 }
 
-/// Drives send jobs through the core's journal. Port of the loop in
-/// `react-native-whisp-mls/ios/WhispSendManager.swift`, with Rust owning the
+/// Drives send jobs through the core's journal. Port of the loop in the retired
+/// Expo bridge's `WhispSendManager.swift`, with Rust owning the
 /// checkpoints: every `advanceSend` result is durable before it returns, so
 /// cancelling a run at any await is safe.
 ///

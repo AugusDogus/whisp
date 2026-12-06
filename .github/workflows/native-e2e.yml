@@ -5,7 +5,7 @@ on:
     branches: ["**"]
     paths:
       - "packages/whisp-core/**"
-      - "packages/react-native-whisp-mls/rust/**"
+      - "packages/whisp-mls/**"
       - "packages/api/**"
       - "packages/auth/**"
       - "packages/db/**"
@@ -22,7 +22,7 @@ on:
     branches: ["main"]
     paths:
       - "packages/whisp-core/**"
-      - "packages/react-native-whisp-mls/rust/**"
+      - "packages/whisp-mls/**"
       - "packages/api/**"
       - "packages/auth/**"
       - "packages/db/**"

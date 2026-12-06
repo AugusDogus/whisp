@@ -4,5 +4,5 @@ cdylib_name = "whisp_mls"
 [bindings.swift]
 module_name = "WhispMlsCore"
 ffi_module_name = "WhispMlsCoreFFI"
-# CocoaPods exposes the C declarations through the WhispMls umbrella header.
+# No module map: whisp-core links this crate as a Rust library, not through these bindings.
 generate_module_map = false

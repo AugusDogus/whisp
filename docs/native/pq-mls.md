@@ -305,7 +305,7 @@ suite on their next `prepareDevice`.
 
 ## Test plan
 
-Rust (`cargo test` in `packages/react-native-whisp-mls/rust`):
+Rust (`cargo test` in `packages/whisp-mls`):
 
 - PQ group create/add/send/receive, including removal and a key update.
 - Mixed suites: adding a classical KeyPackage to a PQ group (and vice versa)

@@ -5,14 +5,14 @@ on:
     branches: ["**"]
     paths:
       - "packages/whisp-core/**"
-      - "packages/react-native-whisp-mls/rust/**"
+      - "packages/whisp-mls/**"
       - "tooling/ci/setup-rust/**"
       - ".github/workflows/native-core.yml"
   push:
     branches: ["main"]
     paths:
       - "packages/whisp-core/**"
-      - "packages/react-native-whisp-mls/rust/**"
+      - "packages/whisp-mls/**"
       - "tooling/ci/setup-rust/**"
       - ".github/workflows/native-core.yml"
   workflow_dispatch:
@@ -25,7 +25,7 @@ env:
   FORCE_COLOR: 3
   CARGO_TERM_COLOR: always
   RUST_TOOLCHAIN: "1.96.1"
-  MLS_MANIFEST: packages/react-native-whisp-mls/rust/Cargo.toml
+  MLS_MANIFEST: packages/whisp-mls/Cargo.toml
   CORE_MANIFEST: packages/whisp-core/Cargo.toml
 
 jobs:
@@ -39,7 +39,7 @@ jobs:
         uses: ./tooling/ci/setup-rust
         with:
           workspaces: |
-            packages/react-native-whisp-mls/rust -> target
+            packages/whisp-mls -> target
             packages/whisp-core -> target
 
       - name: Format

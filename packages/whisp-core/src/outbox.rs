@@ -1,6 +1,6 @@
 //! Drives `whisp_mls` send jobs for native workers, mirroring the Expo native
-//! senders (`packages/react-native-whisp-mls/ios/WhispSendManager.swift`,
-//! `android/.../WhispSendWorker.kt`): receipts are applied before advancing,
+//! senders (the retired React Native bridge's `WhispSendManager.swift` and
+//! `WhispSendWorker.kt`): receipts are applied before advancing,
 //! and Rust writes the multipart upload body the OS transfer streams verbatim.
 use crate::{
     CoreError, FailureReason, HttpHeader, MediaKind, OutboxItem, OutboxStatus, RecipientDelivery,

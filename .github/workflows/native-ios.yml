@@ -6,7 +6,7 @@ on:
     paths:
       - "apps/ios/**"
       - "packages/whisp-core/**"
-      - "packages/react-native-whisp-mls/rust/**"
+      - "packages/whisp-mls/**"
       - "tooling/ci/setup-rust/**"
       - "tooling/ci/ios-simulator.sh"
       - ".github/workflows/native-ios.yml"
@@ -15,7 +15,7 @@ on:
     paths:
       - "apps/ios/**"
       - "packages/whisp-core/**"
-      - "packages/react-native-whisp-mls/rust/**"
+      - "packages/whisp-mls/**"
       - "tooling/ci/setup-rust/**"
       - "tooling/ci/ios-simulator.sh"
       - ".github/workflows/native-ios.yml"

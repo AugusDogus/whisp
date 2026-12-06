@@ -17,8 +17,8 @@ library-mode bindgen) as the Swift module `WhispCore` and the Kotlin package
 | Inbox, delivery authorization, decryption to a private temp file | Displaying the file, calling acknowledge/release at the right moments |
 | What is secret and under which key | Keychain / Keystore implementation of `SecureStore` |
 
-`whisp-core` depends by path on `packages/react-native-whisp-mls/rust` (crate
-`whisp_mls`) and reuses its send-job commands, conversation sync, attachment
+`whisp-core` depends by path on `packages/whisp-mls` (crate `whisp_mls`; its
+README describes the MLS protocol) and reuses its send-job commands, conversation sync, attachment
 crypto, and device lease. `whisp_mls` was not modified (no visibility changes).
 
 ## Building the bindings
@@ -689,8 +689,8 @@ func run(jobId: String, core: WhispCore) async throws -> Bool { // true = finish
 }
 ```
 
-iOS scheduling mirrors the Expo native sender
-(`packages/react-native-whisp-mls/ios/WhispSendManager.swift`): a
+iOS scheduling mirrors the retired Expo native sender (`WhispSendManager.swift`
+in the former React Native bridge): a
 `BGProcessingTaskRequest` (`whisp.chat.send`, requires network) as a safety net,
 an immediate run inside `beginBackgroundTask` when enqueued in the foreground,
 and a short foreground retry for `RetryLater` / pending confirmation. Android
