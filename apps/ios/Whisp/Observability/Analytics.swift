@@ -7,8 +7,14 @@ import WhispCore
 /// (`captureScreens: false`), touch autocapture (`captureTouches: true`), and
 /// session replay off unless the build opts in. Autocapture never reads
 /// control text or accessibility labels, which hold friends' names and captions.
+/// PostHog keeps its default IP-based location (GeoIP) and error tracking stays
+/// off. Keep `PrivacyInfo.xcprivacy` in step with what this sends.
 enum Analytics {
   static func start(_ settings: ObservabilitySettings.PostHog) {
+    PostHogSDK.shared.setup(config(settings))
+  }
+
+  static func config(_ settings: ObservabilitySettings.PostHog) -> PostHogConfig {
     let config =
       if let host = settings.host {
         PostHogConfig(projectToken: settings.apiKey, host: host.absoluteString)
@@ -27,7 +33,7 @@ enum Analytics {
     config.sessionReplayConfig.maskAllSandboxedViews = true
     config.sessionReplayConfig.captureNetworkTelemetry = false
     config.setBeforeSend { event in scrub(event) }
-    PostHogSDK.shared.setup(config)
+    return config
   }
 
   /// Same identity as the Expo app: the user id, with the name as a person

@@ -428,3 +428,70 @@ private final class RejectingTransferCore: StubCore, @unchecked Sendable {
     throw CoreError.InvalidInput(field: "transfer_tag", requirement: "must be the tag from UploadTransfer")
   }
 }
+
+/// `PrivacyInfo.xcprivacy` declares what whisp and its crash reporting and
+/// analytics actually collect: no more, no less.
+@Suite struct PrivacyManifestTests {
+  private struct Declaration: Equatable {
+    var linked: Bool
+    var tracking: Bool
+    var purposes: Set<String>
+  }
+
+  private static let functionality = "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+  private static let analytics = "NSPrivacyCollectedDataTypePurposeAnalytics"
+
+  private func declarations() throws -> (tracking: Bool, collected: [String: Declaration]) {
+    let url = try #require(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
+    let plist = try #require(
+      try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any])
+    let types = try #require(plist["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
+    var collected: [String: Declaration] = [:]
+    for entry in types {
+      let type = try #require(entry["NSPrivacyCollectedDataType"] as? String)
+      collected[type] = Declaration(
+        linked: try #require(entry["NSPrivacyCollectedDataTypeLinked"] as? Bool),
+        tracking: try #require(entry["NSPrivacyCollectedDataTypeTracking"] as? Bool),
+        purposes: Set(try #require(entry["NSPrivacyCollectedDataTypePurposes"] as? [String])))
+    }
+    return (try #require(plist["NSPrivacyTracking"] as? Bool), collected)
+  }
+
+  @Test func declaresWhatWhispAndObservabilitySend() throws {
+    let (tracking, collected) = try declarations()
+    #expect(!tracking)
+    let both: Set = [Self.functionality, Self.analytics]
+    let expected: [String: Set<String>] = [
+      // Profile name: friends see it; PostHog gets it as a person property.
+      "NSPrivacyCollectedDataTypeName": both,
+      "NSPrivacyCollectedDataTypeEmailAddress": [Self.functionality],
+      // Account id: Sentry user and PostHog distinct id.
+      "NSPrivacyCollectedDataTypeUserID": both,
+      // Push installation id; Sentry's installation id while signed out; PostHog's anonymous id.
+      "NSPrivacyCollectedDataTypeDeviceID": both,
+      "NSPrivacyCollectedDataTypeOtherUserContent": [Self.functionality],
+      // PostHog: taps and screens; session replay when a build enables it; GeoIP.
+      "NSPrivacyCollectedDataTypeProductInteraction": [Self.analytics],
+      "NSPrivacyCollectedDataTypeOtherUsageData": [Self.analytics],
+      "NSPrivacyCollectedDataTypeCoarseLocation": [Self.analytics],
+      // Sentry: crashes, errors, breadcrumbs, hangs, sessions. No performance data.
+      "NSPrivacyCollectedDataTypeCrashData": [Self.functionality],
+      "NSPrivacyCollectedDataTypeOtherDiagnosticData": [Self.functionality],
+    ]
+    #expect(Set(collected.keys) == Set(expected.keys))
+    for (type, purposes) in expected {
+      #expect(collected[type] == Declaration(linked: true, tracking: false, purposes: purposes), "\(type)")
+    }
+  }
+
+  /// The settings behind the declarations above.
+  @Test func observabilitySendsNoPerformanceDataAndKeepsGeoIP() {
+    let sentry = CrashReporting.options(.init(dsn: "https://key@o1.ingest.sentry.io/1", environment: "test"))
+    #expect(!sentry.isTracingEnabled)
+    #expect(!sentry.sendDefaultPii)
+
+    let postHog = Analytics.config(.init(apiKey: "phc_test", host: nil, sessionReplay: false))
+    #expect(!postHog.disableGeoIp, "IP-based location is collected: declared as coarse location")
+    #expect(!postHog.errorTrackingConfig.autoCapture)
+  }
+}
