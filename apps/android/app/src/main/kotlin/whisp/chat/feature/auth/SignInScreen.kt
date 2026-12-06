@@ -43,6 +43,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material3.toShape
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import whisp.chat.ui.components.icon
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -146,7 +151,8 @@ fun SignInScreen(
                 .heightIn(min = maxHeight)
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
+            // Spare height splits 1 : 1.4 above and below the brand, so it sits near the optical center.
+            verticalArrangement = BrandAboveCenter,
         ) {
           Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
@@ -172,16 +178,23 @@ fun SignInScreen(
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
             Spacer(Modifier.height(16.dp))
+            val promiseStyle = MaterialTheme.typography.labelLarge
+            // The lock scales with the text and sits on its first line, not the middle of a wrapped paragraph.
+            val (lockSize, firstLine) = with(LocalDensity.current) {
+                (promiseStyle.fontSize * 1.2f).toDp() to promiseStyle.lineHeight.toDp()
+            }
             Row(
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(
-                    Icons.Rounded.Lock,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp),
-                )
+                Box(Modifier.height(firstLine), contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(lockSize),
+                    )
+                }
                 Text(
                     text = stringResource(R.string.sign_in_promise),
                     style = MaterialTheme.typography.labelLarge,
@@ -191,7 +204,7 @@ fun SignInScreen(
           }
           Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 32.dp)) {
             for (notice in notices) MigrationNoticeCard(notice, Modifier.padding(bottom = 16.dp))
-            ProblemCard(problem = problem)
+            ProblemCard(problem = problem, onRetry = onSignIn)
             SignInAction(state = state, onSignIn = onSignIn, onCancel = onCancel)
             developerEntry?.invoke()
           }
@@ -269,26 +282,76 @@ private fun SignInAction(state: SignInUiState, onSignIn: () -> Unit, onCancel: (
     }
 }
 
+/** What went wrong signing in: an icon, a title, what to do, and Try again when it can help. */
 @Composable
-private fun ProblemCard(problem: SignInProblem?) {
+private fun ProblemCard(problem: SignInProblem?, onRetry: () -> Unit) {
     AnimatedVisibility(visible = problem != null) {
-        val text = when (problem) {
-            is SignInProblem.Core -> problem.error.message()
-            SignInProblem.NoBrowser -> stringResource(R.string.sign_in_no_browser)
-            null -> ""
+        val error = (problem as? SignInProblem.Core)?.error
+        val icon = when (problem) {
+            is SignInProblem.Core -> problem.error.icon()
+            SignInProblem.NoBrowser, null -> Icons.Rounded.Public
         }
+        val title = stringResource(
+            when {
+                problem == SignInProblem.NoBrowser -> R.string.sign_in_no_browser_title
+                error == UiError.NotAvailableYet -> R.string.sign_in_unavailable_title
+                else -> R.string.sign_in_failed_title
+            },
+        )
+        val body = when {
+            problem == SignInProblem.NoBrowser -> stringResource(R.string.sign_in_no_browser)
+            error == UiError.NotAvailableYet -> stringResource(R.string.sign_in_unavailable_body)
+            error != null -> error.message()
+            else -> ""
+        }
+        val scheme = MaterialTheme.colorScheme
         Card(
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.errorContainer,
-                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-            ),
-            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerHighest, contentColor = scheme.onSurface),
+            shape = MaterialTheme.shapes.extraLarge,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 16.dp)
-                .semantics { liveRegion = LiveRegionMode.Polite },
+                .padding(bottom = 16.dp),
         ) {
-            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp))
+            Column(Modifier.padding(20.dp)) {
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                ) {
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .background(scheme.errorContainer, MaterialShapes.Sunny.toShape()),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(icon, contentDescription = null, tint = scheme.onErrorContainer, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
+                        Text(body, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                    }
+                }
+                if (error?.retryable == true) {
+                    TextButton(onClick = onRetry, modifier = Modifier.align(Alignment.End).padding(top = 4.dp)) {
+                        Text(stringResource(R.string.action_try_again))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Spare height: 1 part above the brand, 1.4 parts between it and the action, none below. */
+private val BrandAboveCenter = object : Arrangement.Vertical {
+    override fun Density.arrange(totalSize: Int, sizes: IntArray, outPositions: IntArray) {
+        val spare = (totalSize - sizes.sum()).coerceAtLeast(0)
+        val above = spare * 1 / 2.4f
+        val between = spare * 1.4f / 2.4f
+        var y = above
+        sizes.forEachIndexed { index, size ->
+            if (index > 0) y += between / (sizes.size - 1)
+            outPositions[index] = y.toInt()
+            y += size
         }
     }
 }

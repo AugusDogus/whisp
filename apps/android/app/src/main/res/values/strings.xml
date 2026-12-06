@@ -49,6 +49,10 @@
     <string name="sign_in_waiting">Finish signing in with your browser</string>
     <string name="sign_in_finishing">Signing you in</string>
     <string name="sign_in_cancel">Cancel</string>
+    <string name="sign_in_no_browser_title">No browser to sign in with</string>
+    <string name="sign_in_unavailable_title">Sign-in isn’t ready</string>
+    <string name="sign_in_unavailable_body">This build of whisp can’t sign in yet. Update whisp, or try again later.</string>
+    <string name="sign_in_failed_title">Couldn’t sign in</string>
     <string name="sign_in_no_browser">Install a web browser to sign in with Discord.</string>
 
     <!-- Camera -->
