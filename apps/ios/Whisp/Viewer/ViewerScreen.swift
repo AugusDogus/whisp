@@ -15,6 +15,7 @@ struct ViewerScreen: View {
     ZStack {
       Color.black.ignoresSafeArea()
       content
+      scrims
     }
     .overlay(alignment: .top) { header }
     .overlay(alignment: .bottom) { footer }
@@ -79,6 +80,23 @@ struct ViewerScreen: View {
     case .closed:
       EmptyView()
     }
+  }
+
+  /// Keeps the header and footer legible over bright media.
+  private var scrims: some View {
+    VStack(spacing: 0) {
+      LinearGradient(
+        stops: [.init(color: .black.opacity(0.6), location: 0), .init(color: .black.opacity(0.35), location: 0.6), .init(color: .clear, location: 1)],
+        startPoint: .top, endPoint: .bottom
+      )
+      .frame(height: 220)
+      Spacer(minLength: 0)
+      LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .top, endPoint: .bottom)
+        .frame(height: 140)
+    }
+    .ignoresSafeArea()
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
   }
 
   private var header: some View {
@@ -158,7 +176,7 @@ struct ViewerScreen: View {
         .foregroundStyle(.white.opacity(0.8))
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .glassEffect(.clear, in: .capsule)
+        .glassEffect(.regular, in: .capsule)
         .padding(.bottom, 12)
         .accessibilityHidden(true)
     }
