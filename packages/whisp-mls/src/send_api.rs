@@ -13,6 +13,9 @@ fn http_client() -> Result<Client, MlsError> {
     }
     let client = Client::builder()
         .timeout(Duration::from_secs(30))
+        // Below Node's 5 s keep-alive timeout, so an idle pooled connection
+        // the server already closed is not reused (reqwest keeps them 90 s).
+        .pool_idle_timeout(Duration::from_secs(4))
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| MlsError::protocol("send HTTP client creation"))?;

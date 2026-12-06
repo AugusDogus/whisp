@@ -19,6 +19,9 @@ required-features = ["bindgen"]
 
 [dependencies]
 whisp_mls = { path = "../whisp-mls" }
+# Only to recognize a pooled connection the server closed (`api.rs`); the
+# version reqwest already uses.
+hyper = "1"
 reqwest = { version = "0.12", default-features = false, features = [
   "json",
   "rustls-tls",

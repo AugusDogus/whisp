@@ -10,6 +10,11 @@ use std::{io::Write, path::Path, sync::OnceLock, time::Duration};
 /// Client version marker the server uses to select the current Expo-style
 /// browser handoff (see `packages/auth/src/expo-oauth-proxy.ts`).
 const AUTH_CLIENT_VERSION: &str = "1.6";
+/// Idle pooled connections are dropped after this long, below the 5 s
+/// keep-alive timeout of Node's HTTP server (`next start` and `next dev`
+/// keep it). reqwest's default (90 s) reuses connections the server already
+/// closed, and a request written to one fails with "the request failed".
+const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(4);
 
 pub(crate) struct Api {
     base_url: String,
@@ -90,7 +95,7 @@ impl Api {
         if !cookie.is_empty() {
             request = request.header(header::COOKIE, cookie);
         }
-        let response = request.send().await.map_err(network)?;
+        let response = send(request).await?;
         let body = successful_body(response, path).await?;
         let malformed = |detail: &str| CoreError::ProtocolFailure {
             operation: path.into(),
@@ -147,7 +152,7 @@ impl Api {
         if !cookie.is_empty() {
             request = request.header(header::COOKIE, cookie);
         }
-        let response = request.send().await.map_err(network)?;
+        let response = send(request).await?;
         let cookies: Vec<&str> = response
             .headers()
             .get_all(header::SET_COOKIE)
@@ -192,12 +197,7 @@ impl Api {
                 reason: "the media URL does not use https".into(),
             });
         }
-        let mut response = self
-            .transfers()?
-            .get(parsed)
-            .send()
-            .await
-            .map_err(network)?;
+        let mut response = send(self.transfers()?.get(parsed)).await?;
         let status = response.status().as_u16();
         if status != 200 {
             // Media URLs are capability URLs: a 401 here says nothing about the
@@ -250,12 +250,16 @@ fn client(
     if let Some(client) = slot.get() {
         return Ok(client);
     }
-    let client = configure(Client::builder().redirect(reqwest::redirect::Policy::none()))
-        .build()
-        .map_err(|_| CoreError::ProtocolFailure {
-            operation: "HTTP client setup".into(),
-            reason: "the TLS configuration could not be loaded".into(),
-        })?;
+    let client = configure(
+        Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .pool_idle_timeout(POOL_IDLE_TIMEOUT),
+    )
+    .build()
+    .map_err(|_| CoreError::ProtocolFailure {
+        operation: "HTTP client setup".into(),
+        reason: "the TLS configuration could not be loaded".into(),
+    })?;
     Ok(slot.get_or_init(|| client))
 }
 
@@ -279,6 +283,55 @@ async fn successful_body(response: Response, operation: &str) -> Result<Vec<u8>,
     } else {
         Err(status_error(operation, status, &body))
     }
+}
+
+/// Sends `request`. An idempotent request (GET) whose connection was closed or
+/// reset before a response arrived is sent once more on a new connection: the
+/// pool may hand out a connection the server is closing at that moment. Other
+/// methods are never repeated, since the server may have acted on them.
+async fn send(request: reqwest::RequestBuilder) -> Result<Response, CoreError> {
+    let (client, request) = request.build_split();
+    let request = request.map_err(network)?;
+    let retry = request
+        .method()
+        .is_idempotent()
+        .then(|| request.try_clone())
+        .flatten();
+    match (client.execute(request).await, retry) {
+        (Err(error), Some(retry)) if closed_connection(&error) => {
+            client.execute(retry).await.map_err(network)
+        }
+        (result, _) => result.map_err(network),
+    }
+}
+
+/// The connection ended under the request: closed before the response was
+/// complete, or reset. Timeouts and failed connects are not included.
+fn closed_connection(error: &reqwest::Error) -> bool {
+    if error.is_timeout() || error.is_connect() {
+        return false;
+    }
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(current) = source {
+        if let Some(hyper) = current.downcast_ref::<hyper::Error>()
+            && (hyper.is_incomplete_message() || hyper.is_canceled())
+        {
+            return true;
+        }
+        if let Some(io) = current.downcast_ref::<std::io::Error>()
+            && matches!(
+                io.kind(),
+                std::io::ErrorKind::ConnectionReset
+                    | std::io::ErrorKind::ConnectionAborted
+                    | std::io::ErrorKind::BrokenPipe
+                    | std::io::ErrorKind::UnexpectedEof
+            )
+        {
+            return true;
+        }
+        source = current.source();
+    }
+    false
 }
 
 /// Never includes URLs (reqwest's Display does), cookies, or raw bodies.
@@ -339,6 +392,14 @@ pub(crate) fn status_error(operation: &str, status: u16, body: &[u8]) -> CoreErr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        io::{BufRead, BufReader, Read},
+        net::{TcpListener, TcpStream},
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
+    };
 
     #[test]
     fn status_errors_hide_bodies_except_short_public_messages() {
@@ -372,6 +433,94 @@ mod tests {
             status_error("friends.list", 500, internal),
             CoreError::Server { reason, .. } if reason == "The service is temporarily unavailable. Retry shortly."
         ));
+    }
+
+    /// A keep-alive server that answers the first request on each connection
+    /// and closes the connection when the next one arrives, as a server whose
+    /// keep-alive timeout fires just as a pooled connection is reused does.
+    /// Returns its base URL and the number of requests it has read.
+    fn closing_keep_alive_server() -> (String, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let base_url = format!("http://{}", listener.local_addr().expect("address"));
+        let requests = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&requests);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { return };
+                let counter = Arc::clone(&counter);
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+                    let mut writer = stream;
+                    if !read_request(&mut reader) {
+                        return;
+                    }
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    let body = br#"{"result":{"data":{"json":1}}}"#;
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n",
+                        body.len()
+                    );
+                    writer.write_all(head.as_bytes()).expect("head");
+                    writer.write_all(body).expect("body");
+                    if read_request(&mut reader) {
+                        counter.fetch_add(1, Ordering::SeqCst);
+                    }
+                    // Dropping both halves closes the connection unanswered.
+                });
+            }
+        });
+        (base_url, requests)
+    }
+
+    /// Reads one request (head and `Content-Length` body); false at EOF.
+    fn read_request(reader: &mut BufReader<TcpStream>) -> bool {
+        let mut length = 0;
+        let mut first = true;
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                return false;
+            }
+            if line == "\r\n" {
+                break;
+            }
+            if first {
+                first = false;
+                continue;
+            }
+            if let Some((name, value)) = line.split_once(':')
+                && name.eq_ignore_ascii_case("content-length")
+            {
+                length = value.trim().parse().unwrap_or(0);
+            }
+        }
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).is_ok()
+    }
+
+    #[tokio::test]
+    async fn a_query_on_a_pooled_connection_the_server_closed_is_retried_once() {
+        let (base_url, requests) = closing_keep_alive_server();
+        let api = Api::new(&base_url, "native-ios", "whisp", true);
+        assert_eq!(api.query::<i64>("", "first", None).await, Ok(1));
+        // Reuses the pooled connection, which the server closes unanswered.
+        assert_eq!(api.query::<i64>("", "second", None).await, Ok(1));
+        assert_eq!(requests.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn a_mutation_on_a_pooled_connection_the_server_closed_is_not_repeated() {
+        let (base_url, requests) = closing_keep_alive_server();
+        let api = Api::new(&base_url, "native-ios", "whisp", true);
+        assert_eq!(api.query::<i64>("", "first", None).await, Ok(1));
+        // The server may have acted on it, so it is reported, never resent.
+        assert_eq!(
+            api.mutate::<i64>("", "second", Value::Null).await,
+            Err(CoreError::Network {
+                reason: "the request failed".into()
+            })
+        );
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
     }
 
     #[tokio::test]

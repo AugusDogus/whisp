@@ -1182,6 +1182,13 @@ HTTP server (`src/test_server.rs`). Summary of behavior native code can rely on:
   `undefined` to absent). Header `x-trpc-source: native-ios` / `native-android`.
   `Server.reason` shows the server's message only for short 403/404/409/412
   messages; other statuses use a generic sentence (no raw bodies).
+- **Connections**: pooled connections idle for 4 s are dropped, below the 5 s
+  keep-alive timeout of Node's HTTP server, so a request is rarely written to
+  a connection the server already closed (reqwest's default keeps them for
+  90 s). When it still happens, an idempotent request (tRPC queries, `GET`
+  auth endpoints, media downloads) is sent once more on a new connection;
+  mutations are never repeated and fail with `Network`. `whisp_mls` send
+  requests use the same idle timeout.
 - **Device** (`prepareDevice`, serialized): per-account root
   `app_data_dir/accounts/<base64url(user id)>/mls/` with `device.json`,
   `identity.age`, `packages/`, `conversations/`, `sends/` exactly as `whisp_mls`
