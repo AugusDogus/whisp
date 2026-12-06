@@ -3,4 +3,6 @@
     <color name="launcher_background">#171717</color>
     <color name="window_background">#FFF8F6</color>
     <color name="ember">#F96A3E</color>
+    <!-- Matches the Expo splash (expo-splash-screen backgroundColor). -->
+    <color name="splash_background">#FAFAFA</color>
 </resources>

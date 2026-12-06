@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Splash screen icon: the Expo splash-icon (black flame, white in night mode)
+     drawn 100dp wide in the 240dp splash icon area, like expo-splash-screen's
+     default imageWidth. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/splash_icon"
+    android:inset="29%" />

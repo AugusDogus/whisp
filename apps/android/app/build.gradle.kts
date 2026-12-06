@@ -30,6 +30,49 @@ val debugApiBaseUrl = apiOrigin("whisp.debug.apiBaseUrl", allowCleartext = true)
     ?: "http://10.0.2.2:3000"
 val releaseApiBaseUrl = apiOrigin("whisp.release.apiBaseUrl", allowCleartext = false)
 
+// Play requires a strictly increasing versionCode per upload; CI passes
+// -Pwhisp.versionCode=<n>. Local builds default to 1.
+val appVersionCode = providers.gradleProperty("whisp.versionCode").orNull?.trim().let { raw ->
+    if (raw.isNullOrEmpty()) return@let 1
+    val parsed = raw.toIntOrNull()
+    require(parsed != null && parsed in 1..2_100_000_000) {
+        "whisp.versionCode must be an integer from 1 to 2100000000, but was '$raw'."
+    }
+    parsed
+}
+
+/**
+ * Upload-key signing for release builds, read from Gradle properties (for example
+ * ~/.gradle/gradle.properties or -P flags), never from the repo. With none set,
+ * release outputs are unsigned; a partial set fails the build. See docs/native/release.md.
+ */
+data class ReleaseSigning(val storeFile: File, val storePassword: String, val keyAlias: String, val keyPassword: String)
+
+val releaseSigning: ReleaseSigning? = run {
+    val names = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+    val values = names.associateWith { name ->
+        providers.gradleProperty("whisp.release.$name").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    }
+    val missing = values.filterValues { it == null }.keys
+    if (missing.size == names.size) return@run null
+    require(missing.isEmpty()) {
+        "Release signing is partly configured: set " +
+            missing.joinToString { "whisp.release.$it" } +
+            " as well, or remove every whisp.release.* signing property to build unsigned."
+    }
+    val storeFile = file(values.getValue("storeFile").orEmpty())
+    require(storeFile.isFile) {
+        "whisp.release.storeFile points to '${storeFile.path}', which is not a file. " +
+            "Use an absolute path to the upload keystore."
+    }
+    ReleaseSigning(
+        storeFile = storeFile,
+        storePassword = values.getValue("storePassword").orEmpty(),
+        keyAlias = values.getValue("keyAlias").orEmpty(),
+        keyPassword = values.getValue("keyPassword").orEmpty(),
+    )
+}
+
 android {
     namespace = "whisp.chat"
     // Android 17 (API 37.2): Compose UI 1.13 requires compileSdk 37.1 or later.
@@ -41,7 +84,11 @@ android {
         applicationId = "whisp.chat"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
+        versionCode = appVersionCode
+        // Only the ABIs libwhisp_core.so is built for. JNA also bundles
+        // libjnidispatch for x86, armeabi and mips; a device picking one of those
+        // would install without the core and crash at launch.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         versionName = "0.3.0"
 
         // Must be a scheme the server trusts (packages/auth trustedOrigins).
@@ -49,6 +96,17 @@ android {
         buildConfigField("String", "AUTH_CALLBACK_SCHEME", "\"$authScheme\"")
         buildConfigField("String", "EAS_PROJECT_ID", "\"$easProjectId\"")
         manifestPlaceholders["authCallbackScheme"] = authScheme
+    }
+
+    signingConfigs {
+        releaseSigning?.let { signing ->
+            create("release") {
+                storeFile = signing.storeFile
+                storePassword = signing.storePassword
+                keyAlias = signing.keyAlias
+                keyPassword = signing.keyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -62,6 +120,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (releaseSigning != null) signingConfig = signingConfigs.getByName("release")
             buildConfigField("String", "API_BASE_URL", "\"${releaseApiBaseUrl.orEmpty()}\"")
             buildConfigField("boolean", "ALLOW_CLEARTEXT_API", "false")
             resValue("string", "app_name", "whisp")
