@@ -101,7 +101,11 @@ it establishes the PQ group (Welcomes for every device). This is the
 trip, and needs no old device online.
 
 Retries of a draft stay on the conversation they were prepared for (published
-or joinable), so an in-flight send is never moved mid-flight. Old conversations
+or joined), so an in-flight send is never moved mid-flight. A never-established
+conversation (revision 0) is kept only while its suite still matches the
+selection; otherwise the retry moves to a new one. Without this, a draft
+prepared classical because of a classical-only device that was then revoked
+would retry forever into the native downgrade pin. Old conversations
 keep their rows, events and Welcomes; deliveries resolve through
 `draft.conversationIds`, so retained classical whisps stay readable on every
 device until they drain, then follow normal retention.

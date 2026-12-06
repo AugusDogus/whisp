@@ -212,6 +212,30 @@ export function registerCiphersuiteTests() {
     ]);
   });
 
+  test("a retry leaves a never-joined classical conversation once every device is post-quantum", async () => {
+    await upgradeBoth();
+    const expoDevice = crypto.randomUUID();
+    await receiver.register({ deviceId: expoDevice, signatureKey });
+    await publish(receiver, expoDevice, 1);
+    const classical = await prepare();
+    expect(classical.encryption[0]?.ciphersuite).toBe(1);
+    // The classical-only device leaves before the send established the group,
+    // so the native downgrade pin would refuse every retry on it.
+    await receiver.revoke({ deviceId: expoDevice });
+    const retried = await sender.prepare({
+      deviceId: senderDevice,
+      draftId: classical.draftId,
+      recipients: ["bob"],
+    });
+    expect(retried.encryption).toEqual([
+      {
+        conversationId: expect.not.stringMatching(classical.conversationId),
+        ciphersuite: PQ,
+        downgrade: null,
+      },
+    ]);
+  });
+
   test("a device from the post-quantum group cannot be reported as classical-only", async () => {
     await upgradeBoth();
     const pq = await prepare();

@@ -185,12 +185,17 @@ export async function prepareMlsDraft(
   };
   for (const scope of scopes) {
     // Keep retries on their original session, including a published operation
-    // whose response was lost. A paused, never-joined draft may move to recovery.
+    // whose response was lost. A paused, never-joined draft may move to recovery,
+    // and a never-established session follows the current suite selection: a
+    // native client refuses a classical group whose devices were all in PQ ones.
     const prior = previous.find((c) => hasConversationScope(c, scope.scope));
     if (
       prior &&
-      (canSend(prior, input.deviceId) ||
-        published.some((entry) => entry.conversationId === prior.id))
+      (published.some((entry) => entry.conversationId === prior.id) ||
+        (canSend(prior, input.deviceId) &&
+          (prior.revision > 0 ||
+            (await choose(scope.users, prior)).ciphersuite ===
+              prior.ciphersuite)))
     ) {
       use(prior);
       continue;
