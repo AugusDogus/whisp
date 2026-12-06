@@ -24,6 +24,12 @@ pub struct SendFailure {
     pub message: String,
 }
 impl SendFailure {
+    pub(crate) fn awaiting_recipients() -> Self {
+        Self {
+            disposition: SendDisposition::Blocked,
+            message: "Some friends need to update whisp before they can get this. It stays queued for 24 hours; retry after they update.".into(),
+        }
+    }
     pub(crate) fn from_error(error: MlsError) -> Self {
         match error {
             MlsError::Transport => Self {
@@ -121,6 +127,8 @@ pub struct SendJobStatus {
     pub status: SendStatus,
     pub error: Option<String>,
     pub created_at: u64,
+    /// Direct recipients that already have this whisp, even while others wait.
+    pub delivered: Vec<String>,
 }
 
 #[derive(uniffi::Record)]
