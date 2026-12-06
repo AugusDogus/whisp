@@ -877,6 +877,8 @@ Registration belongs to the session: sign-out revokes it server-side, so there
 is no unregister on sign-out. Call it after sign-in, on every foreground
 activation, and when the OS rotates the token (Expo does the same). A failed
 exchange is `Server(operation: "push token exchange")` and registers nothing.
+If another session was signed in while the exchange ran, it throws
+`AccountChanged` and registers nothing; call it again for the new session.
 
 - iOS: `deviceToken` is the APNs token as lowercase hex; `environment` follows
   the `aps-environment` entitlement (`.development` for debug builds).

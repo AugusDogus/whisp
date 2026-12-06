@@ -135,8 +135,22 @@ impl WhispCore {
         registration: PushRegistration,
     ) -> Result<String, CoreError> {
         validate(&registration)?;
+        let epoch = self.account_epoch();
         let session = self.active_session().await?;
         let token = self.expo_push_token(&registration).await?;
+        // The exchange can take a while: registering with a session replaced
+        // meanwhile would move this device's pushes to that older session.
+        let changed = || CoreError::AccountChanged {
+            operation: "push registration".into(),
+        };
+        match self.active_session().await {
+            Ok(current) if current.key == session.key => {}
+            Ok(_) | Err(CoreError::NotSignedIn) => return Err(changed()),
+            Err(other) => return Err(other),
+        }
+        if self.account_epoch() != epoch {
+            return Err(changed());
+        }
         let platform = match self.config.platform {
             Platform::Ios => "ios",
             Platform::Android => "android",

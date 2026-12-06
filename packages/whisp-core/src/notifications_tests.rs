@@ -235,3 +235,49 @@ async fn friend_activity_notifications_refresh_friends_and_requests() {
     assert_eq!(core.friends.latest(), Some(Vec::new()));
     assert_eq!(core.friend_requests.latest(), Some(Vec::new()));
 }
+
+#[tokio::test]
+async fn a_sign_in_during_the_token_exchange_registers_nothing_for_the_old_session() {
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let server = {
+        let store = store.clone();
+        MockServer::start(move |request| match request.path.as_str() {
+            "/--/api/v2/push/getExpoPushToken" => {
+                // Another account signs in while the exchange is pending.
+                let mut other = crate::session::tests::session("better-auth.session_token", None);
+                other.account.id = "user-2".into();
+                other
+                    .cookies
+                    .get_mut("better-auth.session_token")
+                    .expect("token")
+                    .value = "other.session".into();
+                crate::session::write_stored(&store, &other).expect("store");
+                Response::json(200, &json!({"data": {"expoPushToken": TOKEN}}))
+            }
+            "/api/trpc/notifications.registerPushToken" => {
+                Response::trpc(json!({"success": true, "tokenId": "t1"}), None)
+            }
+            _ => Response::json(404, &Value::Null),
+        })
+    };
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = core_at(&server, root.path(), &store);
+    core.expo_push_token_url
+        .set(format!(
+            "{}/--/api/v2/push/getExpoPushToken",
+            server.base_url
+        ))
+        .expect("override");
+
+    assert!(matches!(
+        core.register_push_token(registration(PushService::Fcm))
+            .await,
+        Err(CoreError::AccountChanged { .. })
+    ));
+    assert_eq!(
+        server.routes(),
+        ["POST /--/api/v2/push/getExpoPushToken"],
+        "no registration with the previous account's cookie"
+    );
+}
