@@ -77,7 +77,6 @@ const handler = createRouteHandler({
       }),
     ).toString("base64"),
     ingestUrl: ingestOrigin,
-    apiUrl: ingestOrigin,
     callbackUrl: `${apiOrigin}/api/uploadthing`,
     isDev: false,
     logLevel: "Error",
