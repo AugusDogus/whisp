@@ -349,6 +349,9 @@ struct NotificationSettingsScreen: View {
   @State private var permission: UNAuthorizationStatus?
   @State private var preferences = NotificationPreferences(messages: true, friendActivity: true)
   @State private var loaded = false
+  /// One write at a time, so the server sees changes in order and a failed
+  /// write can't undo a later one.
+  @State private var saving = false
   @State private var problem: Problem?
 
   var body: some View {
@@ -376,7 +379,7 @@ struct NotificationSettingsScreen: View {
       } footer: {
         Text("Notifications never include your photos or videos.")
       }
-      .disabled(!loaded)
+      .disabled(!loaded || saving)
     }
     .navigationTitle("Notifications")
     .task { await load() }
@@ -390,10 +393,13 @@ struct NotificationSettingsScreen: View {
     Binding {
       preferences[keyPath: key]
     } set: { value in
+      guard !saving else { return }
       let previous = preferences
       preferences[keyPath: key] = value
       let next = preferences
+      saving = true
       Task {
+        defer { saving = false }
         do {
           try await model.core.setNotificationPreferences(preferences: next)
         } catch {
