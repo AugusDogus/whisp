@@ -302,6 +302,18 @@
       return state.withLock { $0.groupInbox[groupId] ?? [] }
     }
 
+    /// Group screens reload with `groupInbox`; the preview publishes nothing here.
+    func subscribeGroupInbox(groupId: String, listener: any GroupInboxListener) throws -> Subscription {
+      Subscription(noHandle: .init())
+    }
+
+    // MARK: Encryption
+
+    func conversationEncryption(target: ConversationTarget) async throws -> ConversationEncryption {
+      try await network("conversation_encryption")
+      return PreviewData.encryption[target] ?? .postQuantum
+    }
+
     func enqueueGroupSend(request: GroupSendRequest) async throws -> String {
       try await enqueue(
         source: request.sourcePath, kind: request.mediaKind, recipients: [], groupId: request.groupId)

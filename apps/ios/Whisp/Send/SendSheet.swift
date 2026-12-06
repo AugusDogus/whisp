@@ -39,7 +39,20 @@ struct SendSheet: View {
 
   private var target: SendTarget? {
     if let groupId { return .group(groupId) }
-    return friendIds.isEmpty ? nil : .friends(friendIds)
+    let ids = readyFriendIds
+    return ids.isEmpty ? nil : .friends(ids)
+  }
+
+  /// A reply can preselect a friend who can't receive whisps until they
+  /// update; they are never sent to.
+  private var readyFriendIds: [String] {
+    Self.ready(friendIds, among: model.friends.value ?? [])
+  }
+
+  /// `ids` without friends who need to update whisp first.
+  nonisolated static func ready(_ ids: [String], among friends: [Friend]) -> [String] {
+    let needsUpdate = Set(friends.filter { !$0.encryptionReady }.map(\.id))
+    return ids.filter { !needsUpdate.contains($0) }
   }
 
   var body: some View {
@@ -114,12 +127,18 @@ struct SendSheet: View {
       if !visible.isEmpty {
         Section("Friends") {
           ForEach(visible, id: \.id) { friend in
-            SelectableRow(isSelected: friendIds.contains(friend.id)) {
+            SelectableRow(
+              isSelected: friend.encryptionReady && friendIds.contains(friend.id), isAvailable: friend.encryptionReady
+            ) {
               Avatar(name: friend.name, imageURL: friend.imageUrl.flatMap(URL.init(string:)), size: 44)
             } title: {
               Text(friend.name)
             } subtitle: {
-              if friend.streak > 0 { StreakBadge(friend: friend) }
+              if !friend.encryptionReady {
+                Text("Needs update")
+              } else if friend.streak > 0 {
+                StreakBadge(friend: friend)
+              }
             } toggle: {
               toggle(friend.id)
             }
@@ -139,7 +158,7 @@ struct SendSheet: View {
 
   private var selectedFriends: [Friend] {
     let byId = Dictionary((model.friends.value ?? []).map { ($0.id, $0) }) { first, _ in first }
-    return friendIds.compactMap { byId[$0] }
+    return readyFriendIds.compactMap { byId[$0] }
   }
 
   private var sendBar: some View {
@@ -147,7 +166,7 @@ struct SendSheet: View {
       HStack(spacing: 10) {
         if let groupId {
           groupChip(groupId)
-        } else if friendIds.isEmpty {
+        } else if readyFriendIds.isEmpty {
           Text("Choose who gets this whisp")
             .font(.subheadline)
             .foregroundStyle(.secondary)
@@ -262,9 +281,11 @@ struct SendSheet: View {
   }
 }
 
-/// A list row with a trailing selection check.
+/// A list row with a trailing selection check. An unavailable row is dimmed,
+/// can't be selected, and shows no check.
 private struct SelectableRow<Leading: View, Title: View, Subtitle: View>: View {
   let isSelected: Bool
+  var isAvailable = true
   @ViewBuilder let leading: Leading
   @ViewBuilder let title: Title
   @ViewBuilder let subtitle: Subtitle
@@ -279,15 +300,19 @@ private struct SelectableRow<Leading: View, Title: View, Subtitle: View>: View {
           subtitle.font(.caption).foregroundStyle(.secondary)
         }
         Spacer()
-        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-          .font(.title2)
-          .foregroundStyle(isSelected ? AnyShapeStyle(Theme.ember) : AnyShapeStyle(.tertiary))
-          .contentTransition(.symbolEffect(.replace))
-          .accessibilityHidden(true)
+        if isAvailable {
+          Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+            .font(.title2)
+            .foregroundStyle(isSelected ? AnyShapeStyle(Theme.ember) : AnyShapeStyle(.tertiary))
+            .contentTransition(.symbolEffect(.replace))
+            .accessibilityHidden(true)
+        }
       }
       .contentShape(.rect)
+      .opacity(isAvailable ? 1 : 0.5)
     }
     .buttonStyle(.plain)
+    .disabled(!isAvailable)
     .listRowBackground(Color.clear)
     .accessibilityElement(children: .combine)
     .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -295,9 +320,13 @@ private struct SelectableRow<Leading: View, Title: View, Subtitle: View>: View {
 }
 
 extension AppModel {
+  /// The avatar's own name (the core fills it from the server, your friends,
+  /// or your account) wins over a lookup that falls back to "Someone".
   func person(for avatar: GroupMemberAvatar) -> Person {
     let known = person(for: avatar.userId)
-    return Person(id: avatar.userId, name: known.name, imageURL: avatar.imageUrl.flatMap(URL.init(string:)) ?? known.imageURL)
+    return Person(
+      id: avatar.userId, name: avatar.name ?? known.name,
+      imageURL: avatar.imageUrl.flatMap(URL.init(string:)) ?? known.imageURL)
   }
 }
 

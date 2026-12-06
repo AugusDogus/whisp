@@ -28,6 +28,8 @@ final class AppModel {
   private(set) var inbox: [InboxItem] = []
   private(set) var inboxProblem: Problem?
   private(set) var outbox: [OutboxItem] = []
+  /// A send that just paused, failed, or skipped friends, announced once.
+  var sendNotice: Toast?
   private(set) var requests: [FriendRequest] = []
   private(set) var groups: [GroupSummary] = []
   private(set) var counts = InboxCounts(directUnread: 0, groupUnread: 0, friendRequests: 0)
@@ -39,6 +41,7 @@ final class AppModel {
   @ObservationIgnored private let directories: AppDirectories?
   @ObservationIgnored private var observers: [Task<Void, Never>] = []
   @ObservationIgnored private var started = false
+  @ObservationIgnored private var sendFeedback = SendFeedback()
   /// A notification tapped before the session was restored (a cold launch);
   /// opened once signed in.
   @ObservationIgnored private var pendingNotification: NotificationTarget?
@@ -145,7 +148,7 @@ final class AppModel {
         }
       },
       Task { [weak self] in
-        for await items in core.outboxUpdates() { self?.outbox = items.sorted { $0.createdAt > $1.createdAt } }
+        for await items in core.outboxUpdates() { self?.apply(items) }
       },
       Task { [weak self] in
         for await rows in core.friendsUpdates() {
@@ -167,6 +170,11 @@ final class AppModel {
         }
       },
     ]
+  }
+
+  private func apply(_ items: [OutboxItem]) {
+    outbox = items.sorted { $0.createdAt > $1.createdAt }
+    if let notice = sendFeedback.update(items, names: knownName(for:)) { sendNotice = notice }
   }
 
   private func apply(_ state: SessionState) {
@@ -200,6 +208,7 @@ final class AppModel {
     camera.discard()
     router.reset()
     sendGate.cancel()
+    sendNotice = nil
   }
 
   private func didSignIn() async {
@@ -347,7 +356,12 @@ final class AppModel {
 
   /// Display name for a friend ID, for outbox rows.
   func name(for friendId: String) -> String {
-    friends.value?.first { $0.id == friendId }?.name ?? "a friend"
+    knownName(for: friendId) ?? "a friend"
+  }
+
+  /// A friend's name, or nil when they are not in the friends list.
+  func knownName(for friendId: String) -> String? {
+    friends.value?.first { $0.id == friendId }?.name
   }
 
   func groupName(for groupId: String) -> String {
@@ -447,6 +461,17 @@ final class AppModel {
       throw Problem(error)
     }
     sends.runNow(jobIds: [item.jobId])
+  }
+
+  /// Retries every paused direct send that includes `friendId` (the friends
+  /// list's "Send paused · Tap to retry"). Group sends retry from Sending.
+  func retryPausedSends(to friendId: String) async throws(Problem) {
+    var retried: [String] = []
+    defer { if !retried.isEmpty { sends.runNow(jobIds: retried) } }
+    for item in outbox where item.isPausedDirectSend(to: friendId) {
+      do { try await core.retrySend(jobId: item.jobId) } catch { throw Problem(error) }
+      retried.append(item.jobId)
+    }
   }
 
   func dismissSend(_ item: OutboxItem) async throws(Problem) {

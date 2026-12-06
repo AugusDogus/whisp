@@ -77,7 +77,7 @@ final class ViewerModel {
       }
     } catch {
       guard !isClosed else { return }
-      phase = .failed(Problem(error))
+      phase = .failed(FailureCopy.open(error))
     }
   }
 

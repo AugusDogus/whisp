@@ -82,10 +82,12 @@ struct BlockedAccountsScreen: View {
         } actions: {
           Button("Try Again") { Task { await load() } }.buttonStyle(.glass)
         }
+        .refreshablePlaceholder()
       case .loaded(let list) where list.isEmpty:
         ContentUnavailableView(
           "No blocked accounts", systemImage: "hand.raised",
           description: Text("Block someone from their profile, a whisp, or a friend request."))
+          .refreshablePlaceholder()
       case .loaded(let list):
         List {
           Section {
@@ -442,7 +444,8 @@ struct OutboxScreen: View {
   var body: some View {
     List {
       ForEach(model.outbox, id: \.jobId) { item in
-        OutboxRow(item: item, recipients: model.recipients(of: item))
+        OutboxRow(
+          item: item, recipients: model.recipients(of: item), status: item.statusText(names: model.knownName(for:)))
           .swipeActions {
             if item.canDismiss {
               Button("Dismiss", systemImage: "xmark") { perform { try await model.dismissSend(item) } }
@@ -481,6 +484,7 @@ struct OutboxScreen: View {
 private struct OutboxRow: View {
   let item: OutboxItem
   let recipients: String
+  let status: String
 
   var body: some View {
     HStack(spacing: 12) {
@@ -510,15 +514,6 @@ private struct OutboxRow: View {
     case .sent: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
     case .blocked: Image(systemName: "pause.circle.fill").foregroundStyle(.orange)
     case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
-    }
-  }
-
-  private var status: String {
-    switch item.status {
-    case .sending(let lastError, _): lastError.map { "Retrying: \($0)" } ?? "Sending…"
-    case .sent: "Delivered"
-    case .blocked(let reason, _): "\(reason) Swipe to retry."
-    case .failed(let reason, _): reason
     }
   }
 }

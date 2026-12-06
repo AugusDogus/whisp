@@ -136,7 +136,7 @@ struct FriendsScreen: View {
       if !rows.isEmpty {
         Section("Friends") {
           ForEach(rows.rows) { row in
-            FriendRowView(friend: row.friend) { model.select(row.friend) }
+            FriendRowView(friend: row.friend, retry: { retry(row.friend) }) { model.select(row.friend) }
               .contextMenu { friendMenu(row) }
           }
         }
@@ -179,6 +179,9 @@ struct FriendsScreen: View {
         Link(destination: url) { Label("Open in Discord", systemImage: "arrow.up.right.square") }
       }
     }
+    if FriendStatus(friend).isPaused {
+      Button("Retry Sending", systemImage: "arrow.clockwise") { retry(friend) }
+    }
     Divider()
     if row.isFriend {
       Button("Remove Friend", systemImage: "person.badge.minus", role: .destructive) { removing = friend }
@@ -212,6 +215,10 @@ struct FriendsScreen: View {
     .accessibilityLabel("Loading friends")
   }
 
+  private func retry(_ friend: Friend) {
+    perform { try await model.retryPausedSends(to: friend.id) }
+  }
+
   private func leave(_ group: GroupSummary) async throws {
     try await model.core.leaveGroup(groupId: group.id)
   }
@@ -223,54 +230,62 @@ struct FriendsScreen: View {
   }
 }
 
+/// Tapping the row opens whisps or starts a reply; tapping "Send paused ·
+/// Tap to retry" retries the paused sends instead (Expo `FriendListRow`).
 struct FriendRowView: View {
   let friend: Friend
+  var retry: (() -> Void)?
   let action: () -> Void
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-  private var status: FriendStatus { FriendStatus(friend.activity) }
+  private var status: FriendStatus { FriendStatus(friend) }
   private var hasUnread: Bool { friend.unreadCount > 0 }
 
   var body: some View {
-    Button(action: action) {
-      Group {
-        if dynamicTypeSize.isAccessibilitySize {
-          // Stack vertically so long names and statuses get the full width.
-          VStack(alignment: .leading, spacing: 6) {
-            HStack {
-              avatar
-              Spacer()
-              unreadBadge
-            }
-            name
-            if friend.streak > 0 { StreakBadge(friend: friend) }
-            statusLine
-          }
-        } else {
-          HStack(spacing: 14) {
+    Group {
+      if dynamicTypeSize.isAccessibilitySize {
+        // Stack vertically so long names and statuses get the full width.
+        VStack(alignment: .leading, spacing: 6) {
+          HStack {
             avatar
-            VStack(alignment: .leading, spacing: 3) {
-              HStack(spacing: 6) {
-                name.lineLimit(1)
-                if friend.streak > 0 { StreakBadge(friend: friend) }
-              }
-              statusLine.lineLimit(1)
-            }
-            Spacer(minLength: 8)
+            Spacer()
             unreadBadge
           }
+          name
+          if friend.streak > 0 { StreakBadge(friend: friend) }
+          statusLine
+        }
+      } else {
+        HStack(spacing: 14) {
+          avatar
+          VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+              name.lineLimit(1)
+              if friend.streak > 0 { StreakBadge(friend: friend) }
+            }
+            statusLine.lineLimit(1)
+          }
+          Spacer(minLength: 8)
+          unreadBadge
         }
       }
-      .foregroundStyle(.primary)
-      .padding(.vertical, 4)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .contentShape(.rect)
     }
-    .buttonStyle(.plain)
+    .foregroundStyle(.primary)
+    .padding(.vertical, 4)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .contentShape(.rect)
+    // A gesture, not a Button, so the retry button inside keeps its own taps.
+    .onTapGesture(perform: action)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(accessibilityText)
     .accessibilityAddTraits(.isButton)
     .accessibilityHint(hasUnread ? "Opens the whisps. Each can be viewed once." : "Takes a photo for \(friend.name)")
+    .accessibilityAction(.default, action)
+    .accessibilityActions {
+      if let retry, status.isPaused {
+        Button("Retry sending whisp to \(friend.name)", action: retry)
+      }
+    }
   }
 
   private var avatar: some View {
@@ -294,12 +309,20 @@ struct FriendRowView: View {
     }
   }
 
+  @ViewBuilder
   private var statusLine: some View {
-    HStack(spacing: 6) {
+    let line = HStack(spacing: 6) {
       StatusIcon(status: status)
       statusText
     }
     .font(.subheadline)
+    if let retry, status.isPaused {
+      Button(action: retry) { line.contentShape(.rect.inset(by: -10)) }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.primary)
+    } else {
+      line
+    }
   }
 
   /// One `Text`, so it wraps as a sentence at large sizes.
@@ -344,6 +367,8 @@ private struct StatusIcon: View {
       ProgressView().controlSize(.mini)
     case .failed:
       Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
+    case .needsUpdate:
+      Image(systemName: "arrow.down.circle").foregroundStyle(.secondary)
     case .sent(let kind, _, let opened):
       Image(systemName: opened ? "arrowshape.turn.up.right" : "arrowshape.turn.up.right.fill")
         .foregroundStyle(opened ? Color.secondary : kind.tint)

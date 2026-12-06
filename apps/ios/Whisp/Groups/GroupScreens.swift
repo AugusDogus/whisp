@@ -167,6 +167,7 @@ struct GroupSettingsScreen: View {
   @State private var reporting: SafetySubject?
   @State private var blocking: SafetySubject?
   @State private var saved = 0
+  @State private var encryption: ConversationEncryption?
   @FocusState private var nameFocused: Bool
 
   var body: some View {
@@ -189,6 +190,7 @@ struct GroupSettingsScreen: View {
     .navigationTitle("Group Settings")
     .navigationBarTitleDisplayMode(.inline)
     .task { await load() }
+    .task { encryption = await model.encryption(of: .group(groupId: groupId)) }
     .confirmationDialog("Leave \(details.value?.name ?? "this group")?", isPresented: $confirmingLeave, titleVisibility: .visible) {
       Button("Leave Group", role: .destructive) { Task { await leave() } }
     } message: {
@@ -246,6 +248,9 @@ struct GroupSettingsScreen: View {
         Button("Add Members", systemImage: "person.badge.plus") { router.friendsPath.append(.addMembers(groupId)) }
       } header: {
         Text("Members (\(group.members.count))")
+      }
+      EncryptionSection(encryption: encryption) { id in
+        id == model.account?.id ? "you" : group.members.first { $0.id == id }?.name ?? model.knownName(for: id)
       }
       Section {
         Button("Leave Group", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {

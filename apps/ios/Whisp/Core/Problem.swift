@@ -1,5 +1,6 @@
 import AuthenticationServices
 import Foundation
+import os
 import WhispCore
 
 /// A failure phrased for people: what happened and what to do next.
@@ -64,6 +65,14 @@ struct Problem: Error, Equatable, Hashable, Sendable {
         message: "whisp needs your iPhone unlocked to use its encryption keys.")
     case .SignInFailed:
       self.init(kind: .failure, title: "Sign-in didn't finish", message: "\(text) Try again.")
+    case .Server(_, _, _, .alreadyViewed?):
+      self.init(kind: .failure, title: "Already opened", message: "You already opened this whisp.")
+    case .Server(_, _, _, let failure?):
+      // The server's text is diagnostic once it gave a stable reason.
+      Logger.app.notice("Server failure (\(String(describing: failure), privacy: .public)): \(text, privacy: .public)")
+      self.init(
+        kind: failure == .offline ? .offline : .failure, title: "whisp had a problem",
+        message: FailureCopy.send(failure, paused: false))
     case .Server:
       self.init(kind: .failure, title: "whisp had a problem", message: "\(text) Try again in a moment.")
     case .Storage:

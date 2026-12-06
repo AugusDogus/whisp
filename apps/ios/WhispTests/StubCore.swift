@@ -49,6 +49,12 @@ class StubCore: WhispCoreProtocol, @unchecked Sendable {
   func safetyStatus() async throws -> SafetyStatus { throw stub("safety_status") }
   func acceptContentPolicy() async throws { throw stub("accept_content_policy") }
   func blockedUsers() async throws -> [BlockedUser] { throw stub("blocked_users") }
+  func subscribeGroupInbox(groupId: String, listener: any GroupInboxListener) throws -> Subscription {
+    Subscription(noHandle: .init())
+  }
+  func conversationEncryption(target: ConversationTarget) async throws -> ConversationEncryption {
+    throw stub("conversation_encryption")
+  }
   func blockUser(userId: String) async throws { throw stub("block_user") }
   func unblockUser(userId: String) async throws { throw stub("unblock_user") }
   func reportUser(report: ReportRequest) async throws { throw stub("report_user") }

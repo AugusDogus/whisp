@@ -133,7 +133,7 @@ import WhispCore
   @Test func statusTextFollowsExpo() {
     #expect(FriendStatus(.sending(mediaKind: .photo, state: .uploading)).text == "Sending…")
     #expect(FriendStatus(.sending(mediaKind: .photo, state: .retrying)).text == "Waiting to retry…")
-    #expect(FriendStatus(.sending(mediaKind: .photo, state: .blocked)).text == "Send paused")
+    #expect(FriendStatus(.sending(mediaKind: .photo, state: .blocked)).text == "Send paused · Tap to retry")
     #expect(FriendStatus(.sendFailed(mediaKind: .video, failure: .unknown)).text == "Failed to send")
     #expect(FriendStatus(.sent(mediaKind: .photo, at: now, opened: false)).text == "Sent")
     #expect(FriendStatus(.sent(mediaKind: nil, at: now, opened: true)).text == "Opened")

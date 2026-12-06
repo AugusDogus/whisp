@@ -30,7 +30,7 @@
         Friend(
           id: "u-noah", name: "Noah Kim", imageUrl: nil, streak: 0,
           activity: .received(mediaKind: .photo, at: now.addingTimeInterval(-26 * 3600), unread: false)),
-        Friend(id: "u-lena", name: "Lena Fischer", imageUrl: nil, streak: 0),
+        Friend(id: "u-lena", name: "Lena Fischer", imageUrl: nil, streak: 0, encryptionReady: false),
         Friend(
           id: "u-omar", name: "Omar Haddad", imageUrl: nil, streak: 9,
           activity: .sending(mediaKind: .photo, state: .blocked)),
@@ -58,9 +58,14 @@
           status: .sending(lastError: nil)),
         OutboxItem(
           jobId: "j-2", mediaKind: .photo, recipientIds: ["u-omar"], createdAt: now.addingTimeInterval(-3600),
-          status: .blocked(
-            reason: "Omar hasn't opened whisp since updating, so they have no encryption keys yet.",
-            failure: .recipientUpdateRequired)),
+          status: .blocked(reason: "Device key is not registered.", failure: .deviceUnavailable)),
+        OutboxItem(
+          jobId: "j-4", mediaKind: .photo, recipientIds: ["u-sam", "u-noah"], createdAt: now.addingTimeInterval(-5400),
+          status: .sent,
+          recipients: [
+            RecipientDelivery(userId: "u-sam", status: .delivered),
+            RecipientDelivery(userId: "u-noah", status: .skipped),
+          ]),
         OutboxItem(
           jobId: "j-3", mediaKind: .video, recipientIds: [], createdAt: now.addingTimeInterval(-7200), status: .sent,
           groupId: "g-climb"),
@@ -107,6 +112,14 @@
           GroupMember(id: "u-noah", name: "Noah Kim", imageUrl: nil, discordId: nil),
           GroupMember(id: "u-lena", name: "Lena Fischer", imageUrl: nil, discordId: nil),
         ]),
+    ]
+
+    /// Conversations not listed here are post-quantum.
+    static let encryption: [ConversationTarget: ConversationEncryption] = [
+      .direct(userId: "u-noah"): .downgraded(classicalUserIds: ["u-noah"]),
+      .direct(userId: "u-lena"): .notEstablished,
+      .direct(userId: "u-sam"): .classical,
+      .group(groupId: "g-climb"): .downgraded(classicalUserIds: ["u-priya", "u-me"]),
     ]
 
     static func groupInbox(now: Date = .now) -> [String: [InboxItem]] {

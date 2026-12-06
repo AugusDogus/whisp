@@ -60,36 +60,48 @@ enum RelativeTime {
 enum FriendStatus: Equatable {
   case sending(PendingSendState)
   case failed
+  /// The friend cannot receive whisps until they update whisp: a send skipped
+  /// them, or they have no encryption device yet and nothing was exchanged.
+  case needsUpdate
   case sent(MediaKind?, at: Date, opened: Bool)
   case received(MediaKind?, at: Date, unread: Bool)
   case idle
 
-  init(_ activity: FriendActivity?) {
+  init(_ activity: FriendActivity?, encryptionReady: Bool = true) {
     switch activity {
     case .sending(_, let state)?: self = .sending(state)
+    case .sendFailed(_, .recipientUpdateRequired)?: self = .needsUpdate
     case .sendFailed?: self = .failed
     case .sent(let kind, let at, let opened)?: self = .sent(kind, at: at, opened: opened)
     case .received(let kind, let at, let unread)?: self = .received(kind, at: at, unread: unread)
-    case nil: self = .idle
+    case nil: self = encryptionReady ? .idle : .needsUpdate
     }
+  }
+
+  init(_ friend: Friend) {
+    self.init(friend.activity, encryptionReady: friend.encryptionReady)
   }
 
   var text: String {
     switch self {
     case .sending(.uploading): "Sending…"
     case .sending(.retrying): "Waiting to retry…"
-    case .sending(.blocked): "Send paused"
+    case .sending(.blocked): "Send paused · Tap to retry"
     case .failed: "Failed to send"
+    case .needsUpdate: "Needs to update whisp"
     case .sent(_, _, let opened): opened ? "Opened" : "Sent"
     case .received(let kind, _, let unread): unread ? (kind == .video ? "New video" : "New whisp") : "Received"
     case .idle: "Tap to send a whisp"
     }
   }
 
+  /// A paused send the friends list can retry in place.
+  var isPaused: Bool { self == .sending(.blocked) }
+
   var date: Date? {
     switch self {
     case .sent(_, let at, _), .received(_, let at, _): at
-    case .sending, .failed, .idle: nil
+    case .sending, .failed, .needsUpdate, .idle: nil
     }
   }
 }

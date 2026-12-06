@@ -1,6 +1,7 @@
 import SwiftUI
 import Testing
 import UIKit
+import WhispCore
 
 @testable import Whisp
 
@@ -89,6 +90,23 @@ import UIKit
     try await render("friends-dark", style: .dark) { FriendsScreen().previewEnvironment(.signedIn) }
   }
 
+  /// Paused (tap to retry), failed, and needs-update friend rows.
+  @Test func friendRowStatuses() async throws {
+    let friends = PreviewData.friends().filter { ["u-omar", "u-ava", "u-lena"].contains($0.id) } + [
+      Friend(
+        id: "u-bea", name: "Bea Alvarez", imageUrl: nil, streak: 0,
+        activity: .sendFailed(mediaKind: .photo, failure: .recipientUpdateRequired))
+    ]
+    try await render("friend-row-statuses") {
+      List {
+        ForEach(friends, id: \.id) { friend in
+          FriendRowView(friend: friend, retry: {}) {}
+        }
+      }
+      .previewEnvironment(.signedIn)
+    }
+  }
+
   @Test func friendsEmpty() async throws {
     try await render("friends-empty") { FriendsScreen().previewEnvironment(.empty) }
   }
@@ -118,6 +136,18 @@ import UIKit
       Color(.systemBackground)
         .sheet(isPresented: .constant(true)) {
           FriendProfileSheet(person: Person(id: "u-maya", name: "Maya Chen", imageURL: nil))
+            .presentationDetents([.large])
+        }
+        .previewEnvironment(.signedIn)
+    }
+  }
+
+  /// A direct conversation downgraded from post-quantum by the friend's device.
+  @Test func friendProfileDowngraded() async throws {
+    try await render("friend-profile-downgraded", settle: .seconds(2)) {
+      Color(.systemBackground)
+        .sheet(isPresented: .constant(true)) {
+          FriendProfileSheet(person: Person(id: "u-noah", name: "Noah Kim", imageURL: nil))
             .presentationDetents([.large])
         }
         .previewEnvironment(.signedIn)
@@ -171,6 +201,30 @@ import UIKit
     }
   }
 
+  /// A reply preselecting a friend who needs to update whisp: no chip for
+  /// them, and their row is dimmed with "Needs update".
+  @Test func sendSheetNeedsUpdate() async throws {
+    let capture = PreviewData.capture
+    try await render("send-sheet-needs-update", settle: .seconds(1.5)) {
+      Color.black
+        .sheet(isPresented: .constant(true)) {
+          SendSheet(capture: capture, initialTarget: .friends(["u-lena", "u-noah"])) { _ in true }
+            .presentationDetents([.large])
+        }
+        .previewEnvironment(.signedIn)
+    }
+  }
+
+  @Test func sendNotice() async throws {
+    try await render("send-notice", settle: .seconds(1)) {
+      let model = PreviewEnvironment.signedIn.makeModel()
+      model.router.tab = .friends
+      model.sendNotice = Toast(
+        text: FailureCopy.needsUpdate(["Noah Kim"]), systemImage: "exclamationmark.circle")
+      return MainTabView().environment(model).environment(model.router)
+    }
+  }
+
   @Test func sendSheetGroup() async throws {
     let capture = PreviewData.capture
     try await render("send-sheet-group", settle: .seconds(1.5)) {
@@ -216,6 +270,11 @@ import UIKit
     try await render("account") { NavigationStack { AccountScreen() }.previewEnvironment(.signedIn) }
     try await render("blocked-accounts", settle: .seconds(1.5)) {
       NavigationStack { BlockedAccountsScreen() }.previewEnvironment(.signedIn)
+    }
+    try await render("blocked-accounts-empty", settle: .seconds(1)) {
+      let model = makeModel(NoBlockedUsersCore())
+      model.seedForPreview(session: .signedIn(account: PreviewData.account))
+      return NavigationStack { BlockedAccountsScreen() }.environment(model).environment(model.router)
     }
     try await render("devices", settle: .seconds(2)) {
       NavigationStack { DevicesScreen() }.previewEnvironment(.signedIn)
@@ -277,4 +336,9 @@ import UIKit
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     try data.write(to: directory.appending(path: "\(name).png"))
   }
+}
+
+/// Nobody is blocked.
+private final class NoBlockedUsersCore: StubCore, @unchecked Sendable {
+  override func blockedUsers() async throws -> [BlockedUser] { [] }
 }

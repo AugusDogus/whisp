@@ -9,6 +9,7 @@ struct MainTabView: View {
 
   var body: some View {
     @Bindable var router = router
+    @Bindable var model = model
     TabView(selection: $router.tab) {
       Tab("Friends", systemImage: "person.2.fill", value: AppTab.friends) {
         FriendsScreen()
@@ -23,6 +24,7 @@ struct MainTabView: View {
     }
     .tabBarMinimizeBehavior(.onScrollDown)
     .modifier(OutboxAccessory())
+    .overlay(alignment: .top) { ToastView(toast: $model.sendNotice).padding(.horizontal, 16) }
     .fullScreenCover(item: $router.viewer, onDismiss: { Task { await model.refresh() } }) { request in
       ViewerScreen(model: ViewerModel(request: request, core: model.core))
     }

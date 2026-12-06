@@ -193,6 +193,7 @@ struct FriendProfileSheet: View {
   @State private var blocking: SafetySubject?
   @State private var confirmingRemove = false
   @State private var problem: Problem?
+  @State private var encryption: ConversationEncryption?
 
   private var friend: Friend? { model.friends.value?.first { $0.id == person.id } }
 
@@ -213,6 +214,9 @@ struct FriendProfileSheet: View {
             Link(destination: url) { Label("Open in Discord", systemImage: "arrow.up.right.square") }
           }
         }
+        EncryptionSection(encryption: encryption) { id in
+          id == model.account?.id ? "you" : id == person.id ? person.name : model.knownName(for: id)
+        }
         Section {
           Button("Remove Friend", systemImage: "person.badge.minus", role: .destructive) { confirmingRemove = true }
           Button("Report", systemImage: "flag") { reporting = SafetySubject(id: person.id, name: person.name) }
@@ -231,7 +235,9 @@ struct FriendProfileSheet: View {
     .task {
       let profile = DiscordProfileModel(userId: person.id, core: model.core)
       self.profile = profile
+      async let encryption = model.encryption(of: .direct(userId: person.id))
       await profile.load()
+      self.encryption = await encryption
     }
     .confirmationDialog("Remove \(person.name)?", isPresented: $confirmingRemove, titleVisibility: .visible) {
       Button("Remove Friend", role: .destructive) {

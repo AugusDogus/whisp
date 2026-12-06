@@ -180,7 +180,8 @@ struct ToastView: View {
         .font(.subheadline.weight(.semibold))
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
-        .glassEffect(.regular, in: .capsule)
+        // A capsule on one line; longer notices wrap into a rounded card.
+        .glassEffect(.regular, in: .rect(cornerRadius: 22))
         .padding(.top, 8)
         .transition(.move(edge: .top).combined(with: .opacity))
         .accessibilityAddTraits(.updatesFrequently)

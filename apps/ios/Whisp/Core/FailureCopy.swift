@@ -1,0 +1,59 @@
+import Foundation
+import os
+import WhispCore
+
+/// Short, plain wording for send and open failures (Expo `failure-copy.ts`).
+/// Core messages (`OutboxStatus` reasons, `lastError`, `CoreError.Server`'s
+/// `reason`) are diagnostic: they are logged, never shown. Only the typed
+/// `FailureReason` picks the wording.
+enum FailureCopy {
+  /// Friends who were skipped because they cannot receive whisps until they
+  /// update. Pass names only when every affected friend is known.
+  static func needsUpdate(_ names: [String]) -> String {
+    guard !names.isEmpty else { return "Someone you picked needs to update whisp first." }
+    let verb = names.count == 1 ? "needs" : "need"
+    return "\(names.formatted(.list(type: .and))) \(verb) to update whisp before they can get whisps."
+  }
+
+  /// A paused or failed send. `names` are the friends it was for, used when
+  /// they need to update whisp.
+  static func send(_ failure: FailureReason, paused: Bool, names: [String] = []) -> String {
+    switch failure {
+    case .offline: "No connection. whisp will send it when you're back online."
+    case .signedOut: "Sign in again to finish sending this whisp."
+    case .sharingRestricted: "You can't send whisps right now. Check Profile for details."
+    case .deviceUnavailable: "whisp is still setting up on this iPhone. Reopen whisp, then try again."
+    case .recipientUpdateRequired: needsUpdate(names)
+    case .recipientsChanged: "Someone you picked can't get whisps from you right now. Try sending it again."
+    case .expired: "This whisp expired before it could send. Take it again."
+    case .rejected: "This whisp couldn't be uploaded. Take it again."
+    case .serverUnavailable: "whisp is having trouble right now. It will keep trying."
+    case .compression: "This photo or video couldn't be prepared. Take it again."
+    case .storage: "Your iPhone is low on storage. Free up some space, then try again."
+    case .alreadyViewed, .unknown:
+      paused ? "This whisp is paused until you retry it." : "This whisp couldn't be sent. Try sending it again."
+    }
+  }
+
+  /// A received whisp that could not be opened. It stays unread unless it was
+  /// already opened.
+  static func open(_ error: any Error) -> Problem {
+    Logger.viewer.notice("A whisp could not be opened: \(error.localizedDescription, privacy: .public)")
+    if case CoreError.Server(_, _, _, .alreadyViewed?) = error {
+      return Problem(kind: .failure, title: "Already opened", message: "You already opened this whisp.")
+    }
+    let problem = Problem(error)
+    switch problem.kind {
+    case .offline, .signedOut, .locked, .unavailable:
+      return problem
+    case .failure:
+      return Problem(
+        kind: .failure, title: "Couldn't open this whisp", message: "Close it and try again. It stays unread.")
+    }
+  }
+
+  /// Logs a send job's diagnostic text, which never reaches the screen.
+  static func log(jobId: String, _ detail: String) {
+    Logger.send.notice("Send \(jobId, privacy: .public): \(detail, privacy: .public)")
+  }
+}
