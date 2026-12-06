@@ -285,6 +285,7 @@ export const mlsConversationsRouter = {
         )
           mlsConflict(
             "This upload draft does not belong to the encrypted conversation or has expired. Send the whisp again.",
+            "expired",
           );
         // Check publication before revision: a saved append whose job checkpoint
         // was interrupted must not reserve another operation or encrypt again.
@@ -393,6 +394,7 @@ export const mlsConversationsRouter = {
         if (!context)
           mlsConflict(
             "This encryption device is unavailable. Register this device before sending or opening whisps.",
+            "device_unavailable",
           );
         const { operation, conversation, draft } = context;
         if (!operation)
@@ -402,7 +404,10 @@ export const mlsConversationsRouter = {
         if (operation.revision !== null)
           return { revision: operation.revision };
         if (operation.expiresAt <= new Date())
-          mlsConflict("This encryption operation expired. Sync and retry.");
+          mlsConflict(
+            "This encryption operation expired. Sync and retry.",
+            "expired",
+          );
         const users = conversation
           ? await conversationUsers(tx, conversation)
           : [];
@@ -598,6 +603,7 @@ export const mlsConversationsRouter = {
       if (delivery.readAt)
         mlsConflict(
           "This whisp has already been viewed on your account. Close the viewer and refresh your inbox.",
+          "already_viewed",
         );
       const [draft] = await ctx.db
         .select()

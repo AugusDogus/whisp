@@ -32,6 +32,7 @@ export async function registerMlsDevice(
     )
       mlsConflict(
         "This device identity cannot be replaced. Register a new encryption device.",
+        "device_unavailable",
       );
     if (input.name !== undefined && input.name !== existing.name)
       await tx

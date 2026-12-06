@@ -14,13 +14,15 @@ import {
 
 import { Blocking } from "./blocking";
 import { ContentAccess } from "./content-access";
+import { MlsFailure, type MlsFailureReason } from "./mls-failure";
 
 export type MlsDatabase = Pick<
   typeof db,
   "select" | "insert" | "update" | "delete"
 >;
 
-export function mlsConflict(message: string): never {
+export function mlsConflict(message: string, reason?: MlsFailureReason): never {
+  if (reason) MlsFailure.throw("PRECONDITION_FAILED", reason, message);
   throw new TRPCError({ code: "PRECONDITION_FAILED", message });
 }
 
@@ -42,16 +44,17 @@ export async function requireDevice(
   if (!device)
     mlsConflict(
       "This encryption device is unavailable. Register this device before sending or opening whisps.",
+      "device_unavailable",
     );
   return device;
 }
 
 export function sharingForbidden(): never {
-  throw new TRPCError({
-    code: "FORBIDDEN",
-    message:
-      "Accept the current Terms of Service in Profile before sharing. If you already have, your account may be suspended; contact augie@luebbers.email.",
-  });
+  return MlsFailure.throw(
+    "FORBIDDEN",
+    "sharing_restricted",
+    "Accept the current Terms of Service in Profile before sharing. If you already have, your account may be suspended; contact augie@luebbers.email.",
+  );
 }
 
 export async function resolveRecipients(
@@ -79,6 +82,7 @@ export async function resolveRecipients(
     if (!members.some((m) => m.userId === senderId))
       mlsConflict(
         "You are no longer a member of this group. Refresh your groups before sending.",
+        "recipients_changed",
       );
     const recipients = [
       ...new Set(members.map((m) => m.userId).filter((id) => id !== senderId)),
@@ -119,7 +123,10 @@ export async function resolveRecipients(
     recipients.length > 100 ||
     recipients.some((id) => !friendIds.has(id))
   )
-    mlsConflict("Choose 1 to 100 current friends before sending a whisp.");
+    mlsConflict(
+      "Choose 1 to 100 current friends before sending a whisp.",
+      "recipients_changed",
+    );
   return recipients;
 }
 
@@ -157,6 +164,7 @@ function validateRoster(
   if (users.some((userId) => !devices.some((d) => d.userId === userId)))
     mlsConflict(
       "A member has not registered an encryption device. Ask them to open the latest whisp app, then retry.",
+      "recipient_update_required",
     );
   if (devices.length > 200)
     mlsConflict("This conversation exceeds 200 encryption devices.");
@@ -207,10 +215,12 @@ export async function validateDraft(
   if (!draft || draft.failure || draft.expiresAt <= new Date())
     mlsConflict(
       "This encrypted upload expired or is incomplete. Send the whisp again.",
+      "expired",
     );
   if (!row?.device)
     mlsConflict(
       "This encryption device is unavailable. Register this device before sending or opening whisps.",
+      "device_unavailable",
     );
   if (!row.sharingAllowed) sharingForbidden();
   const current = await resolveRecipients(database, senderId, {
@@ -220,6 +230,7 @@ export async function validateDraft(
   if (JSON.stringify(current) !== JSON.stringify(draft.recipients))
     mlsConflict(
       "The recipients changed while uploading, for example someone left the group or a block was added. Send again to encrypt for the current recipients.",
+      "recipients_changed",
     );
   // Read sealed receipts and current rosters in batches. Every conversation
   // still validates its own users and device limit before delivery is accepted.
@@ -305,6 +316,7 @@ export async function validateDraft(
     if (JSON.stringify(roster) !== JSON.stringify(entry.sealed.members))
       mlsConflict(
         "Recipient devices changed while uploading. Send the whisp again.",
+        "recipients_changed",
       );
     if (recipient !== undefined) sealedRecipients.push(recipient);
   }
