@@ -104,6 +104,8 @@ impl SendHarness {
                         continue;
                     }
                 };
+                // Accepted sockets inherit the listener's non-blocking mode on macOS.
+                socket.set_nonblocking(false).unwrap();
                 socket
                     .set_read_timeout(Some(std::time::Duration::from_secs(5)))
                     .unwrap();

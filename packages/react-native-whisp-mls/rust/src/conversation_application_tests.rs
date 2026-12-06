@@ -140,6 +140,8 @@ fn serve(
                     Err(error) => panic!("Expected {route} request: {error}"),
                 }
             };
+            // Accepted sockets inherit the listener's non-blocking mode on macOS.
+            socket.set_nonblocking(false).unwrap();
             socket
                 .set_read_timeout(Some(Duration::from_secs(3)))
                 .unwrap();
