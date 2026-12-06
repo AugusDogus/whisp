@@ -38,13 +38,13 @@ fun GroupAvatar(
         modifier = modifier
             .size(size)
             .then(if (clipped) Modifier.clip(MaterialShapes.Clover4Leaf.toShape()) else Modifier)
-            .background(MaterialTheme.colorScheme.secondaryContainer),
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
         if (shown.isEmpty()) {
             Text(
                 text = name.trim().firstOrNull()?.uppercase() ?: "#",
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = (size.value * 0.4f).sp,
             )
@@ -66,7 +66,7 @@ fun GroupAvatar(
                     shape = CircleShape,
                     modifier = Modifier
                         .offset(x, y)
-                        .border(1.5.dp, MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+                        .border(1.5.dp, MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
                 )
             }
         }

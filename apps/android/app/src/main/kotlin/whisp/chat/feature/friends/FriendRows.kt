@@ -66,6 +66,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -232,13 +233,6 @@ fun NewRow(item: RailItem, index: Int, count: Int, actions: FriendsActions, modi
     }
 }
 
-private val RailItem.count: Int
-    get() = when (this) {
-        is RailItem.FromFriend -> count
-        is RailItem.FromStranger -> count
-        is RailItem.FromGroup -> group.unreadCount.toInt()
-    }
-
 @Composable
 private fun RailItem.displayName(): String = when (this) {
     is RailItem.FromFriend -> friend.name
@@ -279,7 +273,14 @@ fun FriendRow(
     val sendLabel = stringResource(R.string.friends_swipe_send)
     val moreLabel = stringResource(R.string.friends_more_actions)
     val retryLabel = stringResource(R.string.friends_retry_send, friend.name)
-    val open = { if (unread > 0) actions.onOpenWhisps(friend, "row-${friend.id}") else actions.onSendTo(friend) }
+    // A paused send owns the row's tap (its status line says "Tap to retry").
+    val open = {
+        when {
+            unread > 0 -> actions.onOpenWhisps(friend, "row-${friend.id}")
+            ring == AvatarRing.Paused -> actions.onRetryFriend(friend)
+            else -> actions.onSendTo(friend)
+        }
+    }
     SwipeToDismissBox(
         state = swipe,
         backgroundContent = { SwipeBackground(swipe.dismissDirection, shapes.shape) },
@@ -316,13 +317,7 @@ fun FriendRow(
                 )
             },
             supportingContent = {
-                ActivityLine(
-                    friend.activity,
-                    now,
-                    needsUpdate = ring == AvatarRing.NeedsUpdate,
-                    onRetry = { actions.onRetryFriend(friend) },
-                    retryLabel = retryLabel,
-                )
+                ActivityLine(friend.activity, now, needsUpdate = ring == AvatarRing.NeedsUpdate)
             },
             trailingContent = if (unread > 0) {
                 { CountBadge(unread, (friend.activity as? FriendActivity.Received)?.mediaKind) }
@@ -467,15 +462,13 @@ private fun StatusGlyph(icon: ImageVector, tint: Color) {
 /**
  * What last happened between you and this friend, in the status grammar (spec
  * 3.1): filled and tinted means unseen, hollow and ash means seen. A paused send
- * is its own button ("Send paused · Tap to retry"), calling [onRetry].
+ * reads "Send paused · Tap to retry"; the row's tap retries.
  */
 @Composable
 fun ActivityLine(
     activity: FriendActivity?,
     now: Instant,
     needsUpdate: Boolean = false,
-    onRetry: () -> Unit = {},
-    retryLabel: String? = null,
 ) {
     val ash = MaterialTheme.colorScheme.onSurfaceVariant
     val received = activity as? FriendActivity.Received
@@ -493,13 +486,6 @@ fun ActivityLine(
     }
     when (activity) {
         is FriendActivity.Sending -> StatusRow(
-            modifier = if (activity.state == PendingSendState.BLOCKED) {
-                Modifier
-                    .heightIn(min = 48.dp)
-                    .clickable(onClickLabel = retryLabel, role = Role.Button, onClick = onRetry)
-            } else {
-                Modifier
-            },
             leading = {
                 when (activity.state) {
                     PendingSendState.BLOCKED -> StatusGlyph(Icons.Rounded.PauseCircle, ash)
@@ -566,14 +552,27 @@ private fun StatusRow(
     time: String? = null,
     bold: Boolean = false,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier) {
-        leading()
-        Text(
-            text = if (time != null) "$text · $time" else text,
-            color = color,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (bold) FontWeight.SemiBold else null,
-        )
+    // At accessibility sizes the middle-dot phrase would break mid-time: the time gets its own line.
+    val stacked = time != null && LocalDensity.current.fontScale >= 1.5f
+    val lineHeight = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
+    Row(
+        verticalAlignment = if (stacked) Alignment.Top else Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier,
+    ) {
+        // Stacked, the glyph stays beside the first line rather than between the two.
+        Box(if (stacked) Modifier.height(lineHeight) else Modifier, contentAlignment = Alignment.Center) { leading() }
+        Column {
+            Text(
+                text = if (time != null && !stacked) "$text · $time" else text,
+                color = color,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (bold) FontWeight.SemiBold else null,
+            )
+            if (stacked && time != null) {
+                Text(time, color = color, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
     }
 }
 

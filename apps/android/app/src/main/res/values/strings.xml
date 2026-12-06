@@ -75,7 +75,7 @@
     <string name="send_title">Send to</string>
     <string name="send_no_friends_title">No friends yet</string>
     <string name="send_no_friends_body">Add friends on whisp to send them photos and videos.</string>
-    <string name="send_no_matches">No friends match \"%1$s\"</string>
+    <string name="send_no_matches">No friends or groups match “%1$s”.</string>
     <string name="send_friends_failed">Couldn\'t load your friends</string>
     <string name="send_button_empty">Pick friends</string>
     <plurals name="send_button">
@@ -187,7 +187,10 @@
     <string name="friends_section_attention">Needs attention</string>
     <string name="friends_section_groups">Groups</string>
     <string name="friends_section_friends">Friends</string>
+    <string name="time_just_now">Just now</string>
+    <string name="friends_loading">Loading friends</string>
     <string name="friends_search">Search friends and groups</string>
+    <string name="friends_search_short">Search</string>
     <string name="friends_more_actions">More actions</string>
     <string name="friends_removed">Removed %1$s</string>
     <string name="friends_remove">Remove friend</string>

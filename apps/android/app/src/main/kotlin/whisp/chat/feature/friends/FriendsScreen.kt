@@ -1,6 +1,25 @@
 package whisp.chat.feature.friends
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.add
+import androidx.compose.material.icons.rounded.PersonAddAlt1
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import whisp.chat.ui.components.EmberAvatarInset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -123,6 +142,9 @@ fun FriendsScreen(
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val unread = state.totalUnread
+    BoxWithConstraints {
+    // On wide windows the list is capped and centered; the title lines up with it.
+    val sideInset = ((maxWidth - ReadableWidth) / 2).coerceAtLeast(0.dp)
     Scaffold(
         modifier = Modifier
             .nestedScroll(scrollBehavior.nestedScrollConnection)
@@ -144,12 +166,17 @@ fun FriendsScreen(
                     null
                 },
                 actions = {
-                    IconButton(onClick = actions.onNewGroup) {
-                        Icon(Icons.Rounded.GroupAdd, contentDescription = stringResource(R.string.groups_new))
+                    Tooltipped(stringResource(R.string.groups_new)) {
+                        IconButton(onClick = actions.onNewGroup) {
+                            Icon(Icons.Rounded.GroupAdd, contentDescription = stringResource(R.string.groups_new))
+                        }
                     }
-                    RequestsButton(count = state.requestCount, onClick = actions.onAddFriends)
+                    Tooltipped(stringResource(R.string.friends_add)) {
+                        RequestsButton(count = state.requestCount, onClick = actions.onAddFriends)
+                    }
                 },
                 scrollBehavior = scrollBehavior,
+                windowInsets = TopAppBarDefaults.windowInsets.add(WindowInsets(left = sideInset, right = sideInset)),
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color.Transparent,
                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -177,9 +204,7 @@ fun FriendsScreen(
             val nothing = state.friends.isEmpty() && state.groups.isEmpty() && state.needsAttention.isEmpty() &&
                 state.newRail.isEmpty()
             when {
-                nothing && state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    LoadingIndicator(Modifier.size(72.dp))
-                }
+                nothing && state.loading -> FriendsSkeleton()
                 nothing && state.error != null -> ErrorPane(
                     title = stringResource(R.string.friends_failed),
                     error = state.error,
@@ -203,6 +228,7 @@ fun FriendsScreen(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -218,9 +244,20 @@ private fun RequestsButton(count: Int, onClick: () -> Unit) {
                 if (count > 0) EmberBadge(count)
             },
         ) {
-            Icon(Icons.Rounded.PersonAdd, contentDescription = null)
+            Icon(Icons.Rounded.PersonAddAlt1, contentDescription = null)
         }
     }
+}
+
+/** A plain tooltip on long press or hover, for icon-only actions. */
+@Composable
+private fun Tooltipped(text: String, content: @Composable () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = { PlainTooltip { Text(text) } },
+        state = rememberTooltipState(),
+        content = content,
+    )
 }
 
 @Composable
@@ -251,20 +288,7 @@ private fun FriendsList(
         if (state.error != null) {
             item(key = "error", contentType = "error") { RefreshProblem(state.error) }
         }
-        if (state.requestCount > 0 && state.query.isBlank()) {
-            item(key = "requests", contentType = "requests") {
-                RequestsRow(state.requestCount, actions.onAddFriends, Modifier.animateItem())
-            }
-        }
-        items(notices, key = { "notice-$it" }, contentType = { "notice" }) { notice ->
-            MigrationNoticeCard(
-                notice,
-                Modifier
-                    .padding(top = 8.dp)
-                    .animateItem(),
-                onDismiss = { actions.onDismissNotice(notice) },
-            )
-        }
+        // The rail first: it is what people come here for.
         val rail = state.newRail
         if (rail.isNotEmpty()) {
             sectionHeader("new", newTitle)
@@ -278,7 +302,8 @@ private fun FriendsList(
                 }
             }
         }
-        val attention = state.needsAttention
+        // Searching shows only matches: stalled sends and requests wait until the query clears.
+        val attention = if (state.query.isBlank()) state.needsAttention else emptyList()
         if (attention.isNotEmpty()) {
             sectionHeader("attention", attentionTitle)
             items(attention, key = { "out-${it.jobId}" }) { item ->
@@ -292,6 +317,20 @@ private fun FriendsList(
                         .padding(bottom = 6.dp)
                         .animateItem(),
                 )
+            }
+        }
+        items(notices, key = { "notice-$it" }, contentType = { "notice" }) { notice ->
+            MigrationNoticeCard(
+                notice,
+                Modifier
+                    .padding(top = 8.dp)
+                    .animateItem(),
+                onDismiss = { actions.onDismissNotice(notice) },
+            )
+        }
+        if (state.requestCount > 0 && state.query.isBlank()) {
+            item(key = "requests", contentType = "requests") {
+                RequestsRow(state.requestCount, actions.onAddFriends, Modifier.animateItem())
             }
         }
         val groups = state.visibleGroups
@@ -344,8 +383,100 @@ private fun FriendsList(
     }
 }
 
+/**
+ * First load: the list's own shape in placeholders (search, three rail faces,
+ * five rows) so nothing jumps when it arrives. A slow pulse, still under reduce
+ * motion. The expressive LoadingIndicator stays with pull to refresh.
+ */
+@Composable
+private fun FriendsSkeleton() {
+    val label = stringResource(R.string.friends_loading)
+    val pulse = if (WhispTheme.ambientMotion) {
+        rememberInfiniteTransition(label = "skeleton").animateFloat(
+            initialValue = 1f,
+            targetValue = 0.55f,
+            animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+            label = "pulse",
+        )
+    } else {
+        null
+    }
+    val fill = MaterialTheme.colorScheme.surfaceContainerHighest
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier
+                .wrapReadableWidth()
+                .fillMaxSize()
+                .padding(start = 16.dp, end = 16.dp, top = 4.dp)
+                .graphicsLayer { alpha = pulse?.value ?: 1f }
+                .clearAndSetSemantics { contentDescription = label },
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp)
+                    .height(56.dp)
+                    .background(fill, CircleShape),
+            )
+            SkeletonBar(width = 40.dp, color = fill, modifier = Modifier.padding(start = 8.dp, top = 24.dp, bottom = 12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
+                repeat(3) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .width(84.dp)
+                            .padding(vertical = 6.dp),
+                    ) {
+                        Box(Modifier.size(64.dp + EmberAvatarInset * 2), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(64.dp).background(fill, CircleShape))
+                        }
+                        SkeletonBar(width = 44.dp, color = fill, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+            }
+            SkeletonBar(width = 64.dp, color = fill, modifier = Modifier.padding(start = 8.dp, top = 24.dp, bottom = 12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                repeat(5) { index ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                MaterialTheme.colorScheme.surface,
+                                ListItemDefaults.segmentedShapes(index = index, count = 5).shape,
+                            )
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Box(Modifier.size(52.dp + EmberAvatarInset * 2), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(52.dp).background(fill, CircleShape))
+                        }
+                        Spacer(Modifier.width(16.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SkeletonBar(width = listOf(96.dp, 72.dp, 120.dp, 84.dp, 104.dp)[index], color = fill, height = 16.dp)
+                            SkeletonBar(width = listOf(140.dp, 168.dp, 120.dp, 152.dp, 132.dp)[index], color = fill)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SkeletonBar(width: Dp, color: Color, modifier: Modifier = Modifier, height: Dp = 12.dp) {
+    Box(
+        modifier
+            .width(width)
+            .height(height)
+            .background(color, RoundedCornerShape(50)),
+    )
+}
+
+/** The list's cap on medium and expanded windows (spec 2.5). */
+private val ReadableWidth = 640.dp
+
 /** Caps lists at a readable width on medium and expanded windows (spec 2.5). */
-private fun Modifier.wrapReadableWidth(): Modifier = this.widthIn(max = 640.dp)
+private fun Modifier.wrapReadableWidth(): Modifier = this.widthIn(max = ReadableWidth)
 
 @Composable
 private fun RequestsRow(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -437,7 +568,15 @@ fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifi
         value = query,
         onValueChange = onQueryChange,
         singleLine = true,
-        placeholder = { Text(placeholder ?: stringResource(R.string.friends_search)) },
+        placeholder = {
+            // At accessibility sizes the long placeholder would wrap into a two-line pill.
+            val short = LocalDensity.current.fontScale >= 1.5f
+            Text(
+                placeholder ?: stringResource(if (short) R.string.friends_search_short else R.string.friends_search),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
         trailingIcon = if (query.isNotEmpty()) {
             {

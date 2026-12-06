@@ -61,17 +61,22 @@ data class FriendsUiState(
 
     val unreadCount: Int get() = inbox.size
 
-    /** Every unopened whisp, direct and group: the header line and the hearth's warmth. */
+    /**
+     * Every unopened whisp on the rail, direct and group: the header line and the
+     * hearth's warmth. Summed from the rail so the header never disagrees with it.
+     */
     val totalUnread: Int
-        get() = inbox.count { it.groupId == null } + groups.sumOf { it.unreadCount.toInt() }
+        get() = allWaiting.sumOf { it.count }
 
     /**
      * The New rail: friends, groups and strangers with unopened whisps, newest
      * first. Hidden while searching.
      */
     val newRail: List<RailItem>
+        get() = if (needle.isNotEmpty()) emptyList() else allWaiting
+
+    private val allWaiting: List<RailItem>
         get() {
-            if (needle.isNotEmpty()) return emptyList()
             val direct = inbox.filter { it.groupId == null }
             val friendIds = friends.map { it.id }.toSet()
             val fromFriends = friends.filter { it.unreadCount > 0u }.map { friend ->
@@ -105,7 +110,10 @@ sealed interface RailItem {
     val key: String
     val at: Instant?
 
-    data class FromFriend(val friend: Friend, val count: Int, val kind: MediaKind?, override val at: Instant?) : RailItem {
+    /** Unopened whisps waiting from them. */
+    val count: Int
+
+    data class FromFriend(val friend: Friend, override val count: Int, val kind: MediaKind?, override val at: Instant?) : RailItem {
         override val key get() = "rail-${friend.id}"
     }
 
@@ -113,7 +121,7 @@ sealed interface RailItem {
     data class FromStranger(
         val senderId: String,
         val name: String?,
-        val count: Int,
+        override val count: Int,
         val kind: MediaKind?,
         override val at: Instant,
     ) : RailItem {
@@ -122,6 +130,7 @@ sealed interface RailItem {
 
     data class FromGroup(val group: GroupSummary, override val at: Instant?) : RailItem {
         override val key get() = "rail-group-${group.id}"
+        override val count get() = group.unreadCount.toInt()
     }
 }
 
