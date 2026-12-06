@@ -83,7 +83,7 @@ struct ViewerScreen: View {
 
   private var header: some View {
     VStack(spacing: 10) {
-      if model.request.entries.count > 1 {
+      if model.request.entries.count > 1 || model.current.item.mediaKind == .video {
         progressBars
       }
       GlassEffectContainer(spacing: 12) {
