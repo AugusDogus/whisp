@@ -20,4 +20,4 @@ export {
   openLocal,
 } from "./generated/whisp_mls";
 
-export { nativeSend } from "./send";
+export { nativeSend, SendUpdateRequiredError } from "./send";

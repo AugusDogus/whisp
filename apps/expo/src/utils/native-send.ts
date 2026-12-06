@@ -25,6 +25,8 @@ const jobSchema = z.object({
   // Recipients who got a sent whisp; friends who could not receive encrypted
   // whisps are left out. Older native builds omit it and deliver to everyone.
   delivered: z.array(z.string()).optional(),
+  // Stable reason for the app's wording; `error` stays diagnostic.
+  reason: z.string().nullable().optional(),
 });
 export type SendJob = z.infer<typeof jobSchema>;
 
