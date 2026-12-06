@@ -267,6 +267,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
         entryDecorators = listOf(
             rememberSaveableStateHolderNavEntryDecorator(),
             rememberViewModelStoreNavEntryDecorator(),
+            rememberBackCornerDecorator { !reduceMotion && navigator.change != NavChange.TopLevel },
         ),
         transitionSpec = {
             when {
@@ -285,7 +286,11 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             }
         },
         predictivePopTransitionSpec = {
-            fadeIn(motion.defaultEffectsSpec()) togetherWith scaleOut(targetScale = 0.9f) + fadeOut(motion.fastEffectsSpec())
+            if (reduceMotion) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith scaleOut(targetScale = 0.9f) + fadeOut(motion.fastEffectsSpec())
+            }
         },
         entryProvider = entryProvider {
             entry<Route.Camera> {
