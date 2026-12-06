@@ -58,6 +58,21 @@ sealed interface CameraAvailability {
     data object Failed : CameraAvailability
 }
 
+/** The bound lens's zoom: the current ratio and what it offers (capped at [MAX_ZOOM]). */
+data class ZoomState(val ratio: Float, val min: Float, val max: Float) {
+    /** The quick stops: 0.5 only with an ultra wide, then 1x and 2x. */
+    val stops: List<Float>
+        get() = buildList {
+            if (min < 0.95f) add(if (min <= 0.5f) 0.5f else min)
+            add(1f)
+            if (max >= 2f) add(2f)
+        }
+
+    /** The stop the ratio sits on, if any. */
+    val selectedStop: Float?
+        get() = stops.firstOrNull { kotlin.math.abs(it - ratio) < 0.05f }
+}
+
 /** How a hold-to-record take ended. */
 sealed interface RecordingResult {
     /** A playable file (also when the duration limit stopped it). */
@@ -75,6 +90,9 @@ sealed interface RecordingResult {
 class CameraController(private val context: Context) {
     private val _surfaceRequest = MutableStateFlow<SurfaceRequest?>(null)
     val surfaceRequest: StateFlow<SurfaceRequest?> = _surfaceRequest.asStateFlow()
+
+    private val _zoom = MutableStateFlow<ZoomState?>(null)
+    val zoom: StateFlow<ZoomState?> = _zoom.asStateFlow()
 
     private val _availability = MutableStateFlow<CameraAvailability>(CameraAvailability.Starting)
     val availability: StateFlow<CameraAvailability> = _availability.asStateFlow()
@@ -126,6 +144,9 @@ class CameraController(private val context: Context) {
             }
             boundLens = lens
             applyFlash()
+            camera?.cameraInfo?.zoomState?.observe(owner) { state ->
+                _zoom.value = ZoomState(state.zoomRatio, state.minZoomRatio, minOf(state.maxZoomRatio, MAX_ZOOM))
+            }
             _availability.value = CameraAvailability.Ready
         } catch (e: CancellationException) {
             throw e
@@ -140,6 +161,7 @@ class CameraController(private val context: Context) {
             recording = null
             provider.unbindAll()
             camera = null
+            _zoom.value = null
             _surfaceRequest.value = null
         }
     }
@@ -162,6 +184,13 @@ class CameraController(private val context: Context) {
         val state = camera.cameraInfo.zoomState.value ?: return
         val ratio = zoomRatio(state.zoomRatio * scale, state.minZoomRatio, state.maxZoomRatio)
         camera.cameraControl.setZoomRatio(ratio)
+    }
+
+    /** Jumps to a zoom stop (0.5, 1x, 2x), within what the lens offers. */
+    fun setZoom(ratio: Float) {
+        val camera = camera ?: return
+        val state = camera.cameraInfo.zoomState.value ?: return
+        camera.cameraControl.setZoomRatio(zoomRatio(ratio, state.minZoomRatio, state.maxZoomRatio))
     }
 
     fun setFlash(mode: FlashMode) {

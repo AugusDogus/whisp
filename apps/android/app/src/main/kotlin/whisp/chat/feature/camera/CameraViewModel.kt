@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -21,6 +23,11 @@ import whisp.chat.core.SendRequest
 import whisp.chat.core.WhispCoreInterface
 import whisp.chat.data.CoreOutcome
 import whisp.chat.data.inboxCountSnapshots
+import whisp.chat.data.inboxSnapshots
+import whisp.chat.data.friendSnapshots
+import whisp.chat.core.Friend
+import whisp.chat.core.InboxItem
+import whisp.chat.feature.viewer.ViewerItem
 import whisp.chat.feature.send.FriendsState
 import whisp.chat.feature.send.RecipientPicker
 import whisp.chat.feature.send.SendRefusal
@@ -44,6 +51,42 @@ fun interface CaptionBurner {
 fun interface MediaGallery {
     /** Throws [IOException] when the copy could not be written. */
     suspend fun save(file: File, kind: MediaKind)
+}
+
+/** Someone whose unopened whisp waits, for the camera's hearth pill. */
+data class HearthFace(val id: String, val name: String, val imageUrl: String?)
+
+/**
+ * The camera's hearth pill: how many whisps wait, up to three of the newest
+ * direct senders' faces, and the direct whisps to open (oldest first). With only
+ * group whisps waiting, [direct] is empty and the pill leads to Friends.
+ */
+data class Hearth(
+    val count: Int = 0,
+    val faces: List<HearthFace> = emptyList(),
+    val direct: List<ViewerItem> = emptyList(),
+) {
+    companion object {
+        fun of(count: Int, inbox: List<InboxItem>, friends: List<Friend>): Hearth {
+            val byId = friends.associateBy { it.id }
+            val direct = inbox.filter { it.groupId == null }.sortedBy { it.receivedAt }
+            val faces = direct.asReversed().distinctBy { it.senderId }.take(3).map { item ->
+                val friend = byId[item.senderId]
+                HearthFace(item.senderId, friend?.name ?: item.senderName.orEmpty(), friend?.imageUrl)
+            }
+            val items = direct.map { item ->
+                val friend = byId[item.senderId]
+                ViewerItem(
+                    deliveryId = item.deliveryId,
+                    senderId = item.senderId,
+                    senderName = friend?.name ?: item.senderName,
+                    replyTo = friend?.let { SendTarget.Friend(it.id, it.name) },
+                    senderImageUrl = friend?.imageUrl,
+                )
+            }
+            return Hearth(count = maxOf(count, direct.size), faces = faces, direct = items)
+        }
+    }
 }
 
 sealed interface CaptureStage {
@@ -87,6 +130,14 @@ class CameraViewModel(
     val unreadCount: StateFlow<Int> = core.inboxCountSnapshots()
         .map { (it.directUnread + it.groupUnread).toInt() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /** The hearth pill: unread count with the newest direct senders' faces. */
+    val hearth: StateFlow<Hearth> = combine(
+        unreadCount,
+        core.inboxSnapshots().onStart { emit(emptyList()) },
+        core.friendSnapshots().onStart { emit(emptyList()) },
+    ) { count, inbox, friends -> Hearth.of(count, inbox, friends) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Hearth())
 
     private val _messages = Channel<CameraMessage>(Channel.BUFFERED)
     val messages: Flow<CameraMessage> = _messages.receiveAsFlow()

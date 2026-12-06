@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.ui.Alignment
+import whisp.chat.ui.theme.WhispTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,11 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -83,6 +83,8 @@ fun ShutterButton(
     onHoldStart: () -> Unit,
     onHoldEnd: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The next capture already has a recipient: the ring glows ember. */
+    addressed: Boolean = false,
 ) {
     var pressed by remember { mutableStateOf(false) }
     val recording = state is ShutterState.Recording
@@ -109,10 +111,15 @@ fun ShutterButton(
         animationSpec = motion.defaultSpatialSpec(),
         label = "shutter-scale",
     )
-    val primary = MaterialTheme.colorScheme.primary
+    val ember = WhispTheme.brand.ember
+    val ringColor by animateColorAsState(
+        targetValue = if (addressed) ember else Color.White,
+        animationSpec = motion.defaultEffectsSpec(),
+        label = "shutter-ring",
+    )
     val fill by animateColorAsState(
         targetValue = when {
-            recording || capturing -> primary
+            recording || capturing -> ember
             enabled -> Color.White
             else -> Color.White.copy(alpha = 0.4f)
         },
@@ -134,23 +141,24 @@ fun ShutterButton(
     val currentHoldStart by rememberUpdatedState(onHoldStart)
     val currentHoldEnd by rememberUpdatedState(onHoldEnd)
     val active = enabled && !capturing
+    Box(modifier = modifier.size(88.dp), contentAlignment = Alignment.Center) {
+    if (recording) {
+        // The take's time limit as an expressive wavy ring (spec 5.4).
+        CircularWavyProgressIndicator(
+            progress = { progress },
+            color = ember,
+            trackColor = Color.White.copy(alpha = 0.3f),
+            wavelength = 20.dp,
+            modifier = Modifier.size(88.dp),
+        )
+    }
     Box(
-        modifier = modifier
+        modifier = Modifier
             .size(88.dp)
             .drawBehind {
-                val stroke = 4.dp.toPx()
-                val inset = stroke / 2
-                drawCircle(Color.White, radius = size.minDimension / 2 - inset, style = Stroke(stroke))
-                if (progress > 0f) {
-                    drawArc(
-                        color = primary,
-                        startAngle = -90f,
-                        sweepAngle = 360f * progress,
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = Size(size.width - stroke, size.height - stroke),
-                        style = Stroke(stroke * 1.5f, cap = StrokeCap.Round),
-                    )
+                if (!recording) {
+                    val stroke = 4.dp.toPx()
+                    drawCircle(ringColor, radius = size.minDimension / 2 - stroke / 2, style = Stroke(stroke))
                 }
             }
             .clip(CircleShape)
@@ -213,5 +221,6 @@ fun ShutterButton(
                 .clip(if (stopProgress > 0f) MorphShape(toStop, stopProgress) else MorphShape(toCookie, cookieProgress))
                 .background(fill),
         )
+    }
     }
 }

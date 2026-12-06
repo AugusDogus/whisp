@@ -135,6 +135,7 @@
     <string name="action_dismiss">Dismiss</string>
     <string name="action_not_now">Not now</string>
     <string name="action_back">Back</string>
+    <string name="action_ok">OK</string>
 
     <!-- Camera: video and targets -->
     <string name="camera_friends">Friends</string>

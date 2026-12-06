@@ -27,7 +27,7 @@ class CameraReviewTest {
                 stage = CaptureStage.Review(CapturedMedia(File("/capture"), kind)),
                 account = Account("me", "Avery", null, "avery"),
                 target = null,
-                unreadCount = 0,
+                hearth = Hearth(),
                 lens = Lens.Back,
                 flash = FlashMode.Off,
                 availability = CameraAvailability.Ready,

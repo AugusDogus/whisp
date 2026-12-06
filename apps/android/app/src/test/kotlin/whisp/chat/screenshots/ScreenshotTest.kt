@@ -105,6 +105,10 @@ import whisp.chat.feature.viewer.ViewerScreen
 import whisp.chat.feature.viewer.ViewerUiState
 import whisp.chat.migration.MigrationNotice
 import whisp.chat.ui.theme.WhispTheme
+import whisp.chat.ui.theme.WhispDarkScope
+import whisp.chat.feature.camera.Hearth
+import whisp.chat.feature.camera.HearthFace
+import whisp.chat.feature.camera.ZoomState
 import whisp.chat.ui.app.ChromeMode
 import whisp.chat.ui.app.NavigationShell
 import whisp.chat.ui.app.TopLevel
@@ -180,7 +184,7 @@ class ScreenshotTest {
             stage = CaptureStage.Viewfinder,
             account = Account,
             target = null,
-            unreadCount = 3,
+            hearth = HearthSample,
             lens = Lens.Back,
             flash = FlashMode.Auto,
             availability = CameraAvailability.Ready,
@@ -188,7 +192,29 @@ class ScreenshotTest {
             snackbarHostState = SnackbarHostState(),
             actions = CameraActions(),
             viewfinder = { FakeViewfinder() },
+            zoom = ZoomState(1f, 0.5f, 10f),
         )
+    }
+
+    /** In the shell: the bar floats transparent over the viewfinder, aimed at maya. */
+    @Test
+    fun cameraShellTarget() = capture("camera_shell_target") {
+        Shell(TopLevel.Camera, unread = 3, chrome = ChromeMode.Floating) {
+            CameraScreen(
+                stage = CaptureStage.Viewfinder,
+                account = Account,
+                target = SendTarget.Friend("u10", "maya"),
+                hearth = HearthSample,
+                lens = Lens.Back,
+                flash = FlashMode.Off,
+                availability = CameraAvailability.Ready,
+                shutter = ShutterState.Idle,
+                snackbarHostState = SnackbarHostState(),
+                actions = CameraActions(),
+                viewfinder = { FakeViewfinder() },
+                zoom = ZoomState(1f, 0.5f, 10f),
+            )
+        }
     }
 
     @Test
@@ -197,7 +223,7 @@ class ScreenshotTest {
             stage = CaptureStage.Viewfinder,
             account = Account,
             target = SendTarget.Friend("u1", "Avery"),
-            unreadCount = 0,
+            hearth = Hearth(),
             lens = Lens.Back,
             flash = FlashMode.Off,
             availability = CameraAvailability.Ready,
@@ -205,6 +231,7 @@ class ScreenshotTest {
             snackbarHostState = SnackbarHostState(),
             actions = CameraActions(),
             viewfinder = { FakeViewfinder() },
+            zoom = ZoomState(1f, 0.5f, 10f),
         )
     }
 
@@ -218,7 +245,7 @@ class ScreenshotTest {
             ),
             account = Account,
             target = null,
-            unreadCount = 0,
+            hearth = Hearth(),
             lens = Lens.Back,
             flash = FlashMode.Off,
             availability = CameraAvailability.Ready,
@@ -228,6 +255,46 @@ class ScreenshotTest {
             viewfinder = { FakeViewfinder() },
             reviewMedia = { FakeViewfinder() },
         )
+    }
+
+    /** Review aimed at maya: the ember FAB names her; the toolbar is neutral dark. */
+    @Test
+    fun reviewTarget() = capture("review_target") {
+        CameraScreen(
+            stage = CaptureStage.Review(PreviewMedia, Captions(), RecipientPicker(FriendsState.Loaded(Friends, Groups))),
+            account = Account,
+            target = SendTarget.Friend("u10", "maya"),
+            hearth = Hearth(),
+            lens = Lens.Back,
+            flash = FlashMode.Off,
+            availability = CameraAvailability.Ready,
+            shutter = ShutterState.Idle,
+            snackbarHostState = SnackbarHostState(),
+            actions = CameraActions(),
+            viewfinder = { FakeViewfinder() },
+            reviewMedia = { FakeViewfinder() },
+            saved = true,
+        )
+    }
+
+    @Test
+    fun sendSheetRecent() = capture("send_sheet_recent") {
+        SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u1")))
+    }
+
+    @Test
+    fun sendSheetEmpty() = capture("send_sheet_empty") {
+        SendSheet(RecipientPicker(FriendsState.Loaded(emptyList())))
+    }
+
+    @Test
+    fun sendSheetSending() = capture("send_sheet_sending") {
+        SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u4", "u1"), send = SendStatus.Enqueueing))
+    }
+
+    @Test
+    fun sendSheetSent() = capture("send_sheet_sent") {
+        SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u4")), sent = true)
     }
 
     @Test
@@ -610,17 +677,23 @@ class ScreenshotTest {
     }
 
     @Composable
-    private fun SendSheet(picker: RecipientPicker) {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
-                SendSheetContent(
-                    picker = picker,
-                    onQueryChange = {},
-                    onToggle = {},
-                    onToggleGroup = {},
-                    onRetryFriends = {},
-                    onSend = {},
-                )
+    private fun SendSheet(picker: RecipientPicker, sent: Boolean = false) {
+        // The sheet lives in the camera's always-dark scope.
+        WhispDarkScope {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
+                    SendSheetContent(
+                        picker = picker,
+                        onQueryChange = {},
+                        onToggle = {},
+                        onToggleGroup = {},
+                        onRetryFriends = {},
+                        onSend = {},
+                        sent = sent,
+                        thumbnail = { FakeViewfinder() },
+                        now = Now,
+                    )
+                }
             }
         }
     }
@@ -671,6 +744,10 @@ class ScreenshotTest {
                 GroupMember("u2", "Jordan", null, null),
                 GroupMember("u4", "Riley", null, null),
             ),
+        )
+        val HearthSample = Hearth(
+            count = 3,
+            faces = listOf(HearthFace("u10", "maya", null), HearthFace("u11", "theo", null), HearthFace("u4", "Riley", null)),
         )
         val RailFriends = listOf(
             Friend(

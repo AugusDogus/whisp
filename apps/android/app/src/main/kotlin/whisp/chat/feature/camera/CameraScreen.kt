@@ -19,6 +19,32 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.compose.CameraXViewfinder
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.EaseIn
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import whisp.chat.ui.components.BURN_MS
+import whisp.chat.ui.components.burnOut
+import whisp.chat.ui.theme.LocalReduceMotion
+import whisp.chat.ui.theme.WhispDarkScope
+import whisp.chat.ui.theme.WhispTheme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
@@ -125,6 +151,8 @@ import whisp.chat.feature.viewer.ViewerItem
 import whisp.chat.media.WhispPlayer
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.LightSystemBarIcons
+import whisp.chat.ui.components.rememberWhispHaptics
+import whisp.chat.ui.app.LocalNavigationBarSpace
 import whisp.chat.ui.components.StatusPane
 import java.io.File
 
@@ -136,6 +164,11 @@ data class CameraActions(
     val onFlipLens: () -> Unit = {},
     val onCycleFlash: () -> Unit = {},
     val onOpenFriends: () -> Unit = {},
+    /** The hearth pill: the unread direct whisps, or Friends when only groups wait. */
+    val onOpenHearth: () -> Unit = {},
+    val onZoom: (Float) -> Unit = {},
+    /** The empty send sheet's Add friends. */
+    val onAddFriends: () -> Unit = {},
     val onClearTarget: () -> Unit = {},
     val onDiscard: () -> Unit = {},
     val onSave: () -> Unit = {},
@@ -198,11 +231,27 @@ fun CameraRoute(
     val stage by viewModel.stage.collectAsStateWithLifecycle()
     val reviewing = stage is CaptureStage.Review
     LaunchedEffect(reviewing) { onReviewingChange(reviewing) }
-    val unread by viewModel.unreadCount.collectAsStateWithLifecycle()
+    val hearth by viewModel.hearth.collectAsStateWithLifecycle()
+    val haptics = rememberWhispHaptics()
+    // A new whisp landed while the camera is up: a light tap with the pill's change.
+    var lastHearthCount by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(hearth.count) {
+        val previous = lastHearthCount
+        if (previous != null && hearth.count > previous) haptics.contextClick()
+        lastHearthCount = hearth.count
+    }
     val target by viewModel.target.collectAsStateWithLifecycle()
     val controller = remember { CameraController(context.applicationContext) }
     val availability by controller.availability.collectAsStateWithLifecycle()
     val surfaceRequest by controller.surfaceRequest.collectAsStateWithLifecycle()
+    val zoom by controller.zoom.collectAsStateWithLifecycle()
+    // Pinching across half ratios ticks, like detents.
+    var lastZoomStep by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(zoom?.ratio) {
+        val step = zoom?.ratio?.let { kotlin.math.floor(it * 2f).toInt() } ?: return@LaunchedEffect
+        if (lastZoomStep != null && step != lastZoomStep) haptics.frequentTick()
+        lastZoomStep = step
+    }
     var lens by rememberSaveable { mutableStateOf(initialLens) }
     var flash by rememberSaveable { mutableStateOf(FlashMode.Off) }
     var shutter by remember { mutableStateOf<ShutterState>(ShutterState.Idle) }
@@ -250,7 +299,13 @@ fun CameraRoute(
             shutter = ShutterState.Capturing
             scope.launch {
                 val file = viewModel.newCaptureFile(MediaKind.PHOTO)
-                if (controller.capture(file)) viewModel.onCaptured(file, MediaKind.PHOTO) else viewModel.onCaptureFailed(file)
+                if (controller.capture(file)) {
+                    haptics.confirm()
+                    viewModel.onCaptured(file, MediaKind.PHOTO)
+                } else {
+                    haptics.reject()
+                    viewModel.onCaptureFailed(file)
+                }
                 shutter = ShutterState.Idle
             }
         }
@@ -298,7 +353,8 @@ fun CameraRoute(
         stage = stage,
         account = account,
         target = target,
-        unreadCount = unread,
+        hearth = hearth,
+        zoom = zoom,
         lens = lens,
         flash = flash,
         availability = availability,
@@ -308,12 +364,20 @@ fun CameraRoute(
             onTap = takePhoto,
             onHoldStart = {
                 if (shutter == ShutterState.Idle) {
+                    haptics.longPress()
                     shutter = ShutterState.Recording(0f)
                     recordingStartedAt = System.currentTimeMillis()
                     val file = viewModel.newCaptureFile(MediaKind.VIDEO)
                     val ticker = scope.launch {
+                        var lastTen = 0L
                         while (isActive) {
                             val elapsed = System.currentTimeMillis() - recordingStartedAt
+                            // A tick every 10 s, felt with the ring's progress; a reject at the limit.
+                            val ten = elapsed / 10_000
+                            if (ten > lastTen) {
+                                lastTen = ten
+                                if (elapsed >= MAX_RECORDING_MS) haptics.reject() else haptics.tick()
+                            }
                             shutter = ShutterState.Recording((elapsed.toFloat() / MAX_RECORDING_MS).coerceAtMost(1f))
                             delay(32)
                         }
@@ -332,6 +396,7 @@ fun CameraRoute(
             },
             onHoldEnd = {
                 if (recordingJob != null) {
+                    haptics.gestureEnd()
                     scope.launch {
                         val elapsed = System.currentTimeMillis() - recordingStartedAt
                         if (elapsed < MIN_RECORDING_MS) delay(MIN_RECORDING_MS - elapsed)
@@ -347,6 +412,15 @@ fun CameraRoute(
             },
             onCycleFlash = { flash = flash.next() },
             onOpenFriends = onOpenFriends,
+            onOpenHearth = {
+                val direct = hearth.direct
+                if (direct.isNotEmpty()) onOpenWhisps(direct) else onOpenFriends()
+            },
+            onZoom = { stop ->
+                haptics.tick()
+                controller.setZoom(stop)
+            },
+            onAddFriends = onAddFriends,
             onClearTarget = viewModel::forgetTarget,
             onDiscard = viewModel::discard,
             onSave = viewModel::save,
@@ -421,7 +495,7 @@ fun CameraScreen(
     stage: CaptureStage,
     account: Account,
     target: SendTarget?,
-    unreadCount: Int,
+    hearth: Hearth,
     lens: Lens,
     flash: FlashMode,
     availability: CameraAvailability,
@@ -430,58 +504,115 @@ fun CameraScreen(
     actions: CameraActions,
     viewfinder: @Composable () -> Unit,
     reviewMedia: @Composable (CapturedMedia) -> Unit = { media -> ReviewMedia(media) },
-) {
-    var sheetOpen by rememberSaveable { mutableStateOf(false) }
+    zoom: ZoomState? = null,
+    /** The capture was just saved to Photos: the save button shows a check. */
+    saved: Boolean = false,
+    /** The send sheet's thumbnail of the capture (a test can pass a stand-in). */
+    captureThumbnail: @Composable (CapturedMedia) -> Unit = { media -> CaptureThumbnail(media) },
+    /** Starts with the send sheet open (screenshots). */
+    initialSheetOpen: Boolean = false,
+) = WhispDarkScope {
+    var sheetOpen by rememberSaveable { mutableStateOf(initialSheetOpen) }
+    var discarding by remember { mutableStateOf(false) }
+    var lastReview by remember { mutableStateOf(stage as? CaptureStage.Review) }
+    val review = stage as? CaptureStage.Review
+    if (review != null) lastReview = review
+    LaunchedEffect(review != null) { if (review != null) discarding = false }
     val motion = MaterialTheme.motionScheme
+    val reduceMotion = LocalReduceMotion.current
+    val haptics = rememberWhispHaptics()
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black),
     ) {
-        AnimatedContent(
-            targetState = stage is CaptureStage.Review,
-            transitionSpec = { fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut() },
-            label = "camera-stage",
-        ) { reviewing ->
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                if (reviewing && stage is CaptureStage.Review) {
-                    reviewMedia(stage.media)
-                    ScrimEdges()
-                    val aspect = maxWidth / maxHeight
-                    LaunchedEffect(aspect) { actions.onCaptionViewport(aspect) }
-                    CaptionOverlay(
-                        captions = stage.captions,
-                        actions = actions.captions,
-                        modifier = Modifier.imePadding(),
-                    )
-                    val editingCaption = stage.captions.editingId != null
-                    ReviewControls(
-                        kind = stage.media.kind,
-                        target = target,
-                        hasCaption = !stage.captions.isEmpty,
-                        editingCaption = editingCaption,
-                        onDiscard = actions.onDiscard,
-                        onSave = actions.onSave,
-                        onCaption = { if (editingCaption) actions.captions.onDone() else actions.captions.onAdd(null) },
-                        onSendTo = {
-                            actions.captions.onDone()
-                            sheetOpen = true
-                        },
-                    )
+        SharedTransitionLayout {
+            AnimatedContent(
+                targetState = review != null,
+                transitionSpec = {
+                    val leavingReview = initialState && !targetState
+                    val photo = lastReview?.media?.kind == MediaKind.PHOTO
+                    when {
+                        leavingReview && discarding && !reduceMotion && photo -> ContentTransform(
+                            targetContentEnter = fadeIn(motion.defaultEffectsSpec()),
+                            // The photo burns on top while the viewfinder fades in beneath.
+                            initialContentExit = ExitTransition.KeepUntilTransitionsFinished,
+                            targetContentZIndex = -1f,
+                        )
+                        leavingReview && discarding -> ContentTransform(
+                            targetContentEnter = fadeIn(motion.defaultEffectsSpec()),
+                            initialContentExit = fadeOut(tween(300)) + scaleOut(tween(300), targetScale = 0.96f),
+                            targetContentZIndex = -1f,
+                        )
+                        else -> fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut()
+                    }
+                },
+                label = "camera-stage",
+            ) { reviewing ->
+                val primaryCta = if (reduceMotion) {
+                    Modifier
                 } else {
-                    viewfinder()
-                    if (availability == CameraAvailability.Failed) CameraUnavailable()
-                    ScrimEdges()
-                    ViewfinderControls(
-                        account = account,
-                        target = target,
-                        unreadCount = unreadCount,
-                        lens = lens,
-                        flash = flash,
-                        shutter = shutter,
-                        ready = availability == CameraAvailability.Ready,
-                        actions = actions,
-                    )
+                    Modifier.sharedBounds(rememberSharedContentState(PRIMARY_CTA), this@AnimatedContent)
+                }
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val shown = lastReview
+                    if (reviewing && shown != null) {
+                        val kind = shown.media.kind
+                        val burn by transition.animateFloat(
+                            transitionSpec = { tween(BURN_MS, easing = EaseIn) },
+                            label = "burn",
+                        ) { state -> if (state == EnterExitState.PostExit && discarding && kind == MediaKind.PHOTO) 1f else 0f }
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .burnOut({ burn }, shader = kind == MediaKind.PHOTO),
+                        ) {
+                            reviewMedia(shown.media)
+                            ScrimEdges()
+                        }
+                        val aspect = maxWidth / maxHeight
+                        LaunchedEffect(aspect) { actions.onCaptionViewport(aspect) }
+                        CaptionOverlay(
+                            captions = shown.captions,
+                            actions = actions.captions,
+                            modifier = Modifier.imePadding(),
+                        )
+                        val editingCaption = shown.captions.editingId != null
+                        ReviewControls(
+                            kind = kind,
+                            target = target,
+                            hasCaption = !shown.captions.isEmpty,
+                            editingCaption = editingCaption,
+                            saved = saved,
+                            onDiscard = {
+                                discarding = true
+                                if (kind == MediaKind.PHOTO && !reduceMotion) haptics.gestureEnd()
+                                actions.onDiscard()
+                            },
+                            onSave = actions.onSave,
+                            onCaption = { if (editingCaption) actions.captions.onDone() else actions.captions.onAdd(null) },
+                            onSend = {
+                                actions.captions.onDone()
+                                sheetOpen = true
+                            },
+                            fabModifier = primaryCta,
+                        )
+                    } else {
+                        viewfinder()
+                        if (availability == CameraAvailability.Failed) CameraUnavailable()
+                        ScrimEdges()
+                        ViewfinderControls(
+                            target = target,
+                            hearth = hearth,
+                            zoom = zoom,
+                            lens = lens,
+                            flash = flash,
+                            shutter = shutter,
+                            ready = availability == CameraAvailability.Ready,
+                            actions = actions,
+                            shutterModifier = primaryCta,
+                        )
+                    }
                 }
             }
         }
@@ -490,36 +621,59 @@ fun CameraScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .safeDrawingPadding()
-                .padding(bottom = 132.dp),
+                .padding(bottom = LocalNavigationBarSpace.current + 140.dp),
         )
     }
 
-    val review = stage as? CaptureStage.Review
-    if (review != null && sheetOpen) {
+    // After a send, the sheet stays a beat to show the check burst, then hides.
+    var sentFlash by remember { mutableStateOf(false) }
+    LaunchedEffect(review == null) {
+        if (review != null) return@LaunchedEffect
+        if (sheetOpen && lastReview?.picker?.busy == true) {
+            sentFlash = true
+            haptics.confirm()
+            delay(SEND_CONFIRM_MS)
+            sentFlash = false
+        }
+        sheetOpen = false
+    }
+    val sheet = review ?: lastReview.takeIf { sentFlash }
+    if (sheet != null && sheetOpen) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
-            onDismissRequest = { if (!review.picker.busy) sheetOpen = false },
+            onDismissRequest = { if (!sheet.picker.busy && !sentFlash) sheetOpen = false },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             Column(Modifier.fillMaxHeight(0.92f)) {
                 SendSheetContent(
-                    picker = review.picker,
+                    picker = sheet.picker,
                     onQueryChange = actions.onQueryChange,
                     onToggle = actions.onToggleFriend,
                     onToggleGroup = actions.onToggleGroup,
                     onRetryFriends = actions.onRetryFriends,
                     onSend = actions.onSend,
+                    sent = sentFlash,
+                    thumbnail = { captureThumbnail(sheet.media) },
+                    onAddFriends = {
+                        sheetOpen = false
+                        actions.onAddFriends()
+                    },
                 )
             }
         }
-        val terms = review.picker.send as? SendStatus.TermsRequired
+        val terms = sheet.picker.send as? SendStatus.TermsRequired
         if (terms != null) {
             TermsDialog(terms = terms, onAccept = actions.onAcceptTerms, onDismiss = actions.onDismissTerms)
         }
     }
-    if (review == null && sheetOpen) sheetOpen = false
 }
+
+/** Shared-bounds key: the shutter becomes the send button in review. */
+private const val PRIMARY_CTA = "primary-cta"
+
+/** How long the send button's check burst shows before the sheet hides. */
+private const val SEND_CONFIRM_MS = 450L
 
 /** The capture under review: the photo, or the video looping with sound. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -577,29 +731,34 @@ private val OverlayButtonColors
 
 @Composable
 private fun BoxScope.ViewfinderControls(
-    account: Account,
     target: SendTarget?,
-    unreadCount: Int,
+    hearth: Hearth,
+    zoom: ZoomState?,
     lens: Lens,
     flash: FlashMode,
     shutter: ShutterState,
     ready: Boolean,
     actions: CameraActions,
+    shutterModifier: Modifier,
 ) {
     val recording = shutter is ShutterState.Recording
+    val motion = MaterialTheme.motionScheme
     Row(
         modifier = Modifier
             .align(Alignment.TopCenter)
             .fillMaxWidth()
             .safeDrawingPadding()
             .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Spacer(Modifier.size(48.dp))
-        AnimatedVisibility(visible = target != null, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
-            if (target != null) TargetChip(target, onClear = actions.onClearTarget)
+        AnimatedVisibility(
+            visible = hearth.count > 0 && !recording,
+            enter = fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.8f),
+            exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(targetScale = 0.8f),
+        ) {
+            HearthPill(hearth, onClick = actions.onOpenHearth)
         }
+        Spacer(Modifier.weight(1f))
         val (flashIcon, flashLabel) = when (flash) {
             FlashMode.Off -> Icons.Rounded.FlashOff to R.string.camera_flash_off
             FlashMode.Auto -> Icons.Rounded.FlashAuto to R.string.camera_flash_auto
@@ -609,7 +768,9 @@ private fun BoxScope.ViewfinderControls(
             onClick = actions.onCycleFlash,
             colors = OverlayButtonColors,
             shapes = IconButtonDefaults.shapes(),
-            modifier = Modifier.size(48.dp),
+            modifier = Modifier
+                .size(48.dp)
+                .graphicsLayer { alpha = if (recording) 0f else 1f },
         ) {
             AnimatedContent(targetState = flashIcon, label = "flash") { icon ->
                 Icon(icon, contentDescription = stringResource(flashLabel))
@@ -617,187 +778,232 @@ private fun BoxScope.ViewfinderControls(
         }
     }
     if (recording) {
-        RecordingPill(
+        RecordingIndicator(
             progress = (shutter as ShutterState.Recording).progress,
+            maxMs = MAX_RECORDING_MS,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .safeDrawingPadding()
-                .padding(top = 72.dp),
+                .padding(top = 8.dp),
         )
     }
-    Row(
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
             .safeDrawingPadding()
-            .padding(horizontal = 32.dp, vertical = 24.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(bottom = LocalNavigationBarSpace.current + 16.dp),
     ) {
-        val friendsLabel = if (unreadCount > 0) {
-            pluralStringResource(R.plurals.camera_friends_unread, unreadCount, unreadCount)
-        } else {
-            stringResource(R.string.camera_friends)
-        }
-        BadgedBox(
-            badge = {
-                if (unreadCount > 0) {
-                    Badge(containerColor = MaterialTheme.colorScheme.primary) {
-                        Text(if (unreadCount > 99) "99+" else unreadCount.toString())
-                    }
-                }
-            },
-            modifier = Modifier.graphicsLayer { alpha = if (recording) 0f else 1f },
+        AnimatedVisibility(
+            visible = target != null,
+            enter = fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.85f),
+            exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(targetScale = 0.85f),
         ) {
+            if (target != null) TargetChip(target, onClear = actions.onClearTarget)
+        }
+        if (zoom != null && !recording) {
+            ZoomControl(zoom, onZoom = actions.onZoom)
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            ShutterButton(
+                state = shutter,
+                enabled = ready,
+                canRecord = true,
+                addressed = target != null,
+                labels = ShutterLabels(
+                    photo = stringResource(R.string.camera_capture),
+                    capturing = stringResource(R.string.camera_capturing),
+                    startRecording = stringResource(R.string.camera_record),
+                    stopRecording = stringResource(R.string.camera_stop_recording),
+                    recording = stringResource(R.string.camera_recording),
+                ),
+                onTap = actions.onTap,
+                onHoldStart = actions.onHoldStart,
+                onHoldEnd = actions.onHoldEnd,
+                modifier = shutterModifier,
+            )
             FilledTonalIconButton(
-                onClick = actions.onOpenFriends,
+                onClick = actions.onFlipLens,
                 enabled = !recording,
                 colors = OverlayButtonColors,
                 shapes = IconButtonDefaults.shapes(),
                 modifier = Modifier
+                    .align(Alignment.CenterEnd)
                     .size(56.dp)
-                    .semantics { contentDescription = friendsLabel },
+                    .graphicsLayer { alpha = if (recording) 0f else 1f },
             ) {
-                Icon(Icons.Rounded.Groups, contentDescription = null)
+                val rotation by animateFloatAsState(
+                    targetValue = if (lens == Lens.Front) 180f else 0f,
+                    animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                    label = "flip",
+                )
+                Icon(
+                    Icons.Rounded.Cameraswitch,
+                    contentDescription = stringResource(R.string.camera_flip),
+                    modifier = Modifier.graphicsLayer { rotationY = rotation },
+                )
             }
         }
-        ShutterButton(
-            state = shutter,
-            enabled = ready,
-            canRecord = true,
-            labels = ShutterLabels(
-                photo = stringResource(R.string.camera_capture),
-                capturing = stringResource(R.string.camera_capturing),
-                startRecording = stringResource(R.string.camera_record),
-                stopRecording = stringResource(R.string.camera_stop_recording),
-                recording = stringResource(R.string.camera_recording),
-            ),
-            onTap = actions.onTap,
-            onHoldStart = actions.onHoldStart,
-            onHoldEnd = actions.onHoldEnd,
-        )
-        FilledTonalIconButton(
-            onClick = actions.onFlipLens,
-            enabled = !recording,
-            colors = OverlayButtonColors,
-            shapes = IconButtonDefaults.shapes(),
-            modifier = Modifier
-                .size(56.dp)
-                .graphicsLayer { alpha = if (recording) 0f else 1f },
-        ) {
-            val rotation by animateFloatAsState(
-                targetValue = if (lens == Lens.Front) 180f else 0f,
-                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                label = "flip",
-            )
-            Icon(
-                Icons.Rounded.Cameraswitch,
-                contentDescription = stringResource(R.string.camera_flip),
-                modifier = Modifier.graphicsLayer { rotationY = rotation },
-            )
-        }
     }
 }
 
-@Composable
-private fun RecordingPill(progress: Float, modifier: Modifier = Modifier) {
-    val seconds = (progress * MAX_RECORDING_MS / 1000).toInt()
-    Surface(
-        color = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        shape = CircleShape,
-        modifier = modifier,
-    ) {
-        Text(
-            "0:%02d".format(seconds),
-            style = MaterialTheme.typography.labelLargeEmphasized,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-        )
-    }
-}
-
-@Composable
-private fun TargetChip(target: SendTarget, onClear: () -> Unit) {
-    AssistChip(
-        onClick = onClear,
-        label = { Text(stringResource(R.string.camera_sending_to, target.name)) },
-        trailingIcon = {
-            Icon(
-                Icons.Rounded.Close,
-                contentDescription = stringResource(R.string.camera_clear_target),
-                modifier = Modifier.size(AssistChipDefaults.IconSize),
-            )
-        },
-        colors = AssistChipDefaults.assistChipColors(
-            containerColor = Color.Black.copy(alpha = 0.45f),
-            labelColor = Color.White,
-            trailingIconContentColor = Color.White,
-        ),
-        border = null,
-        shape = CircleShape,
-    )
-}
-
+/**
+ * Review chrome: a neutral dark floating toolbar (discard, save, caption) whose
+ * FAB slot is the ember send button, grown out of the shutter (shared bounds) at
+ * the same height, so the thumb does not move between snap and send.
+ */
 @Composable
 private fun BoxScope.ReviewControls(
     kind: MediaKind,
     target: SendTarget?,
     hasCaption: Boolean,
     editingCaption: Boolean,
+    saved: Boolean,
     onDiscard: () -> Unit,
     onSave: () -> Unit,
     onCaption: () -> Unit,
-    onSendTo: () -> Unit,
+    onSend: () -> Unit,
+    fabModifier: Modifier,
 ) {
-    val shown = remember { MutableTransitionState(false).apply { targetState = true } }
-    AnimatedVisibility(
-        visibleState = shown,
-        enter = slideInVertically { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
-        modifier = Modifier
+    Box(
+        Modifier
             .align(Alignment.BottomCenter)
             .safeDrawingPadding()
             .imePadding()
-            .padding(bottom = 24.dp),
+            // Centered on the shutter's center: (88 - 64) / 2 above the shutter's bottom.
+            .padding(bottom = LocalNavigationBarSpace.current + 16.dp + 12.dp),
     ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         HorizontalFloatingToolbar(
             expanded = true,
-            colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
-            floatingActionButton = {
-                FloatingToolbarDefaults.VibrantFloatingActionButton(onClick = onSendTo) {
-                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = stringResource(R.string.review_send_to))
-                }
-            },
+            colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
         ) {
-            IconButton(onClick = onDiscard) {
+            IconButton(onClick = onDiscard, shapes = IconButtonDefaults.shapes()) {
                 val discard = when (kind) {
                     MediaKind.PHOTO -> R.string.review_discard
                     MediaKind.VIDEO -> R.string.review_discard_video
                 }
                 Icon(Icons.Rounded.Close, contentDescription = stringResource(discard))
             }
-            IconButton(onClick = onSave) {
-                Icon(Icons.Rounded.Download, contentDescription = stringResource(R.string.review_save))
+            IconButton(onClick = onSave, enabled = !saved, shapes = IconButtonDefaults.shapes()) {
+                val motion = MaterialTheme.motionScheme
+                AnimatedContent(
+                    targetState = saved,
+                    transitionSpec = {
+                        (fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.4f)) togetherWith
+                            fadeOut(motion.fastEffectsSpec())
+                    },
+                    label = "save",
+                ) { done ->
+                    if (done) {
+                        Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.review_saved_check), tint = WhispTheme.brand.flare)
+                    } else {
+                        Icon(Icons.Rounded.Download, contentDescription = stringResource(R.string.review_save))
+                    }
+                }
             }
-            IconButton(
-                onClick = onCaption,
-                colors = if (editingCaption || hasCaption) {
-                    IconButtonDefaults.filledIconButtonColors()
-                } else {
-                    IconButtonDefaults.iconButtonColors()
-                },
-                shapes = IconButtonDefaults.shapes(),
+            IconToggleButton(
+                checked = editingCaption || hasCaption,
+                onCheckedChange = { onCaption() },
+                shapes = IconButtonDefaults.toggleableShapes(),
             ) {
                 Icon(
                     Icons.Rounded.TextFields,
                     contentDescription = stringResource(if (editingCaption) R.string.caption_done else R.string.caption_add),
                 )
             }
-            TextButton(onClick = onSendTo) {
+        }
+        // The toolbar's own FAB slot is fixed-size; the send button needs room for its label.
+        SendFab(target, onSend, fabModifier)
+        }
+    }
+}
+
+/**
+ * The send button: ember CTA with a white plane and "Send to maya", the label
+ * folding into the icon after 2 s. White on emberCta is large bold text only.
+ */
+@Composable
+private fun SendFab(target: SendTarget?, onClick: () -> Unit, modifier: Modifier) {
+    val label = target?.let { stringResource(R.string.review_send_to_name, it.name) } ?: stringResource(R.string.review_send_to)
+    val ambient = WhispTheme.ambientMotion
+    var expanded by remember { mutableStateOf(true) }
+    if (ambient) {
+        LaunchedEffect(Unit) {
+            delay(2_000)
+            expanded = false
+        }
+    }
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = WhispTheme.brand.emberCta,
+        contentColor = Color.White,
+        shadowElevation = 6.dp,
+        modifier = modifier
+            .heightIn(min = 64.dp)
+            .widthIn(min = 64.dp)
+            .semantics { contentDescription = label },
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .heightIn(min = 64.dp)
+                .padding(horizontal = 20.dp)
+                .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null)
+            if (expanded) {
                 Text(
-                    target?.let { stringResource(R.string.review_send_to_name, it.name) } ?: stringResource(R.string.review_send_to),
-                    style = MaterialTheme.typography.titleMedium,
+                    label,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
                     maxLines = 1,
+                    modifier = Modifier.padding(start = 10.dp),
+                )
+            }
+        }
+    }
+}
+
+/** A small preview of the capture for the send sheet: the photo, or a video's first frame. */
+@Composable
+fun CaptureThumbnail(media: CapturedMedia) {
+    when (media.kind) {
+        MediaKind.PHOTO -> AsyncImage(
+            model = media.file,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        MediaKind.VIDEO -> {
+            val frame by produceState<android.graphics.Bitmap?>(null, media.file) {
+                value = withContext(Dispatchers.IO) {
+                    try {
+                        android.media.MediaMetadataRetriever().use { retriever ->
+                            retriever.setDataSource(media.file.absolutePath)
+                            retriever.getFrameAtTime(0)
+                        }
+                    } catch (e: RuntimeException) {
+                        // An unreadable frame only costs the preview: the tile stays dark.
+                        null
+                    }
+                }
+            }
+            frame?.let {
+                androidx.compose.foundation.Image(
+                    bitmap = it.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }
