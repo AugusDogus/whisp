@@ -112,11 +112,27 @@ The module brings `net.java.dev.jna:jna:5.17.0@aar` and
    The constructor validates the config and performs **no** file, network, or
    secure-storage I/O, so it is safe during iOS prewarming and before first unlock.
 2. **Foreground start** (first scene activation / first `Activity.onStart`):
-   1. `purgePlaintext()` deletes decrypted leftovers from a crash.
-   2. `restoreSession()` reads the stored session and publishes `SignedIn` /
+   1. **Expo import**, before anything reads the session or the encryption
+      identity (`docs/native/migration.md`, "Startup sequence"). Construct
+      `LegacyImporter(core:)` with the shared instance and call `status()`,
+      which reads only `app_data_dir/legacy-import.json`. Unless it is
+      `Finished`, native reads the Expo install and calls `run(install:)`. It
+      holds the session write lock and every imported account's device lease,
+      and may write the stored session and the imported identities, which is
+      why it must finish before `restoreSession()`: a restore that ran first
+      would publish `SignedOut` for a user whose Expo session the import is
+      about to carry over. On `Verified`, native deletes the Expo secure-store
+      items it is allowed to and calls `finish()`. On `Locked`, iOS waits once
+      for protected data and runs again; any other outcome (including
+      `Failed`, or `Locked` again) continues
+      the start: the import reruns on the next launch, and meanwhile
+      `prepareDevice()` refuses to create a new identity for accounts still
+      waiting to be imported.
+   2. `purgePlaintext()` deletes decrypted leftovers from a crash.
+   3. `restoreSession()` reads the stored session and publishes `SignedIn` /
       `SignedOut`. On `ProtectedDataUnavailable`, wait for protected data
       (`UIApplication.protectedDataDidBecomeAvailableNotification`) and retry.
-   3. If signed in: `prepareDevice()`, then `outbox()` and schedule a worker
+   4. If signed in: `prepareDevice()`, then `outbox()` and schedule a worker
       for every job in `Sending`, then `refreshInbox()` (also loads friend
       rows), `friendRequests()`, `groups()`, and, when notification permission
       is granted, `registerPushToken`.
