@@ -45,7 +45,9 @@ val Ember = Color(0xFFF96A3E)
 val DiscordBlurple = Color(0xFF5865F2)
 
 // Material Color Utilities SchemeContent from the ember seed #F96A3E, so
-// primaryContainer is exactly the brand ember in both themes.
+// primaryContainer is exactly the brand ember in both themes. The tertiary roles
+// come from a violet seed (#7C5CBF) instead of the content scheme's olive: videos
+// are violet in the Expo app, and violet sits with ember like the iOS dusk inks.
 internal val WhispLightColors: ColorScheme = lightColorScheme(
     primary = Color(0xFFAC3409),
     onPrimary = Color(0xFFFFFFFF),
@@ -56,10 +58,10 @@ internal val WhispLightColors: ColorScheme = lightColorScheme(
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFFEA58B),
     onSecondaryContainer = Color(0xFF783825),
-    tertiary = Color(0xFF725C00),
+    tertiary = Color(0xFF6343A4),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFCBA822),
-    onTertiaryContainer = Color(0xFF4E3E00),
+    tertiaryContainer = Color(0xFF7C5CBF),
+    onTertiaryContainer = Color(0xFFF8EFFF),
     background = Color(0xFFFFF8F6),
     onBackground = Color(0xFF251815),
     surface = Color(0xFFFFF8F6),
@@ -91,10 +93,10 @@ internal val WhispLightColors: ColorScheme = lightColorScheme(
     secondaryFixedDim = Color(0xFFFFB59F),
     onSecondaryFixed = Color(0xFF3A0A00),
     onSecondaryFixedVariant = Color(0xFF733421),
-    tertiaryFixed = Color(0xFFFFE07F),
-    tertiaryFixedDim = Color(0xFFE8C33E),
-    onTertiaryFixed = Color(0xFF231B00),
-    onTertiaryFixedVariant = Color(0xFF564500),
+    tertiaryFixed = Color(0xFFEADDFF),
+    tertiaryFixedDim = Color(0xFFD2BCFF),
+    onTertiaryFixed = Color(0xFF25005A),
+    onTertiaryFixedVariant = Color(0xFF533294),
 )
 
 internal val WhispDarkColors: ColorScheme = darkColorScheme(
@@ -107,10 +109,10 @@ internal val WhispDarkColors: ColorScheme = darkColorScheme(
     onSecondary = Color(0xFF561F0D),
     secondaryContainer = Color(0xFF733421),
     onSecondaryContainer = Color(0xFFF79F85),
-    tertiary = Color(0xFFE9C33E),
-    onTertiary = Color(0xFF3C2F00),
-    tertiaryContainer = Color(0xFFCBA822),
-    onTertiaryContainer = Color(0xFF4E3E00),
+    tertiary = Color(0xFFD2BCFF),
+    onTertiary = Color(0xFF3C167C),
+    tertiaryContainer = Color(0xFF7C5CBF),
+    onTertiaryContainer = Color(0xFFF8EFFF),
     background = Color(0xFF1C100D),
     onBackground = Color(0xFFF6DDD7),
     surface = Color(0xFF1C100D),
@@ -142,8 +144,8 @@ internal val WhispDarkColors: ColorScheme = darkColorScheme(
     secondaryFixedDim = Color(0xFFFFB59F),
     onSecondaryFixed = Color(0xFF3A0A00),
     onSecondaryFixedVariant = Color(0xFF733421),
-    tertiaryFixed = Color(0xFFFFE07F),
-    tertiaryFixedDim = Color(0xFFE8C33E),
-    onTertiaryFixed = Color(0xFF231B00),
-    onTertiaryFixedVariant = Color(0xFF564500),
+    tertiaryFixed = Color(0xFFEADDFF),
+    tertiaryFixedDim = Color(0xFFD2BCFF),
+    onTertiaryFixed = Color(0xFF25005A),
+    onTertiaryFixedVariant = Color(0xFF533294),
 )

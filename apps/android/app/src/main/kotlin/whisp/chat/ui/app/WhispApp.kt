@@ -44,8 +44,16 @@ import whisp.chat.feature.auth.SignInRoute
 import whisp.chat.feature.auth.SignInViewModel
 import whisp.chat.feature.camera.CameraRoute
 import whisp.chat.feature.camera.CameraViewModel
-import whisp.chat.feature.inbox.InboxRoute
-import whisp.chat.feature.inbox.InboxViewModel
+import whisp.chat.feature.friends.FriendsNavigation
+import whisp.chat.feature.friends.FriendsRoute
+import whisp.chat.feature.friends.FriendsViewModel
+import whisp.chat.feature.safety.UserSafetyViewModel
+import whisp.chat.feature.send.SendTarget
+import whisp.chat.media.MediaCaptionBurner
+import androidx.lifecycle.ViewModel
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.flow.MutableStateFlow
 import whisp.chat.feature.viewer.ViewerRoute
 import whisp.chat.feature.viewer.ViewerViewModel
 import whisp.chat.ui.components.ErrorPane
@@ -110,9 +118,15 @@ private fun Splash() {
     }
 }
 
+/** Account-scoped state shared by the signed-in screens. */
+class SignedInViewModel : ViewModel() {
+    /** Who the camera's next capture goes to, set when opening the camera for someone. */
+    val cameraTarget = MutableStateFlow<SendTarget?>(null)
+}
+
 @Composable
 private fun SignedInGraph(container: AppContainer, account: Account) {
-    // Entry view models are keyed by route ("Camera", "Inbox"), so they must not
+    // Entry view models are keyed by route ("Camera", "Friends"), so they must not
     // outlive this account's graph: a later sign-in gets fresh ones.
     val accountOwner = rememberScopedViewModelStoreOwner(account.id)
     CompositionLocalProvider(LocalViewModelStoreOwner provides accountOwner) {
@@ -122,10 +136,13 @@ private fun SignedInGraph(container: AppContainer, account: Account) {
 
 @Composable
 private fun SignedInNavigation(container: AppContainer, account: Account) {
+    val graph = viewModel { SignedInViewModel() }
     val backStack = rememberNavBackStack(Route.Camera)
+    val navigator = remember(backStack) { Navigator(backStack, graph.cameraTarget) }
+    val context = LocalContext.current
     NavDisplay(
         backStack = backStack,
-        onBack = { backStack.removeLastOrNull() },
+        onBack = { navigator.back() },
         entryDecorators = listOf(
             rememberSaveableStateHolderNavEntryDecorator(),
             rememberViewModelStoreNavEntryDecorator(),
@@ -133,31 +150,46 @@ private fun SignedInNavigation(container: AppContainer, account: Account) {
         entryProvider = entryProvider {
             entry<Route.Camera> {
                 CameraRoute(
-                    viewModel = viewModel { CameraViewModel(container.core, container.captures, container.sendScheduler) },
+                    viewModel = viewModel {
+                        CameraViewModel(
+                            core = container.core,
+                            captures = container.captures,
+                            sends = container.sendScheduler,
+                            target = navigator.cameraTarget,
+                            clearTarget = navigator::clearCameraTarget,
+                            captionBurner = MediaCaptionBurner(context.applicationContext),
+                        )
+                    },
                     account = account,
-                    // The outgoing screen stays tappable during a transition: ignore a
-                    // second tap rather than pushing a duplicate key.
-                    onOpenInbox = { if (backStack.lastOrNull() == Route.Camera) backStack.add(Route.Inbox) },
+                    onOpenFriends = { navigator.push(Route.Camera, Route.Friends) },
+                    onOpenProfile = { navigator.push(Route.Camera, Route.Profile) },
                 )
             }
-            entry<Route.Inbox> {
-                InboxRoute(
-                    viewModel = viewModel { InboxViewModel(container.core, container.sendScheduler) },
-                    onBack = { backStack.removeLastOrNull() },
-                    onOpen = { item ->
-                        if (backStack.lastOrNull() == Route.Inbox) {
-                            backStack.add(Route.Viewer(item.deliveryId, item.senderName))
-                        }
-                    },
+            entry<Route.Friends> {
+                FriendsRoute(
+                    viewModel = viewModel { FriendsViewModel(container.core, container.sendScheduler) },
+                    safety = viewModel { UserSafetyViewModel(container.core) },
+                    account = account,
+                    navigation = FriendsNavigation(
+                        onBack = { navigator.pop(Route.Friends) },
+                        onOpenWhisps = { items -> navigator.push(Route.Friends, Route.Viewer(items)) },
+                        onSendTo = { friend -> navigator.openCamera(SendTarget.Friend(friend.id, friend.name)) },
+                        onSendToGroup = { group -> navigator.openCamera(SendTarget.Group(group.id, group.name)) },
+                        onOpenGroup = { group -> navigator.push(Route.Friends, Route.Group(group.id, group.name)) },
+                        onGroupSettings = { group -> navigator.push(Route.Friends, Route.GroupSettings(group.id)) },
+                        onAddFriends = { navigator.push(Route.Friends, Route.AddFriends) },
+                        onNewGroup = { navigator.push(Route.Friends, Route.CreateGroup) },
+                        onProfile = { navigator.push(Route.Friends, Route.Profile) },
+                    ),
                 )
             }
             entry<Route.Viewer>(metadata = ViewerTransitions) { route ->
                 ViewerRoute(
                     viewModel = viewModel {
-                        ViewerViewModel(container.core, route.deliveryId, container.applicationScope)
+                        ViewerViewModel(container.core, route.items.map { it.deliveryId }, container.applicationScope)
                     },
-                    senderName = route.senderName,
-                    onClosed = { if (backStack.lastOrNull() == route) backStack.removeLastOrNull() },
+                    items = route.items,
+                    onClosed = { navigator.pop(route) },
                 )
             }
         },

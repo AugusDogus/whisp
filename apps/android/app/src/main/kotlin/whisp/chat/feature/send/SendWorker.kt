@@ -32,7 +32,7 @@ class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         // REPLACE (user retry) can start a new worker while the cancelled one is
         // still inside a blocking compression or transfer: serialize per job.
         val result = jobLocks.computeIfAbsent(jobId) { Mutex() }.withLock {
-            SendLoop(core, SerialMediaCompressor, HttpTransferClient).run(jobId)
+            SendLoop(core, SerialMediaCompressor(applicationContext), HttpTransferClient).run(jobId)
         }
         return when (result) {
             SendRunResult.RetryLater -> Result.retry()

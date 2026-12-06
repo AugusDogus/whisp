@@ -14,97 +14,120 @@ import whisp.chat.core.WhispCoreInterface
 import whisp.chat.data.CoreOutcome
 import whisp.chat.data.UiError
 
+/** Which whisp of the queue is on screen (for the story-style progress segments). */
+data class ViewerPosition(val index: Int, val count: Int) {
+    val isLast: Boolean get() = index == count - 1
+}
+
 sealed interface ViewerUiState {
-    data object Opening : ViewerUiState
+    data class Opening(val position: ViewerPosition) : ViewerUiState
 
-    data class Showing(val whisp: OpenedWhisp) : ViewerUiState
+    data class Showing(val whisp: OpenedWhisp, val position: ViewerPosition) : ViewerUiState
 
-    data class Failed(val error: UiError) : ViewerUiState
+    data class Failed(val error: UiError, val position: ViewerPosition) : ViewerUiState
 
     /** Released: the plaintext is gone and the viewer must not show it again. */
     data object Closed : ViewerUiState
 }
 
 /**
- * One-time viewing: open (decrypt to a private temp file), acknowledge only after
- * the image is actually on screen, and release (delete plaintext) when the viewer
- * closes, the app stops, or this view model is cleared, whichever comes first.
+ * One-time viewing of a queue of whisps (one sender's unread whisps, oldest first):
+ * open (decrypt to a private temp file), acknowledge only after the whisp is
+ * actually on screen, and release (delete plaintext) when moving on, closing, the
+ * app stopping, or this view model being cleared, whichever comes first.
  */
 class ViewerViewModel(
     private val core: WhispCoreInterface,
-    private val deliveryId: String,
-    /** Release must finish even after this view model is cleared. */
+    private val deliveryIds: List<String>,
+    /** Acknowledge and release must finish even after this view model is cleared. */
     private val applicationScope: CoroutineScope,
 ) : ViewModel() {
-    private val _state = MutableStateFlow<ViewerUiState>(ViewerUiState.Opening)
+    private val _state = MutableStateFlow<ViewerUiState>(ViewerUiState.Opening(ViewerPosition(0, deliveryIds.size)))
     val state: StateFlow<ViewerUiState> = _state.asStateFlow()
 
-    private var acknowledged = false
-    private var released = false
+    private var index = 0
+    private val acknowledged = mutableSetOf<String>()
+    private val released = mutableSetOf<String>()
 
     init {
-        open()
+        if (deliveryIds.isEmpty()) _state.value = ViewerUiState.Closed else open()
     }
 
     fun retry() {
         if (_state.value is ViewerUiState.Failed) open()
     }
 
-    /** Call once the decoded image has been drawn. Idempotent. */
+    /** Call once the current whisp has been drawn (photo) or rendered its first frame (video). */
     fun onDisplayed() {
-        if (acknowledged || _state.value !is ViewerUiState.Showing) return
-        acknowledged = true
+        val showing = _state.value as? ViewerUiState.Showing ?: return
+        val id = showing.whisp.deliveryId
+        if (!acknowledged.add(id)) return
         applicationScope.launch {
             try {
-                core.acknowledgeViewed(deliveryId)
+                core.acknowledgeViewed(id)
             } catch (e: CoreException) {
                 // The whisp was seen; the server just doesn't know yet. It stays
-                // unread there and is retried on the next open. Log for diagnosis.
-                Log.w(TAG, "acknowledgeViewed failed for delivery $deliveryId: ${e.message}")
+                // unread there and is retried on the next open. Logged for diagnosis.
+                Log.w(TAG, "acknowledgeViewed failed for delivery $id: ${e.message}")
             }
         }
     }
 
-    /** Close the viewer: deletes the plaintext. Idempotent. */
+    /** Tap: release the current whisp and show the next, or close after the last. */
+    fun next() {
+        if (_state.value == ViewerUiState.Closed) return
+        release(deliveryIds[index])
+        if (index + 1 >= deliveryIds.size) {
+            _state.value = ViewerUiState.Closed
+            return
+        }
+        index += 1
+        open()
+    }
+
+    /** Close the viewer: deletes the current plaintext. Idempotent. */
     fun close() {
+        if (_state.value == ViewerUiState.Closed) return
         _state.value = ViewerUiState.Closed
-        release()
+        release(deliveryIds[index])
     }
 
     override fun onCleared() {
-        release()
+        if (deliveryIds.isNotEmpty()) release(deliveryIds[index])
     }
 
+    private fun position() = ViewerPosition(index, deliveryIds.size)
+
     private fun open() {
-        _state.value = ViewerUiState.Opening
+        val id = deliveryIds[index]
+        val position = position()
+        _state.value = ViewerUiState.Opening(position)
         viewModelScope.launch {
-            val outcome = CoreOutcome.of { core.openWhisp(deliveryId) }
-            if (_state.value == ViewerUiState.Closed) {
-                // Closed while decrypting: the earlier release may have run before the
-                // plaintext existed, so release again (idempotent) and stay closed.
-                if (outcome is CoreOutcome.Success) releaseNow()
+            val outcome = CoreOutcome.of { core.openWhisp(id) }
+            if (_state.value == ViewerUiState.Closed || id in released) {
+                // Closed or skipped while decrypting: an earlier release may have run
+                // before the plaintext existed, so release again (idempotent).
+                if (outcome is CoreOutcome.Success) releaseNow(id)
                 return@launch
             }
             _state.value = when (outcome) {
-                is CoreOutcome.Success -> ViewerUiState.Showing(outcome.value)
-                is CoreOutcome.Failure -> ViewerUiState.Failed(outcome.error)
+                is CoreOutcome.Success -> ViewerUiState.Showing(outcome.value, position)
+                is CoreOutcome.Failure -> ViewerUiState.Failed(outcome.error, position)
             }
         }
     }
 
-    private fun release() {
-        if (released) return
-        released = true
-        releaseNow()
+    private fun release(id: String) {
+        if (released.add(id)) releaseNow(id)
     }
 
-    private fun releaseNow() {
+    private fun releaseNow(id: String) {
         applicationScope.launch {
             try {
-                core.releaseWhisp(deliveryId)
+                core.releaseWhisp(id)
             } catch (e: CoreException) {
                 // purgePlaintext at the next launch removes anything left behind.
-                Log.w(TAG, "releaseWhisp failed for delivery $deliveryId: ${e.message}")
+                Log.w(TAG, "releaseWhisp failed for delivery $id: ${e.message}")
             }
         }
     }

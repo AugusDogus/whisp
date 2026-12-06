@@ -8,7 +8,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertNull
 import whisp.chat.core.Friend
+import whisp.chat.core.GroupSendRequest
+import whisp.chat.core.GroupSummary
+import whisp.chat.core.SafetyStatus
+import whisp.chat.feature.send.SendRefusal
+import whisp.chat.feature.send.SendTarget
+import java.io.File
 import whisp.chat.core.MediaKind
 import whisp.chat.core.SendRequest
 import whisp.chat.data.UiError
@@ -25,21 +33,32 @@ class CameraViewModelTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private val core = FakeCore()
+    private val core = FakeCore().apply {
+        onSafetyStatus = { SafetyStatus.Allowed }
+        onGroups = { emptyList() }
+    }
     private val scheduled = mutableListOf<Pair<String, SendStart>>()
     private val captures by lazy { CaptureStore(folder.newFolder("captures")) }
+    private val target = MutableStateFlow<SendTarget?>(null)
 
-    private fun viewModel() = CameraViewModel(core, captures, { id, start -> scheduled += id to start })
+    private fun viewModel() = CameraViewModel(
+        core = core,
+        captures = captures,
+        sends = { id, start -> scheduled += id to start },
+        target = target,
+        clearTarget = { target.value = null },
+    )
 
     private fun CameraViewModel.review() = stage.value as CaptureStage.Review
+
+    private fun CameraViewModel.capturePhoto(): File =
+        newCaptureFile(MediaKind.PHOTO).apply { writeText("jpeg") }.also { onCaptured(it, MediaKind.PHOTO) }
 
     @Test
     fun `capturing loads friends, sorted by streak`() = runTest(main.dispatcher) {
         core.onFriends = { listOf(Friend("a", "Avery", null, 1u), Friend("r", "Riley", null, 9u)) }
         val vm = viewModel()
-        val photo = vm.newCaptureFile().apply { writeText("jpeg") }
-
-        vm.onCaptured(photo)
+        vm.capturePhoto()
         advanceUntilIdle()
 
         val friends = vm.review().picker.friends as FriendsState.Loaded
@@ -52,8 +71,7 @@ class CameraViewModelTest {
         core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
         core.onEnqueueSend = { request = it; "job-1" }
         val vm = viewModel()
-        val photo = vm.newCaptureFile().apply { writeText("jpeg") }
-        vm.onCaptured(photo)
+        val photo = vm.capturePhoto()
         advanceUntilIdle()
 
         vm.toggle("a")
@@ -70,8 +88,7 @@ class CameraViewModelTest {
     fun `a failed enqueue keeps the photo and the selection`() = runTest(main.dispatcher) {
         core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
         val vm = viewModel()
-        val photo = vm.newCaptureFile().apply { writeText("jpeg") }
-        vm.onCaptured(photo)
+        val photo = vm.capturePhoto()
         advanceUntilIdle()
 
         vm.toggle("a")
@@ -88,8 +105,7 @@ class CameraViewModelTest {
     @Test
     fun `discarding deletes the capture`() = runTest(main.dispatcher) {
         val vm = viewModel()
-        val photo = vm.newCaptureFile().apply { writeText("jpeg") }
-        vm.onCaptured(photo)
+        val photo = vm.capturePhoto()
 
         vm.discard()
 
@@ -101,7 +117,7 @@ class CameraViewModelTest {
     fun `search filters by name without losing the selection`() = runTest(main.dispatcher) {
         core.onFriends = { listOf(Friend("a", "Avery", null, 0u), Friend("r", "Riley", null, 0u)) }
         val vm = viewModel()
-        vm.onCaptured(vm.newCaptureFile())
+        vm.capturePhoto()
         advanceUntilIdle()
 
         vm.toggle("a")
@@ -110,5 +126,100 @@ class CameraViewModelTest {
         val picker = vm.review().picker
         assertEquals(listOf("r"), picker.visibleFriends.map { it.id })
         assertEquals(listOf("a"), picker.selectedFriends.map { it.id })
+    }
+
+    @Test
+    fun `sending needs the content policy accepted first`() = runTest(main.dispatcher) {
+        var accepted = false
+        core.onSafetyStatus = { if (accepted) SafetyStatus.Allowed else SafetyStatus.AcceptanceRequired("2026-09-21.1") }
+        core.onAcceptContentPolicy = { accepted = true }
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
+        core.onEnqueueSend = { "job-1" }
+        val vm = viewModel()
+        vm.capturePhoto()
+        advanceUntilIdle()
+        vm.toggle("a")
+
+        vm.send()
+        advanceUntilIdle()
+        assertEquals(SendStatus.TermsRequired(), vm.review().picker.send)
+        assertTrue(scheduled.isEmpty())
+
+        vm.acceptTerms()
+        advanceUntilIdle()
+
+        assertEquals(listOf("safetyStatus", "acceptContentPolicy", "safetyStatus"), core.calls.filter { it.startsWith("safety") || it.startsWith("accept") })
+        assertEquals(listOf("job-1" to SendStart.New), scheduled)
+        assertEquals(CaptureStage.Viewfinder, vm.stage.value)
+    }
+
+    @Test
+    fun `declining the terms sends nothing and keeps the capture`() = runTest(main.dispatcher) {
+        core.onSafetyStatus = { SafetyStatus.AcceptanceRequired("v") }
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
+        val vm = viewModel()
+        val photo = vm.capturePhoto()
+        advanceUntilIdle()
+        vm.toggle("a")
+        vm.send()
+        advanceUntilIdle()
+
+        vm.dismissTerms()
+
+        assertEquals(SendStatus.Idle, vm.review().picker.send)
+        assertTrue(photo.exists())
+        assertTrue(scheduled.isEmpty())
+    }
+
+    @Test
+    fun `a suspended account cannot send`() = runTest(main.dispatcher) {
+        core.onSafetyStatus = { SafetyStatus.Suspended }
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
+        val vm = viewModel()
+        vm.capturePhoto()
+        advanceUntilIdle()
+        vm.toggle("a")
+
+        vm.send()
+        advanceUntilIdle()
+
+        assertEquals(SendStatus.Refused(SendRefusal.Suspended), vm.review().picker.send)
+        assertTrue(scheduled.isEmpty())
+    }
+
+    @Test
+    fun `picking a group sends to the group alone`() = runTest(main.dispatcher) {
+        var request: GroupSendRequest? = null
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
+        core.onGroups = { listOf(GroupSummary("g1", "climbers", 3u, emptyList(), null, false, 0u)) }
+        core.onEnqueueGroupSend = { request = it; "job-g" }
+        val vm = viewModel()
+        val photo = vm.capturePhoto()
+        advanceUntilIdle()
+
+        vm.toggle("a")
+        vm.toggleGroup("g1")
+        assertEquals(emptyList<String>(), vm.review().picker.selectedIds)
+        vm.send()
+        advanceUntilIdle()
+
+        assertEquals(GroupSendRequest(photo.absolutePath, MediaKind.PHOTO, "g1"), request)
+        assertEquals(listOf("job-g" to SendStart.New), scheduled)
+    }
+
+    @Test
+    fun `a camera opened for a friend preselects them and forgets them after sending`() = runTest(main.dispatcher) {
+        target.value = SendTarget.Friend("a", "Avery")
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u), Friend("b", "Bea", null, 0u)) }
+        core.onEnqueueSend = { "job-1" }
+        val vm = viewModel()
+        vm.capturePhoto()
+        advanceUntilIdle()
+
+        assertEquals(listOf("a"), vm.review().picker.selectedIds)
+        vm.send()
+        advanceUntilIdle()
+
+        assertNull(target.value)
     }
 }

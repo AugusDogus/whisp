@@ -1,0 +1,148 @@
+package whisp.chat.feature.friends
+
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import whisp.chat.core.Friend
+import whisp.chat.core.FriendRequest
+import whisp.chat.core.InboxItem
+import whisp.chat.core.MediaKind
+import whisp.chat.core.OutboxItem
+import whisp.chat.core.OutboxStatus
+import whisp.chat.data.UiError
+import whisp.chat.feature.send.SendStart
+import whisp.chat.testing.FakeCore
+import whisp.chat.testing.MainDispatcherRule
+import java.time.Duration
+import java.time.Instant
+
+class FriendsViewModelTest {
+    @get:Rule
+    val main = MainDispatcherRule()
+
+    private val now = Instant.parse("2026-12-05T12:00:00Z")
+    private val scheduled = mutableListOf<Pair<String, SendStart>>()
+    private val core = FakeCore().apply {
+        onRefreshInbox = { emptyList() }
+        onGroups = { emptyList() }
+        onFriendRequests = { emptyList() }
+        onOutbox = { emptyList() }
+    }
+
+    private fun viewModel() = FriendsViewModel(core) { id, start -> scheduled += id to start }
+
+    private fun item(id: String, sender: String, minutesAgo: Long) =
+        InboxItem(id, "m-$id", sender, null, now.minus(Duration.ofMinutes(minutesAgo)), MediaKind.PHOTO)
+
+    @Test
+    fun `snapshots from every channel land in the state`() = runTest(main.dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        core.publishFriends(listOf(Friend("a", "Avery", null, 3u)))
+        core.publishInbox(listOf(item("d1", "a", 1)))
+        core.publishRequests(listOf(FriendRequest("r1", "z", "Zoe"), FriendRequest("r2", "y", "Yan")))
+        advanceUntilIdle()
+
+        val state = vm.state.value
+        assertEquals(listOf("a"), state.friends.map { it.id })
+        assertEquals(1, state.unreadCount)
+        assertEquals(2, state.requestCount)
+        assertFalse(state.loading)
+    }
+
+    @Test
+    fun `a friend's unread whisps open oldest first`() = runTest(main.dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+        core.publishInbox(listOf(item("new", "a", 1), item("other", "b", 2), item("old", "a", 30)))
+        advanceUntilIdle()
+
+        assertEquals(listOf("old", "new"), vm.state.value.unreadFrom("a").map { it.deliveryId })
+    }
+
+    @Test
+    fun `only stopped sends need attention`() = runTest(main.dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+        core.publishOutbox(
+            listOf(
+                OutboxItem("j1", MediaKind.PHOTO, listOf("a"), now, OutboxStatus.Sending(null)),
+                OutboxItem("j2", MediaKind.PHOTO, listOf("a"), now, OutboxStatus.Blocked("keys")),
+                OutboxItem("j3", MediaKind.VIDEO, listOf("a"), now, OutboxStatus.Failed("expired")),
+                OutboxItem("j4", MediaKind.PHOTO, listOf("a"), now, OutboxStatus.Sent),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(listOf("j2", "j3"), vm.state.value.needsAttention.map { it.jobId })
+    }
+
+    @Test
+    fun `search filters friends and groups by name`() = runTest(main.dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+        core.publishFriends(listOf(Friend("a", "Avery", null, 0u), Friend("r", "Riley", null, 0u)))
+        advanceUntilIdle()
+
+        vm.setQuery(" ril ")
+
+        assertEquals(listOf("r"), vm.state.value.visibleFriends.map { it.id })
+    }
+
+    @Test
+    fun `a failed refresh keeps the lists and reports why`() = runTest(main.dispatcher) {
+        core.onGroups = { throw whisp.chat.core.CoreException.Network("offline") }
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        assertEquals(UiError.Offline, vm.state.value.error)
+        assertFalse(vm.state.value.refreshing)
+    }
+
+    @Test
+    fun `removing a friend calls the core and confirms`() = runTest(main.dispatcher) {
+        core.onRemoveFriend = {}
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        vm.removeFriend(Friend("a", "Avery", null, 0u))
+        advanceUntilIdle()
+
+        assertTrue("removeFriend:a" in core.calls)
+        assertEquals(FriendsMessage.Removed("Avery"), vm.messages.first())
+    }
+
+    @Test
+    fun `retrying a send replaces its worker`() = runTest(main.dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        vm.retrySend("j2")
+        advanceUntilIdle()
+
+        assertEquals(listOf("j2" to SendStart.Retry), scheduled)
+    }
+
+    @Test
+    fun `the hourglass shows only with under four hours left on an unsafe streak`() {
+        fun friend(expiresInHours: Long?, both: Boolean = false, streak: UInt = 5u) = Friend(
+            "a", "Avery", null, streak,
+            streakExpiresAt = expiresInHours?.let { now.plus(Duration.ofHours(it)) },
+            bothSentToday = both,
+        )
+        assertTrue(friend(3).streakAtRisk(now))
+        assertFalse(friend(5).streakAtRisk(now))
+        assertFalse(friend(3, both = true).streakAtRisk(now))
+        assertFalse(friend(null).streakAtRisk(now))
+        assertFalse(friend(3, streak = 0u).streakAtRisk(now))
+        assertNull(friend(null).streakHoursLeft(now))
+        assertEquals(3L, friend(3).streakHoursLeft(now))
+    }
+}

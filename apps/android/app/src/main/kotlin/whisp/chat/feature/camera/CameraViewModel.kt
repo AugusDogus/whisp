@@ -2,6 +2,7 @@ package whisp.chat.feature.camera
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,43 +14,75 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import whisp.chat.core.GroupSendRequest
 import whisp.chat.core.MediaKind
+import whisp.chat.core.SafetyStatus
 import whisp.chat.core.SendRequest
 import whisp.chat.core.WhispCoreInterface
 import whisp.chat.data.CoreOutcome
-import whisp.chat.data.UiError
-import whisp.chat.data.inboxSnapshots
+import whisp.chat.data.inboxCountSnapshots
 import whisp.chat.feature.send.FriendsState
 import whisp.chat.feature.send.RecipientPicker
+import whisp.chat.feature.send.SendRefusal
 import whisp.chat.feature.send.SendScheduling
 import whisp.chat.feature.send.SendStart
 import whisp.chat.feature.send.SendStatus
+import whisp.chat.feature.send.SendTarget
 import java.io.File
+import java.io.IOException
+
+/** A photo or video waiting in [CaptureStore] for review. */
+data class CapturedMedia(val file: File, val kind: MediaKind)
+
+/**
+ * A Snapchat-style caption band. [position] is the band's vertical center as a
+ * fraction of the frame height (0 top, 1 bottom).
+ */
+data class Caption(val text: String, val position: Float = 0.62f) {
+    val isBlank: Boolean get() = text.isBlank()
+}
+
+/** Burns a caption into a copy of the media (Canvas for photos, a Media3 overlay for videos). */
+fun interface CaptionBurner {
+    /** Writes [media] with [caption] drawn in to [output]. Throws [IOException] on failure. */
+    suspend fun burn(media: CapturedMedia, caption: Caption, output: File)
+}
 
 sealed interface CaptureStage {
     data object Viewfinder : CaptureStage
 
-    data class Review(val photo: File, val picker: RecipientPicker = RecipientPicker()) : CaptureStage
+    data class Review(
+        val media: CapturedMedia,
+        val caption: Caption = Caption(""),
+        val picker: RecipientPicker = RecipientPicker(),
+    ) : CaptureStage
 }
 
 sealed interface CameraMessage {
     data class Queued(val recipients: Int) : CameraMessage
 
+    data class QueuedToGroup(val name: String) : CameraMessage
+
     data object CaptureFailed : CameraMessage
 
-    data class SignOutFailed(val error: UiError) : CameraMessage
+    data object CaptionFailed : CameraMessage
 }
 
 class CameraViewModel(
     private val core: WhispCoreInterface,
     private val captures: CaptureStore,
     private val sends: SendScheduling,
+    /** Set when the camera was opened for a friend or group. */
+    val target: StateFlow<SendTarget?> = MutableStateFlow(null),
+    private val clearTarget: () -> Unit = {},
+    private val captionBurner: CaptionBurner = CaptionBurner { _, _, _ -> throw IOException("No caption renderer") },
 ) : ViewModel() {
     private val _stage = MutableStateFlow<CaptureStage>(CaptureStage.Viewfinder)
     val stage: StateFlow<CaptureStage> = _stage.asStateFlow()
 
-    val unreadCount: StateFlow<Int> = core.inboxSnapshots()
-        .map { it.size }
+    /** Unopened direct and group whisps, for the friends button badge. */
+    val unreadCount: StateFlow<Int> = core.inboxCountSnapshots()
+        .map { (it.directUnread + it.groupUnread).toInt() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     private val _messages = Channel<CameraMessage>(Channel.BUFFERED)
@@ -59,37 +92,57 @@ class CameraViewModel(
         captures.clear()
     }
 
-    fun newCaptureFile(): File = captures.newFile()
+    fun newCaptureFile(kind: MediaKind): File = captures.newFile(kind)
 
-    fun onCaptured(photo: File) {
-        _stage.value = CaptureStage.Review(photo)
+    fun onCaptured(file: File, kind: MediaKind) {
+        val preset = target.value
+        _stage.value = CaptureStage.Review(
+            media = CapturedMedia(file, kind),
+            picker = RecipientPicker(
+                selectedIds = listOfNotNull((preset as? SendTarget.Friend)?.id),
+                selectedGroupId = (preset as? SendTarget.Group)?.id,
+            ),
+        )
         loadFriends()
     }
 
-    fun onCaptureFailed(photo: File) {
-        captures.delete(photo)
+    fun onCaptureFailed(file: File?) {
+        file?.let(captures::delete)
         _messages.trySend(CameraMessage.CaptureFailed)
     }
 
     fun discard() {
         val review = _stage.value as? CaptureStage.Review ?: return
-        if (review.picker.send == SendStatus.Enqueueing) return
-        captures.delete(review.photo)
+        if (review.picker.busy) return
+        captures.delete(review.media.file)
         _stage.value = CaptureStage.Viewfinder
     }
+
+    fun forgetTarget() = clearTarget()
+
+    fun setCaption(caption: Caption) = updateReview { it.copy(caption = caption.copy(text = caption.text.take(MAX_CAPTION))) }
 
     fun loadFriends() {
         updatePicker { it.copy(friends = FriendsState.Loading) }
         viewModelScope.launch {
-            val friends = when (val outcome = CoreOutcome.of { core.friends() }) {
-                is CoreOutcome.Success -> FriendsState.Loaded(outcome.value.sortedByDescending { it.streak })
+            val friends = async { CoreOutcome.of { core.friends() } }
+            val groups = async { CoreOutcome.of { core.groups() } }
+            val loaded = when (val outcome = friends.await()) {
+                is CoreOutcome.Success -> FriendsState.Loaded(
+                    friends = outcome.value.sortedByDescending { it.streak },
+                    // Groups are optional: a failure leaves just the friends.
+                    groups = (groups.await() as? CoreOutcome.Success)?.value.orEmpty(),
+                )
                 is CoreOutcome.Failure -> FriendsState.Failed(outcome.error)
             }
             updatePicker { picker ->
-                val known = (friends as? FriendsState.Loaded)?.friends?.map { it.id }?.toSet()
+                if (loaded !is FriendsState.Loaded) return@updatePicker picker.copy(friends = loaded)
+                val friendIds = loaded.friends.map { it.id }.toSet()
+                val groupIds = loaded.groups.map { it.id }.toSet()
                 picker.copy(
-                    friends = friends,
-                    selectedIds = if (known == null) picker.selectedIds else picker.selectedIds.filter(known::contains),
+                    friends = loaded,
+                    selectedIds = picker.selectedIds.filter(friendIds::contains),
+                    selectedGroupId = picker.selectedGroupId?.takeIf(groupIds::contains),
                 )
             }
         }
@@ -97,49 +150,106 @@ class CameraViewModel(
 
     fun setQuery(query: String) = updatePicker { it.copy(query = query) }
 
-    fun toggle(friendId: String) = updatePicker { picker ->
-        val ids = picker.selectedIds
-        picker.copy(
-            selectedIds = if (friendId in ids) ids - friendId else ids + friendId,
-            send = if (picker.send is SendStatus.Failed) SendStatus.Idle else picker.send,
-        )
-    }
+    fun toggle(friendId: String) = updatePicker { it.toggleFriend(friendId) }
 
+    fun toggleGroup(groupId: String) = updatePicker { it.toggleGroup(groupId) }
+
+    /** Checks sharing permission (Expo `useSendWithTerms`), then enqueues. */
     fun send() {
         val review = _stage.value as? CaptureStage.Review ?: return
-        val recipients = review.picker.selectedIds
-        if (recipients.isEmpty() || review.picker.send == SendStatus.Enqueueing) return
+        if (!review.picker.hasRecipients || review.picker.busy) return
         updatePicker { it.copy(send = SendStatus.Enqueueing) }
+        viewModelScope.launch { checkThenEnqueue() }
+    }
+
+    fun acceptTerms() {
+        val review = _stage.value as? CaptureStage.Review ?: return
+        val terms = review.picker.send as? SendStatus.TermsRequired ?: return
+        if (terms.saving) return
+        updatePicker { it.copy(send = SendStatus.TermsRequired(saving = true)) }
         viewModelScope.launch {
-            val request = SendRequest(review.photo.absolutePath, MediaKind.PHOTO, recipients)
-            when (val outcome = CoreOutcome.of { core.enqueueSend(request) }) {
+            when (val outcome = CoreOutcome.of { core.acceptContentPolicy() }) {
+                // Recheck: a suspension imposed meanwhile wins over the acceptance.
                 is CoreOutcome.Success -> {
-                    // The job is durable in Rust's journal; the capture is no longer needed.
-                    sends.enqueue(outcome.value, SendStart.New)
-                    captures.delete(review.photo)
-                    _stage.value = CaptureStage.Viewfinder
-                    _messages.trySend(CameraMessage.Queued(recipients.size))
+                    updatePicker { it.copy(send = SendStatus.Enqueueing) }
+                    checkThenEnqueue()
                 }
-                is CoreOutcome.Failure -> updatePicker { it.copy(send = SendStatus.Failed(outcome.error)) }
+                is CoreOutcome.Failure -> updatePicker { it.copy(send = SendStatus.TermsRequired(error = outcome.error)) }
             }
         }
     }
 
-    fun signOut() {
-        // On success the session listener swaps the whole graph and clears this screen.
-        viewModelScope.launch {
-            val outcome = CoreOutcome.of { core.signOut() }
-            if (outcome is CoreOutcome.Failure) _messages.trySend(CameraMessage.SignOutFailed(outcome.error))
+    fun dismissTerms() = updatePicker { picker ->
+        val terms = picker.send as? SendStatus.TermsRequired
+        if (terms != null && !terms.saving) picker.copy(send = SendStatus.Idle) else picker
+    }
+
+    private suspend fun checkThenEnqueue() {
+        when (val status = CoreOutcome.of { core.safetyStatus() }) {
+            is CoreOutcome.Failure -> updatePicker { it.copy(send = SendStatus.Failed(status.error)) }
+            is CoreOutcome.Success -> when (status.value) {
+                SafetyStatus.Allowed -> enqueue()
+                is SafetyStatus.AcceptanceRequired -> updatePicker { it.copy(send = SendStatus.TermsRequired()) }
+                SafetyStatus.Suspended -> updatePicker { it.copy(send = SendStatus.Refused(SendRefusal.Suspended)) }
+                SafetyStatus.Unavailable -> updatePicker { it.copy(send = SendStatus.Refused(SendRefusal.Unverified)) }
+            }
+        }
+    }
+
+    private suspend fun enqueue() {
+        val review = _stage.value as? CaptureStage.Review ?: return
+        val media = review.media
+        val source = if (review.caption.isBlank) {
+            media.file
+        } else {
+            val burned = captures.newFile(media.kind)
+            try {
+                captionBurner.burn(media, review.caption, burned)
+                burned
+            } catch (e: IOException) {
+                captures.delete(burned)
+                updatePicker { it.copy(send = SendStatus.Idle) }
+                _messages.trySend(CameraMessage.CaptionFailed)
+                return
+            }
+        }
+        val picker = review.picker
+        val group = picker.selectedGroup
+        val outcome = CoreOutcome.of {
+            if (group != null) {
+                core.enqueueGroupSend(GroupSendRequest(source.absolutePath, media.kind, group.id))
+            } else {
+                core.enqueueSend(SendRequest(source.absolutePath, media.kind, picker.selectedIds))
+            }
+        }
+        if (source != media.file) captures.delete(source)
+        when (outcome) {
+            is CoreOutcome.Success -> {
+                // The job is durable in Rust's journal; the capture is no longer needed.
+                sends.enqueue(outcome.value, SendStart.New)
+                captures.delete(media.file)
+                _stage.value = CaptureStage.Viewfinder
+                clearTarget()
+                _messages.trySend(
+                    if (group != null) CameraMessage.QueuedToGroup(group.name) else CameraMessage.Queued(picker.selectedIds.size),
+                )
+            }
+            is CoreOutcome.Failure -> updatePicker { it.copy(send = SendStatus.Failed(outcome.error)) }
         }
     }
 
     override fun onCleared() {
-        (_stage.value as? CaptureStage.Review)?.let { captures.delete(it.photo) }
+        (_stage.value as? CaptureStage.Review)?.let { captures.delete(it.media.file) }
     }
 
-    private fun updatePicker(transform: (RecipientPicker) -> RecipientPicker) {
-        _stage.update { stage ->
-            if (stage is CaptureStage.Review) stage.copy(picker = transform(stage.picker)) else stage
-        }
+    private fun updateReview(transform: (CaptureStage.Review) -> CaptureStage.Review) {
+        _stage.update { stage -> if (stage is CaptureStage.Review) transform(stage) else stage }
+    }
+
+    private fun updatePicker(transform: (RecipientPicker) -> RecipientPicker) =
+        updateReview { it.copy(picker = transform(it.picker)) }
+
+    private companion object {
+        const val MAX_CAPTION = 120
     }
 }

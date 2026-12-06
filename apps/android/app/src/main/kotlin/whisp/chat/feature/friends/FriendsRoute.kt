@@ -1,0 +1,280 @@
+package whisp.chat.feature.friends
+
+import android.content.Intent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ExitToApp
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.PersonRemove
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.clickable
+import whisp.chat.R
+import whisp.chat.core.Account
+import whisp.chat.core.Friend
+import whisp.chat.core.GroupSummary
+import whisp.chat.data.message
+import whisp.chat.feature.safety.SafetyMessage
+import whisp.chat.feature.safety.SafetyPrompts
+import whisp.chat.feature.safety.SafetyUser
+import whisp.chat.feature.safety.UserSafetyViewModel
+import whisp.chat.feature.viewer.ViewerItem
+import whisp.chat.ui.components.Avatar
+import whisp.chat.ui.components.ConfirmDialog
+import whisp.chat.ui.components.GroupAvatar
+
+/** Where the friends list can take the user. */
+data class FriendsNavigation(
+    val onBack: () -> Unit,
+    /** Opens the viewer on these whisps, oldest first. */
+    val onOpenWhisps: (List<ViewerItem>) -> Unit,
+    val onSendTo: (Friend) -> Unit,
+    val onSendToGroup: (GroupSummary) -> Unit,
+    val onOpenGroup: (GroupSummary) -> Unit,
+    val onGroupSettings: (GroupSummary) -> Unit,
+    val onAddFriends: () -> Unit,
+    val onNewGroup: () -> Unit,
+    val onProfile: () -> Unit,
+)
+
+private sealed interface FriendsSheet {
+    data class FriendMenu(val friend: Friend) : FriendsSheet
+
+    data class ConfirmRemove(val friend: Friend) : FriendsSheet
+
+    data class GroupMenu(val group: GroupSummary) : FriendsSheet
+
+    data class ConfirmLeave(val group: GroupSummary) : FriendsSheet
+}
+
+@Composable
+fun FriendsRoute(
+    viewModel: FriendsViewModel,
+    safety: UserSafetyViewModel,
+    account: Account,
+    navigation: FriendsNavigation,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    val resources = LocalResources.current
+    val context = LocalContext.current
+    var sheet by remember { mutableStateOf<FriendsSheet?>(null) }
+    val openWhisps = { friend: Friend ->
+        val items = state.unreadFrom(friend.id).map { ViewerItem(it.deliveryId, it.senderId, it.senderName ?: friend.name) }
+        if (items.isNotEmpty()) navigation.onOpenWhisps(items) else navigation.onSendTo(friend)
+    }
+    // Coming back from the viewer or another screen: pick up what changed meanwhile.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
+    LaunchedEffect(viewModel) {
+        viewModel.messages.collect { message ->
+            snackbar.showSnackbar(
+                when (message) {
+                    is FriendsMessage.Removed -> resources.getString(R.string.friends_removed, message.name)
+                    is FriendsMessage.LeftGroup -> resources.getString(R.string.group_left, message.name)
+                    is FriendsMessage.Failed -> message.error.message(resources)
+                },
+            )
+        }
+    }
+    SafetyPrompts(safety) { message ->
+        val text = when (message) {
+            is SafetyMessage.Blocked -> resources.getString(R.string.safety_blocked, message.name)
+            SafetyMessage.Reported -> resources.getString(R.string.report_sent)
+        }
+        snackbar.showSnackbar(text)
+    }
+    FriendsScreen(
+        state = state,
+        account = account,
+        snackbarHostState = snackbar,
+        actions = FriendsActions(
+            onBack = navigation.onBack,
+            onRefresh = viewModel::refresh,
+            onQueryChange = viewModel::setQuery,
+            onOpenWhisps = openWhisps,
+            onSendTo = navigation.onSendTo,
+            onFriendMenu = { sheet = FriendsSheet.FriendMenu(it) },
+            onOpenGroup = navigation.onOpenGroup,
+            onGroupMenu = { sheet = FriendsSheet.GroupMenu(it) },
+            onAddFriends = navigation.onAddFriends,
+            onNewGroup = navigation.onNewGroup,
+            onProfile = navigation.onProfile,
+            onRetrySend = viewModel::retrySend,
+            onDismissSend = viewModel::dismissSend,
+        ),
+    )
+    when (val current = sheet) {
+        is FriendsSheet.FriendMenu -> FriendMenu(
+            friend = current.friend,
+            onDismiss = { sheet = null },
+            onSend = {
+                sheet = null
+                if (current.friend.unreadCount > 0u) openWhisps(current.friend) else navigation.onSendTo(current.friend)
+            },
+            onDiscord = current.friend.discordId?.let { id ->
+                {
+                    sheet = null
+                    context.startActivity(Intent(Intent.ACTION_VIEW, "https://discord.com/users/$id".toUri()))
+                }
+            },
+            onRemove = { sheet = FriendsSheet.ConfirmRemove(current.friend) },
+            onBlock = {
+                sheet = null
+                safety.requestBlock(SafetyUser(current.friend.id, current.friend.name))
+            },
+            onReport = {
+                sheet = null
+                safety.requestReport(SafetyUser(current.friend.id, current.friend.name))
+            },
+        )
+        is FriendsSheet.ConfirmRemove -> ConfirmDialog(
+            icon = Icons.Rounded.PersonRemove,
+            title = stringResource(R.string.friends_remove_title, current.friend.name),
+            body = stringResource(R.string.friends_remove_body),
+            confirmLabel = stringResource(R.string.friends_remove),
+            onConfirm = {
+                sheet = null
+                viewModel.removeFriend(current.friend)
+            },
+            onDismiss = { sheet = null },
+        )
+        is FriendsSheet.GroupMenu -> GroupMenu(
+            group = current.group,
+            onDismiss = { sheet = null },
+            onOpen = {
+                sheet = null
+                navigation.onOpenGroup(current.group)
+            },
+            onSend = {
+                sheet = null
+                navigation.onSendToGroup(current.group)
+            },
+            onSettings = {
+                sheet = null
+                navigation.onGroupSettings(current.group)
+            },
+            onLeave = { sheet = FriendsSheet.ConfirmLeave(current.group) },
+        )
+        is FriendsSheet.ConfirmLeave -> ConfirmDialog(
+            icon = Icons.AutoMirrored.Rounded.ExitToApp,
+            title = stringResource(R.string.group_leave_title, current.group.name),
+            body = stringResource(R.string.group_leave_body),
+            confirmLabel = stringResource(R.string.group_leave),
+            onConfirm = {
+                sheet = null
+                viewModel.leaveGroup(current.group)
+            },
+            onDismiss = { sheet = null },
+        )
+        null -> Unit
+    }
+}
+
+@Composable
+private fun FriendMenu(
+    friend: Friend,
+    onDismiss: () -> Unit,
+    onSend: () -> Unit,
+    onDiscord: (() -> Unit)?,
+    onRemove: () -> Unit,
+    onBlock: () -> Unit,
+    onReport: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
+            ListItem(
+                leadingContent = { Avatar(friend.name, friend.id, friend.imageUrl, size = 48.dp, shape = CircleShape) },
+                headlineContent = { Text(friend.name, style = MaterialTheme.typography.titleLargeEmphasized) },
+                supportingContent = if (friend.streak > 0u) {
+                    { Text(pluralStringResource(R.plurals.send_streak, friend.streak.toInt(), friend.streak.toInt())) }
+                } else {
+                    null
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            val sendLabel = if (friend.unreadCount > 0u) R.string.friends_view_whisps else R.string.friends_send_whisp
+            SheetAction(Icons.Rounded.PhotoCamera, stringResource(sendLabel), onSend)
+            onDiscord?.let { SheetAction(Icons.AutoMirrored.Rounded.OpenInNew, stringResource(R.string.friends_discord_profile), it) }
+            SheetAction(Icons.Rounded.PersonRemove, stringResource(R.string.friends_remove), onRemove)
+            SheetAction(Icons.Rounded.Block, stringResource(R.string.safety_block), onBlock, destructive = true)
+            SheetAction(Icons.Rounded.Flag, stringResource(R.string.report_action), onReport, destructive = true)
+        }
+    }
+}
+
+@Composable
+private fun GroupMenu(
+    group: GroupSummary,
+    onDismiss: () -> Unit,
+    onOpen: () -> Unit,
+    onSend: () -> Unit,
+    onSettings: () -> Unit,
+    onLeave: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
+            ListItem(
+                leadingContent = { GroupAvatar(group.name, group.memberAvatars, size = 48.dp) },
+                headlineContent = { Text(group.name, style = MaterialTheme.typography.titleLargeEmphasized) },
+                supportingContent = {
+                    Text(pluralStringResource(R.plurals.group_members, group.memberCount.toInt(), group.memberCount.toInt()))
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            SheetAction(Icons.Rounded.Groups, stringResource(R.string.group_open), onOpen)
+            SheetAction(Icons.Rounded.PhotoCamera, stringResource(R.string.friends_send_whisp), onSend)
+            SheetAction(Icons.Rounded.Settings, stringResource(R.string.group_settings), onSettings)
+            SheetAction(Icons.AutoMirrored.Rounded.ExitToApp, stringResource(R.string.group_leave), onLeave, destructive = true)
+        }
+    }
+}
+
+@Composable
+fun SheetAction(icon: ImageVector, label: String, onClick: () -> Unit, destructive: Boolean = false) {
+    val color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    ListItem(
+        leadingContent = { Icon(icon, contentDescription = null, tint = color) },
+        headlineContent = { Text(label, color = color) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier
+            .clickable(onClick = onClick)
+            .semantics { role = Role.Button },
+    )
+}

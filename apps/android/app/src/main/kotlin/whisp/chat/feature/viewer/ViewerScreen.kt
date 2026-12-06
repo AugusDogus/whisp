@@ -1,5 +1,6 @@
 package whisp.chat.feature.viewer
 
+import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.fadeIn
@@ -16,22 +17,27 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,6 +45,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -46,18 +53,25 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.compose.ContentFrame
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.Serializable
 import whisp.chat.R
 import whisp.chat.core.MediaKind
 import whisp.chat.core.OpenedWhisp
@@ -65,21 +79,26 @@ import whisp.chat.data.UiError
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.ErrorPane
 import whisp.chat.ui.components.LightSystemBarIcons
-import whisp.chat.ui.components.StatusPane
 import whisp.chat.ui.theme.WhispTheme
 import java.io.File
 
+/** One whisp in a viewer queue, with who sent it (group queues mix senders). */
+@Serializable
+data class ViewerItem(val deliveryId: String, val senderId: String, val senderName: String?)
+
 @Composable
-fun ViewerRoute(viewModel: ViewerViewModel, senderName: String?, onClosed: () -> Unit) {
+fun ViewerRoute(viewModel: ViewerViewModel, items: List<ViewerItem>, onClosed: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LightSystemBarIcons()
     // Leaving the app ends the viewing: plaintext must not outlive the screen.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.close() }
     LaunchedEffect(state) { if (state == ViewerUiState.Closed) onClosed() }
+    val unknown = stringResource(R.string.inbox_unknown_sender)
     ViewerScreen(
         state = state,
-        senderName = senderName ?: stringResource(R.string.inbox_unknown_sender),
+        senderFor = { index -> items.getOrNull(index)?.let { it.senderName ?: unknown } ?: unknown },
         onDisplayed = viewModel::onDisplayed,
+        onNext = viewModel::next,
         onClose = viewModel::close,
         onRetry = viewModel::retry,
         screenTransition = LocalNavAnimatedContentScope.current.transition,
@@ -89,18 +108,31 @@ fun ViewerRoute(viewModel: ViewerViewModel, senderName: String?, onClosed: () ->
 @Composable
 fun ViewerScreen(
     state: ViewerUiState,
-    senderName: String,
+    senderFor: (index: Int) -> String,
     onDisplayed: () -> Unit,
+    onNext: () -> Unit,
     onClose: () -> Unit,
     onRetry: () -> Unit,
     /** The navigation transition bringing this screen in, if any. */
     screenTransition: Transition<*>? = null,
-    image: @Composable (File, onDisplayed: () -> Unit) -> Unit = { file, displayed ->
-        DisplayedImage(file, stringResource(R.string.viewer_photo_from, senderName), displayed)
+    image: @Composable (File, String, onDisplayed: () -> Unit) -> Unit = { file, description, displayed ->
+        DisplayedImage(file, description, displayed)
     },
+    video: @Composable (File, String, onDisplayed: () -> Unit, onProgress: (Float) -> Unit) -> Unit =
+        { file, description, displayed, progress -> DisplayedVideo(file, description, displayed, progress) },
 ) {
-    // Dark regardless of theme: a viewer, like the camera, is about the photo.
+    // Dark regardless of theme: a viewer, like the camera, is about the media.
     WhispTheme(darkTheme = true) {
+        val position = when (state) {
+            is ViewerUiState.Opening -> state.position
+            is ViewerUiState.Showing -> state.position
+            is ViewerUiState.Failed -> state.position
+            ViewerUiState.Closed -> null
+        }
+        val advanceLabel = stringResource(
+            if (position?.isLast != false) R.string.viewer_close else R.string.viewer_next,
+        )
+        var videoProgress by remember(position?.index) { mutableFloatStateOf(0f) }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -109,20 +141,27 @@ fun ViewerScreen(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     role = Role.Button,
-                    onClickLabel = stringResource(R.string.viewer_close),
-                    onClick = onClose,
+                    onClickLabel = advanceLabel,
+                    onClick = onNext,
                 ),
         ) {
             val motion = MaterialTheme.motionScheme
             AnimatedContent(
                 targetState = state,
-                contentKey = { it::class },
-                transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut() },
+                contentKey = { current ->
+                    when (current) {
+                        is ViewerUiState.Showing -> "showing-${current.whisp.deliveryId}"
+                        is ViewerUiState.Opening -> "opening-${current.position.index}"
+                        is ViewerUiState.Failed -> "failed-${current.position.index}"
+                        ViewerUiState.Closed -> "closed"
+                    }
+                },
+                transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) },
                 label = "viewer",
             ) { current ->
                 Box(Modifier.fillMaxSize()) {
                     when (current) {
-                        ViewerUiState.Opening, ViewerUiState.Closed -> Opening()
+                        is ViewerUiState.Opening, ViewerUiState.Closed -> Opening()
                         is ViewerUiState.Showing -> {
                             val contentTransition = transition
                             var drawn by remember { mutableStateOf(false) }
@@ -137,7 +176,15 @@ fun ViewerScreen(
                                     onDisplayed()
                                 }
                             }
-                            Showing(current.whisp, senderName, image, onDisplayed = { drawn = true })
+                            val sender = senderFor(current.position.index)
+                            Showing(
+                                whisp = current.whisp,
+                                senderName = sender,
+                                image = image,
+                                video = video,
+                                onDisplayed = { drawn = true },
+                                onProgress = { videoProgress = it },
+                            )
                         }
                         is ViewerUiState.Failed -> ErrorPane(
                             title = stringResource(R.string.viewer_failed),
@@ -147,6 +194,20 @@ fun ViewerScreen(
                         )
                     }
                 }
+            }
+            if (position != null) {
+                QueueProgress(
+                    position = position,
+                    currentProgress = if (state is ViewerUiState.Showing && state.whisp.mediaKind == MediaKind.VIDEO) {
+                        videoProgress
+                    } else {
+                        null
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .safeDrawingPadding()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                )
             }
             FilledTonalIconButton(
                 onClick = onClose,
@@ -158,10 +219,55 @@ fun ViewerScreen(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .safeDrawingPadding()
-                    .padding(12.dp)
+                    .padding(top = 20.dp, end = 12.dp)
                     .size(48.dp),
             ) {
                 Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.viewer_close))
+            }
+            if (state is ViewerUiState.Failed && position?.isLast == false) {
+                TextButton(
+                    onClick = onNext,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .safeDrawingPadding()
+                        .padding(bottom = 24.dp),
+                ) { Text(stringResource(R.string.viewer_skip), color = Color.White) }
+            }
+        }
+    }
+}
+
+/**
+ * Story-style segments, one per whisp in the queue. The current video's segment is
+ * a wavy indicator that fills as it plays; photos fill their segment at once.
+ */
+@Composable
+private fun QueueProgress(position: ViewerPosition, currentProgress: Float?, modifier: Modifier = Modifier) {
+    if (position.count <= 1 && currentProgress == null) return
+    val description = stringResource(R.string.viewer_position, position.index + 1, position.count)
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics { contentDescription = description },
+    ) {
+        repeat(position.count) { index ->
+            val segment = Modifier
+                .weight(1f)
+                .height(4.dp)
+            when {
+                index == position.index && currentProgress != null -> LinearWavyProgressIndicator(
+                    progress = { currentProgress },
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.3f),
+                    modifier = segment.height(10.dp),
+                )
+                else -> Box(
+                    segment
+                        .clip(RoundedCornerShape(50))
+                        .background(if (index <= position.index) Color.White else Color.White.copy(alpha = 0.3f)),
+                )
             }
         }
     }
@@ -204,6 +310,49 @@ private fun DisplayedImage(file: File, description: String, onDisplayed: () -> U
     }
 }
 
+/**
+ * Plays [file] from the private plaintext path, looping while it is open (it can
+ * only be opened once). [onDisplayed] fires on the first rendered frame. No cache:
+ * ExoPlayer reads the local file directly.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun DisplayedVideo(file: File, description: String, onDisplayed: () -> Unit, onProgress: (Float) -> Unit) {
+    val context = LocalContext.current
+    val player = remember(file) {
+        ExoPlayer.Builder(context).build().apply {
+            repeatMode = Player.REPEAT_MODE_ONE
+            setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+            prepare()
+            playWhenReady = true
+        }
+    }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() = onDisplayed()
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+    LaunchedEffect(player) {
+        while (true) {
+            val duration = player.duration
+            if (duration > 0) onProgress((player.currentPosition.toFloat() / duration).coerceIn(0f, 1f))
+            delay(50)
+        }
+    }
+    ContentFrame(
+        player = player,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+            .fillMaxSize()
+            .semantics { contentDescription = description },
+    )
+}
+
 @Composable
 private fun BoxScope.Opening() {
     Column(
@@ -226,16 +375,15 @@ private fun BoxScope.Opening() {
 private fun BoxScope.Showing(
     whisp: OpenedWhisp,
     senderName: String,
-    image: @Composable (File, () -> Unit) -> Unit,
+    image: @Composable (File, String, () -> Unit) -> Unit,
+    video: @Composable (File, String, () -> Unit, (Float) -> Unit) -> Unit,
     onDisplayed: () -> Unit,
+    onProgress: (Float) -> Unit,
 ) {
+    val file = File(whisp.plaintextPath)
     when (whisp.mediaKind) {
-        MediaKind.PHOTO -> image(File(whisp.plaintextPath), onDisplayed)
-        MediaKind.VIDEO -> StatusPane(
-            icon = Icons.Rounded.VideocamOff,
-            title = stringResource(R.string.viewer_video_unsupported),
-            modifier = Modifier.align(Alignment.Center),
-        )
+        MediaKind.PHOTO -> image(file, stringResource(R.string.viewer_photo_from, senderName), onDisplayed)
+        MediaKind.VIDEO -> video(file, stringResource(R.string.viewer_video_from, senderName), onDisplayed, onProgress)
     }
     Box(
         Modifier
@@ -248,7 +396,7 @@ private fun BoxScope.Showing(
         modifier = Modifier
             .align(Alignment.TopStart)
             .safeDrawingPadding()
-            .padding(start = 16.dp, top = 16.dp, end = 72.dp),
+            .padding(start = 16.dp, top = 24.dp, end = 72.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Avatar(name = senderName, id = whisp.senderId, imageUrl = null, size = 40.dp, shape = CircleShape)
@@ -261,40 +409,4 @@ private fun BoxScope.Showing(
             )
         }
     }
-}
-
-private val PreviewWhisp = OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/preview.jpg")
-
-@Composable
-private fun PreviewPhoto(onDisplayed: () -> Unit) {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.linearGradient(listOf(Color(0xFF1D3B53), Color(0xFF5A53B8), Color(0xFFEEB8CC)))),
-    )
-}
-
-@Preview(name = "Viewer", device = "spec:width=411dp,height=891dp")
-@Composable
-private fun ViewerPreview() {
-    ViewerScreen(
-        state = ViewerUiState.Showing(PreviewWhisp),
-        senderName = "Avery",
-        onDisplayed = {},
-        onClose = {},
-        onRetry = {},
-        image = { _, displayed -> PreviewPhoto(displayed) },
-    )
-}
-
-@Preview(name = "Viewer, opening")
-@Composable
-private fun ViewerOpeningPreview() {
-    ViewerScreen(ViewerUiState.Opening, "Avery", onDisplayed = {}, onClose = {}, onRetry = {})
-}
-
-@Preview(name = "Viewer, failed")
-@Composable
-private fun ViewerFailedPreview() {
-    ViewerScreen(ViewerUiState.Failed(UiError.NotAvailableYet), "Avery", onDisplayed = {}, onClose = {}, onRetry = {})
 }

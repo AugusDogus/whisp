@@ -4,6 +4,14 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
+import whisp.chat.core.Friend
+import whisp.chat.core.FriendRequest
+import whisp.chat.core.FriendRequestsListener
+import whisp.chat.core.FriendsListener
+import whisp.chat.core.GroupSummary
+import whisp.chat.core.GroupsListener
+import whisp.chat.core.InboxCounts
+import whisp.chat.core.InboxCountsListener
 import whisp.chat.core.InboxItem
 import whisp.chat.core.InboxListener
 import whisp.chat.core.OutboxItem
@@ -41,6 +49,46 @@ fun WhispCoreInterface.inboxSnapshots(): Flow<List<InboxItem>> = callbackFlow {
     val subscription = subscribeInbox(object : InboxListener {
         override fun onInboxChanged(items: List<InboxItem>) {
             trySend(items)
+        }
+    })
+    awaitClose { subscription.close() }
+}.conflate()
+
+/** Last friend rows (if any), then every change. */
+fun WhispCoreInterface.friendSnapshots(): Flow<List<Friend>> = callbackFlow {
+    val subscription = subscribeFriends(object : FriendsListener {
+        override fun onFriendsChanged(friends: List<Friend>) {
+            trySend(friends)
+        }
+    })
+    awaitClose { subscription.close() }
+}.conflate()
+
+/** Last incoming friend requests (if any), then every change. */
+fun WhispCoreInterface.friendRequestSnapshots(): Flow<List<FriendRequest>> = callbackFlow {
+    val subscription = subscribeFriendRequests(object : FriendRequestsListener {
+        override fun onFriendRequestsChanged(requests: List<FriendRequest>) {
+            trySend(requests)
+        }
+    })
+    awaitClose { subscription.close() }
+}.conflate()
+
+/** Last groups (if any), then every change. */
+fun WhispCoreInterface.groupSnapshots(): Flow<List<GroupSummary>> = callbackFlow {
+    val subscription = subscribeGroups(object : GroupsListener {
+        override fun onGroupsChanged(groups: List<GroupSummary>) {
+            trySend(groups)
+        }
+    })
+    awaitClose { subscription.close() }
+}.conflate()
+
+/** Badge counts: current value, then every change. */
+fun WhispCoreInterface.inboxCountSnapshots(): Flow<InboxCounts> = callbackFlow {
+    val subscription = subscribeInboxCounts(object : InboxCountsListener {
+        override fun onInboxCountsChanged(counts: InboxCounts) {
+            trySend(counts)
         }
     })
     awaitClose { subscription.close() }

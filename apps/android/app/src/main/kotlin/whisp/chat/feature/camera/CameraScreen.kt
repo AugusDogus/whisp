@@ -16,6 +16,8 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -28,33 +30,32 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FlashAuto
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
-import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.NoPhotography
 import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.Cameraswitch
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FloatingToolbarDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHost
@@ -64,6 +65,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -83,7 +85,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -91,37 +92,61 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.compose.ContentFrame
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import whisp.chat.R
 import whisp.chat.core.Account
-import whisp.chat.data.message
-import whisp.chat.feature.send.FriendsState
-import whisp.chat.feature.send.RecipientPicker
+import whisp.chat.core.MediaKind
 import whisp.chat.feature.send.SendSheetContent
-import whisp.chat.feature.send.PreviewFriends
+import whisp.chat.feature.send.SendStatus
+import whisp.chat.feature.send.SendTarget
+import whisp.chat.feature.send.TermsDialog
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.LightSystemBarIcons
 import whisp.chat.ui.components.StatusPane
-import whisp.chat.ui.theme.WhispTheme
 import java.io.File
 
 /** Everything the camera screen can ask for. Defaults make previews terse. */
 data class CameraActions(
-    val onCapture: () -> Unit = {},
+    val onTap: () -> Unit = {},
+    val onHoldStart: () -> Unit = {},
+    val onHoldEnd: () -> Unit = {},
     val onFlipLens: () -> Unit = {},
     val onCycleFlash: () -> Unit = {},
-    val onOpenInbox: () -> Unit = {},
-    val onSignOut: () -> Unit = {},
+    val onOpenFriends: () -> Unit = {},
+    val onOpenProfile: () -> Unit = {},
+    val onClearTarget: () -> Unit = {},
     val onDiscard: () -> Unit = {},
+    val onCaptionChange: (Caption) -> Unit = {},
     val onQueryChange: (String) -> Unit = {},
     val onToggleFriend: (String) -> Unit = {},
+    val onToggleGroup: (String) -> Unit = {},
     val onRetryFriends: () -> Unit = {},
     val onSend: () -> Unit = {},
+    val onAcceptTerms: () -> Unit = {},
+    val onDismissTerms: () -> Unit = {},
 )
 
+/** Longest hold-to-record take. */
+private const val MAX_RECORDING_MS = 60_000L
+
+/** Expo stops early holds after half a second so a quick press still yields a clip. */
+private const val MIN_RECORDING_MS = 500L
+
 @Composable
-fun CameraRoute(viewModel: CameraViewModel, account: Account, onOpenInbox: () -> Unit) {
+fun CameraRoute(
+    viewModel: CameraViewModel,
+    account: Account,
+    onOpenFriends: () -> Unit,
+    onOpenProfile: () -> Unit,
+) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     fun hasPermission() =
@@ -139,12 +164,15 @@ fun CameraRoute(viewModel: CameraViewModel, account: Account, onOpenInbox: () ->
     }
     val stage by viewModel.stage.collectAsStateWithLifecycle()
     val unread by viewModel.unreadCount.collectAsStateWithLifecycle()
+    val target by viewModel.target.collectAsStateWithLifecycle()
     val controller = remember { CameraController(context.applicationContext) }
     val availability by controller.availability.collectAsStateWithLifecycle()
     val surfaceRequest by controller.surfaceRequest.collectAsStateWithLifecycle()
     var lens by rememberSaveable { mutableStateOf(Lens.Back) }
     var flash by rememberSaveable { mutableStateOf(FlashMode.Off) }
-    var capturing by remember { mutableStateOf(false) }
+    var shutter by remember { mutableStateOf<ShutterState>(ShutterState.Idle) }
+    var recordingJob by remember { mutableStateOf<Job?>(null) }
+    var recordingStartedAt by remember { mutableStateOf(0L) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -176,32 +204,71 @@ fun CameraRoute(viewModel: CameraViewModel, account: Account, onOpenInbox: () ->
     CameraScreen(
         stage = stage,
         account = account,
+        target = target,
         unreadCount = unread,
         lens = lens,
         flash = flash,
         availability = availability,
-        capturing = capturing,
+        shutter = shutter,
         snackbarHostState = snackbar,
         actions = CameraActions(
-            onCapture = {
-                if (!capturing) {
-                    capturing = true
+            onTap = {
+                if (shutter == ShutterState.Idle) {
+                    shutter = ShutterState.Capturing
                     scope.launch {
-                        val file = viewModel.newCaptureFile()
-                        if (controller.capture(file)) viewModel.onCaptured(file) else viewModel.onCaptureFailed(file)
-                        capturing = false
+                        val file = viewModel.newCaptureFile(MediaKind.PHOTO)
+                        if (controller.capture(file)) viewModel.onCaptured(file, MediaKind.PHOTO) else viewModel.onCaptureFailed(file)
+                        shutter = ShutterState.Idle
                     }
                 }
             },
-            onFlipLens = { lens = if (lens == Lens.Back) Lens.Front else Lens.Back },
+            onHoldStart = {
+                if (shutter == ShutterState.Idle) {
+                    shutter = ShutterState.Recording(0f)
+                    recordingStartedAt = System.currentTimeMillis()
+                    val file = viewModel.newCaptureFile(MediaKind.VIDEO)
+                    val ticker = scope.launch {
+                        while (isActive) {
+                            val elapsed = System.currentTimeMillis() - recordingStartedAt
+                            shutter = ShutterState.Recording((elapsed.toFloat() / MAX_RECORDING_MS).coerceAtMost(1f))
+                            delay(32)
+                        }
+                    }
+                    recordingJob = scope.launch {
+                        val result = controller.record(file, MAX_RECORDING_MS)
+                        ticker.cancel()
+                        shutter = ShutterState.Idle
+                        recordingJob = null
+                        when (result) {
+                            RecordingResult.Saved -> viewModel.onCaptured(file, MediaKind.VIDEO)
+                            RecordingResult.Failed -> viewModel.onCaptureFailed(file)
+                        }
+                    }
+                }
+            },
+            onHoldEnd = {
+                if (recordingJob != null) {
+                    scope.launch {
+                        val elapsed = System.currentTimeMillis() - recordingStartedAt
+                        if (elapsed < MIN_RECORDING_MS) delay(MIN_RECORDING_MS - elapsed)
+                        controller.stopRecording()
+                    }
+                }
+            },
+            onFlipLens = { if (recordingJob == null) lens = if (lens == Lens.Back) Lens.Front else Lens.Back },
             onCycleFlash = { flash = flash.next() },
-            onOpenInbox = onOpenInbox,
-            onSignOut = viewModel::signOut,
+            onOpenFriends = onOpenFriends,
+            onOpenProfile = onOpenProfile,
+            onClearTarget = viewModel::forgetTarget,
             onDiscard = viewModel::discard,
+            onCaptionChange = viewModel::setCaption,
             onQueryChange = viewModel::setQuery,
             onToggleFriend = viewModel::toggle,
+            onToggleGroup = viewModel::toggleGroup,
             onRetryFriends = viewModel::loadFriends,
             onSend = viewModel::send,
+            onAcceptTerms = viewModel::acceptTerms,
+            onDismissTerms = viewModel::dismissTerms,
         ),
         viewfinder = {
             surfaceRequest?.let { request ->
@@ -218,9 +285,9 @@ private fun cameraMessageText(): (CameraMessage) -> String {
         when (message) {
             is CameraMessage.Queued ->
                 resources.getQuantityString(R.plurals.send_queued, message.recipients, message.recipients)
+            is CameraMessage.QueuedToGroup -> resources.getString(R.string.send_queued_group, message.name)
             CameraMessage.CaptureFailed -> resources.getString(R.string.camera_capture_failed)
-            is CameraMessage.SignOutFailed ->
-                resources.getString(R.string.camera_sign_out_failed, message.error.message(resources))
+            CameraMessage.CaptionFailed -> resources.getString(R.string.caption_failed)
         }
     }
 }
@@ -229,24 +296,19 @@ private fun cameraMessageText(): (CameraMessage) -> String {
 fun CameraScreen(
     stage: CaptureStage,
     account: Account,
+    target: SendTarget?,
     unreadCount: Int,
     lens: Lens,
     flash: FlashMode,
     availability: CameraAvailability,
-    capturing: Boolean,
+    shutter: ShutterState,
     snackbarHostState: SnackbarHostState,
     actions: CameraActions,
     viewfinder: @Composable () -> Unit,
-    reviewImage: @Composable (File) -> Unit = { photo ->
-        AsyncImage(
-            model = photo,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-    },
+    reviewMedia: @Composable (CapturedMedia) -> Unit = { media -> ReviewMedia(media) },
 ) {
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
+    var editingCaption by rememberSaveable { mutableStateOf(false) }
     val motion = MaterialTheme.motionScheme
     Box(
         modifier = Modifier
@@ -260,19 +322,38 @@ fun CameraScreen(
         ) { reviewing ->
             Box(Modifier.fillMaxSize()) {
                 if (reviewing && stage is CaptureStage.Review) {
-                    reviewImage(stage.photo)
+                    reviewMedia(stage.media)
                     ScrimEdges()
-                    ReviewControls(onDiscard = actions.onDiscard, onSendTo = { sheetOpen = true })
+                    CaptionOverlay(
+                        caption = stage.caption,
+                        editing = editingCaption,
+                        onCaptionChange = actions.onCaptionChange,
+                        onEdit = { editingCaption = true },
+                        onDone = { editingCaption = false },
+                        modifier = Modifier.imePadding(),
+                    )
+                    ReviewControls(
+                        target = target,
+                        hasCaption = !stage.caption.isBlank,
+                        editingCaption = editingCaption,
+                        onDiscard = actions.onDiscard,
+                        onCaption = { editingCaption = !editingCaption },
+                        onSendTo = {
+                            editingCaption = false
+                            sheetOpen = true
+                        },
+                    )
                 } else {
                     viewfinder()
                     if (availability == CameraAvailability.Failed) CameraUnavailable()
                     ScrimEdges()
                     ViewfinderControls(
                         account = account,
+                        target = target,
                         unreadCount = unreadCount,
                         lens = lens,
                         flash = flash,
-                        capturing = capturing,
+                        shutter = shutter,
                         ready = availability == CameraAvailability.Ready,
                         actions = actions,
                     )
@@ -292,7 +373,7 @@ fun CameraScreen(
     if (review != null && sheetOpen) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
-            onDismissRequest = { sheetOpen = false },
+            onDismissRequest = { if (!review.picker.busy) sheetOpen = false },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
@@ -301,13 +382,50 @@ fun CameraScreen(
                     picker = review.picker,
                     onQueryChange = actions.onQueryChange,
                     onToggle = actions.onToggleFriend,
+                    onToggleGroup = actions.onToggleGroup,
                     onRetryFriends = actions.onRetryFriends,
                     onSend = actions.onSend,
                 )
             }
         }
+        val terms = review.picker.send as? SendStatus.TermsRequired
+        if (terms != null) {
+            TermsDialog(terms = terms, onAccept = actions.onAcceptTerms, onDismiss = actions.onDismissTerms)
+        }
     }
-    if (review == null && sheetOpen) sheetOpen = false
+    if (review == null) {
+        if (sheetOpen) sheetOpen = false
+        if (editingCaption) editingCaption = false
+    }
+}
+
+/** The capture under review: the photo, or the video looping with sound. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+fun ReviewMedia(media: CapturedMedia) {
+    when (media.kind) {
+        MediaKind.PHOTO -> AsyncImage(
+            model = media.file,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        MediaKind.VIDEO -> {
+            val context = LocalContext.current
+            val player = remember(media.file) {
+                ExoPlayer.Builder(context).build().apply {
+                    repeatMode = Player.REPEAT_MODE_ONE
+                    setMediaItem(MediaItem.fromUri(Uri.fromFile(media.file)))
+                    prepare()
+                    playWhenReady = true
+                }
+            }
+            DisposableEffect(player) { onDispose { player.release() } }
+            LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { player.pause() }
+            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { player.play() }
+            ContentFrame(player = player, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+    }
 }
 
 /** Soft top and bottom gradients so white controls read on any scene. */
@@ -338,13 +456,15 @@ private val OverlayButtonColors
 @Composable
 private fun BoxScope.ViewfinderControls(
     account: Account,
+    target: SendTarget?,
     unreadCount: Int,
     lens: Lens,
     flash: FlashMode,
-    capturing: Boolean,
+    shutter: ShutterState,
     ready: Boolean,
     actions: CameraActions,
 ) {
+    val recording = shutter is ShutterState.Recording
     Row(
         modifier = Modifier
             .align(Alignment.TopCenter)
@@ -354,7 +474,19 @@ private fun BoxScope.ViewfinderControls(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AccountButton(account = account, onSignOut = actions.onSignOut)
+        IconButton(onClick = actions.onOpenProfile, modifier = Modifier.size(48.dp)) {
+            Avatar(
+                name = account.name,
+                id = account.id,
+                imageUrl = account.imageUrl,
+                size = 40.dp,
+                shape = CircleShape,
+                modifier = Modifier.semantics { contentDescription = account.name },
+            )
+        }
+        AnimatedVisibility(visible = target != null, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
+            if (target != null) TargetChip(target, onClear = actions.onClearTarget)
+        }
         val (flashIcon, flashLabel) = when (flash) {
             FlashMode.Off -> Icons.Rounded.FlashOff to R.string.camera_flash_off
             FlashMode.Auto -> Icons.Rounded.FlashAuto to R.string.camera_flash_auto
@@ -371,6 +503,15 @@ private fun BoxScope.ViewfinderControls(
             }
         }
     }
+    if (recording) {
+        RecordingPill(
+            progress = (shutter as ShutterState.Recording).progress,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .safeDrawingPadding()
+                .padding(top = 72.dp),
+        )
+    }
     Row(
         modifier = Modifier
             .align(Alignment.BottomCenter)
@@ -380,10 +521,10 @@ private fun BoxScope.ViewfinderControls(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val inboxLabel = if (unreadCount > 0) {
-            pluralStringResource(R.plurals.camera_inbox_unread, unreadCount, unreadCount)
+        val friendsLabel = if (unreadCount > 0) {
+            pluralStringResource(R.plurals.camera_friends_unread, unreadCount, unreadCount)
         } else {
-            stringResource(R.string.camera_inbox)
+            stringResource(R.string.camera_friends)
         }
         BadgedBox(
             badge = {
@@ -393,30 +534,43 @@ private fun BoxScope.ViewfinderControls(
                     }
                 }
             },
+            modifier = Modifier.graphicsLayer { alpha = if (recording) 0f else 1f },
         ) {
             FilledTonalIconButton(
-                onClick = actions.onOpenInbox,
+                onClick = actions.onOpenFriends,
+                enabled = !recording,
                 colors = OverlayButtonColors,
                 shapes = IconButtonDefaults.shapes(),
                 modifier = Modifier
                     .size(56.dp)
-                    .semantics { contentDescription = inboxLabel },
+                    .semantics { contentDescription = friendsLabel },
             ) {
-                Icon(Icons.Rounded.Inbox, contentDescription = null)
+                Icon(Icons.Rounded.Groups, contentDescription = null)
             }
         }
         ShutterButton(
-            onClick = actions.onCapture,
-            capturing = capturing,
+            state = shutter,
             enabled = ready,
-            label = stringResource(R.string.camera_capture),
-            capturingLabel = stringResource(R.string.camera_capturing),
+            canRecord = true,
+            labels = ShutterLabels(
+                photo = stringResource(R.string.camera_capture),
+                capturing = stringResource(R.string.camera_capturing),
+                startRecording = stringResource(R.string.camera_record),
+                stopRecording = stringResource(R.string.camera_stop_recording),
+                recording = stringResource(R.string.camera_recording),
+            ),
+            onTap = actions.onTap,
+            onHoldStart = actions.onHoldStart,
+            onHoldEnd = actions.onHoldEnd,
         )
         FilledTonalIconButton(
             onClick = actions.onFlipLens,
+            enabled = !recording,
             colors = OverlayButtonColors,
             shapes = IconButtonDefaults.shapes(),
-            modifier = Modifier.size(56.dp),
+            modifier = Modifier
+                .size(56.dp)
+                .graphicsLayer { alpha = if (recording) 0f else 1f },
         ) {
             val rotation by animateFloatAsState(
                 targetValue = if (lens == Lens.Front) 180f else 0f,
@@ -433,48 +587,53 @@ private fun BoxScope.ViewfinderControls(
 }
 
 @Composable
-private fun AccountButton(account: Account, onSignOut: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(
-            onClick = { open = true },
-            modifier = Modifier.size(48.dp),
-        ) {
-            Avatar(
-                name = account.name,
-                id = account.id,
-                imageUrl = account.imageUrl,
-                size = 40.dp,
-                shape = CircleShape,
-                modifier = Modifier.semantics { contentDescription = account.name },
-            )
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = MaterialTheme.shapes.large) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text(account.name, style = MaterialTheme.typography.titleMedium)
-                account.discordUsername?.let {
-                    Text(
-                        "@$it",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.camera_sign_out)) },
-                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null) },
-                onClick = {
-                    open = false
-                    onSignOut()
-                },
-            )
-        }
+private fun RecordingPill(progress: Float, modifier: Modifier = Modifier) {
+    val seconds = (progress * MAX_RECORDING_MS / 1000).toInt()
+    Surface(
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        shape = CircleShape,
+        modifier = modifier,
+    ) {
+        Text(
+            "0:%02d".format(seconds),
+            style = MaterialTheme.typography.labelLargeEmphasized,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+        )
     }
 }
 
 @Composable
-private fun BoxScope.ReviewControls(onDiscard: () -> Unit, onSendTo: () -> Unit) {
+private fun TargetChip(target: SendTarget, onClear: () -> Unit) {
+    AssistChip(
+        onClick = onClear,
+        label = { Text(stringResource(R.string.camera_sending_to, target.name)) },
+        trailingIcon = {
+            Icon(
+                Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.camera_clear_target),
+                modifier = Modifier.size(AssistChipDefaults.IconSize),
+            )
+        },
+        colors = AssistChipDefaults.assistChipColors(
+            containerColor = Color.Black.copy(alpha = 0.45f),
+            labelColor = Color.White,
+            trailingIconContentColor = Color.White,
+        ),
+        border = null,
+        shape = CircleShape,
+    )
+}
+
+@Composable
+private fun BoxScope.ReviewControls(
+    target: SendTarget?,
+    hasCaption: Boolean,
+    editingCaption: Boolean,
+    onDiscard: () -> Unit,
+    onCaption: () -> Unit,
+    onSendTo: () -> Unit,
+) {
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
     AnimatedVisibility(
         visibleState = shown,
@@ -483,6 +642,7 @@ private fun BoxScope.ReviewControls(onDiscard: () -> Unit, onSendTo: () -> Unit)
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .safeDrawingPadding()
+            .imePadding()
             .padding(bottom = 24.dp),
     ) {
         HorizontalFloatingToolbar(
@@ -497,8 +657,26 @@ private fun BoxScope.ReviewControls(onDiscard: () -> Unit, onSendTo: () -> Unit)
             IconButton(onClick = onDiscard) {
                 Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.review_discard))
             }
+            IconButton(
+                onClick = onCaption,
+                colors = if (editingCaption || hasCaption) {
+                    IconButtonDefaults.filledIconButtonColors()
+                } else {
+                    IconButtonDefaults.iconButtonColors()
+                },
+                shapes = IconButtonDefaults.shapes(),
+            ) {
+                Icon(
+                    Icons.Rounded.TextFields,
+                    contentDescription = stringResource(if (editingCaption) R.string.caption_done else R.string.caption_add),
+                )
+            }
             TextButton(onClick = onSendTo) {
-                Text(stringResource(R.string.review_send_to), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    target?.let { stringResource(R.string.review_send_to_name, it.name) } ?: stringResource(R.string.review_send_to),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -538,57 +716,11 @@ fun FakeViewfinder() {
             .fillMaxSize()
             .background(
                 Brush.linearGradient(
-                    listOf(Color(0xFF3A2F6B), Color(0xFF7D5264), Color(0xFFE9A86B)),
+                    listOf(Color(0xFF2B1A3F), Color(0xFF8A3B2A), Color(0xFFF2A65A)),
                 ),
             ),
     )
 }
 
-internal val PreviewAccount = Account("me", "Augie", null, "augie")
-
-@Preview(name = "Camera", device = "spec:width=411dp,height=891dp")
-@Composable
-private fun CameraPreview() {
-    WhispTheme(dynamicColor = false) {
-        CameraScreen(
-            stage = CaptureStage.Viewfinder,
-            account = PreviewAccount,
-            unreadCount = 3,
-            lens = Lens.Back,
-            flash = FlashMode.Auto,
-            availability = CameraAvailability.Ready,
-            capturing = false,
-            snackbarHostState = remember { SnackbarHostState() },
-            actions = CameraActions(),
-            viewfinder = { FakeViewfinder() },
-        )
-    }
-}
-
-@Preview(name = "Camera, review", device = "spec:width=411dp,height=891dp")
-@Composable
-private fun CameraReviewPreview() {
-    WhispTheme(dynamicColor = false) {
-        CameraScreen(
-            stage = CaptureStage.Review(File("/preview.jpg"), RecipientPicker(FriendsState.Loaded(PreviewFriends))),
-            account = PreviewAccount,
-            unreadCount = 0,
-            lens = Lens.Back,
-            flash = FlashMode.Off,
-            availability = CameraAvailability.Ready,
-            capturing = false,
-            snackbarHostState = remember { SnackbarHostState() },
-            actions = CameraActions(),
-            viewfinder = { FakeViewfinder() },
-            reviewImage = { FakeViewfinder() },
-        )
-    }
-}
-
-@Preview(name = "Camera permission")
-@Composable
-private fun CameraPermissionPreview() {
-    WhispTheme(dynamicColor = false) {
-        CameraPermissionScreen(permanentlyDenied = false, onRequest = {}, onOpenSettings = {})
-    }
-}
+/** Stand-in capture file for previews and screenshot tests; never read. */
+internal val PreviewCapture = CapturedMedia(File("/preview.jpg"), MediaKind.PHOTO)

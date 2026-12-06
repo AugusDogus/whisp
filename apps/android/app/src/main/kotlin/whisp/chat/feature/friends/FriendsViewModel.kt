@@ -1,0 +1,140 @@
+package whisp.chat.feature.friends
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import whisp.chat.core.Friend
+import whisp.chat.core.GroupSummary
+import whisp.chat.core.InboxItem
+import whisp.chat.core.OutboxItem
+import whisp.chat.core.OutboxStatus
+import whisp.chat.core.WhispCoreInterface
+import whisp.chat.data.CoreOutcome
+import whisp.chat.data.UiError
+import whisp.chat.data.friendRequestSnapshots
+import whisp.chat.data.friendSnapshots
+import whisp.chat.data.groupSnapshots
+import whisp.chat.data.inboxSnapshots
+import whisp.chat.data.outboxSnapshots
+import whisp.chat.feature.send.SendScheduling
+import whisp.chat.feature.send.SendStart
+
+data class FriendsUiState(
+    val friends: List<Friend> = emptyList(),
+    val groups: List<GroupSummary> = emptyList(),
+    val inbox: List<InboxItem> = emptyList(),
+    val outbox: List<OutboxItem> = emptyList(),
+    val requestCount: Int = 0,
+    val query: String = "",
+    /** True until the first refresh finishes. */
+    val loading: Boolean = true,
+    val refreshing: Boolean = false,
+    /** Why the last refresh failed; lists keep their last values. */
+    val error: UiError? = null,
+) {
+    private val needle get() = query.trim()
+
+    val visibleFriends: List<Friend>
+        get() = if (needle.isEmpty()) friends else friends.filter { it.name.contains(needle, ignoreCase = true) }
+
+    val visibleGroups: List<GroupSummary>
+        get() = if (needle.isEmpty()) groups else groups.filter { it.name.contains(needle, ignoreCase = true) }
+
+    /** Sends that stopped and need the user: retry or dismiss. */
+    val needsAttention: List<OutboxItem>
+        get() = outbox.filter { it.status is OutboxStatus.Blocked || it.status is OutboxStatus.Failed }
+
+    val unreadCount: Int get() = inbox.size
+
+    /** [friendId]'s unread direct whisps, oldest first (viewing order). */
+    fun unreadFrom(friendId: String): List<InboxItem> =
+        inbox.filter { it.senderId == friendId }.sortedBy { it.receivedAt }
+
+    fun nameOf(userId: String): String? = friends.firstOrNull { it.id == userId }?.name
+}
+
+/** One-shot results shown in a snackbar. */
+sealed interface FriendsMessage {
+    data class Removed(val name: String) : FriendsMessage
+
+    data class LeftGroup(val name: String) : FriendsMessage
+
+    data class Failed(val error: UiError) : FriendsMessage
+}
+
+class FriendsViewModel(
+    private val core: WhispCoreInterface,
+    private val sends: SendScheduling,
+) : ViewModel() {
+    private val _state = MutableStateFlow(FriendsUiState())
+    val state: StateFlow<FriendsUiState> = _state.asStateFlow()
+
+    private val _messages = Channel<FriendsMessage>(Channel.BUFFERED)
+    val messages: Flow<FriendsMessage> = _messages.receiveAsFlow()
+
+    init {
+        viewModelScope.launch { core.friendSnapshots().collect { rows -> _state.update { it.copy(friends = rows) } } }
+        viewModelScope.launch { core.groupSnapshots().collect { groups -> _state.update { it.copy(groups = groups) } } }
+        viewModelScope.launch { core.inboxSnapshots().collect { items -> _state.update { it.copy(inbox = items) } } }
+        viewModelScope.launch { core.outboxSnapshots().collect { items -> _state.update { it.copy(outbox = items) } } }
+        viewModelScope.launch {
+            core.friendRequestSnapshots().collect { requests -> _state.update { it.copy(requestCount = requests.size) } }
+        }
+        refresh()
+    }
+
+    fun setQuery(query: String) = _state.update { it.copy(query = query) }
+
+    /** Reloads everything the list shows; each listener republishes on success. */
+    fun refresh() {
+        if (_state.value.refreshing) return
+        _state.update { it.copy(refreshing = true) }
+        viewModelScope.launch {
+            // refreshInbox also republishes friend rows (sender names and activity).
+            val inbox = async { CoreOutcome.of { core.refreshInbox() } }
+            val groups = async { CoreOutcome.of { core.groups() } }
+            val requests = async { CoreOutcome.of { core.friendRequests() } }
+            val outbox = async { CoreOutcome.of { core.outbox() } }
+            val results = listOf(inbox.await(), groups.await(), requests.await(), outbox.await())
+            _state.update { current ->
+                current.copy(
+                    loading = false,
+                    refreshing = false,
+                    error = results.filterIsInstance<CoreOutcome.Failure>().firstOrNull()?.error,
+                )
+            }
+        }
+    }
+
+    fun removeFriend(friend: Friend) = act(onSuccess = FriendsMessage.Removed(friend.name)) {
+        core.removeFriend(friend.id)
+    }
+
+    fun leaveGroup(group: GroupSummary) = act(onSuccess = FriendsMessage.LeftGroup(group.name)) {
+        core.leaveGroup(group.id)
+    }
+
+    fun retrySend(jobId: String) = act {
+        core.retrySend(jobId)
+        sends.enqueue(jobId, SendStart.Retry)
+    }
+
+    fun dismissSend(jobId: String) = act { core.dismissSend(jobId) }
+
+    private fun act(onSuccess: FriendsMessage? = null, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            when (val outcome = CoreOutcome.of(block)) {
+                is CoreOutcome.Success -> onSuccess?.let { _messages.send(it) }
+                is CoreOutcome.Failure -> _messages.send(FriendsMessage.Failed(outcome.error))
+            }
+        }
+    }
+}

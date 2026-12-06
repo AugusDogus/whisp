@@ -1,13 +1,25 @@
 package whisp.chat.feature.camera
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.MirrorMode
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceRequest
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
+import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.CancellationException
@@ -38,10 +50,19 @@ sealed interface CameraAvailability {
     data object Failed : CameraAvailability
 }
 
+/** How a hold-to-record take ended. */
+sealed interface RecordingResult {
+    /** A playable file (also when the duration limit stopped it). */
+    data object Saved : RecordingResult
+
+    data object Failed : RecordingResult
+}
+
 /**
- * CameraX preview + still capture bound to a lifecycle. Owned by the camera
- * screen's composition, not a view model: the binding must follow the screen's
- * lifecycle, and capture state worth keeping (the photo) lives in the view model.
+ * CameraX preview, still capture, and video capture bound to a lifecycle. Owned by
+ * the camera screen's composition, not a view model: the binding must follow the
+ * screen's lifecycle, and capture state worth keeping (the media) lives in the
+ * view model.
  */
 class CameraController(private val context: Context) {
     private val _surfaceRequest = MutableStateFlow<SurfaceRequest?>(null)
@@ -56,7 +77,18 @@ class CameraController(private val context: Context) {
     private val imageCapture = ImageCapture.Builder()
         .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
         .build()
+
+    // 720p is what gets sent: recording more only costs battery and compression time.
+    private val recorder = Recorder.Builder()
+        .setQualitySelector(QualitySelector.fromOrderedList(listOf(Quality.HD, Quality.SD, Quality.FHD)))
+        .build()
+    private val videoCapture = VideoCapture.Builder(recorder)
+        .setMirrorMode(MirrorMode.MIRROR_MODE_ON_FRONT_ONLY)
+        .build()
     private var boundLens = Lens.Back
+    private var camera: Camera? = null
+    private var flash = FlashMode.Off
+    private var recording: Recording? = null
 
     /** Binds until cancelled. Relaunch to switch [lens]. */
     suspend fun bind(owner: LifecycleOwner, lens: Lens) {
@@ -77,7 +109,13 @@ class CameraController(private val context: Context) {
         }
         try {
             provider.unbindAll()
-            provider.bindToLifecycle(owner, selector, preview, imageCapture)
+            camera = try {
+                provider.bindToLifecycle(owner, selector, preview, imageCapture, videoCapture)
+            } catch (e: IllegalArgumentException) {
+                // A camera that cannot stream all three at once still takes photos.
+                provider.unbindAll()
+                provider.bindToLifecycle(owner, selector, preview, imageCapture)
+            }
             boundLens = lens
             _availability.value = CameraAvailability.Ready
         } catch (e: CancellationException) {
@@ -89,12 +127,16 @@ class CameraController(private val context: Context) {
         try {
             awaitCancellation()
         } finally {
+            recording?.stop()
+            recording = null
             provider.unbindAll()
+            camera = null
             _surfaceRequest.value = null
         }
     }
 
     fun setFlash(mode: FlashMode) {
+        flash = mode
         imageCapture.flashMode = mode.cameraX
     }
 
@@ -118,5 +160,42 @@ class CameraController(private val context: Context) {
                 }
             },
         )
+    }
+
+    /**
+     * Records into [file] until [stopRecording] or [maxDurationMs], with sound when
+     * the microphone permission is granted. Returns once the file is finalized.
+     */
+    @SuppressLint("MissingPermission") // Audio is only enabled after the permission check below.
+    suspend fun record(file: File, maxDurationMs: Long): RecordingResult = suspendCancellableCoroutine { continuation ->
+        val options = FileOutputOptions.Builder(file).setDurationLimitMillis(maxDurationMs).build()
+        val pending = videoCapture.output.prepareRecording(context, options).let { pending ->
+            val audio = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            if (audio) pending.withAudioEnabled() else pending
+        }
+        val torch = flash == FlashMode.On && boundLens == Lens.Back
+        if (torch) camera?.cameraControl?.enableTorch(true)
+        val started = try {
+            pending.start(ContextCompat.getMainExecutor(context)) { event ->
+                if (event !is VideoRecordEvent.Finalize) return@start
+                if (torch) camera?.cameraControl?.enableTorch(false)
+                recording = null
+                val saved = event.error == VideoRecordEvent.Finalize.ERROR_NONE ||
+                    event.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED
+                if (continuation.isActive) continuation.resume(if (saved) RecordingResult.Saved else RecordingResult.Failed)
+            }
+        } catch (e: IllegalStateException) {
+            // Video capture is not bound (camera cannot stream it) or already recording.
+            if (torch) camera?.cameraControl?.enableTorch(false)
+            continuation.resume(RecordingResult.Failed)
+            return@suspendCancellableCoroutine
+        }
+        recording = started
+        continuation.invokeOnCancellation { started.stop() }
+    }
+
+    fun stopRecording() {
+        recording?.stop()
     }
 }

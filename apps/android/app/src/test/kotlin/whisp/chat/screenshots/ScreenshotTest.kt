@@ -37,9 +37,21 @@ import whisp.chat.feature.camera.CaptureStage
 import whisp.chat.feature.camera.FakeViewfinder
 import whisp.chat.feature.camera.FlashMode
 import whisp.chat.feature.camera.Lens
-import whisp.chat.feature.inbox.InboxActions
-import whisp.chat.feature.inbox.InboxScreen
-import whisp.chat.feature.inbox.InboxUiState
+import whisp.chat.feature.camera.Caption
+import whisp.chat.feature.camera.CapturedMedia
+import whisp.chat.feature.camera.ShutterState
+import whisp.chat.feature.friends.FriendsActions
+import whisp.chat.feature.friends.FriendsScreen
+import whisp.chat.feature.friends.FriendsUiState
+import whisp.chat.feature.send.SendRefusal
+import whisp.chat.feature.send.SendStatus
+import whisp.chat.feature.send.SendTarget
+import whisp.chat.feature.send.TermsDialog
+import whisp.chat.feature.viewer.ViewerPosition
+import whisp.chat.core.FriendActivity
+import whisp.chat.core.GroupMemberAvatar
+import whisp.chat.core.GroupSummary
+import whisp.chat.core.PendingSendState
 import whisp.chat.feature.send.FriendsState
 import whisp.chat.feature.send.RecipientPicker
 import whisp.chat.feature.send.SendSheetContent
@@ -93,11 +105,29 @@ class ScreenshotTest {
         CameraScreen(
             stage = CaptureStage.Viewfinder,
             account = Account,
+            target = null,
             unreadCount = 3,
             lens = Lens.Back,
             flash = FlashMode.Auto,
             availability = CameraAvailability.Ready,
-            capturing = false,
+            shutter = ShutterState.Idle,
+            snackbarHostState = SnackbarHostState(),
+            actions = CameraActions(),
+            viewfinder = { FakeViewfinder() },
+        )
+    }
+
+    @Test
+    fun cameraRecording() = capture("camera_recording") {
+        CameraScreen(
+            stage = CaptureStage.Viewfinder,
+            account = Account,
+            target = SendTarget.Friend("u1", "Avery"),
+            unreadCount = 0,
+            lens = Lens.Back,
+            flash = FlashMode.Off,
+            availability = CameraAvailability.Ready,
+            shutter = ShutterState.Recording(0.35f),
             snackbarHostState = SnackbarHostState(),
             actions = CameraActions(),
             viewfinder = { FakeViewfinder() },
@@ -107,114 +137,168 @@ class ScreenshotTest {
     @Test
     fun cameraReview() = capture("camera_review") {
         CameraScreen(
-            stage = CaptureStage.Review(File("/capture.jpg"), RecipientPicker(FriendsState.Loaded(Friends))),
+            stage = CaptureStage.Review(
+                PreviewMedia,
+                Caption("first try at the bouldering gym", 0.7f),
+                RecipientPicker(FriendsState.Loaded(Friends, Groups)),
+            ),
             account = Account,
+            target = null,
             unreadCount = 0,
             lens = Lens.Back,
             flash = FlashMode.Off,
             availability = CameraAvailability.Ready,
-            capturing = false,
+            shutter = ShutterState.Idle,
             snackbarHostState = SnackbarHostState(),
             actions = CameraActions(),
             viewfinder = { FakeViewfinder() },
-            reviewImage = { FakeViewfinder() },
+            reviewMedia = { FakeViewfinder() },
         )
     }
 
     @Test
     fun sendSheet() = capture("send_sheet") {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
-                SendSheetContent(
-                    picker = RecipientPicker(FriendsState.Loaded(Friends), selectedIds = listOf("u4", "u1")),
-                    onQueryChange = {},
-                    onToggle = {},
-                    onRetryFriends = {},
-                    onSend = {},
-                )
-            }
-        }
+        SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u4", "u1")))
+    }
+
+    @Test
+    fun sendSheetGroup() = capture("send_sheet_group") {
+        SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedGroupId = "g1"))
     }
 
     @Test
     fun sendSheetDark() = capture("send_sheet_dark", dark = true) {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
-                SendSheetContent(
-                    picker = RecipientPicker(
-                        FriendsState.Loaded(Friends),
-                        selectedIds = listOf("u2"),
-                        send = whisp.chat.feature.send.SendStatus.Failed(UiError.NotAvailableYet),
-                    ),
-                    onQueryChange = {},
-                    onToggle = {},
-                    onRetryFriends = {},
-                    onSend = {},
-                )
-            }
+        SendSheet(
+            RecipientPicker(
+                FriendsState.Loaded(Friends),
+                selectedIds = listOf("u2"),
+                send = SendStatus.Refused(SendRefusal.Suspended),
+            ),
+        )
+    }
+
+    @Test
+    fun termsDialog() = capture("terms_dialog") {
+        Surface(Modifier.fillMaxSize()) {
+            TermsDialog(SendStatus.TermsRequired(), onAccept = {}, onDismiss = {})
         }
     }
 
     @Test
-    fun inbox() = capture("inbox") {
-        InboxScreen(Inbox, SnackbarHostState(), InboxActions(), now = Now)
+    fun friends() = capture("friends") {
+        FriendsScreen(FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now)
     }
 
     @Test
-    fun inboxDark() = capture("inbox_dark", dark = true) {
-        InboxScreen(Inbox, SnackbarHostState(), InboxActions(), now = Now)
+    fun friendsDark() = capture("friends_dark", dark = true) {
+        FriendsScreen(FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now)
     }
 
     @Test
-    fun inboxUnavailable() = capture("inbox_unavailable") {
-        InboxScreen(
-            InboxUiState(refreshing = false, error = UiError.NotAvailableYet),
-            SnackbarHostState(),
-            InboxActions(),
-            now = Now,
-        )
+    fun friendsEmpty() = capture("friends_empty") {
+        FriendsScreen(FriendsUiState(loading = false), Account, SnackbarHostState(), FriendsActions(), now = Now)
     }
 
     @Test
     fun viewer() = capture("viewer") {
         ViewerScreen(
-            state = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/whisp.jpg")),
-            senderName = "Avery",
+            state = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/whisp.jpg"), ViewerPosition(1, 3)),
+            senderFor = { "Avery" },
             onDisplayed = {},
+            onNext = {},
             onClose = {},
             onRetry = {},
-            image = { _, _ -> FakeViewfinder() },
+            image = { _, _, _ -> FakeViewfinder() },
+        )
+    }
+
+    @Test
+    fun viewerVideo() = capture("viewer_video") {
+        ViewerScreen(
+            state = ViewerUiState.Showing(
+                OpenedWhisp("d1", "m1", "u1", MediaKind.VIDEO, "/whisp.mp4", durationMs = 8_000uL),
+                ViewerPosition(0, 1),
+            ),
+            senderFor = { "Riley" },
+            onDisplayed = {},
+            onNext = {},
+            onClose = {},
+            onRetry = {},
+            video = { _, _, _, progress -> FakeViewfinder(); progress(0.4f) },
         )
     }
 
     @Test
     fun viewerFailed() = capture("viewer_failed") {
-        ViewerScreen(ViewerUiState.Failed(UiError.Offline), "Avery", onDisplayed = {}, onClose = {}, onRetry = {})
+        ViewerScreen(
+            ViewerUiState.Failed(UiError.Offline, ViewerPosition(0, 2)),
+            senderFor = { "Avery" },
+            onDisplayed = {},
+            onNext = {},
+            onClose = {},
+            onRetry = {},
+        )
+    }
+
+    @Composable
+    private fun SendSheet(picker: RecipientPicker) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
+                SendSheetContent(
+                    picker = picker,
+                    onQueryChange = {},
+                    onToggle = {},
+                    onToggleGroup = {},
+                    onRetryFriends = {},
+                    onSend = {},
+                )
+            }
+        }
     }
 
     private companion object {
         val Now: Instant = Instant.parse("2026-12-05T12:00:00Z")
         val Account = Account("me", "Augie", null, "augie")
+        val PreviewMedia = CapturedMedia(File("/capture.jpg"), MediaKind.PHOTO)
         val Friends = listOf(
-            Friend("u4", "Riley", null, 41u),
-            Friend("u1", "Avery", null, 12u),
-            Friend("u2", "Jordan", null, 3u),
-            Friend("u3", "Sam", null, 0u),
-            Friend("u5", "Morgan", null, 0u),
+            Friend(
+                "u4", "Riley", null, 41u,
+                unreadCount = 2u,
+                activity = FriendActivity.Received(MediaKind.VIDEO, Now.minusSeconds(300), unread = true),
+            ),
+            Friend(
+                "u1", "Avery", null, 12u,
+                streakExpiresAt = Now.plusSeconds(2 * 3_600),
+                activity = FriendActivity.Sent(MediaKind.PHOTO, Now.minusSeconds(3_600), opened = true),
+            ),
+            Friend(
+                "u2", "Jordan", null, 3u,
+                activity = FriendActivity.Sending(MediaKind.PHOTO, PendingSendState.UPLOADING),
+            ),
+            Friend("u3", "Sam", null, 0u, activity = FriendActivity.SendFailed(MediaKind.PHOTO)),
+            Friend(
+                "u5", "Morgan", null, 0u,
+                activity = FriendActivity.Received(MediaKind.PHOTO, Now.minusSeconds(90_000), unread = false),
+            ),
+            Friend("u6", "Quinn", null, 0u),
         )
-        val Inbox = InboxUiState(
-            inbox = listOf(
-                InboxItem("d1", "m1", "u1", "Avery", Now.minusSeconds(120), MediaKind.PHOTO),
-                InboxItem("d2", "m2", "u4", "Riley", Now.minusSeconds(3_600), MediaKind.PHOTO),
-                InboxItem("d3", "m3", "u2", null, Now.minusSeconds(90_000), null),
+        val Groups = listOf(
+            GroupSummary(
+                "g1", "climbing crew", 4u,
+                listOf(GroupMemberAvatar("u1", null), GroupMemberAvatar("u2", null), GroupMemberAvatar("u4", null)),
+                Now.minusSeconds(900), lastSentByMe = false, unreadCount = 3u,
             ),
-            outbox = listOf(
-                OutboxItem("j1", MediaKind.PHOTO, listOf("u1", "u2"), Now, OutboxStatus.Sending(null)),
-                OutboxItem("j2", MediaKind.PHOTO, listOf("u3"), Now, OutboxStatus.Blocked("Recipient keys missing")),
-                OutboxItem("j3", MediaKind.PHOTO, listOf("u4"), Now, OutboxStatus.Sent),
-            ),
+            GroupSummary("g2", "roommates", 2u, listOf(GroupMemberAvatar("u5", null)), null, false, 0u),
+        )
+        val FriendsList = FriendsUiState(
             friends = Friends,
-            refreshing = false,
+            groups = Groups,
+            inbox = listOf(InboxItem("d1", "m1", "u4", "Riley", Now.minusSeconds(300), MediaKind.VIDEO)),
+            outbox = listOf(
+                OutboxItem("j2", MediaKind.PHOTO, listOf("u3"), Now, OutboxStatus.Blocked("Recipient keys missing")),
+            ),
+            requestCount = 2,
+            loading = false,
         )
     }
 }

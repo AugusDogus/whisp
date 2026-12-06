@@ -64,15 +64,20 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import whisp.chat.R
+import androidx.core.net.toUri
 import whisp.chat.core.Friend
+import whisp.chat.core.GroupSummary
+import whisp.chat.ui.components.GroupAvatar
+import whisp.chat.ui.components.sectionHeader
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.rounded.Gavel
 import whisp.chat.data.message
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.ErrorPane
 import whisp.chat.ui.components.StatusPane
-import whisp.chat.ui.theme.WhispTheme
 
 /** Content of the "Send to" bottom sheet: search, picked friends, the list, and the send button. */
 @Composable
@@ -80,6 +85,7 @@ fun ColumnScope.SendSheetContent(
     picker: RecipientPicker,
     onQueryChange: (String) -> Unit,
     onToggle: (String) -> Unit,
+    onToggleGroup: (String) -> Unit,
     onRetryFriends: () -> Unit,
     onSend: () -> Unit,
 ) {
@@ -96,7 +102,12 @@ fun ColumnScope.SendSheetContent(
         onQueryChange = onQueryChange,
         enabled = picker.friends is FriendsState.Loaded,
     )
-    SelectedChips(friends = picker.selectedFriends, onRemove = onToggle)
+    SelectedChips(
+        friends = picker.selectedFriends,
+        group = picker.selectedGroup,
+        onRemove = onToggle,
+        onRemoveGroup = onToggleGroup,
+    )
     Box(
         modifier = Modifier
             .weight(1f)
@@ -117,7 +128,7 @@ fun ColumnScope.SendSheetContent(
                     body = stringResource(R.string.send_no_friends_body),
                     modifier = Modifier.align(Alignment.Center),
                 )
-                picker.visibleFriends.isEmpty() -> Text(
+                picker.visibleFriends.isEmpty() && picker.visibleGroups.isEmpty() -> Text(
                     text = stringResource(R.string.send_no_matches, picker.query.trim()),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -127,8 +138,11 @@ fun ColumnScope.SendSheetContent(
                 )
                 else -> FriendList(
                     friends = picker.visibleFriends,
+                    groups = picker.visibleGroups,
                     selectedIds = picker.selectedIds,
+                    selectedGroupId = picker.selectedGroupId,
                     onToggle = onToggle,
+                    onToggleGroup = onToggleGroup,
                 )
             }
         }
@@ -143,7 +157,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, enabled:
         onValueChange = onQueryChange,
         enabled = enabled,
         singleLine = true,
-        placeholder = { Text(stringResource(R.string.send_search)) },
+        placeholder = { Text(stringResource(R.string.friends_search)) },
         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
         shape = CircleShape,
         colors = TextFieldDefaults.colors(
@@ -162,9 +176,14 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, enabled:
 }
 
 @Composable
-private fun SelectedChips(friends: List<Friend>, onRemove: (String) -> Unit) {
+private fun SelectedChips(
+    friends: List<Friend>,
+    group: GroupSummary?,
+    onRemove: (String) -> Unit,
+    onRemoveGroup: (String) -> Unit,
+) {
     AnimatedVisibility(
-        visible = friends.isNotEmpty(),
+        visible = friends.isNotEmpty() || group != null,
         enter = expandVertically() + fadeIn(),
         exit = shrinkVertically() + fadeOut(),
     ) {
@@ -173,6 +192,24 @@ private fun SelectedChips(friends: List<Friend>, onRemove: (String) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(top = 12.dp),
         ) {
+            if (group != null) {
+                item(key = "group-${group.id}") {
+                    InputChip(
+                        selected = true,
+                        onClick = { onRemoveGroup(group.id) },
+                        label = { Text(group.name) },
+                        avatar = { GroupAvatar(group.name, group.memberAvatars, size = InputChipDefaults.AvatarSize) },
+                        trailingIcon = {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.send_remove, group.name),
+                                modifier = Modifier.size(InputChipDefaults.IconSize),
+                            )
+                        },
+                        modifier = Modifier.animateItem(),
+                    )
+                }
+            }
             items(friends, key = { it.id }) { friend ->
                 val removeLabel = stringResource(R.string.send_remove, friend.name)
                 InputChip(
@@ -203,28 +240,59 @@ private fun SelectedChips(friends: List<Friend>, onRemove: (String) -> Unit) {
 }
 
 @Composable
-private fun FriendList(friends: List<Friend>, selectedIds: List<String>, onToggle: (String) -> Unit) {
+private fun FriendList(
+    friends: List<Friend>,
+    groups: List<GroupSummary>,
+    selectedIds: List<String>,
+    selectedGroupId: String?,
+    onToggle: (String) -> Unit,
+    onToggleGroup: (String) -> Unit,
+) {
+    val groupsTitle = stringResource(R.string.friends_section_groups)
+    val friendsTitle = stringResource(R.string.friends_section_friends)
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         modifier = Modifier.fillMaxSize(),
     ) {
-        itemsIndexed(friends, key = { _, friend -> friend.id }) { index, friend ->
-            val checked = friend.id in selectedIds
-            SegmentedListItem(
-                checked = checked,
-                onCheckedChange = { onToggle(friend.id) },
-                shapes = ListItemDefaults.segmentedShapes(index = index, count = friends.size),
-                leadingContent = { Avatar(name = friend.name, id = friend.id, imageUrl = friend.imageUrl) },
-                supportingContent = if (friend.streak > 0u) {
-                    { Streak(friend.streak) }
-                } else {
-                    null
-                },
-                trailingContent = { SelectionMark(checked) },
-                modifier = Modifier.animateItem(),
-            ) {
-                Text(friend.name, style = MaterialTheme.typography.titleMedium)
+        if (groups.isNotEmpty()) {
+            sectionHeader("groups", groupsTitle)
+            itemsIndexed(groups, key = { _, group -> "group-${group.id}" }) { index, group ->
+                val checked = group.id == selectedGroupId
+                SegmentedListItem(
+                    checked = checked,
+                    onCheckedChange = { onToggleGroup(group.id) },
+                    shapes = ListItemDefaults.segmentedShapes(index = index, count = groups.size),
+                    leadingContent = { GroupAvatar(group.name, group.memberAvatars) },
+                    supportingContent = {
+                        Text(pluralStringResource(R.plurals.group_members, group.memberCount.toInt(), group.memberCount.toInt()))
+                    },
+                    trailingContent = { SelectionMark(checked) },
+                    modifier = Modifier.animateItem(),
+                ) {
+                    Text(group.name, style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        }
+        if (friends.isNotEmpty()) {
+            if (groups.isNotEmpty()) sectionHeader("friends", friendsTitle)
+            itemsIndexed(friends, key = { _, friend -> friend.id }) { index, friend ->
+                val checked = friend.id in selectedIds
+                SegmentedListItem(
+                    checked = checked,
+                    onCheckedChange = { onToggle(friend.id) },
+                    shapes = ListItemDefaults.segmentedShapes(index = index, count = friends.size),
+                    leadingContent = { Avatar(name = friend.name, id = friend.id, imageUrl = friend.imageUrl) },
+                    supportingContent = if (friend.streak > 0u) {
+                        { Streak(friend.streak) }
+                    } else {
+                        null
+                    },
+                    trailingContent = { SelectionMark(checked) },
+                    modifier = Modifier.animateItem(),
+                ) {
+                    Text(friend.name, style = MaterialTheme.typography.titleMedium)
+                }
             }
         }
     }
@@ -240,7 +308,7 @@ private fun Streak(days: UInt) {
         Icon(
             Icons.Rounded.LocalFireDepartment,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.tertiary,
+            tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(16.dp),
         )
         Spacer(Modifier.width(4.dp))
@@ -286,13 +354,23 @@ private fun SelectionMark(checked: Boolean) {
 @Composable
 private fun SendBar(picker: RecipientPicker, onSend: () -> Unit) {
     val count = picker.selectedIds.size
+    val group = picker.selectedGroup
     val height = ButtonDefaults.MediumContainerHeight
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            val failure = picker.send as? SendStatus.Failed
+            val failure = when (val send = picker.send) {
+                is SendStatus.Failed -> send.error.message()
+                is SendStatus.Refused -> stringResource(
+                    when (send.reason) {
+                        SendRefusal.Suspended -> R.string.send_refused_suspended
+                        SendRefusal.Unverified -> R.string.send_refused_unverified
+                    },
+                )
+                else -> null
+            }
             AnimatedVisibility(visible = failure != null) {
                 Text(
-                    text = failure?.error?.message().orEmpty(),
+                    text = failure.orEmpty(),
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier
@@ -302,7 +380,7 @@ private fun SendBar(picker: RecipientPicker, onSend: () -> Unit) {
             }
             Button(
                 onClick = onSend,
-                enabled = count > 0 && picker.send != SendStatus.Enqueueing,
+                enabled = picker.hasRecipients && !picker.busy,
                 shapes = ButtonDefaults.shapesFor(height),
                 contentPadding = ButtonDefaults.contentPaddingFor(height),
                 modifier = Modifier
@@ -310,7 +388,7 @@ private fun SendBar(picker: RecipientPicker, onSend: () -> Unit) {
                     .height(height),
             ) {
                 AnimatedContent(
-                    targetState = picker.send == SendStatus.Enqueueing,
+                    targetState = picker.busy,
                     transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.8f)) togetherWith (fadeOut() + scaleOut()) },
                     label = "send-button",
                 ) { enqueueing ->
@@ -328,10 +406,10 @@ private fun SendBar(picker: RecipientPicker, onSend: () -> Unit) {
                             )
                             Spacer(Modifier.width(12.dp))
                             Text(
-                                text = if (count == 0) {
-                                    stringResource(R.string.send_button_empty)
-                                } else {
-                                    pluralStringResource(R.plurals.send_button, count, count)
+                                text = when {
+                                    group != null -> stringResource(R.string.send_button_group, group.name)
+                                    count == 0 -> stringResource(R.string.send_button_empty)
+                                    else -> pluralStringResource(R.plurals.send_button, count, count)
                                 },
                                 style = ButtonDefaults.textStyleFor(height),
                             )
@@ -351,23 +429,48 @@ internal val PreviewFriends = listOf(
     Friend("u5", "Morgan", null, 0u),
 )
 
-@Preview(name = "Send sheet", heightDp = 720)
+/** Expo "Accept terms to send": shown once, before the first send under a new policy. */
 @Composable
-private fun SendSheetPreview() {
-    WhispTheme(dynamicColor = false) {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
-                SendSheetContent(
-                    picker = RecipientPicker(
-                        friends = FriendsState.Loaded(PreviewFriends),
-                        selectedIds = listOf("u1", "u4"),
-                    ),
-                    onQueryChange = {},
-                    onToggle = {},
-                    onRetryFriends = {},
-                    onSend = {},
-                )
+fun TermsDialog(terms: SendStatus.TermsRequired, onAccept: () -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = { if (!terms.saving) onDismiss() },
+        icon = { Icon(Icons.Rounded.Gavel, contentDescription = null) },
+        title = { Text(stringResource(R.string.terms_send_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.terms_send_body))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { context.openUrl(TERMS_URL) }) { Text(stringResource(R.string.terms_link)) }
+                    TextButton(onClick = { context.openUrl(PRIVACY_URL) }) { Text(stringResource(R.string.privacy_link)) }
+                }
+                terms.error?.let { error ->
+                    Text(
+                        error.message(),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
             }
-        }
+        },
+        confirmButton = {
+            TextButton(onClick = onAccept, enabled = !terms.saving) {
+                Text(stringResource(if (terms.saving) R.string.terms_saving else R.string.terms_accept_send))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !terms.saving) { Text(stringResource(R.string.action_not_now)) }
+        },
+    )
+}
+
+const val TERMS_URL = "https://whisp.chat/terms"
+const val PRIVACY_URL = "https://whisp.chat/privacy"
+
+fun android.content.Context.openUrl(url: String) {
+    try {
+        startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, url.toUri()))
+    } catch (_: android.content.ActivityNotFoundException) {
+        // No browser: nothing sensible to open; the link text stays visible.
     }
 }

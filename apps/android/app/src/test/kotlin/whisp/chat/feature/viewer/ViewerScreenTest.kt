@@ -25,23 +25,24 @@ class ViewerScreenTest {
 
     @Test
     fun `acknowledges only once the photo has fully faded in`() {
-        var state: ViewerUiState by mutableStateOf(ViewerUiState.Opening)
+        var state: ViewerUiState by mutableStateOf(ViewerUiState.Opening(ViewerPosition(0, 1)))
         var acknowledged = 0
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ViewerScreen(
                 state = state,
-                senderName = "Avery",
+                senderFor = { "Avery" },
                 onDisplayed = { acknowledged += 1 },
+                onNext = {},
                 onClose = {},
                 onRetry = {},
                 // Decoded and drawn on its first frame.
-                image = { _, displayed -> LaunchedEffect(Unit) { displayed() } },
+                image = { _, _, displayed -> LaunchedEffect(Unit) { displayed() } },
             )
         }
         compose.mainClock.advanceTimeBy(1_000)
 
-        state = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/whisp.jpg"))
+        state = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/whisp.jpg"), ViewerPosition(0, 1))
         // Decoding and drawing take a few frames; the fade-in takes longer.
         repeat(8) { compose.mainClock.advanceTimeByFrame() }
         assertEquals(0, acknowledged)

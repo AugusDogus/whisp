@@ -7,10 +7,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -21,13 +20,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -35,37 +47,72 @@ import androidx.graphics.shapes.Morph
 import whisp.chat.ui.components.MorphShape
 import kotlin.math.ceil
 
+/** What the shutter is doing right now. */
+sealed interface ShutterState {
+    data object Idle : ShutterState
+
+    /** A photo is being written. */
+    data object Capturing : ShutterState
+
+    /** Hold-to-record in progress; [progress] runs 0..1 toward the duration limit. */
+    data class Recording(val progress: Float) : ShutterState
+}
+
+data class ShutterLabels(
+    val photo: String,
+    val capturing: String,
+    val startRecording: String,
+    val stopRecording: String,
+    val recording: String,
+)
+
 /**
- * The shutter: a white disc in a ring. Pressing squeezes it and morphs the disc into
- * a scalloped cookie (expressive spatial spring); while the photo is being written
- * the cookie spins in the theme's primary color.
+ * The shutter: a white disc in a ring. Tap for a photo; hold to record a video and
+ * release to stop. Pressing squeezes it and morphs the disc into a scalloped cookie
+ * (expressive spatial spring); recording morphs it into a rounded stop square in
+ * the theme's primary color while the ring fills toward the time limit. While a
+ * photo is being written the cookie spins.
  */
 @Composable
 fun ShutterButton(
-    onClick: () -> Unit,
-    capturing: Boolean,
+    state: ShutterState,
     enabled: Boolean,
-    label: String,
-    capturingLabel: String,
+    canRecord: Boolean,
+    labels: ShutterLabels,
+    onTap: () -> Unit,
+    onHoldStart: () -> Unit,
+    onHoldEnd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val morph = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided) }
+    var pressed by remember { mutableStateOf(false) }
+    val recording = state is ShutterState.Recording
+    val capturing = state == ShutterState.Capturing
+    val toCookie = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided) }
+    val toStop = remember { Morph(MaterialShapes.Circle, MaterialShapes.Square) }
     val motion = MaterialTheme.motionScheme
-    val progress by animateFloatAsState(
-        targetValue = if (pressed || capturing) 1f else 0f,
+    val cookieProgress by animateFloatAsState(
+        targetValue = if ((pressed && !recording) || capturing) 1f else 0f,
         animationSpec = motion.fastSpatialSpec(),
         label = "shutter-morph",
     )
+    val stopProgress by animateFloatAsState(
+        targetValue = if (recording) 1f else 0f,
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "shutter-stop",
+    )
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.84f else 1f,
-        animationSpec = motion.fastSpatialSpec(),
+        targetValue = when {
+            recording -> 0.5f
+            pressed -> 0.84f
+            else -> 1f
+        },
+        animationSpec = motion.defaultSpatialSpec(),
         label = "shutter-scale",
     )
+    val primary = MaterialTheme.colorScheme.primary
     val fill by animateColorAsState(
         targetValue = when {
-            capturing -> MaterialTheme.colorScheme.primary
+            recording || capturing -> primary
             enabled -> Color.White
             else -> Color.White.copy(alpha = 0.4f)
         },
@@ -75,31 +122,81 @@ fun ShutterButton(
     val rotation = remember { Animatable(0f) }
     LaunchedEffect(capturing) {
         if (capturing) {
-            rotation.animateTo(
-                rotation.value + 360f,
-                infiniteRepeatable(tween(1_200, easing = LinearEasing)),
-            )
+            rotation.animateTo(rotation.value + 360f, infiniteRepeatable(tween(1_200, easing = LinearEasing)))
         } else if (rotation.value != 0f) {
             // Finish the current turn instead of unwinding, then reset.
             rotation.animateTo(ceil(rotation.value / 360f) * 360f, motion.defaultSpatialSpec())
             rotation.snapTo(0f)
         }
     }
+    val progress = (state as? ShutterState.Recording)?.progress ?: 0f
+    val currentTap by rememberUpdatedState(onTap)
+    val currentHoldStart by rememberUpdatedState(onHoldStart)
+    val currentHoldEnd by rememberUpdatedState(onHoldEnd)
+    val active = enabled && !capturing
     Box(
         modifier = modifier
             .size(88.dp)
-            .border(4.dp, Color.White, CircleShape)
+            .drawBehind {
+                val stroke = 4.dp.toPx()
+                val inset = stroke / 2
+                drawCircle(Color.White, radius = size.minDimension / 2 - inset, style = Stroke(stroke))
+                if (progress > 0f) {
+                    drawArc(
+                        color = primary,
+                        startAngle = -90f,
+                        sweepAngle = 360f * progress,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - stroke, size.height - stroke),
+                        style = Stroke(stroke * 1.5f, cap = StrokeCap.Round),
+                    )
+                }
+            }
             .clip(CircleShape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled && !capturing,
-                role = Role.Button,
-                onClick = onClick,
-            )
+            .pointerInput(active, canRecord) {
+                if (!active) return@pointerInput
+                awaitEachGesture {
+                    awaitFirstDown()
+                    pressed = true
+                    val up = if (canRecord) {
+                        withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() }
+                    } else {
+                        waitForUpOrCancellation()
+                    }
+                    if (up != null || !canRecord) {
+                        pressed = false
+                        if (up != null) currentTap()
+                    } else {
+                        currentHoldStart()
+                        waitForUpOrCancellation()
+                        pressed = false
+                        currentHoldEnd()
+                    }
+                }
+            }
             .semantics {
-                contentDescription = label
-                if (capturing) stateDescription = capturingLabel
+                role = Role.Button
+                contentDescription = labels.photo
+                when (state) {
+                    ShutterState.Capturing -> stateDescription = labels.capturing
+                    is ShutterState.Recording -> stateDescription = labels.recording
+                    ShutterState.Idle -> Unit
+                }
+                if (active) {
+                    onClick(label = labels.photo) {
+                        if (recording) currentHoldEnd() else currentTap()
+                        true
+                    }
+                    if (canRecord) {
+                        customActions = listOf(
+                            CustomAccessibilityAction(if (recording) labels.stopRecording else labels.startRecording) {
+                                if (recording) currentHoldEnd() else currentHoldStart()
+                                true
+                            },
+                        )
+                    }
+                }
             }
             .padding(9.dp),
     ) {
@@ -111,7 +208,7 @@ fun ShutterButton(
                     scaleY = scale
                     rotationZ = rotation.value % 360f
                 }
-                .clip(MorphShape(morph, progress))
+                .clip(if (stopProgress > 0f) MorphShape(toStop, stopProgress) else MorphShape(toCookie, cookieProgress))
                 .background(fill),
         )
     }

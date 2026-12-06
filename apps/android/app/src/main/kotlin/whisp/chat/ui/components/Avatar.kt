@@ -67,6 +67,7 @@ private fun avatarColors(id: String): Pair<Color, Color> {
     val options = listOf(
         scheme.primary to scheme.onPrimary,
         scheme.tertiary to scheme.onTertiary,
+        scheme.primaryContainer to scheme.onPrimaryContainer,
         scheme.tertiaryContainer to scheme.onTertiaryContainer,
     )
     return options[id.hashCode().absoluteValue % options.size]
