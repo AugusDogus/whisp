@@ -36,9 +36,11 @@ data class CapturedMedia(val file: File, val kind: MediaKind)
 
 /**
  * A Snapchat-style caption band. [position] is the band's vertical center as a
- * fraction of the frame height (0 top, 1 bottom).
+ * fraction of the visible height (0 top, 1 bottom). [viewportAspect] is the
+ * review screen's width / height, which crops the media: the burned caption is
+ * laid out within that visible part. Null (not laid out yet) uses the whole frame.
  */
-data class Caption(val text: String, val position: Float = 0.62f) {
+data class Caption(val text: String, val position: Float = 0.62f, val viewportAspect: Float? = null) {
     val isBlank: Boolean get() = text.isBlank()
 }
 

@@ -24,6 +24,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -320,12 +321,13 @@ fun CameraScreen(
             transitionSpec = { fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut() },
             label = "camera-stage",
         ) { reviewing ->
-            Box(Modifier.fillMaxSize()) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
                 if (reviewing && stage is CaptureStage.Review) {
                     reviewMedia(stage.media)
                     ScrimEdges()
                     CaptionOverlay(
                         caption = stage.caption,
+                        viewportAspect = maxWidth / maxHeight,
                         editing = editingCaption,
                         onCaptionChange = actions.onCaptionChange,
                         onEdit = { editingCaption = true },

@@ -50,6 +50,8 @@ import kotlin.math.roundToInt
 @Composable
 fun CaptionOverlay(
     caption: Caption,
+    /** The review viewport's width / height, recorded so the burn crops like it. */
+    viewportAspect: Float,
     editing: Boolean,
     onCaptionChange: (Caption) -> Unit,
     onEdit: () -> Unit,
@@ -69,7 +71,7 @@ fun CaptionOverlay(
         val center = CaptionBand.clampedCenter(caption.position, bandHeight.toFloat(), heightPx)
         val drag = rememberDraggableState { delta ->
             val next = ((current.position * heightPx) + delta) / heightPx
-            onCaptionChange(current.copy(position = next.coerceIn(0f, 1f)))
+            onCaptionChange(current.copy(position = next.coerceIn(0f, 1f), viewportAspect = viewportAspect))
         }
         val editLabel = stringResource(R.string.caption_edit)
         val description = stringResource(R.string.caption_description, caption.text)
@@ -106,7 +108,9 @@ fun CaptionOverlay(
                 LaunchedEffect(Unit) { focus.requestFocus() }
                 BasicTextField(
                     value = caption.text,
-                    onValueChange = { onCaptionChange(caption.copy(text = it.replace('\n', ' '))) },
+                    onValueChange = {
+                        onCaptionChange(caption.copy(text = it.replace('\n', ' '), viewportAspect = viewportAspect))
+                    },
                     textStyle = style,
                     cursorBrush = SolidColor(Color.White),
                     keyboardOptions = KeyboardOptions(

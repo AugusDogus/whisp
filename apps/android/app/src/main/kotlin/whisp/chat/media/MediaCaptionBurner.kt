@@ -39,7 +39,14 @@ class MediaCaptionBurner(private val context: Context) : CaptionBurner {
         val bitmap = PhotoDecoder.decodeUpright(source, maxEdge = PHOTO_EDGE)
         try {
             val canvasBitmap = if (bitmap.isMutable) bitmap else bitmap.copy(Bitmap.Config.ARGB_8888, true)
-            CaptionBand.draw(Canvas(canvasBitmap), canvasBitmap.width, canvasBitmap.height, caption.text.trim(), caption.position)
+            CaptionBand.draw(
+                Canvas(canvasBitmap),
+                canvasBitmap.width,
+                canvasBitmap.height,
+                caption.text.trim(),
+                caption.position,
+                caption.viewportAspect,
+            )
             FileOutputStream(output).use { stream ->
                 if (!canvasBitmap.compress(Bitmap.CompressFormat.JPEG, 95, stream)) throw IOException("JPEG encoding failed.")
             }
@@ -51,7 +58,7 @@ class MediaCaptionBurner(private val context: Context) : CaptionBurner {
 
     private suspend fun video(source: File, caption: Caption, output: File) {
         val size = withContext(Dispatchers.IO) { VideoTranscoder.outputSize(source) }
-        val overlay = CaptionBand.overlay(size.width, size.height, caption.text.trim(), caption.position)
+        val overlay = CaptionBand.overlay(size.width, size.height, caption.text.trim(), caption.position, caption.viewportAspect)
         try {
             VideoTranscoder.transcode(context, source, output, overlay)
         } finally {

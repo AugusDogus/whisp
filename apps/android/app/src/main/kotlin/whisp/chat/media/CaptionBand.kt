@@ -15,8 +15,11 @@ import kotlin.math.roundToInt
 /**
  * The caption band's geometry, shared by the on-screen editor and the renderers
  * that burn it into photos and videos, so what is previewed is what is sent:
- * text size and padding scale with the frame width, the band spans the width,
- * and [position] is its vertical center as a fraction of the frame height.
+ * text size and padding scale with the visible width, the band spans the frame,
+ * and [position] is its vertical center as a fraction of the visible height.
+ *
+ * "Visible" is the part of the frame a full-screen `ContentScale.Crop` viewport
+ * shows (review and viewer both crop), so text never runs into cropped-off edges.
  */
 object CaptionBand {
     /** Text size as a fraction of the frame width. */
@@ -37,30 +40,52 @@ object CaptionBand {
         return (position * frameHeight).coerceIn(half, frameHeight - half)
     }
 
-    /** Draws the band for [text] onto [canvas] of the given frame size. */
-    fun draw(canvas: Canvas, width: Int, height: Int, text: String, position: Float) {
-        val textSize = width * TEXT_SIZE
+    /** The region of a frame a viewport shows, in frame pixels. */
+    data class Visible(val left: Float, val top: Float, val width: Float, val height: Float)
+
+    /**
+     * What a viewport of [viewportAspect] (width / height) shows of a [width] x
+     * [height] frame scaled to fill it; the whole frame when the viewport is unknown.
+     */
+    fun visible(width: Int, height: Int, viewportAspect: Float?): Visible {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        return when {
+            viewportAspect == null || viewportAspect <= 0f -> Visible(0f, 0f, w, h)
+            w / h > viewportAspect -> (h * viewportAspect).let { Visible((w - it) / 2, 0f, it, h) }
+            else -> (w / viewportAspect).let { Visible(0f, (h - it) / 2, w, it) }
+        }
+    }
+
+    /**
+     * Draws the band for [text] onto [canvas] of the given frame size, laid out for
+     * a viewport of [viewportAspect] (see [visible]).
+     */
+    fun draw(canvas: Canvas, width: Int, height: Int, text: String, position: Float, viewportAspect: Float?) {
+        val visible = visible(width, height, viewportAspect)
+        val textSize = visible.width * TEXT_SIZE
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             this.textSize = textSize
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        val inset = (width * INSET).roundToInt()
-        val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, (width - 2 * inset).coerceAtLeast(1))
+        val inset = visible.width * INSET
+        val wrapWidth = (visible.width - 2 * inset).roundToInt().coerceAtLeast(1)
+        val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, wrapWidth)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
             .setIncludePad(false)
             .build()
         val bandHeight = layout.height + 2 * textSize * PADDING
-        val center = clampedCenter(position, bandHeight, height.toFloat())
+        val center = visible.top + clampedCenter(position, bandHeight, visible.height)
         val top = center - bandHeight / 2
         val band = Paint().apply { color = Color.argb((BAND_ALPHA * 255).roundToInt(), 0, 0, 0) }
         canvas.drawRect(0f, top, width.toFloat(), top + bandHeight, band)
-        canvas.withTranslation(inset.toFloat(), top + textSize * PADDING) { layout.draw(this) }
+        canvas.withTranslation(visible.left + inset, top + textSize * PADDING) { layout.draw(this) }
     }
 
     /** A transparent frame-sized bitmap with only the band, for video overlays. */
-    fun overlay(width: Int, height: Int, text: String, position: Float): Bitmap =
+    fun overlay(width: Int, height: Int, text: String, position: Float, viewportAspect: Float?): Bitmap =
         createBitmap(width, height).also { bitmap ->
-            draw(Canvas(bitmap), width, height, text, position)
+            draw(Canvas(bitmap), width, height, text, position, viewportAspect)
         }
 }
