@@ -36,11 +36,16 @@ All commands are `bun tooling/native-dev/cli.ts <command>`.
 
 | Service | Address | Notes |
 | --- | --- | --- |
-| Next.js API (`apps/nextjs`, `next dev`) | `0.0.0.0:3000` | iOS Simulator: `http://localhost:3000`. Android emulator: `http://10.0.2.2:3000`. |
+| Next.js API (`apps/nextjs`, `next dev`) | `127.0.0.1:3000` | iOS Simulator: `http://localhost:3000`. Android emulator: `http://10.0.2.2:3000`. |
 | libSQL (`sqld`) | `127.0.0.1:18080` | Data in `.data/db`. |
 | Upstash Redis REST shim | `127.0.0.1:18079` | In memory. Implements the commands `@upstash/ratelimit` uses (the sliding-window Lua script is ported to TypeScript). |
-| UploadThing ingest (fake) | `https://0.0.0.0:18443` | TLS with the local CA. Verifies presigned URLs, stores uploads, and drives the API's upload callback. |
-| UploadThing files (fake) | `http://0.0.0.0:18082/f/<key>` | Serves stored uploads (the `ufsUrl`). |
+| UploadThing ingest (fake) | `https://127.0.0.1:18443` | TLS with the local CA. Verifies presigned URLs, stores uploads, and drives the API's upload callback. |
+| UploadThing files (fake) | `http://127.0.0.1:18082/f/<key>` | Serves stored uploads (the `ufsUrl`). |
+
+Everything listens on loopback only: the fakes trust anyone holding the
+committed fake keys. Setting `NATIVE_DEV_PUBLIC_HOST` to a LAN address (for
+physical devices) makes the API, ingest and file server listen on all interfaces;
+`up` warns, and anyone on that network can then reach them.
 
 All ports can be changed with `NATIVE_DEV_API_PORT`, `NATIVE_DEV_SQLD_PORT`,
 `NATIVE_DEV_REDIS_PORT`, `NATIVE_DEV_INGEST_PORT`, and `NATIVE_DEV_FILES_PORT`.
@@ -77,7 +82,7 @@ whisp_mls accepts only `https` upload URLs, so devices must trust the local CA:
 
 - iOS Simulator: `bun tooling/native-dev/cli.ts ios-trust` (once per simulator).
 - Android emulator: run `android-reverse` so `localhost:18443` reaches this machine, and `android-trust` to install `.data/tls/ca.pem` as a user CA (or install it through Settings on Play Store images). The debug app trusts user CAs (`network_security_config` with `<certificates src="user"/>` in debug). Debug builds also need cleartext allowed for `10.0.2.2` and `localhost`.
-- Physical devices or a LAN setup: set `NATIVE_DEV_PUBLIC_HOST=<LAN IP>` before `up`; upload and file URLs then use that host and the certificate is reissued for it.
+- Physical devices or a LAN setup: set `NATIVE_DEV_PUBLIC_HOST=<LAN IP>` before `up`; upload and file URLs then use that host, the certificate is reissued for it, and the API, ingest and file server listen on all interfaces (use a trusted network).
 
 ## Seeding users
 

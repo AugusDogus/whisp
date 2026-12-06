@@ -41,6 +41,19 @@ export const ports = {
  * Android emulator. A LAN IP works for both and for physical devices. */
 export const publicHost = host("NATIVE_DEV_PUBLIC_HOST", "localhost");
 
+/** Where the API, ingest and file server listen. Loopback unless devices need a
+ * LAN host: the fakes accept anyone holding the public fake keys in this file
+ * (deleting uploads, registering callbacks), so they must not face the network
+ * by default. The iOS Simulator and the emulator (10.0.2.2, `adb reverse`)
+ * reach loopback. */
+export const bindHostFor = (host: string): string =>
+  host === "localhost" || /^127\./.test(host) ? "127.0.0.1" : "0.0.0.0";
+
+export const bindHost = bindHostFor(publicHost);
+
+/** True when the stack is reachable from other machines on the network. */
+export const exposedToLan = bindHost !== "127.0.0.1";
+
 export const paths = {
   db: join(dataDir, "db"),
   uploads: join(dataDir, "uploads"),

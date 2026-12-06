@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { createClient } from "@libsql/client";
 
 import { applyMigrations } from "../../packages/db/scripts/apply-migrations";
-import { apiEnvironment, dataDir, fakes, paths, ports, publicHost, repoRoot, toolDir, urls } from "./config";
+import { apiEnvironment, bindHost, dataDir, exposedToLan, fakes, paths, ports, publicHost, repoRoot, toolDir, urls } from "./config";
 import { parsePlan, seed } from "./seed";
 import { ensureCertificates } from "./tls";
 
@@ -138,6 +138,7 @@ async function up() {
 
   for (const dir of [dataDir, paths.uploads, paths.logs]) mkdirSync(dir, { recursive: true });
   ensureCertificates();
+  if (exposedToLan) warnLan();
 
   const sqld = start("sqld", [
     "sqld",
@@ -169,7 +170,7 @@ async function up() {
 
   const api = start(
     "api",
-    [join(repoRoot, "node_modules", ".bin", "next"), "dev", "--turbopack", "--hostname", "0.0.0.0", "--port", String(ports.api)],
+    [join(repoRoot, "node_modules", ".bin", "next"), "dev", "--turbopack", "--hostname", bindHost, "--port", String(ports.api)],
     { cwd: join(repoRoot, "apps", "nextjs"), env: apiEnvironment() },
   );
   pids.api = api.pid;
@@ -182,6 +183,12 @@ async function up() {
   await status();
 }
 
+function warnLan() {
+  info(
+    `WARNING: NATIVE_DEV_PUBLIC_HOST=${publicHost}, so the API, upload ingest and file server listen on all interfaces. Anyone on this network can use them with the committed fake keys (read or delete uploads, create sessions). Use a trusted network, or unset NATIVE_DEV_PUBLIC_HOST to stay on loopback.`,
+  );
+}
+
 async function status() {
   const state = readState();
   if (!state) {
@@ -189,6 +196,7 @@ async function status() {
     return;
   }
   for (const [name, pid] of Object.entries(state.pids)) info(`${name}: pid ${pid} ${alive(pid) ? "running" : "NOT RUNNING"}`);
+  info(`listening    ${bindHost}${exposedToLan ? " (all interfaces: reachable from the LAN)" : " (loopback only)"}`);
   info(`API          ${urls.api} (iOS Simulator), http://10.0.2.2:${ports.api} (Android emulator)`);
   info(`database     ${urls.database} (sqld, data in ${paths.db})`);
   info(`upload host  ${urls.ingestPublic} (TLS, CA ${paths.caCert})`);

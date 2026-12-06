@@ -1,7 +1,7 @@
 // Long-running fake services for the native dev stack: the Upstash REST shim,
 // the UploadThing ingest (HTTPS), and the UploadThing file server (HTTP).
 // Started by `cli.ts up`; run directly only for debugging.
-import { fakes, paths, ports, urls } from "./config";
+import { bindHost, fakes, paths, ports, urls } from "./config";
 import { createIngest } from "./uploadthing";
 import { upstashHandler } from "./upstash";
 
@@ -24,7 +24,7 @@ const ut = createIngest({
 });
 
 const ingest = Bun.serve({
-  hostname: "0.0.0.0",
+  hostname: bindHost,
   port: ports.ingest,
   tls: { cert: Bun.file(paths.serverCert), key: Bun.file(paths.serverKey) },
   // Upload bodies can be large videos.
@@ -34,11 +34,11 @@ const ingest = Bun.serve({
 });
 
 const files = Bun.serve({
-  hostname: "0.0.0.0",
+  hostname: bindHost,
   port: ports.files,
   fetch: ut.files,
 });
 
 log(`upstash shim on ${redis.url.href}`);
-log(`uploadthing ingest on https://0.0.0.0:${ingest.port} (public ${urls.ingestPublic})`);
-log(`uploadthing files on http://0.0.0.0:${files.port} (public ${urls.filesPublic})`);
+log(`uploadthing ingest on https://${bindHost}:${ingest.port} (public ${urls.ingestPublic})`);
+log(`uploadthing files on http://${bindHost}:${files.port} (public ${urls.filesPublic})`);
