@@ -39,6 +39,9 @@ final class AppModel {
   @ObservationIgnored private let directories: AppDirectories?
   @ObservationIgnored private var observers: [Task<Void, Never>] = []
   @ObservationIgnored private var started = false
+  /// A notification tapped before the session was restored (a cold launch);
+  /// opened once signed in.
+  @ObservationIgnored private var pendingNotification: NotificationTarget?
   /// Called after sign-in and every activation, to register for pushes.
   @ObservationIgnored var onActive: (@MainActor () -> Void)?
   /// Called with the unread total whenever counts change (app icon badge).
@@ -175,7 +178,12 @@ final class AppModel {
       startupProblem = nil
       if wasSignedIn { clearAccountState() }
       Task { await didSignIn() }
+      if let target = pendingNotification {
+        pendingNotification = nil
+        Task { await open(target) }
+      }
     case .signedOut:
+      pendingNotification = nil
       clearAccountState()
     default:
       break
@@ -359,7 +367,15 @@ final class AppModel {
   /// Navigates for a tapped notification. Content opens only from refreshed,
   /// authenticated lists, so an old push can't reveal a blocked sender's whisp.
   func open(_ target: NotificationTarget) async {
-    guard account != nil else { return }
+    switch session {
+    case .unknown:
+      pendingNotification = target
+      return
+    case .signedOut:
+      return
+    case .signedIn:
+      break
+    }
     do {
       try await core.refreshForNotification(target: target)
     } catch {

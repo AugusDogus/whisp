@@ -130,6 +130,31 @@ import WhispCore
     #expect(model.router.viewer?.entries.first?.sender.name == "Maya Chen")
   }
 
+  /// A tap that cold-launches the app arrives before the session is restored.
+  @Test func notificationTappedBeforeRestoreOpensOnceSignedIn() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    #expect(model.session == .unknown)
+
+    await model.open(.whisp(senderId: "u-maya", deliveryId: "d-2"))
+    #expect(model.router.viewer == nil)
+    await model.start()
+
+    try await waitUntil { model.router.viewer != nil }
+    #expect(model.router.tab == .friends)
+    #expect(model.router.viewer?.entries.map(\.item.deliveryId) == ["d-1", "d-2"])
+  }
+
+  @Test func notificationTappedWhileSignedOutIsDropped() async throws {
+    let core = PreviewCore(storedSession: .signedOut, latency: .zero)
+    let model = makeModel(core)
+    await model.open(.groupWhisp(groupId: "g-climb"))
+    await model.start()
+    try await waitUntil { model.session == .signedOut }
+
+    #expect(model.router.friendsPath.isEmpty)
+  }
+
   @Test func groupAndRequestNotificationsNavigate() async throws {
     let core = PreviewCore(latency: .zero)
     let model = makeModel(core)
