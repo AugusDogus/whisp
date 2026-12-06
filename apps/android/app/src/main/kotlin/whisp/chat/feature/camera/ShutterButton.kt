@@ -177,14 +177,16 @@ fun ShutterButton(
             }
             .semantics {
                 role = Role.Button
-                contentDescription = labels.photo
+                // While recording, activating the shutter stops the recording.
+                val clickLabel = if (recording) labels.stopRecording else labels.photo
+                contentDescription = clickLabel
                 when (state) {
                     ShutterState.Capturing -> stateDescription = labels.capturing
                     is ShutterState.Recording -> stateDescription = labels.recording
                     ShutterState.Idle -> Unit
                 }
                 if (active) {
-                    onClick(label = labels.photo) {
+                    onClick(label = clickLabel) {
                         if (recording) currentHoldEnd() else currentTap()
                         true
                     }
