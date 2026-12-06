@@ -44,6 +44,32 @@ import whisp.chat.feature.auth.SignInRoute
 import whisp.chat.feature.auth.SignInViewModel
 import whisp.chat.feature.camera.CameraRoute
 import whisp.chat.feature.camera.CameraViewModel
+import whisp.chat.BuildConfig
+import whisp.chat.core.coreVersion
+import whisp.chat.feature.onboarding.OnboardingRoute
+import whisp.chat.feature.onboarding.OnboardingViewModel
+import whisp.chat.feature.onboarding.missingPermissions
+import whisp.chat.feature.profile.AccountRoute
+import whisp.chat.feature.profile.AccountViewModel
+import whisp.chat.feature.profile.BlockedAccountsRoute
+import whisp.chat.feature.profile.BlockedAccountsViewModel
+import whisp.chat.feature.profile.BuildInfo
+import whisp.chat.feature.profile.DevicesRoute
+import whisp.chat.feature.profile.DevicesViewModel
+import whisp.chat.feature.profile.EncryptionRecoveryRoute
+import whisp.chat.feature.profile.EncryptionRecoveryViewModel
+import whisp.chat.feature.profile.NotificationSettingsRoute
+import whisp.chat.feature.profile.NotificationSettingsViewModel
+import whisp.chat.feature.profile.ProfileNavigation
+import whisp.chat.feature.profile.ProfileRoute
+import whisp.chat.feature.profile.ProfileViewModel
+import whisp.chat.push.routesFor
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import whisp.chat.feature.friends.AddFriendsRoute
 import whisp.chat.feature.friends.AddFriendsViewModel
 import whisp.chat.feature.friends.FriendsNavigation
@@ -140,8 +166,25 @@ private fun SignedInGraph(container: AppContainer, account: Account) {
     // Entry view models are keyed by route ("Camera", "Friends"), so they must not
     // outlive this account's graph: a later sign-in gets fresh ones.
     val accountOwner = rememberScopedViewModelStoreOwner(account.id)
+    var onboarded by rememberSaveable { mutableStateOf(container.preferences.onboardingComplete) }
     CompositionLocalProvider(LocalViewModelStoreOwner provides accountOwner) {
-        SignedInNavigation(container, account)
+        AnimatedContent(targetState = onboarded, label = "onboarding") { done ->
+            if (done) {
+                SignedInNavigation(container, account)
+            } else {
+                val context = LocalContext.current
+                val scope = rememberCoroutineScope()
+                OnboardingRoute(
+                    viewModel = viewModel {
+                        OnboardingViewModel(container.core, missingPermissions(context)) {
+                            container.preferences.onboardingComplete = true
+                            onboarded = true
+                        }
+                    },
+                    onNotificationsGranted = { scope.launch { container.push.register() } },
+                )
+            }
+        }
     }
 }
 
@@ -151,6 +194,14 @@ private fun SignedInNavigation(container: AppContainer, account: Account) {
     val backStack = rememberNavBackStack(Route.Camera)
     val navigator = remember(backStack) { Navigator(backStack, graph.cameraTarget) }
     val context = LocalContext.current
+    // A tapped notification: refresh what it affects, then open what is still there.
+    val notification by container.notificationTargets.collectAsStateWithLifecycle()
+    LaunchedEffect(notification) {
+        val target = notification ?: return@LaunchedEffect
+        val routes = routesFor(container.core, target)
+        container.consumeNotification(target)
+        navigator.resetTo(*routes.toTypedArray())
+    }
     NavDisplay(
         backStack = backStack,
         onBack = { navigator.back() },
@@ -238,6 +289,56 @@ private fun SignedInNavigation(container: AppContainer, account: Account) {
                         if (result is MemberPickerResult.Created) {
                             navigator.replace(Route.CreateGroup, Route.Group(result.groupId, result.name))
                         }
+                    },
+                )
+            }
+            entry<Route.Profile> {
+                ProfileRoute(
+                    viewModel = viewModel { ProfileViewModel(container.core, account.id) },
+                    account = account,
+                    build = BuildInfo(
+                        version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        coreVersion = coreVersion(),
+                        server = BuildConfig.API_BASE_URL,
+                        buildType = BuildConfig.BUILD_TYPE,
+                    ),
+                    navigation = ProfileNavigation(
+                        onBack = { navigator.pop(Route.Profile) },
+                        onAccount = { navigator.push(Route.Profile, Route.Account) },
+                        onBlocked = { navigator.push(Route.Profile, Route.BlockedAccounts) },
+                        onDevices = { navigator.push(Route.Profile, Route.Devices) },
+                        onEncryption = { navigator.push(Route.Profile, Route.EncryptionRecovery) },
+                        onNotifications = { navigator.push(Route.Profile, Route.Notifications) },
+                    ),
+                )
+            }
+            entry<Route.Account> {
+                AccountRoute(
+                    viewModel = viewModel { AccountViewModel(container.core, beforeDelete = { container.push.unregister() }) },
+                    account = account,
+                    onBack = { navigator.pop(Route.Account) },
+                )
+            }
+            entry<Route.BlockedAccounts> {
+                BlockedAccountsRoute(viewModel { BlockedAccountsViewModel(container.core) }) { navigator.pop(Route.BlockedAccounts) }
+            }
+            entry<Route.Devices> {
+                DevicesRoute(viewModel { DevicesViewModel(container.core) }) { navigator.pop(Route.Devices) }
+            }
+            entry<Route.EncryptionRecovery> {
+                EncryptionRecoveryRoute(viewModel { EncryptionRecoveryViewModel(container.core) }) {
+                    navigator.pop(Route.EncryptionRecovery)
+                }
+            }
+            entry<Route.Notifications> {
+                val scope = rememberCoroutineScope()
+                NotificationSettingsRoute(
+                    viewModel = viewModel { NotificationSettingsViewModel(container.core) },
+                    pushConfigured = container.push.configured,
+                    onBack = {
+                        // The permission may have just been granted.
+                        scope.launch { container.push.register() }
+                        navigator.pop(Route.Notifications)
                     },
                 )
             }

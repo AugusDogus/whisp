@@ -90,11 +90,7 @@
     <string name="action_cancel">Cancel</string>
     <string name="action_clear">Clear</string>
     <string name="action_not_now">Not now</string>
-    <string name="action_save">Save</string>
-    <string name="action_done">Done</string>
     <string name="action_back">Back</string>
-    <string name="action_continue">Continue</string>
-    <string name="action_open_settings">Open settings</string>
 
     <!-- Camera: video and targets -->
     <string name="camera_friends">Friends</string>
@@ -130,7 +126,6 @@
     <string name="terms_title">Before you share</string>
     <string name="terms_body">By continuing, you confirm you\'re 13 or older and agree to our terms.</string>
     <string name="terms_agree">Agree and continue</string>
-    <string name="terms_checking">Checking your account</string>
     <string name="terms_callout">Accept the Terms of Service to share on whisp.</string>
     <string name="terms_accept">Accept terms</string>
 
@@ -224,8 +219,6 @@
         <item quantity="other">Add %d friends</item>
     </plurals>
     <string name="group_all_friends_in">All your friends are already in this group.</string>
-    <string name="group_added">Added to %1$s</string>
-    <string name="group_name_invalid">Use 1 to 64 characters.</string>
 
     <!-- Safety -->
     <string name="safety_block">Block</string>
@@ -267,11 +260,7 @@
     <string name="profile_sign_out">Sign out</string>
     <string name="profile_sign_out_title">Sign out of whisp?</string>
     <string name="profile_sign_out_body">Whisps still sending stay on this phone and finish when you sign back in.</string>
-    <string name="profile_sign_out_failed">Couldn\'t sign out. %1$s</string>
     <string name="profile_refresh">Refresh from Discord</string>
-    <string name="profile_refreshing">Refreshing</string>
-    <string name="profile_guild_tag">Server tag %1$s</string>
-    <string name="profile_badges">Badges</string>
     <string name="build_version">Version</string>
     <string name="build_core">whisp-core</string>
     <string name="build_server">Server</string>
@@ -309,7 +298,6 @@
     <string name="encryption_body">If whisps on this phone keep failing to open or send, resetting creates new encryption keys for this device. Your account, friends, and groups stay.</string>
     <string name="encryption_warning">Whisps you received before the reset can\'t be opened on this phone afterwards.</string>
     <string name="encryption_reset">Reset keys</string>
-    <string name="encryption_resetting">Resetting</string>
     <string name="encryption_confirm_title">Reset this device\'s keys?</string>
     <plurals name="encryption_confirm_unsent">
         <item quantity="one">%d unsent whisp on this phone will be deleted.</item>

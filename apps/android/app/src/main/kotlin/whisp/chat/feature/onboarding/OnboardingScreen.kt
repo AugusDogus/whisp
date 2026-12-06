@@ -1,0 +1,270 @@
+package whisp.chat.feature.onboarding
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.graphics.shapes.Morph
+import androidx.graphics.shapes.RoundedPolygon
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import whisp.chat.R
+import whisp.chat.data.message
+import whisp.chat.feature.send.PRIVACY_URL
+import whisp.chat.feature.send.TERMS_URL
+import whisp.chat.feature.send.openUrl
+import whisp.chat.ui.components.MorphShape
+
+/** Permissions still missing on this device, in the order onboarding asks for them. */
+fun missingPermissions(context: Context): List<PermissionStep> = buildList {
+    fun missing(permission: String) = ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED
+    if (missing(Manifest.permission.CAMERA)) add(PermissionStep.Camera)
+    if (missing(Manifest.permission.RECORD_AUDIO)) add(PermissionStep.Microphone)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && missing(Manifest.permission.POST_NOTIFICATIONS)) {
+        add(PermissionStep.Notifications)
+    }
+}
+
+@Composable
+fun OnboardingRoute(viewModel: OnboardingViewModel, onNotificationsGranted: () -> Unit) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val step = (viewModel.state.value as? OnboardingState.Permission)?.step
+        if (granted && step == PermissionStep.Notifications) onNotificationsGranted()
+        viewModel.next()
+    }
+    OnboardingScreen(
+        state = state,
+        onAllow = { step ->
+            when (step) {
+                PermissionStep.Camera -> launcher.launch(Manifest.permission.CAMERA)
+                PermissionStep.Microphone -> launcher.launch(Manifest.permission.RECORD_AUDIO)
+                // Only offered on Android 13+ (see missingPermissions).
+                PermissionStep.Notifications -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    viewModel.next()
+                }
+            }
+        },
+        onSkip = viewModel::next,
+        onAcceptPolicy = viewModel::acceptPolicy,
+        onSkipPolicy = viewModel::skipPolicy,
+        onOpenUrl = context::openUrl,
+    )
+}
+
+private data class StepContent(val icon: ImageVector, val title: Int, val body: Int, val shape: RoundedPolygon)
+
+private fun PermissionStep.content() = when (this) {
+    PermissionStep.Camera -> StepContent(Icons.Rounded.PhotoCamera, R.string.onboarding_camera_title, R.string.onboarding_camera_body, MaterialShapes.Cookie9Sided)
+    PermissionStep.Microphone -> StepContent(Icons.Rounded.Mic, R.string.onboarding_mic_title, R.string.onboarding_mic_body, MaterialShapes.Clover4Leaf)
+    PermissionStep.Notifications -> StepContent(Icons.Rounded.Notifications, R.string.onboarding_notifications_title, R.string.onboarding_notifications_body, MaterialShapes.Sunny)
+}
+
+private val PolicyContent = StepContent(Icons.Rounded.Gavel, R.string.terms_title, R.string.terms_body, MaterialShapes.SoftBurst)
+
+@Composable
+fun OnboardingScreen(
+    state: OnboardingState,
+    onAllow: (PermissionStep) -> Unit,
+    onSkip: () -> Unit,
+    onAcceptPolicy: () -> Unit,
+    onSkipPolicy: () -> Unit,
+    onOpenUrl: (String) -> Unit,
+) {
+    val content = when (state) {
+        is OnboardingState.Permission -> state.step.content()
+        is OnboardingState.Policy, OnboardingState.CheckingPolicy, OnboardingState.Finished -> PolicyContent
+    }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (state is OnboardingState.Permission && state.count > 1) {
+                val description = pluralStringResource(R.plurals.onboarding_step, state.count, state.index + 1, state.count)
+                LinearWavyProgressIndicator(
+                    progress = { (state.index + 1f) / state.count },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 16.dp)
+                        .clearAndSetSemantics { contentDescription = description },
+                )
+            } else {
+                Spacer(Modifier.height(40.dp))
+            }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    StepMark(content)
+                    AnimatedContent(
+                        targetState = content,
+                        transitionSpec = {
+                            (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut())
+                        },
+                        label = "onboarding-text",
+                    ) { shown ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                stringResource(shown.title),
+                                style = MaterialTheme.typography.headlineLargeEmphasized,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Text(
+                                stringResource(shown.body),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                    if (state is OnboardingState.Policy) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { onOpenUrl(TERMS_URL) }) { Text(stringResource(R.string.terms_link)) }
+                            TextButton(onClick = { onOpenUrl(PRIVACY_URL) }) { Text(stringResource(R.string.privacy_link)) }
+                        }
+                        state.error?.let { error ->
+                            Text(
+                                error.message(),
+                                color = MaterialTheme.colorScheme.error,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                        }
+                    }
+                }
+            }
+            val height = ButtonDefaults.MediumContainerHeight
+            when (state) {
+                is OnboardingState.Permission -> {
+                    Button(
+                        onClick = { onAllow(state.step) },
+                        shapes = ButtonDefaults.shapesFor(height),
+                        modifier = Modifier.fillMaxWidth().height(height),
+                    ) { Text(stringResource(R.string.onboarding_allow), style = ButtonDefaults.textStyleFor(height)) }
+                    Box(Modifier.height(56.dp), contentAlignment = Alignment.Center) {
+                        if (state.step == PermissionStep.Notifications) {
+                            TextButton(onClick = onSkip) { Text(stringResource(R.string.onboarding_skip)) }
+                        }
+                    }
+                }
+                is OnboardingState.Policy -> {
+                    Button(
+                        onClick = onAcceptPolicy,
+                        enabled = !state.saving,
+                        shapes = ButtonDefaults.shapesFor(height),
+                        modifier = Modifier.fillMaxWidth().height(height),
+                    ) {
+                        if (state.saving) {
+                            LoadingIndicator(color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(32.dp))
+                        } else {
+                            Text(stringResource(R.string.terms_agree), style = ButtonDefaults.textStyleFor(height))
+                        }
+                    }
+                    Box(Modifier.height(56.dp), contentAlignment = Alignment.Center) {
+                        TextButton(onClick = onSkipPolicy, enabled = !state.saving) { Text(stringResource(R.string.action_not_now)) }
+                    }
+                }
+                OnboardingState.CheckingPolicy, OnboardingState.Finished -> Box(
+                    Modifier
+                        .height(height + 56.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LoadingIndicator(Modifier.size(48.dp))
+                }
+            }
+        }
+    }
+}
+
+/** The step's icon on an expressive shape that morphs into the next step's shape. */
+@Composable
+private fun StepMark(content: StepContent) {
+    val progress = remember { Animatable(1f) }
+    var from by remember { mutableStateOf(content.shape) }
+    var to by remember { mutableStateOf(content.shape) }
+    val motion = MaterialTheme.motionScheme
+    LaunchedEffect(content.shape) {
+        if (content.shape != to) {
+            from = to
+            to = content.shape
+            progress.snapTo(0f)
+            progress.animateTo(1f, motion.slowSpatialSpec())
+        }
+    }
+    val morph = remember(from, to) { Morph(from, to) }
+    Box(
+        Modifier
+            .size(160.dp)
+            .clip(MorphShape(morph, progress.value))
+            .background(MaterialTheme.colorScheme.primaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(targetState = content.icon, label = "onboarding-icon") { icon ->
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(64.dp))
+        }
+    }
+}

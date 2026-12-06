@@ -1,0 +1,102 @@
+package whisp.chat.feature.profile
+
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import whisp.chat.core.CoreException
+import whisp.chat.core.DeviceInfo
+import whisp.chat.core.DiscordProfile
+import whisp.chat.core.EncryptionResetPreview
+import whisp.chat.core.NotificationPreferences
+import whisp.chat.core.ProfileRefresh
+import whisp.chat.core.RegisteredDevice
+import whisp.chat.core.SafetyStatus
+import whisp.chat.data.UiError
+import whisp.chat.feature.groups.Load
+import whisp.chat.testing.FakeCore
+import whisp.chat.testing.MainDispatcherRule
+import java.time.Instant
+
+class ProfileViewModelsTest {
+    @get:Rule
+    val main = MainDispatcherRule()
+
+    private val core = FakeCore().apply { onSafetyStatus = { SafetyStatus.Allowed } }
+
+    @Test
+    fun `a stale profile refreshes once, quietly, if stale`() = runTest(main.dispatcher) {
+        core.onDiscordProfile = { DiscordProfile("Augie", "augie", null, null, needsRefresh = true) }
+        core.onRefreshDiscordProfile = { _, _ -> DiscordProfile("Augie B", "augie", null, null, needsRefresh = false) }
+        val vm = ProfileViewModel(core, "me")
+        advanceUntilIdle()
+
+        assertEquals(listOf("refreshDiscordProfile:me:${ProfileRefresh.IF_STALE}"), core.calls.filter { it.startsWith("refresh") })
+        assertEquals("Augie B", (vm.state.value.profile as Load.Loaded).value.name)
+    }
+
+    @Test
+    fun `encryption reset previews, then resets only the previewed device`() = runTest(main.dispatcher) {
+        core.onResetPreview = { EncryptionResetPreview("dev-1", 2u) }
+        core.onResetEncryption = { DeviceInfo("dev-2") }
+        val vm = EncryptionRecoveryViewModel(core)
+
+        vm.start()
+        advanceUntilIdle()
+        assertEquals(EncryptionResetState.Confirm("dev-1", 2), vm.state.value)
+        assertTrue(core.calls.none { it.startsWith("resetEncryption") })
+
+        vm.confirm()
+        advanceUntilIdle()
+
+        assertEquals(listOf("resetEncryption:dev-1"), core.calls.filter { it.startsWith("resetEncryption") })
+        assertEquals(EncryptionResetState.Done, vm.state.value)
+    }
+
+    @Test
+    fun `revoking a device removes it from the list`() = runTest(main.dispatcher) {
+        val now = Instant.parse("2026-12-05T12:00:00Z")
+        core.onPrepareDevice = { DeviceInfo("dev-1") }
+        core.onDevices = { listOf(RegisteredDevice("dev-1", "Pixel", now, true), RegisteredDevice("dev-0", "Old", now, false)) }
+        core.onRevokeDevice = {}
+        val vm = DevicesViewModel(core)
+        advanceUntilIdle()
+
+        val devices = (vm.state.value.devices as Load.Loaded).value
+        vm.revoke(devices[0]) // this device: refused
+        vm.revoke(devices[1])
+        advanceUntilIdle()
+
+        assertEquals(listOf("revokeDevice:dev-0"), core.calls.filter { it.startsWith("revoke") })
+        assertEquals(listOf("dev-1"), (vm.state.value.devices as Load.Loaded).value.map { it.id })
+    }
+
+    @Test
+    fun `a failed notification toggle reverts`() = runTest(main.dispatcher) {
+        core.onNotificationPreferences = { NotificationPreferences(messages = true, friendActivity = true) }
+        core.onSetNotificationPreferences = { throw CoreException.Network("offline") }
+        val vm = NotificationSettingsViewModel(core)
+        advanceUntilIdle()
+
+        vm.setFriendActivity(false)
+        advanceUntilIdle()
+
+        assertEquals(NotificationPreferences(true, true), (vm.state.value.preferences as Load.Loaded).value)
+        assertEquals(UiError.Offline, vm.state.value.error)
+    }
+
+    @Test
+    fun `deleting the account releases push first and reports a server failure`() = runTest(main.dispatcher) {
+        val order = mutableListOf<String>()
+        core.onDeleteAccount = { order += "delete"; throw CoreException.Network("offline") }
+        val vm = AccountViewModel(core, beforeDelete = { order += "unregister" })
+
+        vm.deleteAccount()
+        advanceUntilIdle()
+
+        assertEquals(listOf("unregister", "delete"), order)
+        assertEquals(DeleteState.Failed(UiError.Offline), vm.delete.value)
+    }
+}

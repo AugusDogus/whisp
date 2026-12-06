@@ -8,6 +8,8 @@ import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withTranslation
 import kotlin.math.roundToInt
 
 /**
@@ -53,15 +55,12 @@ object CaptionBand {
         val top = center - bandHeight / 2
         val band = Paint().apply { color = Color.argb((BAND_ALPHA * 255).roundToInt(), 0, 0, 0) }
         canvas.drawRect(0f, top, width.toFloat(), top + bandHeight, band)
-        canvas.save()
-        canvas.translate(inset.toFloat(), top + textSize * PADDING)
-        layout.draw(canvas)
-        canvas.restore()
+        canvas.withTranslation(inset.toFloat(), top + textSize * PADDING) { layout.draw(this) }
     }
 
     /** A transparent frame-sized bitmap with only the band, for video overlays. */
     fun overlay(width: Int, height: Int, text: String, position: Float): Bitmap =
-        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
+        createBitmap(width, height).also { bitmap ->
             draw(Canvas(bitmap), width, height, text, position)
         }
 }

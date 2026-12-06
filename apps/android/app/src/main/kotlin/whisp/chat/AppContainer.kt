@@ -15,7 +15,14 @@ import whisp.chat.core.TransportSecurity
 import whisp.chat.core.WhispCore
 import whisp.chat.data.AuthCallbacks
 import whisp.chat.data.KeystoreSecureStore
+import whisp.chat.data.AppPreferences
 import whisp.chat.data.SessionBootstrapper
+import whisp.chat.push.FirebasePushEnvironment
+import whisp.chat.push.PushRegistrar
+import whisp.chat.core.NotificationTarget
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import whisp.chat.dev.developerSignIn
 import whisp.chat.feature.auth.DeveloperSignIn
 import whisp.chat.feature.camera.CaptureStore
@@ -48,7 +55,24 @@ class AppContainer(context: Context) {
 
     val captures = CaptureStore(File(appContext.cacheDir, "captures"))
 
-    val bootstrapper = SessionBootstrapper(core, sendScheduler, applicationScope)
+    val preferences = AppPreferences(appContext)
+
+    val push = PushRegistrar(core, FirebasePushEnvironment(appContext, preferences))
+
+    val bootstrapper = SessionBootstrapper(core, sendScheduler, applicationScope, registerPush = { push.register() })
+
+    private val _notificationTargets = MutableStateFlow<NotificationTarget?>(null)
+
+    /** The notification the user tapped, until the signed-in graph routes to it. */
+    val notificationTargets: StateFlow<NotificationTarget?> = _notificationTargets.asStateFlow()
+
+    fun openNotification(target: NotificationTarget) {
+        _notificationTargets.value = target
+    }
+
+    fun consumeNotification(target: NotificationTarget) {
+        _notificationTargets.compareAndSet(target, null)
+    }
 
     /** Debug builds against a local backend only; always null in release builds. */
     val developerSignIn: DeveloperSignIn? = developerSignIn(core, applicationScope, BuildConfig.API_BASE_URL)

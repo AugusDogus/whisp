@@ -19,6 +19,13 @@ fun apiOrigin(property: String, allowCleartext: Boolean): String? {
     return value
 }
 
+// Push needs Firebase (google-services.json, from the Firebase console for this
+// package) and the EAS project the server's Expo push credentials belong to.
+// Without either, the app builds and runs with push turned off.
+val firebaseConfigured = file("google-services.json").exists()
+if (firebaseConfigured) apply(plugin = "com.google.gms.google-services")
+val easProjectId = providers.gradleProperty("whisp.easProjectId").orNull?.trim().orEmpty()
+
 val debugApiBaseUrl = apiOrigin("whisp.debug.apiBaseUrl", allowCleartext = true)
     ?: "http://10.0.2.2:3000"
 val releaseApiBaseUrl = apiOrigin("whisp.release.apiBaseUrl", allowCleartext = false)
@@ -40,6 +47,7 @@ android {
         // Must be a scheme the server trusts (packages/auth trustedOrigins).
         val authScheme = "whisp"
         buildConfigField("String", "AUTH_CALLBACK_SCHEME", "\"$authScheme\"")
+        buildConfigField("String", "EAS_PROJECT_ID", "\"$easProjectId\"")
         manifestPlaceholders["authCallbackScheme"] = authScheme
     }
 
@@ -138,6 +146,8 @@ dependencies {
     implementation(libs.media3.common)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui.compose)
+
+    implementation(libs.firebase.messaging)
 
     implementation(libs.work.runtime)
     implementation(libs.coil.compose)

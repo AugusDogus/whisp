@@ -30,12 +30,15 @@ sealed interface StartupState {
 /**
  * Runs the contract's lifecycle: on the first foreground, purge leftover plaintext
  * and restore the session; on every foreground while signed in, top up device keys,
- * reschedule unfinished sends, and refresh the inbox.
+ * reschedule unfinished sends, refresh the inbox, requests, and groups, and
+ * register for push when permitted.
  */
 class SessionBootstrapper(
     private val core: WhispCoreInterface,
     private val sends: SendScheduling,
     private val scope: CoroutineScope,
+    /** Push registration, which only runs once notifications are permitted. */
+    private val registerPush: suspend () -> Unit = {},
 ) {
     private val mutex = Mutex()
     private val _startup = MutableStateFlow<StartupState>(StartupState.Starting)
@@ -93,6 +96,9 @@ class SessionBootstrapper(
                 .forEach { sends.enqueue(it.jobId, SendStart.Resume) }
         }
         ignoring { core.refreshInbox() }
+        ignoring { core.friendRequests() }
+        ignoring { core.groups() }
+        registerPush()
     }
 
     private suspend fun ignoring(block: suspend () -> Unit) {

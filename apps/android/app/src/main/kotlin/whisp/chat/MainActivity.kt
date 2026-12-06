@@ -5,6 +5,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import whisp.chat.core.parseNotification
+import whisp.chat.push.WhispNotifications
 import whisp.chat.ui.app.WhispApp
 import whisp.chat.ui.theme.WhispTheme
 
@@ -29,9 +31,15 @@ class MainActivity : ComponentActivity() {
         appContainer.bootstrapper.onForeground()
     }
 
+    /** Auth redirects, developer sign-in tokens (debug), and tapped notifications. */
     private fun handleAuthCallback(intent: Intent) {
         appContainer.developerSignIn?.let { dev ->
             dev.sessionToken(intent)?.let(dev::signIn)
+        }
+        WhispNotifications.payload(intent)?.let { payload ->
+            parseNotification(payload)?.let(appContainer::openNotification)
+            // Handled: a recreated activity must not route to it again.
+            intent.removeExtra(WhispNotifications.EXTRA_PAYLOAD)
         }
         val data = intent.data ?: return
         appContainer.authCallbacks.offer(data.scheme, data.toString())

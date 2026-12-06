@@ -49,6 +49,33 @@ import whisp.chat.feature.send.SendTarget
 import whisp.chat.feature.send.TermsDialog
 import whisp.chat.feature.viewer.ViewerPosition
 import whisp.chat.core.FriendActivity
+import whisp.chat.core.DiscordCosmetics
+import whisp.chat.core.DiscordProfile
+import whisp.chat.core.GuildTag
+import whisp.chat.core.NotificationPreferences
+import whisp.chat.core.RegisteredDevice
+import whisp.chat.core.ReportReason
+import whisp.chat.core.SafetyStatus
+import whisp.chat.feature.onboarding.OnboardingScreen
+import whisp.chat.feature.onboarding.OnboardingState
+import whisp.chat.feature.onboarding.PermissionStep
+import whisp.chat.feature.profile.AccountScreen
+import whisp.chat.feature.profile.BlockedAccountsScreen
+import whisp.chat.feature.profile.BlockedUiState
+import whisp.chat.feature.profile.BuildInfo
+import whisp.chat.feature.profile.DeleteState
+import whisp.chat.feature.profile.DevicesScreen
+import whisp.chat.feature.profile.DevicesUiState
+import whisp.chat.feature.profile.EncryptionRecoveryScreen
+import whisp.chat.feature.profile.EncryptionResetState
+import whisp.chat.feature.profile.NotificationSettingsScreen
+import whisp.chat.feature.profile.NotificationsUiState
+import whisp.chat.feature.profile.ProfileNavigation
+import whisp.chat.feature.profile.ProfileScreen
+import whisp.chat.feature.profile.ProfileUiState
+import whisp.chat.feature.safety.ReportForm
+import whisp.chat.feature.safety.SafetyPrompt
+import whisp.chat.feature.safety.SafetyUser
 import whisp.chat.core.FriendRequest
 import whisp.chat.core.GroupDetails
 import whisp.chat.core.GroupMember
@@ -311,6 +338,113 @@ class ScreenshotTest {
             canSubmit = true,
             onBack = {}, onName = {}, onQuery = {}, onToggle = {}, onSubmit = {}, onRetry = {},
         )
+    }
+
+    private val profileNavigation = ProfileNavigation({}, {}, {}, {}, {}, {})
+
+    @Test
+    fun profile() = capture("profile") {
+        ProfileScreen(
+            state = ProfileUiState(
+                profile = Load.Loaded(
+                    DiscordProfile(
+                        "Augie", "augie", null,
+                        DiscordCosmetics(
+                            bannerUrl = null,
+                            accentColor = 0x3A2F6Bu,
+                            avatarDecorationUrl = null,
+                            guildTag = GuildTag("WSP", null),
+                            nameplateUrl = null,
+                            badges = listOf("Active Developer", "HypeSquad Balance"),
+                            lastSyncedAt = Now,
+                        ),
+                        needsRefresh = false,
+                    ),
+                ),
+                safety = SafetyStatus.AcceptanceRequired("2026-09-21.1"),
+            ),
+            account = Account,
+            build = BuildInfo("0.1.0 (1)", "0.1.0", "http://10.0.2.2:3000", "debug"),
+            snackbarHostState = SnackbarHostState(),
+            navigation = profileNavigation,
+            onRefresh = {}, onAcceptTerms = {}, onSignOut = {}, onOpenUrl = {},
+        )
+    }
+
+    @Test
+    fun profileDark() = capture("profile_dark", dark = true) {
+        ProfileScreen(
+            state = ProfileUiState(profile = Load.Loaded(DiscordProfile("Augie", "augie", null, null, false)), safety = SafetyStatus.Allowed),
+            account = Account,
+            build = BuildInfo("0.1.0 (1)", "0.1.0", "http://10.0.2.2:3000", "debug"),
+            snackbarHostState = SnackbarHostState(),
+            navigation = profileNavigation,
+            onRefresh = {}, onAcceptTerms = {}, onSignOut = {}, onOpenUrl = {},
+        )
+    }
+
+    @Test
+    fun account() = capture("account") {
+        AccountScreen(Account, DeleteState.Failed(UiError.Offline), onBack = {}, onDelete = {}, onDismissError = {})
+    }
+
+    @Test
+    fun devices() = capture("devices") {
+        DevicesScreen(
+            DevicesUiState(
+                devices = Load.Loaded(
+                    listOf(
+                        RegisteredDevice("d1", "Pixel 9", Now.minusSeconds(86_400 * 30), isCurrent = true),
+                        RegisteredDevice("d2", "iPhone", Now.minusSeconds(86_400 * 200), isCurrent = false),
+                    ),
+                ),
+            ),
+            SnackbarHostState(),
+            onBack = {}, onRevoke = {}, onRetry = {},
+            now = Now,
+        )
+    }
+
+    @Test
+    fun encryptionConfirm() = capture("encryption_confirm") {
+        EncryptionRecoveryScreen(EncryptionResetState.Confirm("d1", 2), onBack = {}, onStart = {}, onConfirm = {}, onCancel = {})
+    }
+
+    @Test
+    fun blockedEmpty() = capture("blocked_empty") {
+        BlockedAccountsScreen(BlockedUiState(users = Load.Loaded(emptyList())), SnackbarHostState(), {}, {}, {})
+    }
+
+    @Test
+    fun notifications() = capture("notifications") {
+        NotificationSettingsScreen(
+            NotificationsUiState(preferences = Load.Loaded(NotificationPreferences(messages = true, friendActivity = false))),
+            permitted = false,
+            pushConfigured = false,
+            onBack = {}, onTurnOn = {}, onMessages = {}, onFriendActivity = {}, onRetry = {},
+        )
+    }
+
+    @Test
+    fun onboardingCamera() = capture("onboarding_camera") {
+        OnboardingScreen(OnboardingState.Permission(PermissionStep.Camera, 0, 3), {}, {}, {}, {}, {})
+    }
+
+    @Test
+    fun onboardingPolicyDark() = capture("onboarding_policy_dark", dark = true) {
+        OnboardingScreen(OnboardingState.Policy(), {}, {}, {}, {}, {})
+    }
+
+    @Test
+    fun reportForm() = capture("report") {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
+                ReportForm(
+                    SafetyPrompt.Report(SafetyUser("u4", "Riley"), reason = ReportReason.HARASSMENT, details = "Keeps sending threats"),
+                    onReason = {}, onDetails = {}, onSubmit = {},
+                )
+            }
+        }
     }
 
     @Composable
