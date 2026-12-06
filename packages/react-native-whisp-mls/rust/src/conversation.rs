@@ -2,8 +2,8 @@
 //! All entry points require the caller's cross-process device lease.
 use crate::send_api::{Api, SendConfig};
 use crate::{
-    MlsClient, MlsError, ReceivedMessage, decode_base64, encode_base64, open_local, seal_local,
-    write_private_file,
+    MlsCiphersuite, MlsClient, MlsError, ReceivedMessage, decode_base64, encode_base64, open_local,
+    seal_local, write_private_file,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -14,6 +14,8 @@ use std::{
 
 #[path = "conversation_application.rs"]
 mod application;
+#[path = "conversation_suite.rs"]
+mod suite;
 
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -312,6 +314,8 @@ struct Event {
 #[derive(Deserialize)]
 struct ConversationRevision {
     revision: u64,
+    #[serde(default)]
+    ciphersuite: Option<u16>,
 }
 #[derive(Deserialize)]
 struct Sync {
@@ -366,6 +370,13 @@ fn sync(
             client.join_group(decode_base64(welcome.data)?)?;
             pin(c, &welcome.members)?;
             verify(&client, id, &welcome.members)?;
+            let joined = client.ciphersuite()?;
+            if joined != suite::parse(result.conversation.ciphersuite)? {
+                return Err(suite::mismatch());
+            }
+            if joined == MlsCiphersuite::PostQuantum {
+                suite::record(c, &welcome.members)?;
+            }
             let mut current = State {
                 snapshot: encode_base64(client.export_state(c.storage_key.clone())?),
                 cursor: welcome.sequence,
@@ -525,6 +536,9 @@ struct Operation {
     operation_id: String,
     members: Vec<Member>,
     packages: Vec<Package>,
+    /// MLS codepoint of the conversation; absent from pre-PQ servers.
+    #[serde(default)]
+    ciphersuite: Option<u16>,
 }
 
 #[derive(Deserialize)]
@@ -631,6 +645,7 @@ pub(crate) fn send(
         let operation: Operation = api.call("begin", true, json!({"deviceId":c.device_id,"conversationId":id,"revision":current.as_ref().map_or(0, |s| s.cursor)}))?;
         (current, operation)
     };
+    let ciphersuite = suite::parse(operation.ciphersuite)?;
     pin(c, &operation.members)?;
     let client = match &current {
         Some(s) => restore(c, &s.snapshot)?,
@@ -640,7 +655,12 @@ pub(crate) fn send(
         )?,
     };
     if current.is_none() {
-        client.create_group(id.as_bytes().to_vec())?;
+        if ciphersuite == MlsCiphersuite::Classical {
+            suite::verify_classical(c, &operation.members)?;
+        }
+        client.create_group_with(id.as_bytes().to_vec(), ciphersuite)?;
+    } else if client.ciphersuite()? != ciphersuite {
+        return Err(suite::mismatch());
     }
     let mut roster = current.as_ref().map_or_else(
         || {
@@ -724,6 +744,9 @@ pub(crate) fn send(
     if result.revision != Some(next.cursor) {
         return Err(MlsError::protocol("accepted MLS revision verification"));
     }
+    if ciphersuite == MlsCiphersuite::PostQuantum {
+        suite::record(c, &next.members)?;
+    }
     save(
         c,
         id,
@@ -801,3 +824,7 @@ mod tests;
 #[cfg(test)]
 #[path = "conversation_application_tests.rs"]
 mod application_tests;
+
+#[cfg(test)]
+#[path = "conversation_suite_tests.rs"]
+mod suite_tests;

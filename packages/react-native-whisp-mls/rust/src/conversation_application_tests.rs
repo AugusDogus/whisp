@@ -118,7 +118,7 @@ impl Drop for Fixture {
 
 // A real local HTTP boundary exercises durable replay without mocking OpenMLS.
 // None simulates an accepted request whose response never reaches the sender.
-fn serve(
+pub(super) fn serve(
     listener: TcpListener,
     routes: Vec<&'static str>,
     mut response: impl FnMut(usize, &Value) -> Option<Value> + Send + 'static,
