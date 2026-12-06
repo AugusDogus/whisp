@@ -64,4 +64,22 @@ class FailureCopyTest {
         assertEquals("You already opened this whisp.", error.message(resources))
         assertFalse(error.retryable)
     }
+
+    @Test
+    fun `an unfinished Expo import asks for a restart instead of showing the core's text`() {
+        // whisp-core's refusal to create a new identity while the Expo import is pending.
+        val error = UiError.from(
+            CoreException.ProtocolFailure(
+                "encryption setup",
+                "whisp is still moving this account's encryption from the previous version of the app. Restart whisp to finish the update, then try again; whisps from before the update are kept",
+            ),
+        )
+
+        assertEquals(UiError.FinishingUpdate, error)
+        assertEquals(
+            "Finishing your upgrade. Restart whisp to finish, then try again. Whisps from before the update are kept.",
+            error.message(resources),
+        )
+        assertFalse(error.retryable)
+    }
 }

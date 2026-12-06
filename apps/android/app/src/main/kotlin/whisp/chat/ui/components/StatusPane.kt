@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -113,6 +114,7 @@ fun UiError.icon(): ImageVector = when (this) {
     UiError.DeviceLocked -> Icons.Rounded.Lock
     UiError.SignedOut -> Icons.AutoMirrored.Rounded.Logout
     UiError.Gone -> Icons.Rounded.SearchOff
+    UiError.FinishingUpdate -> Icons.Rounded.RestartAlt
     is UiError.Failure -> if (reason == FailureReason.OFFLINE) Icons.Rounded.CloudOff else Icons.Rounded.ErrorOutline
     is UiError.Problem -> Icons.Rounded.ErrorOutline
 }

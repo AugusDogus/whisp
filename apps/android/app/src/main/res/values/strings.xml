@@ -6,6 +6,7 @@
     <string name="error_signed_out">Your session ended. Sign in again to continue.</string>
     <string name="error_locked">Unlock your phone to continue.</string>
     <string name="error_gone">This is no longer available.</string>
+    <string name="error_finishing_update">Finishing your upgrade. Restart whisp to finish, then try again. Whisps from before the update are kept.</string>
     <string name="action_try_again">Try again</string>
 
     <!-- Failures with a stable reason (FailureCopy, like Expo's failure-copy.ts) -->

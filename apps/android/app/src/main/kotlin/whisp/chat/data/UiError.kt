@@ -23,6 +23,13 @@ sealed interface UiError {
 
     data object Gone : UiError
 
+    /**
+     * The import from the Expo app is still pending for this account, so whisp-core
+     * refuses to set up encryption (docs/native/migration.md, "An unfinished import").
+     * Restarting whisp runs the import again; retrying now cannot help.
+     */
+    data object FinishingUpdate : UiError
+
     /** The server refused with a stable reason; worded by [FailureCopy], never [CoreException] text. */
     data class Failure(val reason: FailureReason) : UiError
 
@@ -33,11 +40,13 @@ sealed interface UiError {
     val retryable: Boolean
         get() = when (this) {
             Offline, DeviceLocked, is Problem -> true
-            NotAvailableYet, SignedOut, Gone -> false
+            NotAvailableYet, SignedOut, Gone, FinishingUpdate -> false
             is Failure -> reason in RETRYABLE
         }
 
     companion object {
+        private const val PENDING_IMPORT_OPERATION = "encryption setup"
+
         private val RETRYABLE = setOf(
             FailureReason.OFFLINE,
             FailureReason.SERVER_UNAVAILABLE,
@@ -52,6 +61,8 @@ sealed interface UiError {
             is CoreException.NotSignedIn, is CoreException.Unauthorized -> SignedOut
             is CoreException.ProtectedDataUnavailable -> DeviceLocked
             is CoreException.NotFound -> Gone
+            // whisp-core's only failure for this operation (migration.rs `ensure_not_awaiting_import`).
+            is CoreException.ProtocolFailure if error.operation == PENDING_IMPORT_OPERATION -> FinishingUpdate
             is CoreException.Server -> error.failure?.takeIf { it != FailureReason.UNKNOWN }?.let(::Failure)
                 ?: Problem(error.toString())
             // CoreException.toString() is the Rust Display text: safe to show.
@@ -67,6 +78,7 @@ fun UiError.message(resources: Resources): String = when (this) {
     UiError.SignedOut -> resources.getString(R.string.error_signed_out)
     UiError.DeviceLocked -> resources.getString(R.string.error_locked)
     UiError.Gone -> resources.getString(R.string.error_gone)
+    UiError.FinishingUpdate -> resources.getString(R.string.error_finishing_update)
     // from() never builds Failure(UNKNOWN), the one reason without copy.
     is UiError.Failure -> FailureCopy.reason(resources, reason) ?: resources.getString(R.string.failure_send_failed)
     is UiError.Problem -> detail
