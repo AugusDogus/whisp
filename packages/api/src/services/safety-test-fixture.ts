@@ -22,6 +22,7 @@ export async function createSafetyTestDatabase() {
     "0006_account_safety.sql",
     "0007_account_lifecycle.sql",
     "0008_file_deletion_attempts.sql",
+    "0009_mls_draft_pending_recipients.sql",
   ]) {
     await client.executeMultiple(
       await Bun.file(

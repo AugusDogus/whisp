@@ -15,15 +15,13 @@ import {
   BackgroundUploadTestFile,
   MlsDraft,
   Message,
-  MessageDelivery,
   FileDeletion,
   user,
 } from "@acme/db/schema";
 
 import { FileDeletions } from "../services/file-deletions";
 import { validateDraft } from "../services/mls";
-import { notifyNewMessage } from "../utils/send-notification";
-import { updateStreak } from "../utils/update-streak";
+import { MlsDelivery } from "../services/mls-delivery";
 import { PreviewScope } from "./preview-scope";
 import { PreviewUploads } from "./preview-uploads";
 
@@ -84,35 +82,12 @@ export function createUploadRouter({ getSession }: CreateDeps) {
               .where(eq(Message.id, metadata.draftId));
             if (existing)
               return { kind: "duplicate" as const, fileKey: existing.fileKey };
-            const draft = await validateDraft(
+            const { draft, deliveries } = await MlsDelivery.complete(
               tx,
               metadata.userId,
               metadata.draftId,
+              { url: file.ufsUrl, key: getFileKey(file) },
             );
-            await tx.insert(Message).values({
-              id: draft.id,
-              senderId: draft.senderId,
-              groupId: draft.groupId,
-              fileUrl: file.ufsUrl,
-              fileKey: getFileKey(file),
-              // Explicit protocol marker. Media kind and previews stay inside MLS.
-              mimeType: "application/vnd.whisp.mls.v1",
-            });
-            const deliveries = draft.recipients.map((recipientId) => ({
-              id: crypto.randomUUID(),
-              messageId: draft.id,
-              recipientId,
-              groupId: draft.groupId,
-            }));
-            // The message exists before its deliveries. These independent writes
-            // share one LibSQL pipeline and remain inside the same transaction.
-            await Promise.all([
-              tx.insert(MessageDelivery).values(deliveries),
-              tx
-                .update(MlsDraft)
-                .set({ completedAt: new Date() })
-                .where(eq(MlsDraft.id, draft.id)),
-            ]);
             return { kind: "created" as const, draft, deliveries };
           })
           .catch(async (error: unknown) => {
@@ -148,29 +123,7 @@ export function createUploadRouter({ getSession }: CreateDeps) {
             await new UTApi().deleteFiles(getFileKey(file));
           return { uploadedBy: metadata.userId };
         }
-        const sender = await db.query.user.findFirst({
-          where: (u, { eq: columnEq }) => columnEq(u.id, metadata.userId),
-          columns: { name: true },
-        });
-        for (const delivery of result.deliveries) {
-          if (!result.draft.groupId)
-            await updateStreak(db, metadata.userId, delivery.recipientId);
-          if (sender)
-            void notifyNewMessage(
-              db,
-              delivery.recipientId,
-              metadata.userId,
-              sender.name,
-              result.draft.id,
-              undefined,
-              undefined,
-              delivery.id,
-              undefined,
-              result.draft.groupId
-                ? { groupId: result.draft.groupId, groupName: "your group" }
-                : undefined,
-            );
-        }
+        await MlsDelivery.announce(db, result.draft, result.deliveries);
         return { uploadedBy: metadata.userId };
       }),
     backgroundUploadTestUploader: f({

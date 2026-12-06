@@ -51,7 +51,9 @@ export function registerDraftTests() {
       draftId: draft.draftId,
       recipients: ["bob"],
     });
-    expect(retry.conversations).toEqual([{ id: draft.conversationId }]);
+    expect(retry.conversations.map((c) => c.id)).toEqual([
+      draft.conversationId,
+    ]);
     expect(await db.select().from(schema.MlsConversation)).toHaveLength(1);
   });
 
@@ -226,14 +228,16 @@ export function registerDraftTests() {
       throw new Error("Missing multi-recipient fixture conversations");
     const firstPending = await begin(first.id);
     await sender.append({ ...firstPending.request, draftId: draft.draftId });
-    await expect(validateDraft(db, "alice", draft.draftId)).rejects.toThrow(
-      "not encrypted for every conversation",
-    );
+    // An unsealed direct recipient stays pending instead of blocking the others.
+    expect(await validateDraft(db, "alice", draft.draftId)).toMatchObject({
+      sealedRecipients: ["bob"],
+      pendingRecipients: ["mallory"],
+    });
     const secondPending = await begin(second.id);
     await sender.append({ ...secondPending.request, draftId: draft.draftId });
     const beforeValidation = metrics.queryCount;
     expect(
-      (await validateDraft(db, "alice", draft.draftId)).recipients,
+      (await validateDraft(db, "alice", draft.draftId)).sealedRecipients,
     ).toEqual(["bob", "mallory"]);
     // Recipient fanout must not add a separate sequence of DB round trips.
     expect(metrics.queryCount - beforeValidation).toBeLessThanOrEqual(4);

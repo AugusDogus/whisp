@@ -169,10 +169,22 @@ function validateRoster(
     .sort((a, b) => a.deviceId.localeCompare(b.deviceId));
 }
 
+/** Direct recipient of a canonical one-to-one (or self) conversation. */
+export function directRecipient(users: string[], senderId: string) {
+  return users.find((userId) => userId !== senderId) ?? senderId;
+}
+
+/**
+ * Group drafts deliver only when their single conversation is sealed. Direct
+ * drafts deliver to every sealed recipient; unsealed recipients stay pending
+ * (for example, a friend who has not upgraded yet) without blocking the rest.
+ * `delivered` recipients already have a delivery and are not revalidated.
+ */
 export async function validateDraft(
   database: MlsDatabase,
   senderId: string,
   draftId: string,
+  delivered: ReadonlySet<string> = new Set(),
 ) {
   const [row] = await database
     .select({
@@ -269,16 +281,26 @@ export async function validateDraft(
     : [];
   // Historical ciphertext cannot be recalled. Reject delivery if the active
   // roster changed after sealing, even before another device commits the change.
+  const sealedRecipients: string[] = [];
+  const pendingRecipients: string[] = [];
   for (const conversationId of draft.conversationIds) {
     const entry = conversations.get(conversationId);
     if (!entry)
       mlsConflict(
         "The encrypted conversation is unavailable. Refresh and retry.",
       );
-    if (!entry.sealed)
-      mlsConflict(
-        "This whisp is not encrypted for every conversation yet. Retry the send.",
-      );
+    const recipient = draft.groupId
+      ? undefined
+      : directRecipient(entry.users, senderId);
+    if (recipient !== undefined && delivered.has(recipient)) continue;
+    if (!entry.sealed) {
+      if (recipient === undefined)
+        mlsConflict(
+          "This whisp is not encrypted for every conversation yet. Retry the send.",
+        );
+      pendingRecipients.push(recipient);
+      continue;
+    }
     const roster = validateRoster(
       entry.users,
       devices.filter((device) => entry.users.includes(device.userId)),
@@ -287,6 +309,21 @@ export async function validateDraft(
       mlsConflict(
         "Recipient devices changed while uploading. Send the whisp again.",
       );
+    if (recipient !== undefined) sealedRecipients.push(recipient);
   }
-  return draft;
+  if (draft.groupId)
+    return {
+      ...draft,
+      sealedRecipients: draft.recipients,
+      pendingRecipients,
+    };
+  if (!sealedRecipients.length && !delivered.size)
+    mlsConflict(
+      "This whisp is not encrypted for any recipient yet. Retry the send.",
+    );
+  return {
+    ...draft,
+    sealedRecipients: sealedRecipients.sort(),
+    pendingRecipients: pendingRecipients.sort(),
+  };
 }
