@@ -2,12 +2,13 @@ package whisp.chat.feature.viewer
 
 import android.util.Log
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import whisp.chat.core.CoreException
 import whisp.chat.core.OpenedWhisp
 import whisp.chat.core.WhispCoreInterface
@@ -102,17 +103,21 @@ class ViewerViewModel(
         val id = deliveryIds[index]
         val position = position()
         _state.value = ViewerUiState.Opening(position)
-        viewModelScope.launch {
+        // Not viewModelScope: cancelling the call does not stop the core's blocking
+        // decrypt, which would then leave plaintext on disk that nobody releases.
+        applicationScope.launch {
             val outcome = CoreOutcome.of { core.openWhisp(id) }
-            if (_state.value == ViewerUiState.Closed || id in released) {
-                // Closed or skipped while decrypting: an earlier release may have run
-                // before the plaintext existed, so release again (idempotent).
-                if (outcome is CoreOutcome.Success) releaseNow(id)
-                return@launch
-            }
-            _state.value = when (outcome) {
-                is CoreOutcome.Success -> ViewerUiState.Showing(outcome.value, position)
-                is CoreOutcome.Failure -> ViewerUiState.Failed(outcome.error, position)
+            withContext(Dispatchers.Main) {
+                if (_state.value == ViewerUiState.Closed || id in released) {
+                    // Closed, skipped or cleared while decrypting: an earlier release may
+                    // have run before the plaintext existed, so release again (idempotent).
+                    if (outcome is CoreOutcome.Success) releaseNow(id)
+                    return@withContext
+                }
+                _state.value = when (outcome) {
+                    is CoreOutcome.Success -> ViewerUiState.Showing(outcome.value, position)
+                    is CoreOutcome.Failure -> ViewerUiState.Failed(outcome.error, position)
+                }
             }
         }
     }

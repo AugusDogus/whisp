@@ -1,7 +1,13 @@
 package whisp.chat.feature.viewer
 
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -95,5 +101,32 @@ class ViewerViewModelTest {
 
         assertEquals(ViewerUiState.Closed, vm.state.value)
         assertEquals(listOf("openWhisp:d1", "releaseWhisp:d1"), core.calls.filter { it.endsWith("d1") }.distinct())
+    }
+
+    @Test
+    fun `a whisp that finishes decrypting after the viewer is cleared is still released`() = runTest(main.dispatcher) {
+        // The core keeps decrypting (spawn_blocking) even if the caller is cancelled,
+        // so the open must complete and the plaintext it wrote must be released.
+        val decrypted = CompletableDeferred<Unit>()
+        var openFinished = false
+        val releasedAfterOpen = mutableListOf<String>()
+        core.onOpenWhisp = { id ->
+            decrypted.await()
+            openFinished = true
+            OpenedWhisp(id, "m-$id", "u1", MediaKind.PHOTO, "/$id.jpg")
+        }
+        core.onRelease = { id -> if (openFinished) releasedAfterOpen += id }
+        val store = ViewModelStore()
+        ViewModelProvider(
+            store,
+            viewModelFactory { initializer { ViewerViewModel(core, listOf("d1"), applicationScope = this@runTest) } },
+        )[ViewerViewModel::class.java]
+        runCurrent()
+
+        store.clear()
+        decrypted.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf("d1"), releasedAfterOpen)
     }
 }
