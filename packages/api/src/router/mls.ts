@@ -63,6 +63,12 @@ export const mlsRouter = {
         );
       return { ok: true };
     }),
+  // Suites this server stores and serves KeyPackages for. Native clients
+  // publish post-quantum keys only when PQ is listed; a server without this
+  // procedure (404) is classical-only, so rolling the API back is safe.
+  capabilities: protectedProcedure.query(() => ({
+    ciphersuites: [MlsCiphersuite.classical, MlsCiphersuite.postQuantum],
+  })),
   inventory: protectedProcedure
     // Each suite keeps its own inventory; older clients count classical keys.
     .input(
