@@ -83,6 +83,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.NoPhotography
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Badge
@@ -904,7 +905,8 @@ private fun BoxScope.ReviewControls(
                     label = "save",
                 ) { done ->
                     if (done) {
-                        Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.review_saved_check), tint = WhispTheme.brand.flare)
+                        // "Downloaded", not "done": the snackbar says where it went.
+                        Icon(Icons.Rounded.DownloadDone, contentDescription = stringResource(R.string.review_saved_check))
                     } else {
                         Icon(Icons.Rounded.Download, contentDescription = stringResource(R.string.review_save))
                     }
@@ -914,6 +916,11 @@ private fun BoxScope.ReviewControls(
                 checked = editingCaption || hasCaption,
                 onCheckedChange = { onCaption() },
                 shapes = IconButtonDefaults.toggleableShapes(),
+                // On is a filled shape, not just a tint.
+                colors = IconButtonDefaults.iconToggleButtonColors(
+                    checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ),
             ) {
                 Icon(
                     Icons.Rounded.TextFields,
