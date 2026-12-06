@@ -17,6 +17,7 @@ import { db } from "@acme/db/client";
 
 import { apiEnv } from "./env";
 import { ContentAccess } from "./services/content-access";
+import { MlsFailure } from "./services/mls-failure";
 
 const env = apiEnv();
 
@@ -100,6 +101,7 @@ const t = initTRPC.context<typeof createTRPCContext>().create({
         error.cause instanceof ZodError
           ? z.flattenError(error.cause as ZodError<Record<string, unknown>>)
           : null,
+      reason: MlsFailure.reasonOf(error),
     },
   }),
 });

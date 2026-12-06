@@ -31,6 +31,7 @@ export async function beginMlsOperation(
   )
     mlsConflict(
       "This device must receive a Welcome from an existing conversation member before sending.",
+      "device_unavailable",
     );
   const desired = await conversationRoster(
     tx,
@@ -68,6 +69,7 @@ export async function beginMlsOperation(
     if (!key)
       mlsConflict(
         "A member device has no unused encryption keys. Ask them to open whisp, then retry.",
+        "recipient_update_required",
       );
     if (key.lastResort) {
       // Drop this device's claims whose operation ended without a Welcome, so

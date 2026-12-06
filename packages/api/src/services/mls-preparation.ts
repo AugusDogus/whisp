@@ -80,6 +80,7 @@ export async function prepareMlsDraft(
   )
     mlsConflict(
       "This send ID belongs to another or expired draft. Send the whisp again.",
+      "expired",
     );
 
   const previous = draft?.conversationIds.length
