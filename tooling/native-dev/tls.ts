@@ -15,26 +15,58 @@ const run = (args: string[]) => {
 
 const isIp = (host: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
 
-/** Creates the CA once and (re)issues the server certificate when the set of
+const isIpv6 = (host: string) => host.includes(":");
+
+/** The upload host's names: what the server certificate covers and the only
+ * names the CA may vouch for. */
+const hosts = () => [...new Set(["localhost", "127.0.0.1", "::1", "10.0.2.2", publicHost])];
+
+const subjectAltName = (host: string) => (isIp(host) || isIpv6(host) ? `IP:${host}` : `DNS:${host}`);
+
+/** Limits the CA to [names] (exact addresses, or a DNS name and its subdomains),
+ * so its key, which sits in .data/, cannot mint certificates for other sites on
+ * devices that trust it. */
+const nameConstraints = (names: string[]) =>
+  `nameConstraints=critical,${names
+    .map((host) =>
+      isIp(host)
+        ? `permitted;IP:${host}/255.255.255.255`
+        : isIpv6(host)
+          ? `permitted;IP:${host}/ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff`
+          : `permitted;DNS:${host}`,
+    )
+    .join(",")}`;
+
+/** Creates the CA, and (re)issues it and the server certificate when the set of
  * host names changes. Returns the CA path that clients must trust. */
 export function ensureCertificates(): string {
   mkdirSync(paths.tls, { recursive: true });
   const caKey = join(paths.tls, "ca.key");
-  if (!existsSync(caKey) || !existsSync(paths.caCert)) {
+  const names = hosts();
+  const wanted = names.join(",");
+  const caHostsFile = join(paths.tls, "ca-hosts.txt");
+  const caCurrent =
+    existsSync(caKey) && existsSync(paths.caCert) && existsSync(caHostsFile) && readFileSync(caHostsFile, "utf8") === wanted;
+  if (!caCurrent) {
+    if (existsSync(paths.caCert))
+      console.error(
+        `[native-dev] Reissued the local CA for ${wanted}. Run ios-trust / android-trust again on each simulator and emulator.`,
+      );
     run(["genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", caKey]);
     run([
       "req", "-x509", "-new", "-key", caKey, "-sha256", "-days", "825",
       "-subj", "/CN=whisp native-dev local CA",
-      "-addext", "basicConstraints=critical,CA:TRUE",
+      "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
       "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+      "-addext", nameConstraints(names),
       "-out", paths.caCert,
     ]);
+    writeFileSync(caHostsFile, wanted);
   }
 
-  const hosts = [...new Set(["localhost", "127.0.0.1", "::1", "10.0.2.2", publicHost])];
   const hostsFile = join(paths.tls, "hosts.txt");
-  const wanted = hosts.join(",");
   if (
+    caCurrent &&
     existsSync(paths.serverCert) &&
     existsSync(paths.serverKey) &&
     existsSync(hostsFile) &&
@@ -42,7 +74,7 @@ export function ensureCertificates(): string {
   )
     return paths.caCert;
 
-  const san = hosts.map((host) => (isIp(host) || host.includes(":") ? `IP:${host}` : `DNS:${host}`)).join(",");
+  const san = names.map(subjectAltName).join(",");
   const csr = join(paths.tls, "server.csr");
   const ext = join(paths.tls, "server.ext");
   writeFileSync(

@@ -78,7 +78,11 @@ It follows `uploadthing@7.7.4` with `isDev: false`:
 `UTApi.deleteFiles` (used by `messages.cleanupIfAllRead`) reaches the fake's
 `POST /v6/deleteFiles` and removes the stored file.
 
-whisp_mls accepts only `https` upload URLs, so devices must trust the local CA:
+whisp_mls accepts only `https` upload URLs, so devices must trust the local CA.
+The CA is name-constrained to the upload host's names (`localhost`, `127.0.0.1`,
+`::1`, `10.0.2.2`, and `NATIVE_DEV_PUBLIC_HOST`), so its key cannot mint
+certificates for other sites. Changing the public host reissues the CA; trust it
+again on each device:
 
 - iOS Simulator: `bun tooling/native-dev/cli.ts ios-trust` (once per simulator).
 - Android emulator: run `android-reverse` so `localhost:18443` reaches this machine, and `android-trust` to install `.data/tls/ca.pem` as a user CA (or install it through Settings on Play Store images). The debug app trusts user CAs (`network_security_config` with `<certificates src="user"/>` in debug). Debug builds also need cleartext allowed for `10.0.2.2` and `localhost`.
