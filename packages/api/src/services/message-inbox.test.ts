@@ -55,6 +55,10 @@ await client.executeMultiple(`
   INSERT INTO mls_draft_conversation VALUES
     ('multi', 'unrelated-session'), ('multi', 'self-session'), ('multi', 'peer-session'),
     ('old', 'retired-session');
+  -- Ciphersuite columns from migration 0009, defaulted for existing rows.
+  ALTER TABLE mls_conversation ADD ciphersuite INTEGER DEFAULT 1 NOT NULL;
+  ALTER TABLE mls_conversation ADD replacesId TEXT;
+  ALTER TABLE mls_conversation ADD downgrade TEXT;
 `);
 afterAll(() => client.close());
 

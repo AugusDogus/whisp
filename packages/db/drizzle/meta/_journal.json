@@ -71,6 +71,13 @@
       "when": 1796531762706,
       "tag": "0009_mls_last_resort_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796556557259,
+      "tag": "0010_mls_ciphersuites",
+      "breakpoints": true
     }
   ]
 }

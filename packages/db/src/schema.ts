@@ -320,7 +320,23 @@ export const MlsDevice = sqliteTable("mls_device", (t) => ({
   signatureKey: t.text().notNull(),
   createdAt: t.integer({ mode: "timestamp" }).notNull(),
   revokedAt: t.integer({ mode: "timestamp" }),
+  // Union of the MLS suites this device has published KeyPackages for. Only
+  // grows: a device identity never loses a capability (docs/native/pq-mls.md).
+  ciphersuites: t
+    .text({ mode: "json" })
+    .$type<MlsCiphersuiteCode[]>()
+    .notNull()
+    .default([1]),
 }));
+
+/** MLS codepoints: 0x0001 classical X25519, 0x004F hybrid X-Wing (draft). */
+export type MlsCiphersuiteCode = 0x0001 | 0x004f;
+/** A post-quantum scope legitimately replaced by a classical conversation. */
+export type MlsDowngrade = {
+  previousConversationId: string;
+  previousCiphersuite: MlsCiphersuiteCode;
+  classicalDeviceIds: string[];
+};
 
 export type MlsMember = {
   deviceId: string;
@@ -349,6 +365,10 @@ export const MlsConversation = sqliteTable("mls_conversation", (t) => ({
   // from older servers. Distinct from the complete event-log cursor.
   epoch: t.integer().notNull().default(0),
   members: t.text({ mode: "json" }).$type<MlsMember[]>().notNull(),
+  // Fixed for the group's lifetime; changing it requires a replacement.
+  ciphersuite: t.integer().$type<MlsCiphersuiteCode>().notNull().default(1),
+  replacesId: t.text(),
+  downgrade: t.text({ mode: "json" }).$type<MlsDowngrade>(),
 }));
 export const MlsOperation = sqliteTable("mls_operation", (t) => ({
   id: t.text().primaryKey(),
@@ -374,6 +394,8 @@ export const MlsKeyPackage = sqliteTable(
       .notNull()
       .references(() => MlsDevice.id, { onDelete: "cascade" }),
     data: t.text().notNull(),
+    // Validated against the suite encoded in `data` when published.
+    ciphersuite: t.integer().$type<MlsCiphersuiteCode>().notNull().default(1),
     expiresAt: t.integer({ mode: "timestamp" }).notNull(),
     operationId: t
       .text()
