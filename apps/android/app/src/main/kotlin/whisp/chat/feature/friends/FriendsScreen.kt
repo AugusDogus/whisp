@@ -392,13 +392,13 @@ private fun FewFriendsCard(onAddFriends: () -> Unit, modifier: Modifier = Modifi
                 Modifier
                     .size(72.dp)
                     .clip(MaterialShapes.Cookie9Sided.toShape())
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    .background(MaterialTheme.colorScheme.secondaryContainer),
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
                     painter = painterResource(R.drawable.whisp_flame),
                     contentDescription = null,
-                    colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onPrimaryContainer),
+                    colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSecondaryContainer),
                     modifier = Modifier.height(52.dp),
                 )
             }

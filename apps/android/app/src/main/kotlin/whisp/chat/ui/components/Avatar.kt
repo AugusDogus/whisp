@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -75,16 +76,27 @@ fun Avatar(
     }
 }
 
+/**
+ * Idle faces stay out of whisp's meaning colors: never ember (unread photo) or
+ * violet (unread video), and never the wallpaper's primary or tertiary, which
+ * whisp's own scheme maps to exactly those. A neutral container plus four muted
+ * hues (slate, sage, sand, mauve), each with a label at 4.5:1 or better.
+ */
+private data class AvatarTone(val light: Pair<Color, Color>, val dark: Pair<Color, Color>)
+
+private val AvatarTones = listOf(
+    AvatarTone(Color(0xFFD5DEE8) to Color(0xFF27323D), Color(0xFF39444F) to Color(0xFFD7E1EB)),
+    AvatarTone(Color(0xFFD6E4D2) to Color(0xFF2A3A28), Color(0xFF384735) to Color(0xFFD8E7D4)),
+    AvatarTone(Color(0xFFEBE1CC) to Color(0xFF453A22), Color(0xFF4A4231) to Color(0xFFEDE3CC)),
+    AvatarTone(Color(0xFFE6D9E6) to Color(0xFF3F2E40), Color(0xFF46394A) to Color(0xFFEBDDEC)),
+)
+
 @Composable
 private fun avatarColors(id: String): Pair<Color, Color> {
     val scheme = MaterialTheme.colorScheme
-    // Strong tones so avatars stay visible on selected rows and chips, which use
-    // the (primary-like) secondary container.
-    val options = listOf(
-        scheme.primary to scheme.onPrimary,
-        scheme.tertiary to scheme.onTertiary,
-        scheme.primaryContainer to scheme.onPrimaryContainer,
-        scheme.tertiaryContainer to scheme.onTertiaryContainer,
-    )
-    return options[id.hashCode().absoluteValue % options.size]
+    val slot = id.hashCode().absoluteValue % (AvatarTones.size + 1)
+    if (slot == AvatarTones.size) return scheme.surfaceContainerHighest to scheme.onSurfaceVariant
+    val dark = scheme.surface.luminance() < 0.5f
+    val tone = AvatarTones[slot]
+    return if (dark) tone.dark else tone.light
 }

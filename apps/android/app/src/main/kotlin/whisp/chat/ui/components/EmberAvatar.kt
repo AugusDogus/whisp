@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
@@ -98,6 +99,7 @@ fun EmberAvatar(
     val scheme = MaterialTheme.colorScheme
     val ambient = WhispTheme.ambientMotion
     val unread = ring as? AvatarRing.Unread
+    val darkSurface = scheme.surface.luminance() < 0.5f
     val accent = if (unread?.kind == MediaKind.VIDEO) brand.video else brand.ember
 
     // Delivered pulse: a whisp you were sending landed while you watched.
@@ -181,6 +183,14 @@ fun EmberAvatar(
                         radius = this.size.minDimension / 2 - RingStroke.toPx() / 2,
                         style = Stroke(1.5.dp.toPx()),
                     )
+                    // On dark cards a faded gray face needs an edge to stay anchored (3:1).
+                    AvatarRing.NeedsUpdate -> if (darkSurface) {
+                        drawCircle(
+                            color = scheme.outlineVariant,
+                            radius = (this.size.minDimension - inset * 2) / 2 + 1.dp.toPx(),
+                            style = Stroke(1.dp.toPx()),
+                        )
+                    }
                     else -> Unit
                 }
             },
@@ -207,7 +217,7 @@ fun EmberAvatar(
                     shape = MorphShape(morph, morphProgress)
                     clip = true
                 }
-                .then(if (desaturate) Modifier.desaturated(alpha = 0.55f) else Modifier),
+                .then(if (desaturate) Modifier.desaturated(alpha = if (darkSurface) 0.75f else 0.55f) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             Box(

@@ -56,8 +56,9 @@ fun StatusPane(
     onAction: (() -> Unit)? = null,
     heroShape: RoundedPolygon = MaterialShapes.Cookie9Sided,
     heroSize: Dp = 160.dp,
-    heroContainer: Color = MaterialTheme.colorScheme.primaryContainer,
-    heroContent: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    // Neutral by default: ember means "unseen and waiting", not "empty".
+    heroContainer: Color = MaterialTheme.colorScheme.secondaryContainer,
+    heroContent: Color = MaterialTheme.colorScheme.onSecondaryContainer,
     /** Extra content under the action, such as a secondary button. */
     footer: (@Composable () -> Unit)? = null,
 ) {
