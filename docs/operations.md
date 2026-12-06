@@ -102,9 +102,7 @@ preview URL (from the workflow summary):
   `apps/ios/Config/Local.xcconfig`.
 - Android: `./gradlew :app:installDebug -Pwhisp.debug.apiBaseUrl=https://<preview host>`.
 
-Debug builds install as `whisp.chat.dev`, next to the store app. Preview
-deployments set `ALLOW_SELF_MESSAGES=true`, so the API accepts sends to
-yourself there.
+Debug builds install as `whisp.chat.dev`, next to the store app.
 
 Preview login uses Better Auth's OAuth proxy. Discord keeps its registered
 callback at `https://whisp.chat/api/auth/callback/discord`. Production relays
