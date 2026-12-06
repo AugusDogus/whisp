@@ -427,9 +427,6 @@ export const MlsDraft = sqliteTable("mls_draft", (t) => ({
   expiresAt: t.integer({ mode: "timestamp" }).notNull(),
   completedAt: t.integer({ mode: "timestamp" }),
   failure: t.text(),
-  // Direct recipients not sealed at upload, delivered later from the same
-  // file until expiry. Null for drafts completed before partial delivery.
-  pendingRecipients: t.text({ mode: "json" }).$type<string[]>(),
 }));
 export const MlsDraftConversation = sqliteTable(
   "mls_draft_conversation",

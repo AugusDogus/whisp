@@ -1,1 +1,0 @@
-ALTER TABLE `mls_draft` ADD `pendingRecipients` text;

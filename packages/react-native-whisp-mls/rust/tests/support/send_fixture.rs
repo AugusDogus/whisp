@@ -75,29 +75,3 @@ pub fn replace_phase(f: &Fixture, phase: Value, created_at: u64) {
     )
     .unwrap();
 }
-
-/// Backdates the job without changing its phase.
-#[allow(dead_code)]
-pub fn age_job(f: &Fixture, age_ms: u64) {
-    let config: Value = serde_json::from_str(&f.config).unwrap();
-    let key = config["storageKey"].as_str().unwrap().to_owned();
-    let path = f.dir().join("job.age");
-    let mut job: Value = serde_json::from_str(
-        &open_local(
-            decode_base64(fs::read_to_string(&path).unwrap()).unwrap(),
-            key.clone(),
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u64;
-    job["createdAt"] = json!(now - age_ms);
-    fs::write(
-        path,
-        encode_base64(seal_local(job.to_string(), key).unwrap()),
-    )
-    .unwrap();
-}

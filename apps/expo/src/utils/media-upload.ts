@@ -13,7 +13,6 @@ import {
 
 import { authClient } from "./auth";
 import {
-  type SendJob,
   enqueueNativeSend,
   listNativeSends,
   acknowledgeNativeSend,
@@ -106,17 +105,26 @@ function applyFailedUploadSideEffects(params: {
   toast.error(message ?? "Upload failed");
 }
 
+/** Names friends who were skipped because they cannot receive whisps yet. */
+function needsUpdateMessage(queryClient: QueryClient, recipientIds: string[]) {
+  const names = new Map(
+    queryClient
+      .getQueriesData<FriendsListOutput>({ queryKey: [["friends", "list"]] })
+      .flatMap(([, friends]) => friends ?? [])
+      .map((friend) => [friend.id, friend.name]),
+  );
+  const known = recipientIds.flatMap((id) => names.get(id) ?? []);
+  if (known.length !== recipientIds.length)
+    return "Some friends need to update whisp before they can get whisps.";
+  const list =
+    known.length <= 2
+      ? known.join(" and ")
+      : `${known.slice(0, -1).join(", ")}, and ${known.at(-1)}`;
+  return `${list} ${known.length === 1 ? "needs" : "need"} to update whisp before they can get whisps.`;
+}
+
 // Native jobs are the durable source of truth. JS only enqueues and observes.
-// A direct job can deliver to some friends while others still wait (for
-// example, friends who have not upgraded), so feedback is per recipient.
-interface Observation {
-  status: string;
-  delivered: ReadonlySet<string>;
-}
-const observations = new WeakMap<QueryClient, Map<string, Observation>>();
-function deliveredTo(job: SendJob) {
-  return job.status === "sent" ? job.recipients : job.delivered;
-}
+const observations = new WeakMap<QueryClient, Map<string, string>>();
 export async function reconcileNativeSends(queryClient: QueryClient) {
   let observed = observations.get(queryClient);
   if (!observed) {
@@ -130,53 +138,50 @@ export async function reconcileNativeSends(queryClient: QueryClient) {
     if (cookie !== authClient.getCookie()) return;
     // Restore known types before publishing inbox invalidations, including jobs
     // recovered after process death. This caches no keys or viewing permission.
-    if (job.status !== "failed" || job.delivered.length)
+    if (job.status !== "failed")
       queryClient.setQueryData(whispMediaKindKey(job.id), job.kind);
-    const delivered = deliveredTo(job);
-    const previous = observed.get(job.id);
-    // Observations are in memory. An in-progress job seen first (for example,
-    // after a restart) was already announced for its delivered friends.
-    const inProgress = job.status === "uploading" || job.status === "blocked";
-    const newlyDelivered =
-      !previous && inProgress
-        ? []
-        : delivered.filter((id) => !previous?.delivered.has(id));
-    const waiting = job.recipients.filter((id) => !delivered.includes(id));
     const status = `${job.status}:${job.error ?? ""}`;
-    const isGroupSend = Boolean(job.groupId);
-    const announce = isGroupSend
-      ? job.status === "sent" && previous?.status !== status
-      : newlyDelivered.length > 0;
-    if (announce) {
-      // Keep the pending row until the inbox includes the delivery. Clearing
-      // it first briefly renders the empty "Tap to send" state for self-sends.
-      // Refresh cached inactive inboxes too, so returning from camera is ready.
-      await queryClient.invalidateQueries(
-        { queryKey: [["messages", "inbox"]], refetchType: "all" },
-        { throwOnError: true },
-      );
-      if (cookie !== authClient.getCookie()) return;
-      applySuccessfulUploadSideEffects({
-        queryClient,
-        recipients: newlyDelivered,
-        mediaKind: job.kind,
-        messageId: job.id,
-        isGroupSend,
-        groupId: job.groupId ?? undefined,
-      });
-    }
-    if (previous?.status !== status) {
-      if (job.status === "failed" && (isGroupSend || waiting.length))
+    if (observed.get(job.id) !== status) {
+      if (job.status === "sent") {
+        // Keep the pending row until the inbox includes the delivery. Clearing
+        // it first briefly renders the empty "Tap to send" state for self-sends.
+        // Refresh cached inactive inboxes too, so returning from camera is ready.
+        await queryClient.invalidateQueries(
+          { queryKey: [["messages", "inbox"]], refetchType: "all" },
+          { throwOnError: true },
+        );
+        if (cookie !== authClient.getCookie()) return;
+      }
+      observed.set(job.id, status);
+      const isGroupSend = Boolean(job.groupId);
+      if (job.status === "sent") {
+        const delivered = job.delivered ?? job.recipients;
+        applySuccessfulUploadSideEffects({
+          queryClient,
+          recipients: delivered,
+          mediaKind: job.kind,
+          messageId: job.id,
+          isGroupSend,
+          groupId: job.groupId ?? undefined,
+        });
+        const missed = job.recipients.filter((id) => !delivered.includes(id));
+        if (missed.length)
+          applyFailedUploadSideEffects({
+            queryClient,
+            recipients: missed,
+            isGroupSend,
+            message: needsUpdateMessage(queryClient, missed),
+          });
+      } else if (job.status === "failed")
         applyFailedUploadSideEffects({
           queryClient,
-          recipients: waiting,
+          recipients: job.recipients,
           isGroupSend,
           message: job.error ?? undefined,
         });
       else if (job.status === "blocked")
         toast.info(job.error ?? "This send is paused. Reopen whisp to retry.");
     }
-    observed.set(job.id, { status, delivered: new Set(delivered) });
     if (job.status === "sent" || job.status === "failed")
       await acknowledgeNativeSend(job.id);
   }
@@ -187,7 +192,7 @@ export async function reconcileNativeSends(queryClient: QueryClient) {
       continue;
     markWhispPending(
       queryClient,
-      job.recipients.filter((id) => !job.delivered.includes(id)),
+      job.recipients,
       job.status === "blocked"
         ? "blocked"
         : job.error
@@ -233,11 +238,8 @@ export async function retryMedia(
   try {
     const jobs = await retryNativeSendsForRecipient(recipientId);
     if (cookie !== authClient.getCookie()) return;
-    // Report the retried status again, but never re-announce delivered friends.
-    const observed = observations.get(queryClient);
     for (const job of jobs) {
-      const previous = observed?.get(job.id);
-      if (previous) observed?.set(job.id, { ...previous, status: "" });
+      observations.get(queryClient)?.delete(job.id);
     }
   } catch (error) {
     if (cookie !== authClient.getCookie()) return;

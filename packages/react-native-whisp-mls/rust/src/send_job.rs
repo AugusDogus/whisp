@@ -37,19 +37,8 @@ enum Phase {
     Authorize,
     Upload { url: String },
     Confirm,
-    // Uploaded and delivered to ready recipients; `Job::pending` still waits.
-    Deliver,
     Sent,
     Failed { message: String },
-}
-/// Direct recipients who could not receive encrypted whisps when the upload
-/// was sealed (for example, friends who had not upgraded). They are delivered
-/// later from the same upload, so the descriptor is kept until then.
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Pending {
-    descriptor: Descriptor,
-    recipients: Vec<String>,
 }
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -62,11 +51,10 @@ struct Job {
     recipients: Vec<String>,
     group_id: Option<String>,
     phase: Phase,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pending: Option<Pending>,
-    /// Recipients with a confirmed delivery, recorded once the upload is sent.
+    /// Direct recipients who could not receive encrypted whisps when the upload
+    /// was sealed (for example, friends who had not upgraded). They are skipped.
     #[serde(default)]
-    delivered: Vec<String>,
+    undelivered: Vec<String>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -245,8 +233,7 @@ pub fn enqueue_send_job(config: String, input: String) -> Result<String, MlsErro
             recipients: input.recipients,
             group_id: input.group_id,
             phase: Phase::Compress,
-            pending: None,
-            delivered: Vec::new(),
+            undelivered: Vec::new(),
         };
         save(&c, &job)?;
         Ok(job.id)
@@ -302,14 +289,7 @@ pub fn advance_send_job(config: String, id: String) -> Result<SendStep, MlsError
 }
 
 const EXPIRED: &str = "This queued whisp expired after 24 hours. Capture and send it again.";
-
-fn delivered_except(recipients: &[String], pending: &[String]) -> Vec<String> {
-    recipients
-        .iter()
-        .filter(|r| !pending.contains(r))
-        .cloned()
-        .collect()
-}
+const UNREACHABLE: &str = "Not sent. Ask your friends to update whisp, then send it again.";
 
 fn record_failure(
     c: &SendConfig,
@@ -403,72 +383,19 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
                 )?;
                 sealed += 1;
             }
-            let pending = (!waiting.is_empty()).then(|| Pending {
-                descriptor: descriptor.clone(),
-                recipients: waiting,
-            });
+            job.undelivered = waiting;
             if sealed == 0 {
-                // Nothing can be delivered yet, so there is nothing to upload.
-                return record_failure(c, job, SendFailure::awaiting_recipients());
+                // Nobody can receive it, so there is nothing to upload.
+                job.phase = Phase::Failed {
+                    message: UNREACHABLE.into(),
+                };
+                save(c, job)?;
+                cleanup(&dir)?;
+                return Ok(SendStep::Failed {
+                    message: UNREACHABLE.into(),
+                });
             }
-            job.pending = pending;
             job.phase = Phase::AuthorizeFresh;
-        }
-        Phase::Deliver => {
-            let Some(mut pending) = job.pending.clone() else {
-                return Err(MlsError::protocol("pending delivery journal validation"));
-            };
-            // The ciphertext is uploaded; late recipients reuse it by reference.
-            remove(&dir.join("ciphertext.age"))?;
-            let _device = DeviceLease::acquire(&c.root)?;
-            let prepared = prepare(c, &api, job)?;
-            for conversation in prepared.conversations {
-                if conversation.ready
-                    && conversation
-                        .recipient_id
-                        .is_some_and(|r| pending.recipients.contains(&r))
-                {
-                    conversation::send(
-                        &api,
-                        &conversation.id,
-                        &pending.descriptor,
-                        prepared.supports_atomic_begin,
-                        prepared.supports_application_publish,
-                    )?;
-                }
-            }
-            #[derive(Deserialize)]
-            #[serde(tag = "status", rename_all = "lowercase")]
-            enum Delivery {
-                Complete,
-                Pending { pending: Vec<String> },
-                Expired { pending: Vec<String> },
-            }
-            let delivery: Delivery = api.call(
-                "deliverPending",
-                true,
-                json!({"deviceId":c.device_id,"draftId":id}),
-            )?;
-            match delivery {
-                Delivery::Complete => {
-                    job.delivered = job.recipients.clone();
-                    job.pending = None;
-                    job.phase = Phase::Sent;
-                }
-                Delivery::Pending { pending: waiting } => {
-                    job.delivered = delivered_except(&job.recipients, &waiting);
-                    pending.recipients = waiting;
-                    job.pending = Some(pending);
-                    return record_failure(c, job, SendFailure::awaiting_recipients());
-                }
-                Delivery::Expired { pending: waiting } => {
-                    job.delivered = delivered_except(&job.recipients, &waiting);
-                    job.pending = None;
-                    job.phase = Phase::Failed {
-                        message: EXPIRED.into(),
-                    };
-                }
-            }
         }
         Phase::AuthorizeFresh => {
             let size = fs::metadata(dir.join("ciphertext.age"))
@@ -488,17 +415,7 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
             }
             let status: DeliveryStatus = api.call("uploadStatus", false, json!({"draftId":id}))?;
             match status {
-                DeliveryStatus::Sent => {
-                    job.delivered = delivered_except(
-                        &job.recipients,
-                        job.pending.as_ref().map_or(&[], |p| &p.recipients[..]),
-                    );
-                    job.phase = if job.pending.is_some() {
-                        Phase::Deliver
-                    } else {
-                        Phase::Sent
-                    };
-                }
+                DeliveryStatus::Sent => job.phase = Phase::Sent,
                 DeliveryStatus::Failed { message } => job.phase = Phase::Failed { message },
                 DeliveryStatus::Pending if expired => {
                     return record_failure(
@@ -602,9 +519,13 @@ pub fn send_job_statuses(config: String) -> Result<Vec<SendJobStatus>, MlsError>
         }
         let job = read(&c, &id)?;
         let delivered = if matches!(job.phase, Phase::Sent) {
-            job.recipients.clone()
+            job.recipients
+                .iter()
+                .filter(|r| !job.undelivered.contains(r))
+                .cloned()
+                .collect()
         } else {
-            job.delivered
+            Vec::new()
         };
         let (status, error) = match job.phase {
             Phase::Sent => (SendStatus::Sent, None),

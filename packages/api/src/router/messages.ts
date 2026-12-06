@@ -8,7 +8,6 @@ import { and, eq, isNull } from "@acme/db";
 import { Message, MessageDelivery } from "@acme/db/schema";
 
 import { getMessageInbox } from "../services/message-inbox";
-import { MlsDelivery } from "../services/mls-delivery";
 import { protectedProcedure } from "../trpc";
 import { PreviewScope } from "../uploadthing/preview-scope";
 import { PreviewUploads } from "../uploadthing/preview-uploads";
@@ -55,10 +54,6 @@ export const messagesRouter = {
           )
       )[0];
       if (!delivery) return { ok: true };
-      // Check pending friends first: a late delivery only ever clears them, so
-      // the unread query below then sees every delivery that can still exist.
-      if (await MlsDelivery.awaitingRecipients(ctx.db, delivery.messageId))
-        return { ok: true };
 
       const unread = await ctx.db
         .select()
@@ -109,9 +104,7 @@ export const messagesRouter = {
           code: "FORBIDDEN",
           message: "Only a recipient can clean up this whisp.",
         });
-      // Pending friends first, as in markRead, then verify all deliveries read.
-      if (await MlsDelivery.awaitingRecipients(ctx.db, input.messageId))
-        return { ok: false, reason: "unread" } as const;
+      // Verify all deliveries read
       const unread = await ctx.db
         .select()
         .from(MessageDelivery)

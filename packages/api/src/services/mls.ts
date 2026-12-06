@@ -176,15 +176,13 @@ export function directRecipient(users: string[], senderId: string) {
 
 /**
  * Group drafts deliver only when their single conversation is sealed. Direct
- * drafts deliver to every sealed recipient; unsealed recipients stay pending
- * (for example, a friend who has not upgraded yet) without blocking the rest.
- * `delivered` recipients already have a delivery and are not revalidated.
+ * drafts deliver to every sealed recipient; unsealed recipients (for example,
+ * a friend who has not upgraded yet) are skipped without blocking the rest.
  */
 export async function validateDraft(
   database: MlsDatabase,
   senderId: string,
   draftId: string,
-  delivered: ReadonlySet<string> = new Set(),
 ) {
   const [row] = await database
     .select({
@@ -292,7 +290,6 @@ export async function validateDraft(
     const recipient = draft.groupId
       ? undefined
       : directRecipient(entry.users, senderId);
-    if (recipient !== undefined && delivered.has(recipient)) continue;
     if (!entry.sealed) {
       if (recipient === undefined)
         mlsConflict(
@@ -317,7 +314,7 @@ export async function validateDraft(
       sealedRecipients: draft.recipients,
       pendingRecipients,
     };
-  if (!sealedRecipients.length && !delivered.size)
+  if (!sealedRecipients.length)
     mlsConflict(
       "This whisp is not encrypted for any recipient yet. Retry the send.",
     );

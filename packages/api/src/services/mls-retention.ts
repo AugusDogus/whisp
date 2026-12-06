@@ -27,14 +27,11 @@ export async function retainedMlsMessages(
     .where(eq(MlsDraftConversation.conversationId, conversationId));
   return rows
     .filter(({ draft, delivery }) =>
-      // Without a delivery, keep the descriptor while the draft can still
-      // deliver to this recipient: before upload, or while pending after it.
       delivery
         ? !delivery.readAt
-        : draft.expiresAt > new Date() &&
-          (draft.completedAt
-            ? (draft.pendingRecipients ?? []).includes(userId)
-            : draft.recipients.includes(userId)),
+        : !draft.completedAt &&
+          draft.expiresAt > new Date() &&
+          draft.recipients.includes(userId),
     )
     .map(({ draft }) => draft.id);
 }
