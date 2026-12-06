@@ -52,7 +52,11 @@ class ExpoSecureStore(
     private val context: Context,
     private val keys: ExpoKeys = AndroidKeystoreKeys,
 ) {
-    /** Every readable item; a `key_v1-` entry wins over an older one for the same key. */
+    /**
+     * Every readable item; a `key_v1-` entry wins over an older one for the same key.
+     * An item that fails to decrypt is listed as unreadable on its own. Only a locked
+     * Keystore, or a failure reading the preferences file itself, ends the read.
+     */
     fun readAll(): LegacySecureItems {
         val current = sortedMapOf<String, String>()
         val older = sortedMapOf<String, String>()
@@ -73,7 +77,9 @@ class ExpoSecureStore(
                 null
             } catch (e: JSONException) {
                 null
-            } catch (e: IllegalArgumentException) {
+            } catch (e: RuntimeException) {
+                // Per item: a Keystore `ProviderException`, bad Base64 (`IllegalArgumentException`),
+                // or a cipher in a bad state makes this item unreadable, not the whole read.
                 null
             }
             when {

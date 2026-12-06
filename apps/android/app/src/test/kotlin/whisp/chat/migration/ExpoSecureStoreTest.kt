@@ -154,19 +154,39 @@ class ExpoSecureStoreTest {
     }
 
     @Test
-    fun `a failing Keystore makes the secure items unavailable instead of throwing`() {
+    fun `a Keystore failure on one item makes only that item unreadable`() {
         fixture.set("whisp_cookie", "{}")
-        val failing = object : ExpoKeys {
-            override fun secretKey(alias: String): SecretKey? = throw java.security.ProviderException("keystore hiccup")
+        fixture.set("whisp.mls.v1.old", "legacy key", legacy = true)
+        // A ProviderException (a RuntimeException) from the Keystore for the older alias only.
+        val keys = object : ExpoKeys {
+            override fun secretKey(alias: String): SecretKey? =
+                if (alias == ExpoSecureStore.LEGACY_ALIAS) {
+                    throw java.security.ProviderException("keystore hiccup")
+                } else {
+                    fixture.keys.secretKey(alias)
+                }
 
             override fun delete(alias: String) = Unit
         }
 
-        val install = ExpoInstall(context, ExpoSecureStore(context, failing), failing).read()
+        val read = ExpoSecureStore(context, keys).readAll() as LegacySecureItems.Read
+
+        assertEquals(listOf(LegacySecureItem("whisp_cookie", "{}")), read.items)
+        assertEquals(listOf("whisp.mls.v1.old"), read.unreadableKeys)
+    }
+
+    @Test
+    fun `a failing secure store read makes the secure items unavailable instead of throwing`() {
+        val failing = object : android.content.ContextWrapper(context) {
+            override fun getSharedPreferences(name: String?, mode: Int): android.content.SharedPreferences =
+                throw IllegalStateException("preferences hiccup")
+        }
+
+        val install = ExpoInstall(failing, ExpoSecureStore(failing, fixture.keys), fixture.keys).read()
 
         val items = install.secureItems
         assertTrue("$items", items is LegacySecureItems.Unavailable)
-        assertFalse((items as LegacySecureItems.Unavailable).reason.contains("keystore hiccup"))
+        assertFalse((items as LegacySecureItems.Unavailable).reason.contains("preferences hiccup"))
     }
 
     @Test
