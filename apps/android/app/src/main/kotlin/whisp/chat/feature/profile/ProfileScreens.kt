@@ -77,6 +77,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -369,8 +371,8 @@ private fun TermsCallout(accepting: Boolean, error: UiError?, onAccept: () -> Un
 /**
  * The Discord profile: banner (or accent color), avatar with its decoration,
  * nameplate behind the name, server tag, and badges, like Expo's
- * `discord-profile-card.tsx`. Badge artwork is not bundled, so badges show as
- * labeled chips.
+ * `discord-profile-card.tsx`. Badges show Discord's artwork, or their label when
+ * it has none (see [DiscordBadge]).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -491,14 +493,42 @@ fun DiscordProfileCard(profile: DiscordProfile?, account: Account, refreshing: B
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
             ) {
-                badges.forEach { badge ->
-                    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = CircleShape) {
-                        Text(badge, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-                    }
-                }
+                badges.forEach { DiscordBadge(it) }
             }
         } else {
             Box(Modifier.height(8.dp))
+        }
+    }
+}
+
+/**
+ * Discord's public badge artwork, bundled so badges render offline: vector
+ * drawables converted from Expo's `apps/expo/assets/discord-badges` (sources there).
+ */
+private val DiscordBadgeArt = mapOf(
+    "Discord Staff" to R.drawable.discord_badge_staff,
+    "Partnered Server Owner" to R.drawable.discord_badge_partner,
+    "HypeSquad Events" to R.drawable.discord_badge_hypesquad_events,
+    "Bug Hunter Level 1" to R.drawable.discord_badge_bug_hunter_level_1,
+    "HypeSquad Bravery" to R.drawable.discord_badge_hypesquad_bravery,
+    "HypeSquad Brilliance" to R.drawable.discord_badge_hypesquad_brilliance,
+    "HypeSquad Balance" to R.drawable.discord_badge_hypesquad_balance,
+    "Early Nitro Supporter" to R.drawable.discord_badge_early_nitro_supporter,
+    "Bug Hunter Level 2" to R.drawable.discord_badge_bug_hunter_level_2,
+    "Early Verified Bot Developer" to R.drawable.discord_badge_early_verified_bot_developer,
+    "Moderator Programs Alumni" to R.drawable.discord_badge_moderator_programs_alumni,
+    "Active Developer" to R.drawable.discord_badge_active_developer,
+)
+
+/** A Discord badge's artwork, like Expo's `DiscordBadge`; unmapped labels stay text. */
+@Composable
+fun DiscordBadge(label: String) {
+    val art = DiscordBadgeArt[label]
+    if (art != null) {
+        Image(painterResource(art), contentDescription = label, modifier = Modifier.size(24.dp))
+    } else {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = CircleShape) {
+            Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
         }
     }
 }
