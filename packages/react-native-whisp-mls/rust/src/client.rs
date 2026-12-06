@@ -8,7 +8,59 @@ use tls_codec::{Deserialize, Serialize};
 
 use crate::MlsError;
 
-const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
+/// Both suites sign with Ed25519, so one device identity serves both.
+/// See docs/native/pq-mls.md.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum MlsCiphersuite {
+    /// `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`, the original suite.
+    Classical,
+    /// `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519` (X-Wing, draft codepoint).
+    PostQuantum,
+}
+
+impl MlsCiphersuite {
+    const fn suite(self) -> Ciphersuite {
+        match self {
+            Self::Classical => Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519,
+            Self::PostQuantum => Ciphersuite::MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519,
+        }
+    }
+
+    /// The MLS codepoint the server stores for KeyPackages and conversations.
+    pub fn codepoint(self) -> u16 {
+        u16::from(self.suite())
+    }
+
+    pub fn from_codepoint(codepoint: u16) -> Option<Self> {
+        [Self::Classical, Self::PostQuantum]
+            .into_iter()
+            .find(|suite| suite.codepoint() == codepoint)
+    }
+
+    fn from_suite(suite: Ciphersuite) -> Result<Self, MlsError> {
+        Self::from_codepoint(u16::from(suite))
+            .ok_or_else(|| MlsError::protocol("group ciphersuite recognition"))
+    }
+
+    /// Classical leaves advertise exactly the pre-PQ default list, so enabling
+    /// the PQ feature leaves classical KeyPackages and leaf nodes unchanged.
+    fn capabilities(self, extensions: Vec<ExtensionType>) -> Capabilities {
+        let mut suites = vec![
+            Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519,
+            Ciphersuite::MLS_128_DHKEMP256_AES128GCM_SHA256_P256,
+            Ciphersuite::MLS_128_DHKEMX25519_CHACHA20POLY1305_SHA256_Ed25519,
+        ];
+        if self == Self::PostQuantum {
+            suites.push(self.suite());
+        }
+        Capabilities::builder()
+            .ciphersuites(suites)
+            .extensions(extensions)
+            .build()
+    }
+}
+
+const SIGNATURE_SCHEME: SignatureScheme = SignatureScheme::ED25519;
 const MAX_WIRE_BYTES: usize = 1024 * 1024;
 const MAX_PLAINTEXT_BYTES: usize = 64 * 1024;
 
@@ -48,7 +100,7 @@ impl MlsClient {
         if device_id.trim().is_empty() || device_id.len() > 128 {
             return Err(MlsError::input("device ID", "Use 1 to 128 UTF-8 bytes."));
         }
-        let signer = SignatureKeyPair::new(CIPHERSUITE.signature_algorithm())
+        let signer = SignatureKeyPair::new(SIGNATURE_SCHEME)
             .map_err(|_| MlsError::protocol("signature key generation"))?;
         let credential = CredentialWithKey {
             credential: BasicCredential::new(device_id.into_bytes()).into(),
@@ -144,6 +196,16 @@ impl MlsClient {
             .collect()
     }
 
+    pub fn ciphersuite(&self) -> Result<MlsCiphersuite, MlsError> {
+        MlsCiphersuite::from_suite(
+            self.lock()?
+                .group
+                .as_ref()
+                .ok_or(MlsError::NotJoined)?
+                .ciphersuite(),
+        )
+    }
+
     pub fn group_id(&self) -> Result<Vec<u8>, MlsError> {
         Ok(self
             .lock()?
@@ -176,17 +238,42 @@ impl MlsClient {
         Ok(commit)
     }
 
+    /// A classical KeyPackage, unchanged for existing callers.
     pub fn key_package(&self) -> Result<Vec<u8>, MlsError> {
-        self.build_key_package(false)
+        self.key_package_for(MlsCiphersuite::Classical)
     }
 
-    /// Reusable once one-time keys run out. Joining keeps its private key, so
-    /// one saved state can accept several Welcomes.
+    /// PQ-capable devices publish KeyPackages for both suites.
+    pub fn key_package_for(&self, ciphersuite: MlsCiphersuite) -> Result<Vec<u8>, MlsError> {
+        self.build_key_package(ciphersuite, false)
+    }
+
+    /// A classical last-resort KeyPackage, unchanged for existing callers.
     pub fn last_resort_key_package(&self) -> Result<Vec<u8>, MlsError> {
-        self.build_key_package(true)
+        self.last_resort_key_package_for(MlsCiphersuite::Classical)
     }
 
+    /// Reusable once one-time keys of this suite run out. Joining keeps its
+    /// private key, so one saved state can accept several Welcomes. A device
+    /// keeps one last-resort key per suite it supports.
+    pub fn last_resort_key_package_for(
+        &self,
+        ciphersuite: MlsCiphersuite,
+    ) -> Result<Vec<u8>, MlsError> {
+        self.build_key_package(ciphersuite, true)
+    }
+
+    /// Creates a classical group, unchanged for existing callers.
     pub fn create_group(&self, group_id: Vec<u8>) -> Result<(), MlsError> {
+        self.create_group_with(group_id, MlsCiphersuite::Classical)
+    }
+
+    /// A group's suite is fixed; changing it requires a replacement group.
+    pub fn create_group_with(
+        &self,
+        group_id: Vec<u8>,
+        ciphersuite: MlsCiphersuite,
+    ) -> Result<(), MlsError> {
         if group_id.is_empty() || group_id.len() > 128 {
             return Err(MlsError::input("group ID", "Use 1 to 128 bytes."));
         }
@@ -195,7 +282,8 @@ impl MlsClient {
             return Err(MlsError::AlreadyJoined);
         }
         let config = MlsGroupCreateConfig::builder()
-            .ciphersuite(CIPHERSUITE)
+            .ciphersuite(ciphersuite.suite())
+            .capabilities(ciphersuite.capabilities(Vec::new()))
             .use_ratchet_tree_extension(true)
             .wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
             .build();
@@ -224,6 +312,11 @@ impl MlsClient {
             ));
         }
         let mut state = self.lock()?;
+        let suite = state
+            .group
+            .as_ref()
+            .ok_or(MlsError::NotJoined)?
+            .ciphersuite();
         let mut packages = Vec::with_capacity(key_packages.len());
         for bytes in key_packages {
             let MlsMessageBodyIn::KeyPackage(package) = decode(&bytes)?.extract() else {
@@ -232,11 +325,16 @@ impl MlsClient {
                     "Expected an MLS KeyPackage message.",
                 ));
             };
-            packages.push(
-                package
-                    .validate(state.provider.crypto(), ProtocolVersion::Mls10)
-                    .map_err(|_| MlsError::protocol("key package validation"))?,
-            );
+            let package = package
+                .validate(state.provider.crypto(), ProtocolVersion::Mls10)
+                .map_err(|_| MlsError::protocol("key package validation"))?;
+            if package.ciphersuite() != suite {
+                return Err(MlsError::input(
+                    "key package",
+                    "Its ciphersuite differs from the conversation's. Claim a KeyPackage for the conversation's ciphersuite.",
+                ));
+            }
+            packages.push(package);
         }
         let State {
             provider,
@@ -389,22 +487,24 @@ impl MlsClient {
 }
 
 impl MlsClient {
-    fn build_key_package(&self, last_resort: bool) -> Result<Vec<u8>, MlsError> {
+    fn build_key_package(
+        &self,
+        ciphersuite: MlsCiphersuite,
+        last_resort: bool,
+    ) -> Result<Vec<u8>, MlsError> {
         let state = self.lock()?;
         let builder = KeyPackage::builder();
         let builder = if last_resort {
             // KeyPackage extensions must be declared in the leaf capabilities.
-            builder.mark_as_last_resort().leaf_node_capabilities(
-                Capabilities::builder()
-                    .extensions(vec![ExtensionType::LastResort])
-                    .build(),
-            )
-        } else {
             builder
+                .mark_as_last_resort()
+                .leaf_node_capabilities(ciphersuite.capabilities(vec![ExtensionType::LastResort]))
+        } else {
+            builder.leaf_node_capabilities(ciphersuite.capabilities(Vec::new()))
         };
         let bundle = builder
             .build(
-                CIPHERSUITE,
+                ciphersuite.suite(),
                 &state.provider,
                 &state.signer,
                 state.credential.clone(),

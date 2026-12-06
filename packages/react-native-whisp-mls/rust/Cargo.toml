@@ -29,10 +29,18 @@ age = { version = "0.11", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 zeroize = "1"
-openmls = "=0.9.0"
-openmls_basic_credential = "=0.6.0"
-openmls_rust_crypto = "=0.6.0"
-openmls_traits = "=0.6.0"
+# Hybrid post-quantum suites (docs/native/pq-mls.md). Codepoints are drafts:
+# upgrading these pins is a protocol change.
+openmls = { version = "=0.9.0", features = ["draft-ietf-mls-pq-ciphersuites"] }
+openmls_basic_credential = { version = "=0.6.0", features = [
+  "draft-ietf-mls-pq-ciphersuites",
+] }
+openmls_rust_crypto = { version = "=0.6.0", features = [
+  "draft-ietf-mls-pq-ciphersuites",
+] }
+openmls_traits = { version = "=0.6.0", features = [
+  "draft-ietf-mls-pq-ciphersuites",
+] }
 thiserror = "2"
 tls_codec = "0.5"
 uniffi = { version = "=0.31.0", features = ["tokio"] }

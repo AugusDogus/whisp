@@ -14,7 +14,7 @@ mod send_job;
 pub use send_job::*;
 mod error;
 
-pub use client::{DeviceCredential, Invitation, MlsClient, ReceivedMessage};
+pub use client::{DeviceCredential, Invitation, MlsCiphersuite, MlsClient, ReceivedMessage};
 pub use error::MlsError;
 
 uniffi::setup_scaffolding!();
