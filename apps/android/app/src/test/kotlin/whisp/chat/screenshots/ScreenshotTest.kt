@@ -424,6 +424,15 @@ class ScreenshotTest {
         }
     }
 
+    /** Medium/expanded widths: a collapsed wide rail, and the list capped at a readable width. */
+    @Test
+    @Config(qualifiers = "w900dp-h640dp-xhdpi")
+    fun friendsRail_wide() = capture("friends_rail_wide") {
+        Shell(TopLevel.Friends, unread = RailState.totalUnread) {
+            FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+        }
+    }
+
     /** Every row status in the grammar, with nothing unread: no rail, a faint hearth. */
     @Test
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")

@@ -96,7 +96,6 @@
     <string name="send_notification_title">Sending encrypted whisps</string>
 
     <!-- Inbox -->
-    <string name="inbox_back_to_camera">Camera</string>
     <plurals name="inbox_new_count">
         <item quantity="one">%d new whisp</item>
         <item quantity="other">%d new whisps</item>
@@ -116,7 +115,6 @@
     <!-- Viewer -->
     <string name="viewer_opening">Decrypting</string>
     <string name="viewer_close">Close</string>
-    <string name="viewer_once">Opens once. Tap anywhere to close.</string>
     <string name="viewer_failed">Couldn\'t open this whisp</string>
     <string name="viewer_photo_from">Photo from %1$s</string>
 
@@ -138,11 +136,6 @@
     <string name="action_ok">OK</string>
 
     <!-- Camera: video and targets -->
-    <string name="camera_friends">Friends</string>
-    <plurals name="camera_friends_unread">
-        <item quantity="one">Friends, %d new whisp</item>
-        <item quantity="other">Friends, %d new whisps</item>
-    </plurals>
     <string name="camera_record">Hold to record video</string>
     <string name="camera_stop_recording">Stop recording</string>
     <string name="camera_recording">Recording</string>
@@ -184,8 +177,6 @@
         <item quantity="one">Add friends, %d request</item>
         <item quantity="other">Add friends, %d requests</item>
     </plurals>
-    <string name="friends_menu">Create</string>
-    <string name="friends_take_whisp">Take a whisp</string>
     <string name="friends_section_attention">Needs attention</string>
     <string name="friends_section_groups">Groups</string>
     <string name="friends_section_friends">Friends</string>
@@ -202,7 +193,6 @@
     <string name="activity_paused_retry">Send paused · Tap to retry</string>
     <string name="friends_retry_send">Retry sending whisp to %1$s</string>
     <string name="activity_failed">Couldn\'t send</string>
-    <string name="activity_failed_needs_update">Couldn\'t send · Needs update</string>
     <string name="activity_sent">Sent</string>
     <string name="activity_opened">Opened</string>
     <string name="activity_received">Received</string>
@@ -388,7 +378,6 @@
 
     <!-- Viewer -->
     <string name="viewer_next">Next whisp</string>
-    <string name="viewer_skip">Skip to next whisp</string>
     <string name="viewer_position">Whisp %1$d of %2$d</string>
     <string name="viewer_video_from">Video from %1$s</string>
 
@@ -419,7 +408,6 @@
         <item quantity="one">%1$d new whisp from %2$s</item>
         <item quantity="other">%1$d new whisps from %2$s</item>
     </plurals>
-    <string name="camera_zoom">Zoom %1$s</string>
     <string name="review_saved_check">Saved</string>
     <string name="send_recent">Recent</string>
     <string name="send_needs_update_title">%1$s needs to update whisp</string>
