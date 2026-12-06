@@ -593,9 +593,9 @@ private fun StatusRow(
     leading: @Composable () -> Unit,
     text: String,
     color: Color,
+    modifier: Modifier = Modifier,
     time: String? = null,
     bold: Boolean = false,
-    modifier: Modifier = Modifier,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier) {
         leading()
