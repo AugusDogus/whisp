@@ -29,6 +29,7 @@ All commands are `bun tooling/native-dev/cli.ts <command>`.
 | `status` | Shows processes and URLs. |
 | `seed [options]` | Creates users and Better Auth sessions directly in the database and prints JSON. See below. |
 | `ios-trust [udid]` | Adds the local CA to the booted iOS Simulator, or to the one with that UDID when several are booted (`simctl keychain add-root-cert`). |
+| `android-trust [serial]` | Installs the local CA as a user certificate on the emulator (needs `adb root`, so a Google APIs image, not Play Store). |
 | `android-reverse` | `adb reverse` for the API, upload, and file ports, so `localhost` URLs work in the emulator. |
 
 ## What runs
@@ -75,7 +76,7 @@ It follows `uploadthing@7.7.4` with `isDev: false`:
 whisp_mls accepts only `https` upload URLs, so devices must trust the local CA:
 
 - iOS Simulator: `bun tooling/native-dev/cli.ts ios-trust` (once per simulator).
-- Android emulator: run `android-reverse` so `localhost:18443` reaches this machine, and the debug app must trust user CAs (`network_security_config` with `<certificates src="user"/>` in debug) after installing `.data/tls/ca.pem` on the emulator. Debug builds also need cleartext allowed for `10.0.2.2` and `localhost`.
+- Android emulator: run `android-reverse` so `localhost:18443` reaches this machine, and `android-trust` to install `.data/tls/ca.pem` as a user CA (or install it through Settings on Play Store images). The debug app trusts user CAs (`network_security_config` with `<certificates src="user"/>` in debug). Debug builds also need cleartext allowed for `10.0.2.2` and `localhost`.
 - Physical devices or a LAN setup: set `NATIVE_DEV_PUBLIC_HOST=<LAN IP>` before `up`; upload and file URLs then use that host and the certificate is reissued for it.
 
 ## Seeding users

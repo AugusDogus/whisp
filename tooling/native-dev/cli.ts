@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // One-command local backend for the native apps. See README.md.
-//   bun tooling/native-dev/cli.ts up | down | reset | status | seed [...] | ios-trust [udid] | android-reverse
+//   bun tooling/native-dev/cli.ts up | down | reset | status | seed [...] | ios-trust [udid] | android-trust [serial] | android-reverse
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
@@ -232,6 +232,37 @@ function iosTrust(device = "booted") {
   info(`iOS Simulator ${device} now trusts the native-dev upload host.`);
 }
 
+/**
+ * Installs the local CA in an emulator's user certificate store, the same file
+ * Settings > Install certificate writes. Needs `adb root`, which Google APIs
+ * emulator images allow and Play Store images refuse (install it through
+ * Settings there). `serial` picks the emulator when several are attached.
+ */
+function androidTrust(serial?: string) {
+  ensureCertificates();
+  const run = (command: string[], what: string) => {
+    const result = Bun.spawnSync(command, { stdout: "pipe", stderr: "pipe" });
+    if (result.exitCode !== 0)
+      fail(`${what} failed (exit ${result.exitCode}): ${result.stderr.toString().trim() || result.stdout.toString().trim()}`);
+    return result.stdout.toString().trim();
+  };
+  const adb = (args: string[], what: string) => run(["adb", ...(serial ? ["-s", serial] : []), ...args], what);
+  // Android names user CAs by OpenSSL's old subject hash and stores them as DER.
+  const name = `${run(["openssl", "x509", "-subject_hash_old", "-noout", "-in", paths.caCert], "Hashing the CA subject")}.0`;
+  const der = join(paths.tls, name);
+  run(["openssl", "x509", "-in", paths.caCert, "-outform", "DER", "-out", der], "Converting the CA to DER");
+  adb(["root"], "adb root (Play Store emulator images refuse it; install the CA through Settings instead)");
+  adb(["wait-for-device"], "Waiting for adbd to restart as root");
+  const dir = "/data/misc/user/0/cacerts-added";
+  adb(["shell", `mkdir -p ${dir}`], `Creating ${dir}`);
+  adb(["push", der, `${dir}/${name}`], "Pushing the CA");
+  adb(
+    ["shell", `chown system:system ${dir} ${dir}/${name} && chmod 755 ${dir} && chmod 644 ${dir}/${name} && restorecon -R ${dir}`],
+    "Setting the CA's owner, mode and SELinux label",
+  );
+  info(`The emulator now trusts the native-dev upload host (${dir}/${name}). Restart the app if it was running.`);
+}
+
 function androidReverse() {
   for (const port of [ports.api, ports.ingest, ports.files]) {
     const result = Bun.spawnSync(["adb", "reverse", `tcp:${port}`, `tcp:${port}`], { stdout: "inherit", stderr: "inherit" });
@@ -260,9 +291,12 @@ switch (command) {
   case "ios-trust":
     iosTrust(rest[0]);
     break;
+  case "android-trust":
+    androidTrust(rest[0]);
+    break;
   case "android-reverse":
     androidReverse();
     break;
   default:
-    fail(`Unknown command ${command ?? "(none)"}. Use up, down, reset, status, seed, ios-trust, or android-reverse.`);
+    fail(`Unknown command ${command ?? "(none)"}. Use up, down, reset, status, seed, ios-trust, android-trust, or android-reverse.`);
 }
