@@ -656,6 +656,36 @@ and a short foreground retry for `RetryLater` / pending confirmation. Android
 mirrors `WhispSendWorker.kt`: unique work per job, network constraint,
 exponential backoff, `REPLACE` on explicit user retry.
 
+### Post-quantum encryption
+
+Sends use hybrid post-quantum MLS (`MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519`,
+codepoint `0x004F`) whenever the server selects it; there is no native API or
+setting for it. Design: `docs/native/pq-mls.md`.
+
+- `prepareDevice` keeps two KeyPackage inventories (classical `1` and
+  post-quantum `79`). Publishing a post-quantum KeyPackage is what makes the
+  server treat this device as PQ-capable, so call `prepareDevice` at launch
+  and sign-in as before.
+- `mls.prepare` picks each conversation's suite: post-quantum when every
+  current device of every member (including the sender's other devices) is
+  PQ-capable and the other devices have unused PQ KeyPackages, classical
+  otherwise (any Expo device keeps a conversation classical). An existing
+  classical conversation is replaced by a PQ one on the next send once
+  everyone is ready. The send job creates the group with the suite the
+  operation names and refuses a local group of another suite.
+- Downgrade protection: once this device shared a PQ group with a set of users,
+  it refuses to create a classical group for them unless a device it has not
+  seen in that group joined. The send stops with `SendStep.Blocked` (local
+  state kept, nothing published); the server likewise refuses a reported
+  downgrade of an existing PQ member (`412`, also `Blocked`).
+- Not exposed yet: the server records a legitimate downgrade (a newly added
+  classical-only device) in `mls.prepare` `encryption[].downgrade` and on the
+  `mls.sync` conversation, but no whisp-core API returns it, so the apps cannot
+  show it.
+- The server must run the ciphersuite migration and API before native builds
+  that publish PQ KeyPackages reach it: an older server ignores `ciphersuite`
+  and would store PQ KeyPackages as classical.
+
 ## Receiving
 
 ```swift
@@ -1057,9 +1087,11 @@ HTTP server (`src/test_server.rs`). Summary of behavior native code can rely on:
   `whisp.core.mls.v1.<base64url(user id)>`. A missing key with an existing
   identity is a `Storage` error (never silently replaced). `mls.register`
   (`name` = `device_name`, at most 100 UTF-16 units) runs once per process and
-  account; KeyPackages are topped up to 32 when fewer than 16 are unclaimed
-  (`mls.inventory`), private halves written before `mls.publish`; unretained
-  private KeyPackages older than one hour are deleted.
+  account; each suite's KeyPackages (classical `1`, post-quantum `79`) are
+  topped up to 32 when fewer than 16 are unclaimed (`mls.inventory` with
+  `ciphersuite`), private halves written before `mls.publish` (one call per
+  suite, classical first, each package tagged with its `ciphersuite`);
+  unretained private KeyPackages older than one hour are deleted.
 - **Sending**: `whisp_mls` send jobs with config
   `{root, userId, deviceId, storageKey, cookie, baseUrl, uploadthingVersion: "7.7.4", allowInsecureHttp}`.
   `enqueueSend` requires an existing source file (`InvalidInput` otherwise) and

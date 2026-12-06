@@ -203,14 +203,14 @@ Full signature and structure validation still happens on clients
 - Native send (`conversation.rs`) creates groups with the operation's suite,
   enforces the downgrade pin, and checks suite consistency.
 
-whisp-core follow-up (owned by the core agent): in `maintain_packages`, call
-`mls.inventory` per suite, generate PQ KeyPackages with
-`key_package_for(MlsCiphersuite::PostQuantum)`, and publish them with
-`ciphersuite: 79`. Until then native devices stay classical-capable only and
-everything keeps working classically. Enabling the feature added crates to
-`whisp_mls`'s `Cargo.lock` (`ml-kem`, `x-wing`, libcrux), so
-`packages/whisp-core/Cargo.lock` needs a matching update before its `--locked`
-builds pass.
+whisp-core (`prepareDevice`, `src/device.rs`) queries `mls.inventory` per
+suite and tops up each one separately: classical KeyPackages from
+`key_package()` and PQ KeyPackages from
+`key_package_for(MlsCiphersuite::PostQuantum)`, published in one
+`mls.publish` call per suite (classical first) with `ciphersuite` set. Sends go
+through the `whisp_mls` send job above, so native conversations become PQ as
+soon as every device in them has published PQ KeyPackages. See
+`docs/native/core-contract.md` ("Post-quantum encryption").
 
 ## Migration
 
