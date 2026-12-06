@@ -41,6 +41,8 @@
       var listeners: [UUID: Listener] = [:]
       /// Channels that were loaded once; like the core, only those replay.
       var loaded: Set<Channel> = []
+      /// Groups whose inbox was loaded once; only those replay.
+      var loadedGroupInboxes: Set<String> = []
     }
 
     private enum Listener: Sendable {
@@ -51,6 +53,7 @@
       case requests(any FriendRequestsListener)
       case groups(any GroupsListener)
       case counts(any InboxCountsListener)
+      case groupInbox(groupId: String, any GroupInboxListener)
     }
 
     private let behavior: Behavior
@@ -295,16 +298,22 @@
         state.groupInbox[groupId] = nil
       }
       publish(.groups)
+      publishGroupInboxes()
     }
 
     func groupInbox(groupId: String) async throws -> [InboxItem] {
       try await network("group_inbox")
-      return state.withLock { $0.groupInbox[groupId] ?? [] }
+      let items = state.withLock { state in
+        state.loadedGroupInboxes.insert(groupId)
+        return state.groupInbox[groupId] ?? []
+      }
+      publishGroupInboxes()
+      return items
     }
 
-    /// Group screens reload with `groupInbox`; the preview publishes nothing here.
     func subscribeGroupInbox(groupId: String, listener: any GroupInboxListener) throws -> Subscription {
-      Subscription(noHandle: .init())
+      guard !groupId.isEmpty else { throw CoreError.InvalidInput(field: "group_id", requirement: "must not be empty") }
+      return subscribe(.groupInbox(groupId: groupId, listener))
     }
 
     // MARK: Encryption
@@ -350,6 +359,7 @@
         for key in state.groupInbox.keys { state.groupInbox[key]?.removeAll { $0.senderId == userId } }
       }
       publish(.friends, .requests, .inbox)
+      publishGroupInboxes()
     }
 
     func unblockUser(userId: String) async throws {
@@ -392,6 +402,7 @@
     func refreshInbox() async throws -> [InboxItem] {
       try await network("refresh_inbox")
       publish(.inbox, .friends)
+      publishGroupInboxes()
       return state.withLock { $0.inbox }
     }
 
@@ -446,6 +457,7 @@
         }
       }
       publish(.inbox, .groups)
+      publishGroupInboxes()
     }
 
     func releaseWhisp(deliveryId: String) async throws {
@@ -587,7 +599,9 @@
         listener.onFriendRequestsChanged(requests: state.requests)
       case .groups(let listener) where state.loaded.contains(.groups): listener.onGroupsChanged(groups: state.groups)
       case .counts(let listener) where !state.loaded.isEmpty: listener.onInboxCountsChanged(counts: counts(state))
-      case .inbox, .friends, .requests, .groups, .counts: break
+      case .groupInbox(let groupId, let listener) where state.loadedGroupInboxes.contains(groupId):
+        listener.onGroupInboxChanged(items: state.groupInbox[groupId] ?? [])
+      case .inbox, .friends, .requests, .groups, .counts, .groupInbox: break
       }
     }
 
@@ -641,9 +655,13 @@
         case .requests: channels.contains(.requests)
         case .groups: channels.contains(.groups)
         case .counts: true
-        case .session, .outbox: false
+        case .session, .outbox, .groupInbox: false
         }
       }
+    }
+
+    private func publishGroupInboxes() {
+      publishMatching { if case .groupInbox = $0 { true } else { false } }
     }
 
     private func publishMatching(_ matches: (Listener) -> Bool) {

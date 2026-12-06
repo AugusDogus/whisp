@@ -1,15 +1,21 @@
 import SwiftUI
 import WhispCore
 
-/// A group's unread whisps (Expo `group.tsx`). The group inbox has no
-/// listener, so it reloads after viewing, when the groups snapshot reports a
-/// new unread count, and on pull to refresh.
+/// A group's unread whisps (Expo `group.tsx`), kept current by the core's
+/// group inbox listener while the screen is open.
 struct GroupScreen: View {
   let groupId: String
   @Environment(AppModel.self) private var model
   @Environment(Router.self) private var router
   @State private var details: Loadable<GroupDetails> = .loading
-  @State private var inbox: Loadable<[InboxItem]> = .loading
+  @State private var groupInbox: GroupInbox
+
+  init(groupId: String) {
+    self.groupId = groupId
+    _groupInbox = State(initialValue: GroupInbox(groupId: groupId))
+  }
+
+  private var inbox: Loadable<[InboxItem]> { groupInbox.items }
 
   private var summary: GroupSummary? { model.groups.first { $0.id == groupId } }
   private var name: String { details.value?.name ?? summary?.name ?? "Group" }
@@ -30,13 +36,8 @@ struct GroupScreen: View {
         }
       }
       .refreshable { await load() }
+      .task { await groupInbox.follow(core: model.core) }
       .task { await load() }
-      .onChange(of: router.viewer == nil) { _, closed in
-        if closed { Task { await loadInbox() } }
-      }
-      .onChange(of: summary?.unreadCount) {
-        Task { await loadInbox() }
-      }
       .onChange(of: summary == nil) { _, gone in
         // Left (here or elsewhere): close the screen.
         if gone, details.value != nil { router.friendsPath.removeAll() }
@@ -129,9 +130,9 @@ struct GroupScreen: View {
 
   private func load() async {
     async let details: Void = loadDetails()
-    async let inbox: Void = loadInbox()
-    _ = await (details, inbox)
-    if router.autoOpenGroup == groupId, case .loaded(let items) = self.inbox, !items.isEmpty {
+    async let inbox = groupInbox.load(core: model.core)
+    let (_, items) = await (details, inbox)
+    if router.autoOpenGroup == groupId, let items, !items.isEmpty {
       router.autoOpenGroup = nil
       open(items, from: 0)
     }
@@ -142,14 +143,6 @@ struct GroupScreen: View {
       details = .loaded(try await model.core.group(groupId: groupId))
     } catch {
       if details.value == nil { details = .failed(Problem(error)) }
-    }
-  }
-
-  private func loadInbox() async {
-    do {
-      inbox = .loaded(try await model.core.groupInbox(groupId: groupId))
-    } catch {
-      if inbox.value == nil { inbox = .failed(Problem(error)) }
     }
   }
 }

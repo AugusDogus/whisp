@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import Synchronization
 import Testing
 import UIKit
 import WhispCore
@@ -467,4 +468,109 @@ import WhispCore
     #expect(ReportReason.allCases.count == 6)
     #expect(Set(ReportReason.allCases.map(\.label)).count == 6)
   }
+}
+
+@Suite @MainActor struct GroupInboxTests {
+  static let first = InboxItem(
+    deliveryId: "gd-1", messageId: "gm-1", senderId: "u-theo", senderName: "Theo Park", receivedAt: .now,
+    mediaKind: .photo, groupId: "g-climb")
+
+  @Test func followsTheCoreListenerInsteadOfReloading() async throws {
+    let core = GroupInboxCore(items: [Self.first])
+    let inbox = GroupInbox(groupId: "g-climb")
+    let following = Task { await inbox.follow(core: core) }
+
+    let loaded = await inbox.load(core: core)
+    #expect(loaded == [Self.first])
+    try await waitUntil { inbox.items.value == [Self.first] }
+
+    // An acknowledgment, a refresh, or leaving publishes without another load.
+    core.publish([])
+    try await waitUntil { inbox.items.value == [] }
+    #expect(core.loads == 1)
+    #expect(core.subscribedGroups == ["g-climb"])
+
+    following.cancel()
+    try await waitUntil { core.cancelled }
+  }
+
+  @Test func aFailedFirstLoadIsShownAndALaterOneKeepsTheList() async throws {
+    let core = GroupInboxCore(items: [Self.first])
+    let inbox = GroupInbox(groupId: "g-climb")
+    core.failLoads = true
+    await inbox.load(core: core)
+    #expect(inbox.items.problem?.kind == .offline)
+
+    core.failLoads = false
+    await inbox.load(core: core)
+    core.failLoads = true
+    await inbox.load(core: core)
+    #expect(inbox.items.value == [Self.first])
+  }
+}
+
+/// A group inbox whose loads publish to the listener, like whisp-core.
+private final class GroupInboxCore: StubCore, @unchecked Sendable {
+  private struct State {
+    var items: [InboxItem]
+    var listener: (any GroupInboxListener)?
+    var groups: [String] = []
+    var loads = 0
+    var failLoads = false
+    var cancelled = false
+  }
+
+  private let state: Mutex<State>
+  init(items: [InboxItem]) { state = Mutex(State(items: items)) }
+
+  var loads: Int { state.withLock { $0.loads } }
+  var subscribedGroups: [String] { state.withLock { $0.groups } }
+  var cancelled: Bool { state.withLock { $0.cancelled } }
+  var failLoads: Bool {
+    get { state.withLock { $0.failLoads } }
+    set { state.withLock { $0.failLoads = newValue } }
+  }
+
+  func publish(_ items: [InboxItem]) {
+    let listener = state.withLock { state in
+      state.items = items
+      return state.listener
+    }
+    listener?.onGroupInboxChanged(items: items)
+  }
+
+  override func subscribeGroupInbox(groupId: String, listener: any GroupInboxListener) throws -> Subscription {
+    state.withLock { state in
+      state.listener = listener
+      state.groups.append(groupId)
+    }
+    return CancellingSubscription { [weak self] in self?.state.withLock { $0.cancelled = true } }
+  }
+
+  override func groupInbox(groupId: String) async throws -> [InboxItem] {
+    let (items, fail) = state.withLock { state in
+      state.loads += 1
+      return (state.items, state.failLoads)
+    }
+    if fail { throw CoreError.Network(reason: "offline") }
+    publish(items)
+    return items
+  }
+}
+
+/// A `Subscription` that runs `onCancel` instead of calling into Rust.
+final class CancellingSubscription: Subscription, @unchecked Sendable {
+  private let onCancel: @Sendable () -> Void
+
+  init(onCancel: @escaping @Sendable () -> Void) {
+    self.onCancel = onCancel
+    super.init(noHandle: Subscription.NoHandle())
+  }
+
+  required init(unsafeFromHandle handle: UInt64) {
+    onCancel = {}
+    super.init(unsafeFromHandle: handle)
+  }
+
+  override func cancel() { onCancel() }
 }

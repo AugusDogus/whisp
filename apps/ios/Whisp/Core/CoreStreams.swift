@@ -32,6 +32,19 @@ extension WhispCoreProtocol {
     stream { subscribeInboxCounts(listener: Forwarder($0)) }
   }
 
+  /// Throws `InvalidInput` for an empty group ID.
+  func groupInboxUpdates(groupId: String) throws -> AsyncStream<[InboxItem]> {
+    let (stream, continuation) = AsyncStream.makeStream(of: [InboxItem].self, bufferingPolicy: .bufferingNewest(1))
+    do {
+      let subscription = try subscribeGroupInbox(groupId: groupId, listener: Forwarder(continuation))
+      continuation.onTermination = { _ in subscription.cancel() }
+    } catch {
+      continuation.finish()
+      throw error
+    }
+    return stream
+  }
+
   private func stream<Value: Sendable>(
     _ subscribe: (AsyncStream<Value>.Continuation) -> Subscription
   ) -> AsyncStream<Value> {
@@ -69,6 +82,10 @@ extension Forwarder: FriendRequestsListener where Value == [FriendRequest] {
 
 extension Forwarder: GroupsListener where Value == [GroupSummary] {
   func onGroupsChanged(groups: [GroupSummary]) { continuation.yield(groups) }
+}
+
+extension Forwarder: GroupInboxListener where Value == [InboxItem] {
+  func onGroupInboxChanged(items: [InboxItem]) { continuation.yield(items) }
 }
 
 extension Forwarder: InboxCountsListener where Value == InboxCounts {

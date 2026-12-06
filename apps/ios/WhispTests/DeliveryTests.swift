@@ -220,15 +220,41 @@ private final class RecordingSends: SendScheduling {
     #expect(copy.title == "Post-quantum protection is off")
     #expect(
       copy.message
-        == "An older whisp on a device belonging to Bea turned it off. Whisps here stay end-to-end encrypted.")
+        == "Turned off by an older whisp on a device belonging to Bea. Whisps here stay end-to-end encrypted.")
+    #expect(copy.systemImage == "lock.open")
 
-    let unknown = try #require(EncryptionCopy(.downgraded(classicalUserIds: ["u-bea", "u-gone"]), names: names))
-    #expect(unknown.message.hasPrefix("An older whisp on someone's device turned it off."))
+    // As on Android: everyone is listed once, people whisp can't name as "someone".
+    let unknown = try #require(
+      EncryptionCopy(.downgraded(classicalUserIds: ["u-bea", "u-gone", "u-me", "u-bea", "u-left"]), names: names))
+    #expect(
+      unknown.message
+        == "Turned off by an older whisp on a device belonging to Bea, someone, and you. Whisps here stay end-to-end encrypted.")
   }
 
   @Test func otherStatesReadPlainly() {
     #expect(EncryptionCopy(.notEstablished, names: names) == nil)
     #expect(EncryptionCopy(.postQuantum, names: names)?.title == "Post-quantum encrypted")
     #expect(EncryptionCopy(.classical, names: names)?.title == "End-to-end encrypted")
+  }
+}
+
+@MainActor @Suite struct ConversationEncryptionLoadTests {
+  @Test func aServerWithoutPostQuantumSupportShowsNothing() async {
+    let model = makeModel(EncryptionCore(.failure(.Server(operation: "mls.encryption", status: 404, reason: "Not Found", failure: nil))))
+    #expect(await model.encryption(of: .direct(userId: "u-bea")) == nil)
+  }
+
+  @Test func aDowngradeIsLoaded() async {
+    let model = makeModel(EncryptionCore(.success(.downgraded(classicalUserIds: ["u-bea"]))))
+    #expect(await model.encryption(of: .group(groupId: "g")) == .downgraded(classicalUserIds: ["u-bea"]))
+  }
+}
+
+private final class EncryptionCore: StubCore, @unchecked Sendable {
+  let result: Result<ConversationEncryption, CoreError>
+  init(_ result: Result<ConversationEncryption, CoreError>) { self.result = result }
+
+  override func conversationEncryption(target: ConversationTarget) async throws -> ConversationEncryption {
+    try result.get()
   }
 }

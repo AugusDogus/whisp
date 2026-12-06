@@ -3,14 +3,15 @@ import SwiftUI
 import WhispCore
 
 /// How a conversation is protected, in plain words (docs/native/pq-mls.md).
-/// A downgrade is explained calmly: whisps stay end-to-end encrypted.
+/// A downgrade is explained calmly: whisps stay end-to-end encrypted. Same
+/// wording as Android's `encryption_*` strings.
 struct EncryptionCopy: Equatable {
   let title: String
   let message: String
   let systemImage: String
 
   /// Nil when there is nothing to say yet (no conversation).
-  /// `names` resolves user IDs; nil means unknown.
+  /// `names` resolves user IDs (the current account as "you"); nil means unknown.
   init?(_ encryption: ConversationEncryption, names: (String) -> String?) {
     switch encryption {
     case .notEstablished:
@@ -25,13 +26,11 @@ struct EncryptionCopy: Equatable {
       systemImage = "lock"
     case .downgraded(let userIds):
       title = "Post-quantum protection is off"
-      let known = userIds.compactMap(names)
-      let who =
-        known.isEmpty || known.count != userIds.count
-          ? "An older whisp on someone's device turned it off."
-          : "An older whisp on \(known.count == 1 ? "a device" : "devices") belonging to \(known.formatted(.list(type: .and))) turned it off."
-      message = "\(who) Whisps here stay end-to-end encrypted."
-      systemImage = "lock.trianglebadge.exclamationmark"
+      var people: [String] = []
+      for name in userIds.map({ names($0) ?? "someone" }) where !people.contains(name) { people.append(name) }
+      message =
+        "Turned off by an older whisp on a device belonging to \(people.formatted(.list(type: .and))). Whisps here stay end-to-end encrypted."
+      systemImage = "lock.open"
     }
   }
 }
@@ -60,11 +59,13 @@ struct EncryptionSection: View {
 }
 
 extension AppModel {
-  /// `target`'s encryption, or nil when it can't be loaded (offline, or an
-  /// older server without post-quantum support answers 404): show nothing.
+  /// `target`'s encryption, or nil when there is nothing to show: an older
+  /// server without post-quantum support answers 404, or it can't be loaded.
   func encryption(of target: ConversationTarget) async -> ConversationEncryption? {
     do {
       return try await core.conversationEncryption(target: target)
+    } catch CoreError.Server(_, 404, _, _) {
+      return nil
     } catch {
       Logger.app.notice("Loading conversation encryption failed: \(error.localizedDescription, privacy: .public)")
       return nil
