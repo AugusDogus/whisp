@@ -1,6 +1,6 @@
 import { TRPCError } from "@trpc/server";
 
-import { and, eq, gt, isNull } from "@acme/db";
+import { and, asc, eq, gt, isNull } from "@acme/db";
 import {
   type MlsConversation,
   MlsKeyPackage,
@@ -62,11 +62,27 @@ export async function beginMlsOperation(
           gt(MlsKeyPackage.expiresAt, new Date()),
         ),
       )
+      // Spend one-time keys first; the last-resort key is reused afterward.
+      .orderBy(asc(MlsKeyPackage.lastResort))
       .limit(1);
     if (!key)
       mlsConflict(
         "A member device has no unused encryption keys. Ask them to open whisp, then retry.",
       );
+    if (key.lastResort) {
+      // Claim a single-use copy so Welcomes and retention stay one per claim.
+      const copy = {
+        id: crypto.randomUUID(),
+        deviceId: key.deviceId,
+        data: key.data,
+        expiresAt: key.expiresAt,
+        operationId,
+        sourceId: key.id,
+      };
+      await tx.insert(MlsKeyPackage).values(copy);
+      packages.push({ ...device, keyPackageId: copy.id, data: key.data });
+      continue;
+    }
     const claimed = await tx
       .update(MlsKeyPackage)
       .set({ operationId })

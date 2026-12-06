@@ -202,6 +202,122 @@ async fn native_receive_resumes_welcome_retirement_without_replaying_welcome() {
     assert_eq!(*cursors.lock().unwrap(), [0, 1]);
 }
 
+#[tokio::test]
+async fn native_receive_joins_several_conversations_through_one_last_resort_key() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let f = Fixture::new(&format!("http://{}", listener.local_addr().unwrap()));
+    let key = serde_json::from_str::<Value>(&f.config).unwrap()["storageKey"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let recipient = MlsClient::restore_state(
+        decode_base64(fs::read_to_string(f.root.join("identity.age")).unwrap()).unwrap(),
+        key.clone(),
+    )
+    .unwrap();
+    let package = recipient.last_resort_key_package().unwrap();
+    let source = new_id();
+    let source_path = f.root.join("packages").join(format!("{source}.age"));
+    fs::write(
+        &source_path,
+        encode_base64(recipient.export_state(key).unwrap()),
+    )
+    .unwrap();
+    let conversations: Vec<String> = (0..2).map(|_| new_id()).collect();
+    let mut welcomes = std::collections::HashMap::new();
+    for conversation in &conversations {
+        let sender_id = new_id();
+        let sender = MlsClient::new(sender_id.clone()).unwrap();
+        sender
+            .create_group(conversation.as_bytes().to_vec())
+            .unwrap();
+        let roster = json!([
+            {"deviceId":sender_id,"userId":"bob","signatureKey":encode_base64(sender.signature_key().unwrap())},
+            {"deviceId":f.device,"userId":"alice","signatureKey":encode_base64(recipient.signature_key().unwrap())}
+        ]);
+        // Each claim has its own single-use ID that names the shared key.
+        welcomes.insert(
+            conversation.clone(),
+            json!({"sequence":1,"keyPackageId":new_id(),"privateKeyId":source,"members":roster,
+                "data":encode_base64(sender.add_member(package.clone()).unwrap().welcome)}),
+        );
+    }
+    let acknowledged = Arc::new(Mutex::new(Vec::<String>::new()));
+    let observed = acknowledged.clone();
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopped = stop.clone();
+    listener.set_nonblocking(true).unwrap();
+    let server = thread::spawn(move || {
+        while !stopped.load(Ordering::SeqCst) {
+            let Ok((mut socket, _)) = listener.accept() else {
+                thread::sleep(std::time::Duration::from_millis(1));
+                continue;
+            };
+            socket.set_nonblocking(false).unwrap();
+            let mut reader = BufReader::new(socket.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let url = reqwest::Url::parse(&format!(
+                "http://localhost{}",
+                line.split_whitespace().nth(1).unwrap()
+            ))
+            .unwrap();
+            let mut length = 0;
+            loop {
+                line.clear();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" {
+                    break;
+                }
+                if let Some((name, value)) = line.split_once(':')
+                    && name.eq_ignore_ascii_case("content-length")
+                {
+                    length = value.trim().parse().unwrap();
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let result = match url.path() {
+                "/api/trpc/mls.sync" => {
+                    let (_, input) = url.query_pairs().find(|(name, _)| name == "input").unwrap();
+                    let input: Value = serde_json::from_str(&input).unwrap();
+                    let conversation = input["json"]["conversationId"].as_str().unwrap();
+                    let welcome = if input["json"]["after"] == 0 {
+                        welcomes[conversation].clone()
+                    } else {
+                        Value::Null
+                    };
+                    json!({"conversation":{"revision":1},"events":[],"welcome":welcome})
+                }
+                "/api/trpc/mls.acknowledgeWelcome" => {
+                    let input: Value = serde_json::from_slice(&body).unwrap();
+                    observed
+                        .lock()
+                        .unwrap()
+                        .push(input["json"]["keyPackageId"].as_str().unwrap().to_owned());
+                    json!({"ok":true})
+                }
+                "/api/trpc/mls.retainedMessages" => json!([]),
+                route => panic!("unexpected request {route}"),
+            };
+            let body = json!({"result":{"data":{"json":result}}}).to_string();
+            write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}", body.len(), body).unwrap();
+        }
+    });
+    for conversation in &conversations {
+        assert_eq!(
+            sync_native_conversation(f.config.clone(), conversation.clone())
+                .await
+                .unwrap(),
+            "{}"
+        );
+        assert!(source_path.exists(), "the reusable key must survive");
+    }
+    stop.store(true, Ordering::SeqCst);
+    server.join().unwrap();
+    assert_eq!(acknowledged.lock().unwrap().len(), 2);
+}
+
 #[test]
 fn recovery_removes_plaintext_from_an_interrupted_enqueue() {
     let f = Fixture::new("http://127.0.0.1:1");

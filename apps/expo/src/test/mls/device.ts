@@ -1,5 +1,7 @@
+import { TRPCClientError } from "@trpc/client";
 import { expect, test } from "bun:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod/v4";
 
 import {
   state,
@@ -11,7 +13,64 @@ import {
   gate,
 } from "./fixture";
 
+const published = z.object({
+  packages: z.array(
+    z.object({ id: z.string(), lastResort: z.boolean().optional() }),
+  ),
+});
+async function publishedKeys() {
+  let packages: z.infer<typeof published>["packages"] = [];
+  state.handlers["mls.publish"] = (input) => {
+    packages = published.parse(input).packages;
+    for (const key of packages)
+      expect(
+        [...files.keys()].some((path) =>
+          path.endsWith(`/packages/${key.id}.age`),
+        ),
+      ).toBe(true);
+    return { ok: true };
+  };
+  await prepareEncryptionDevice();
+  return packages;
+}
+
 export function registerDeviceTests() {
+  for (const [label, current] of [
+    ["is missing", null],
+    [
+      "expires within a week",
+      { id: crypto.randomUUID(), expiresAt: new Date(Date.now() + 86400_000) },
+    ],
+  ] as const) {
+    test(`key maintenance publishes a last-resort key when the current one ${label}`, async () => {
+      state.handlers["mls.lastResortKey"] = () => current;
+      // One-time inventory is full, so only the last-resort key is published.
+      expect(await publishedKeys()).toEqual([
+        { id: expect.any(String), lastResort: true },
+      ]);
+    });
+  }
+  test("key maintenance keeps a fresh last-resort key", async () => {
+    state.handlers["mls.inventory"] = () => [];
+    const keys = await publishedKeys();
+    expect(keys).toHaveLength(32);
+    expect(keys.some((key) => key.lastResort)).toBe(false);
+  });
+  test("key maintenance publishes only one-time keys to servers without last-resort support", async () => {
+    state.handlers["mls.inventory"] = () => [];
+    state.handlers["mls.lastResortKey"] = () => {
+      throw TRPCClientError.from({
+        error: {
+          code: -32004,
+          message: 'No procedure found on path "mls.lastResortKey"',
+          data: { code: "NOT_FOUND", httpStatus: 404 },
+        },
+      });
+    };
+    const keys = await publishedKeys();
+    expect(keys).toHaveLength(32);
+    expect(keys.some((key) => key.lastResort)).toBe(false);
+  });
   test("device provisioning registers the phone model without personal device names", async () => {
     const registrations: unknown[] = [];
     state.handlers["mls.register"] = (input) => {

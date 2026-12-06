@@ -1,4 +1,4 @@
-use whisp_mls::{MlsClient, MlsError, ReceivedMessage};
+use whisp_mls::{MlsClient, MlsError, ReceivedMessage, generate_storage_key};
 
 #[test]
 fn independent_clients_exchange_authenticated_ciphertext() -> Result<(), MlsError> {
@@ -146,5 +146,26 @@ fn welcome_is_bound_to_the_invited_device() -> Result<(), MlsError> {
         bob.process(alice.encrypt(b"private".to_vec())?)?,
         ReceivedMessage::Application { .. }
     ));
+    Ok(())
+}
+
+#[test]
+fn last_resort_key_package_accepts_welcomes_into_several_groups() -> Result<(), MlsError> {
+    let storage = generate_storage_key();
+    let bob = MlsClient::new("bob".into())?;
+    let package = bob.last_resort_key_package()?;
+    // The device keeps one saved private state for its reusable key.
+    let saved = bob.export_state(storage.clone())?;
+    for (sender, group) in [("alice", "first"), ("carol", "second")] {
+        let sender = MlsClient::new(sender.into())?;
+        sender.create_group(group.as_bytes().to_vec())?;
+        let welcome = sender.add_member(package.clone())?.welcome;
+        let joined = MlsClient::restore_state(saved.clone(), storage.clone())?;
+        joined.join_group(welcome)?;
+        assert!(matches!(
+            joined.process(sender.encrypt(b"hello".to_vec())?)?,
+            ReceivedMessage::Application { .. }
+        ));
+    }
     Ok(())
 }

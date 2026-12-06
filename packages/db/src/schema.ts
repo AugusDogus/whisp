@@ -378,6 +378,11 @@ export const MlsKeyPackage = sqliteTable(
     operationId: t
       .text()
       .references(() => MlsOperation.id, { onDelete: "cascade" }),
+    // Reusable when one-time keys run out, so idle devices stay reachable.
+    lastResort: t.integer({ mode: "boolean" }).notNull().default(false),
+    // A single-use claim of a last-resort key. The device's private key file
+    // is named by this source ID, and is kept for later claims.
+    sourceId: t.text(),
   }),
   (t) => [index("mls_key_package_device_idx").on(t.deviceId, t.operationId)],
 );

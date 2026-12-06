@@ -150,9 +150,10 @@ export const mlsConversationsRouter = {
         input.conversationId,
         ctx.session.user.id,
       );
-      const [welcome] = await ctx.db
-        .select()
+      const [received] = await ctx.db
+        .select({ welcome: MlsWelcome, sourceId: MlsKeyPackage.sourceId })
         .from(MlsWelcome)
+        .leftJoin(MlsKeyPackage, eq(MlsKeyPackage.id, MlsWelcome.keyPackageId))
         .where(
           and(
             eq(MlsWelcome.conversationId, conversation.id),
@@ -161,6 +162,11 @@ export const mlsConversationsRouter = {
         )
         .orderBy(desc(MlsWelcome.sequence))
         .limit(1);
+      // Last-resort claims name the reusable private key the device must use.
+      const welcome = received && {
+        ...received.welcome,
+        privateKeyId: received.sourceId,
+      };
       // A device may only read the log from its Welcome onward. Missing a private
       // snapshot does not authorize reconstruction from someone else's keys.
       const isCreator = conversation.members.some(

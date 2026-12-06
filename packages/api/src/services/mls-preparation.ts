@@ -219,11 +219,14 @@ async function conversationReadiness(
   ];
   // Each joining device spends one KeyPackage per conversation, so a device
   // shared by several new conversations (for example, the sender's other
-  // phone) is counted down rather than treated as available everywhere.
+  // phone) is counted down. A last-resort key never runs out.
   const keys = new Map<string, number>();
   if (needKeys.length)
     for (const row of await tx
-      .select({ deviceId: MlsKeyPackage.deviceId })
+      .select({
+        deviceId: MlsKeyPackage.deviceId,
+        lastResort: MlsKeyPackage.lastResort,
+      })
       .from(MlsKeyPackage)
       .where(
         and(
@@ -232,7 +235,10 @@ async function conversationReadiness(
           gt(MlsKeyPackage.expiresAt, new Date()),
         ),
       ))
-      keys.set(row.deviceId, (keys.get(row.deviceId) ?? 0) + 1);
+      keys.set(
+        row.deviceId,
+        row.lastResort ? Infinity : (keys.get(row.deviceId) ?? 0) + 1,
+      );
   return input.conversationIds.map((id) => {
     const conversation = conversations.find((c) => c.id === id);
     if (!conversation)
