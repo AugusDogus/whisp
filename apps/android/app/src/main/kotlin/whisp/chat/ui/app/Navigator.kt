@@ -24,6 +24,16 @@ class Navigator(
         if (backStack.lastOrNull() == from) backStack.add(to)
     }
 
+    /** Swaps [from] for [to] when [from] is on top (a finished form opening its result). */
+    fun replace(from: Route, to: Route) {
+        if (backStack.lastOrNull() == from) backStack[backStack.lastIndex] = to
+    }
+
+    /** Leaves a group's screens: back to Friends, or the camera if Friends is not open. */
+    fun leaveGroupScreens() {
+        if (Route.Friends in backStack) popTo(Route.Friends) else openCamera()
+    }
+
     /** Pops [route] if it is on top. */
     fun pop(route: Route) {
         if (backStack.lastOrNull() == route && backStack.size > 1) backStack.removeAt(backStack.lastIndex)

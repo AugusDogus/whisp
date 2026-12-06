@@ -49,6 +49,22 @@ import whisp.chat.feature.send.SendTarget
 import whisp.chat.feature.send.TermsDialog
 import whisp.chat.feature.viewer.ViewerPosition
 import whisp.chat.core.FriendActivity
+import whisp.chat.core.FriendRequest
+import whisp.chat.core.GroupDetails
+import whisp.chat.core.GroupMember
+import whisp.chat.core.Relationship
+import whisp.chat.core.UserSearchResult
+import whisp.chat.feature.friends.AddFriendsActions
+import whisp.chat.feature.friends.AddFriendsScreen
+import whisp.chat.feature.friends.AddFriendsUiState
+import whisp.chat.feature.friends.UserSearch
+import whisp.chat.feature.groups.GroupScreen
+import whisp.chat.feature.groups.GroupSettingsScreen
+import whisp.chat.feature.groups.GroupSettingsUiState
+import whisp.chat.feature.groups.GroupUiState
+import whisp.chat.feature.groups.Load
+import whisp.chat.feature.groups.MemberPickerScreen
+import whisp.chat.feature.groups.MemberPickerUiState
 import whisp.chat.core.GroupMemberAvatar
 import whisp.chat.core.GroupSummary
 import whisp.chat.core.PendingSendState
@@ -240,6 +256,63 @@ class ScreenshotTest {
         )
     }
 
+    @Test
+    fun addFriends() = capture("add_friends") {
+        AddFriendsScreen(
+            AddFriendsUiState(
+                query = "bea",
+                search = UserSearch.Results(
+                    "bea",
+                    listOf(
+                        UserSearchResult("u7", "bea", null, Relationship.NONE),
+                        UserSearchResult("u8", "beatrix", null, Relationship.REQUEST_PENDING),
+                    ),
+                ),
+                requests = listOf(FriendRequest("r1", "u9", "Zoe"), FriendRequest("r2", "u10", "Yan")),
+            ),
+            SnackbarHostState(),
+            AddFriendsActions(),
+        )
+    }
+
+    @Test
+    fun group() = capture("group") {
+        GroupScreen(
+            state = GroupUiState(
+                details = Load.Loaded(GroupDetailsSample),
+                unread = listOf(
+                    InboxItem("d1", "m1", "u1", null, Now.minusSeconds(600), MediaKind.PHOTO, "g1"),
+                    InboxItem("d2", "m2", "u1", null, Now.minusSeconds(300), MediaKind.PHOTO, "g1"),
+                    InboxItem("d3", "m3", "u4", null, Now.minusSeconds(60), MediaKind.VIDEO, "g1"),
+                ),
+            ),
+            initialName = "climbing crew",
+            myId = "me",
+            onBack = {}, onRefresh = {}, onOpen = {}, onSend = {}, onSettings = {},
+            now = Now,
+        )
+    }
+
+    @Test
+    fun groupSettings() = capture("group_settings") {
+        GroupSettingsScreen(
+            GroupSettingsUiState(details = Load.Loaded(GroupDetailsSample), name = "climbing crew"),
+            myId = "me",
+            snackbarHostState = SnackbarHostState(),
+            onBack = {}, onNameChange = {}, onRename = {}, onAddMembers = {}, onLeave = {}, onRetry = {},
+        )
+    }
+
+    @Test
+    fun createGroup() = capture("create_group") {
+        MemberPickerScreen(
+            MemberPickerUiState(friends = Load.Loaded(Friends), selected = listOf("u1", "u2"), name = "weekend"),
+            creating = true,
+            canSubmit = true,
+            onBack = {}, onName = {}, onQuery = {}, onToggle = {}, onSubmit = {}, onRetry = {},
+        )
+    }
+
     @Composable
     private fun SendSheet(picker: RecipientPicker) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -289,6 +362,15 @@ class ScreenshotTest {
                 Now.minusSeconds(900), lastSentByMe = false, unreadCount = 3u,
             ),
             GroupSummary("g2", "roommates", 2u, listOf(GroupMemberAvatar("u5", null)), null, false, 0u),
+        )
+        val GroupDetailsSample = GroupDetails(
+            "g1", "climbing crew", "u1",
+            listOf(
+                GroupMember("me", "Augie", null, null),
+                GroupMember("u1", "Avery", null, null),
+                GroupMember("u2", "Jordan", null, null),
+                GroupMember("u4", "Riley", null, null),
+            ),
         )
         val FriendsList = FriendsUiState(
             friends = Friends,

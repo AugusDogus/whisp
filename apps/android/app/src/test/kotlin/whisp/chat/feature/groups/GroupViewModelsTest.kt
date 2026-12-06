@@ -1,0 +1,96 @@
+package whisp.chat.feature.groups
+
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import whisp.chat.core.Friend
+import whisp.chat.core.GroupDetails
+import whisp.chat.core.GroupMember
+import whisp.chat.core.InboxItem
+import whisp.chat.core.MediaKind
+import whisp.chat.testing.FakeCore
+import whisp.chat.testing.MainDispatcherRule
+import java.time.Instant
+
+class GroupViewModelsTest {
+    @get:Rule
+    val main = MainDispatcherRule()
+
+    private val now = Instant.parse("2026-12-05T12:00:00Z")
+    private val details = GroupDetails(
+        "g1", "climbers", "me",
+        listOf(GroupMember("me", "Augie", null, null), GroupMember("u1", "Avery", null, null), GroupMember("u2", "Bea", null, null)),
+    )
+    private val core = FakeCore().apply {
+        onGroup = { details }
+        onGroups = { emptyList() }
+        onFriends = { listOf(Friend("u1", "Avery", null, 0u), Friend("u3", "Cal", null, 0u), Friend("u4", "Dee", null, 0u)) }
+    }
+
+    private fun item(id: String, sender: String, minutesAgo: Long) =
+        InboxItem(id, "m$id", sender, null, now.minusSeconds(minutesAgo * 60), MediaKind.PHOTO, "g1")
+
+    @Test
+    fun `group whisps are grouped by sender, oldest first`() = runTest(main.dispatcher) {
+        core.onGroupInbox = { listOf(item("a2", "u1", 1), item("b1", "u2", 5), item("a1", "u1", 10)) }
+        val vm = GroupViewModel(core, "g1")
+        advanceUntilIdle()
+
+        val senders = vm.state.value.bySender
+        assertEquals(listOf("u1", "u2"), senders.map { it.senderId })
+        assertEquals(listOf("a1", "a2"), senders.first().items.map { it.deliveryId })
+        assertEquals("Avery", senders.first().name)
+    }
+
+    @Test
+    fun `renaming trims the name and needs a change`() = runTest(main.dispatcher) {
+        core.onRenameGroup = { _, _ -> }
+        val vm = GroupSettingsViewModel(core, "g1")
+        advanceUntilIdle()
+        assertFalse(vm.state.value.canRename)
+
+        vm.setName("  boulderers ")
+        vm.rename()
+        advanceUntilIdle()
+
+        assertTrue("renameGroup:g1:boulderers" in core.calls)
+        assertEquals(GroupSettingsMessage.Renamed, vm.messages.first())
+    }
+
+    @Test
+    fun `adding members only offers friends not already in the group`() = runTest(main.dispatcher) {
+        core.onAddGroupMembers = { _, _ -> }
+        val vm = MemberPickerViewModel(core, MemberPickerMode.AddTo("g1"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("u3", "u4"), vm.state.value.candidates.map { it.id })
+        vm.toggle("u4")
+        vm.submit()
+        advanceUntilIdle()
+
+        assertTrue("addGroupMembers:g1:u4" in core.calls)
+        assertEquals(MemberPickerResult.Added(1), vm.results.first())
+    }
+
+    @Test
+    fun `creating a group needs a valid name and a member`() = runTest(main.dispatcher) {
+        core.onCreateGroup = { _, _ -> "g9" }
+        val vm = MemberPickerViewModel(core, MemberPickerMode.Create)
+        advanceUntilIdle()
+
+        vm.toggle("u1")
+        vm.setName("   ")
+        assertFalse(vm.canSubmit)
+        vm.setName(" crew ")
+        vm.submit()
+        advanceUntilIdle()
+
+        assertTrue("createGroup:crew:u1" in core.calls)
+        assertEquals(MemberPickerResult.Created("g9", "crew"), vm.results.first())
+    }
+}

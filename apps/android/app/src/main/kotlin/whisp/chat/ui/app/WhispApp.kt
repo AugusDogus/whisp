@@ -44,7 +44,18 @@ import whisp.chat.feature.auth.SignInRoute
 import whisp.chat.feature.auth.SignInViewModel
 import whisp.chat.feature.camera.CameraRoute
 import whisp.chat.feature.camera.CameraViewModel
+import whisp.chat.feature.friends.AddFriendsRoute
+import whisp.chat.feature.friends.AddFriendsViewModel
 import whisp.chat.feature.friends.FriendsNavigation
+import whisp.chat.feature.groups.GroupRoute
+import whisp.chat.feature.groups.GroupSettingsRoute
+import whisp.chat.feature.groups.GroupSettingsViewModel
+import whisp.chat.feature.groups.GroupViewModel
+import whisp.chat.feature.groups.MemberPickerMode
+import whisp.chat.feature.groups.MemberPickerResult
+import whisp.chat.feature.groups.MemberPickerRoute
+import whisp.chat.feature.groups.MemberPickerViewModel
+import whisp.chat.feature.viewer.ViewerItem
 import whisp.chat.feature.friends.FriendsRoute
 import whisp.chat.feature.friends.FriendsViewModel
 import whisp.chat.feature.safety.UserSafetyViewModel
@@ -181,6 +192,53 @@ private fun SignedInNavigation(container: AppContainer, account: Account) {
                         onNewGroup = { navigator.push(Route.Friends, Route.CreateGroup) },
                         onProfile = { navigator.push(Route.Friends, Route.Profile) },
                     ),
+                )
+            }
+            entry<Route.AddFriends> {
+                AddFriendsRoute(
+                    viewModel = viewModel { AddFriendsViewModel(container.core) },
+                    onBack = { navigator.pop(Route.AddFriends) },
+                )
+            }
+            entry<Route.Group> { route ->
+                GroupRoute(
+                    viewModel = viewModel { GroupViewModel(container.core, route.groupId) },
+                    initialName = route.name,
+                    myId = account.id,
+                    onBack = { navigator.pop(route) },
+                    onOpen = { sender ->
+                        val items = sender.items.map { ViewerItem(it.deliveryId, it.senderId, sender.name) }
+                        navigator.push(route, Route.Viewer(items))
+                    },
+                    onSend = { navigator.openCamera(SendTarget.Group(route.groupId, route.name)) },
+                    onSettings = { navigator.push(route, Route.GroupSettings(route.groupId)) },
+                )
+            }
+            entry<Route.GroupSettings> { route ->
+                GroupSettingsRoute(
+                    viewModel = viewModel { GroupSettingsViewModel(container.core, route.groupId) },
+                    myId = account.id,
+                    onBack = { navigator.pop(route) },
+                    onAddMembers = { navigator.push(route, Route.GroupAddMembers(route.groupId)) },
+                    onLeft = navigator::leaveGroupScreens,
+                )
+            }
+            entry<Route.GroupAddMembers> { route ->
+                MemberPickerRoute(
+                    viewModel = viewModel { MemberPickerViewModel(container.core, MemberPickerMode.AddTo(route.groupId)) },
+                    onBack = { navigator.pop(route) },
+                    onDone = { navigator.pop(route) },
+                )
+            }
+            entry<Route.CreateGroup> {
+                MemberPickerRoute(
+                    viewModel = viewModel { MemberPickerViewModel(container.core, MemberPickerMode.Create) },
+                    onBack = { navigator.pop(Route.CreateGroup) },
+                    onDone = { result ->
+                        if (result is MemberPickerResult.Created) {
+                            navigator.replace(Route.CreateGroup, Route.Group(result.groupId, result.name))
+                        }
+                    },
                 )
             }
             entry<Route.Viewer>(metadata = ViewerTransitions) { route ->
