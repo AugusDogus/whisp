@@ -69,7 +69,9 @@ jobs:
         run: bun test tooling/native-dev
 
       - name: Release tooling tests
-        run: bun test tooling/ci
+        run: |
+          bun test tooling/ci
+          ruby tooling/ci/release/test/release_rules_test.rb
 
       - name: Verify schema migrations are committed
         working-directory: packages/db
