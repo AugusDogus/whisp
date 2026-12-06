@@ -33,9 +33,15 @@ mod inbox;
 pub use inbox::{InboxItem, OpenedWhisp};
 mod listeners;
 mod media;
+mod migration;
 pub use listeners::{
     FriendRequestsListener, FriendsListener, GroupInboxListener, GroupsListener,
     InboxCountsListener, InboxListener, OutboxListener, SessionListener, Subscription,
+};
+pub use migration::{
+    LegacyAccountFailure, LegacyAccountImport, LegacyAccountResult, LegacyImportFailure,
+    LegacyImportOutcome, LegacyImportReport, LegacyImportStatus, LegacyImporter, LegacyInstall,
+    LegacySecureItem, LegacySecureItems, LegacySessionImport,
 };
 mod notifications;
 pub use notifications::{
