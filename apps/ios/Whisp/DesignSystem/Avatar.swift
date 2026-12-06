@@ -9,6 +9,7 @@ struct Avatar: View {
   var size: CGFloat = 44
   /// No name is known (a group member who is not a friend): a person glyph.
   var isUnknown = false
+  @Environment(\.redactionReasons) private var redactionReasons
 
   init(name: String, imageURL: URL?, size: CGFloat = 44, isUnknown: Bool = false) {
     self.name = name
@@ -23,7 +24,9 @@ struct Avatar: View {
 
   var body: some View {
     AsyncImage(url: imageURL) { phase in
-      if let image = phase.image {
+      if redactionReasons.contains(.placeholder) {
+        Circle().fill(.quaternary)
+      } else if let image = phase.image {
         image.resizable().scaledToFill()
       } else if isUnknown {
         unknown

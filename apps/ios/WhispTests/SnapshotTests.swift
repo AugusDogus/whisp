@@ -99,6 +99,15 @@ import WhispCore
     try await render("camera") { MainTabView().previewEnvironment(.signedIn) }
   }
 
+  /// The shell on Friends, dark, with a send in flight above the tab bar.
+  @Test func shellFriendsDark() async throws {
+    try await render("shell-friends-dark", style: .dark) {
+      let model = PreviewEnvironment.signedIn.makeModel()
+      model.router.tab = .friends
+      return MainTabView().environment(model).environment(model.router)
+    }
+  }
+
   /// The camera first, then a capture: the review keeps the shutter's line.
   @Test func cameraReview() async throws {
     try await render("camera-review", settle: .seconds(1.5)) {
@@ -249,10 +258,12 @@ import WhispCore
 
   @Test func friendsLoading() async throws {
     try await render("friends-loading") { FriendsScreen().previewEnvironment(.loadingFriends) }
+    try await render("friends-loading-dark", style: .dark) { FriendsScreen().previewEnvironment(.loadingFriends) }
   }
 
   @Test func friendsEmpty() async throws {
     try await render("friends-empty") { FriendsScreen().previewEnvironment(.empty) }
+    try await render("friends-empty-dark", style: .dark) { FriendsScreen().previewEnvironment(.empty) }
   }
 
   @Test func friendsNotAvailable() async throws {
