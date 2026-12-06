@@ -211,8 +211,7 @@ Bump `version` in `apps/expo/app.config.ts`, merge to `main`, then run
 `apps/expo/.eas/workflows/production.yml` on EAS:
 
 - When the native fingerprint changed, it makes new store builds. iOS goes to
-  TestFlight. Android lands as a draft release on the Play beta (open testing)
-  track; roll it out in Play Console.
+  TestFlight. Android is released on the Play beta (open testing) track.
 - Otherwise it publishes the JavaScript to the `production` update branch, which
   installed builds download on their next launch.
 
