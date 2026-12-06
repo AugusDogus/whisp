@@ -10,6 +10,7 @@ import { Blocking } from "../services/blocking";
 import { ContentAccess } from "../services/content-access";
 import { getFriendIds } from "../services/friendship";
 import { GroupMetadata } from "../services/group-metadata";
+import type { GroupMemberAvatar } from "../services/member";
 import {
   getGroupMemberAvatars,
   getGroupMembersWithDiscordIds,
@@ -87,7 +88,7 @@ export const groupsRouter = {
         id: string;
         name: string;
         memberCount: number;
-        memberAvatars: { userId: string; image: string | null }[];
+        memberAvatars: GroupMemberAvatar[];
         lastMessageAt: Date | null;
         lastSentByMe: boolean;
         unreadCount: number;
@@ -174,9 +175,7 @@ export const groupsRouter = {
 
     return groups.map((g) => {
       const members = groupToMembers.get(g.id) ?? [];
-      const memberAvatars = members
-        .slice(0, 4)
-        .map((m) => ({ userId: m.userId, image: m.image }));
+      const memberAvatars = members.slice(0, 4);
 
       return {
         id: g.id,

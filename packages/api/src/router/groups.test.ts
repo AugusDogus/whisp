@@ -25,14 +25,14 @@ const caller = t.router(groupsRouter).createCaller({
 });
 
 await client.executeMultiple(`
-  CREATE TABLE user (id TEXT PRIMARY KEY, image TEXT);
+  CREATE TABLE user (id TEXT PRIMARY KEY, name TEXT, image TEXT);
   CREATE TABLE "group" (id TEXT PRIMARY KEY, name TEXT, createdById TEXT, createdAt INTEGER);
   CREATE TABLE group_member (id TEXT, groupId TEXT, userId TEXT, joinedAt INTEGER);
   CREATE TABLE message (id TEXT PRIMARY KEY, senderId TEXT, groupId TEXT, fileUrl TEXT, mimeType TEXT, thumbhash TEXT, createdAt INTEGER, deletedAt INTEGER);
   CREATE TABLE message_delivery (id TEXT PRIMARY KEY, messageId TEXT, recipientId TEXT, groupId TEXT, readAt INTEGER);
   CREATE TABLE user_block (blockerId TEXT, blockedId TEXT, createdAt INTEGER);
   CREATE TABLE account_suspension (userId TEXT PRIMARY KEY, createdAt INTEGER, enforcementId TEXT, expiresAt INTEGER);
-  INSERT INTO user VALUES ('me', NULL), ('friend', 'avatar');
+  INSERT INTO user VALUES ('me', 'Me', NULL), ('friend', 'Friend', 'avatar');
   INSERT INTO "group" VALUES ('ours', 'Our group', 'me', 1), ('other', 'Other group', 'friend', 1);
   INSERT INTO group_member VALUES ('a', 'ours', 'me', 1), ('b', 'ours', 'friend', 1);
   INSERT INTO message VALUES
@@ -69,15 +69,15 @@ test("group inbox authorizes membership then reads unread messages in one joined
   expect(queries).toBe(1);
 });
 
-test("group list preserves unread counts, avatars, and latest activity within memberships", async () => {
+test("group list preserves unread counts, named avatars, and latest activity within memberships", async () => {
   expect(await caller.list()).toEqual([
     {
       id: "ours",
       name: "Our group",
       memberCount: 2,
       memberAvatars: [
-        { userId: "me", image: null },
-        { userId: "friend", image: "avatar" },
+        { userId: "me", name: "Me", image: null },
+        { userId: "friend", name: "Friend", image: "avatar" },
       ],
       lastMessageAt: new Date(3000),
       lastSentByMe: false,

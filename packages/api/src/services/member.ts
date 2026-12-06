@@ -5,21 +5,28 @@ import { account as Account, GroupMember, user as User } from "@acme/db/schema";
 import { DISCORD_PROVIDER_ID } from "../constants";
 import { DiscordProfile } from "./discord-profile";
 
+export interface GroupMemberAvatar {
+  userId: string;
+  name: string;
+  image: string | null;
+}
+
 /**
- * Fetch group members with their user image (for avatar display in group lists).
- * Returns a map of groupId -> array of { userId, image }.
+ * Fetch group members with their name and image (for avatars and initials in
+ * group lists). Returns a map of groupId -> members.
  */
 export async function getGroupMemberAvatars(
   dbClient: typeof db,
   groupIds: string[],
-): Promise<Map<string, { userId: string; image: string | null }[]>> {
-  const result = new Map<string, { userId: string; image: string | null }[]>();
+): Promise<Map<string, GroupMemberAvatar[]>> {
+  const result = new Map<string, GroupMemberAvatar[]>();
   if (groupIds.length === 0) return result;
 
   const allMembers = await dbClient
     .select({
       groupId: GroupMember.groupId,
       userId: GroupMember.userId,
+      name: User.name,
       image: User.image,
     })
     .from(GroupMember)
@@ -28,7 +35,7 @@ export async function getGroupMemberAvatars(
 
   for (const m of allMembers) {
     const existing = result.get(m.groupId) ?? [];
-    existing.push({ userId: m.userId, image: m.image });
+    existing.push({ userId: m.userId, name: m.name, image: m.image });
     result.set(m.groupId, existing);
   }
 
