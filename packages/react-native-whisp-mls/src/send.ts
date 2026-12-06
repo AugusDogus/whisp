@@ -5,9 +5,11 @@ interface NativeSend {
   enqueue(input: string): Promise<string>;
   list(): Promise<string>;
   resume(): Promise<void>;
+  retry(id: string): Promise<void>;
   acknowledge(id: string): Promise<void>;
 }
-interface NativeSendModule extends NativeSend {
+interface NativeSendModule extends Omit<NativeSend, "retry"> {
+  retry?: NativeSend["retry"];
   statusEventsSupported?: boolean;
   addListener(
     event: "onSendStatusChanged",
@@ -24,6 +26,14 @@ export const nativeSend = {
   enqueue: (input) => getModule().enqueue(input),
   list: () => getModule().list(),
   resume: () => getModule().resume(),
+  retry: (id) => {
+    const native = getModule();
+    if (!native.retry)
+      return Promise.reject(
+        new Error("Install the latest whisp update to retry this send."),
+      );
+    return native.retry(id);
+  },
   acknowledge: (id) => getModule().acknowledge(id),
   subscribe(listener: () => void): EventSubscription | undefined {
     const native = getModule();

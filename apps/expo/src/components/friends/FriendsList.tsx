@@ -102,6 +102,7 @@ export function FriendsList({
   onLongPressGroupRow,
   onPressRow,
   onLongPressRow,
+  onRetryRow,
 }: {
   groupRows?: GroupRow[];
   rows: FriendRow[];
@@ -113,6 +114,7 @@ export function FriendsList({
   onLongPressGroupRow?: (group: GroupRow) => void;
   onPressRow: (row: FriendRow) => void;
   onLongPressRow: (row: FriendRow) => void;
+  onRetryRow: (row: FriendRow) => void;
 }) {
   return (
     <FlatList
@@ -154,6 +156,7 @@ export function FriendsList({
           colorScheme={colorScheme}
           onPress={() => onPressRow(item)}
           onLongPress={() => onLongPressRow(item)}
+          onRetry={() => onRetryRow(item)}
         />
       )}
       ItemSeparatorComponent={() => (

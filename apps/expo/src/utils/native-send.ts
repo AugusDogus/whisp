@@ -127,6 +127,27 @@ export async function enqueueNativeSend(input: {
 export async function listNativeSends() {
   return z.array(jobSchema).parse(JSON.parse(await nativeSend.list()));
 }
+export async function retryNativeSendsForRecipient(recipientId: string) {
+  const cookie = authClient.getCookie();
+  return serializeConfiguration(async () => {
+    if (!cookie || cookie !== authClient.getCookie())
+      throw new EncryptionDeviceChangedError();
+    const deviceId = await configure(cookie);
+    if (!deviceId) throw new EncryptionSignInRequiredError();
+    const jobs = (await listNativeSends()).filter(
+      (job) =>
+        job.status === "blocked" &&
+        !job.groupId &&
+        job.recipients.includes(recipientId),
+    );
+    for (const job of jobs) {
+      if (cookie !== authClient.getCookie())
+        throw new EncryptionDeviceChangedError();
+      await nativeSend.retry(job.id);
+    }
+    return jobs;
+  });
+}
 export const resumeNativeSends = () => nativeSend.resume();
 export const subscribeNativeSends = (listener: () => void) =>
   nativeSend.subscribe(listener);

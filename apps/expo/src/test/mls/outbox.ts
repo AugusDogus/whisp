@@ -17,6 +17,7 @@ import {
   useInboxMediaKinds,
   reconcileNativeSends,
   uploadMedia,
+  retryMedia,
   message,
   gate,
 } from "./fixture";
@@ -71,6 +72,90 @@ export function registerOutboxTests() {
     expect(notices.info).toEqual([reason]);
     expect(notices.error).toEqual([]);
     expect(state.acknowledgedJobs).toEqual([]);
+    client.clear();
+  });
+  test("manual retry only resumes paused direct sends to the selected friend", async () => {
+    const client = new QueryClient();
+    const paused = queuedSend("blocked", "Ask the recipient to update whisp.");
+    const sent = {
+      ...paused,
+      id: crypto.randomUUID(),
+      status: "sent" as const,
+    };
+    const expired = {
+      ...paused,
+      id: crypto.randomUUID(),
+      status: "failed" as const,
+    };
+    const group = { ...paused, id: crypto.randomUUID(), groupId: "group" };
+    const other = queuedSend("blocked", "Another recipient needs to update.");
+    state.nativeJobs = [paused, sent, expired, group, other];
+    await retryMedia(client, paused.recipients[0]);
+    expect(state.retriedJobs).toEqual([paused.id]);
+    expect(getOutboxStatusSnapshot(client)).toEqual({});
+    expect(state.acknowledgedJobs).toEqual([]);
+    client.clear();
+  });
+  test("manual retry failures preserve the paused send and report the error", async () => {
+    const client = new QueryClient();
+    const paused = queuedSend("blocked", "Ask the recipient to update whisp.");
+    state.nativeJobs = [paused];
+    await reconcileNativeSends(client);
+    state.nativeRetry = async () => {
+      throw new Error("Install the latest whisp update to retry this send.");
+    };
+    await retryMedia(client, paused.recipients[0]);
+    expect(getOutboxStatusSnapshot(client)[paused.recipients[0]]?.state).toBe(
+      "blocked",
+    );
+    expect(notices.error).toEqual([
+      "Install the latest whisp update to retry this send.",
+    ]);
+    expect(state.acknowledgedJobs).toEqual([]);
+    client.clear();
+  });
+  test("manual retry reports a repeated encryption readiness failure", async () => {
+    const client = new QueryClient();
+    const reason =
+      "Ask the recipient to open the latest whisp app, then retry.";
+    const paused = queuedSend("blocked", reason);
+    state.nativeJobs = [paused];
+    await reconcileNativeSends(client);
+    await retryMedia(client, paused.recipients[0]);
+    await reconcileNativeSends(client);
+    expect(notices.info).toEqual([reason, reason]);
+    expect(state.acknowledgedJobs).toEqual([]);
+    client.clear();
+  });
+  test("fast retry completion keeps the sent feedback", async () => {
+    const client = new QueryClient();
+    const paused = queuedSend("blocked", "Ask the recipient to update whisp.");
+    state.nativeJobs = [paused];
+    await reconcileNativeSends(client);
+    state.nativeRetry = async () => {
+      state.nativeJobs = [{ ...paused, status: "sent", error: null }];
+      await reconcileNativeSends(client);
+      state.nativeJobs = [];
+    };
+    await retryMedia(client, paused.recipients[0]);
+    expect(getOutboxStatusSnapshot(client)[paused.recipients[0]]?.state).toBe(
+      "sent",
+    );
+    expect(state.acknowledgedJobs).toEqual([paused.id]);
+    client.clear();
+  });
+  test("account changes during retry discard late feedback and stop other retries", async () => {
+    const client = new QueryClient();
+    const first = queuedSend("blocked", "Ask the recipient to update whisp.");
+    const second = { ...first, id: crypto.randomUUID() };
+    state.nativeJobs = [first, second];
+    state.nativeRetry = async () => {
+      state.userId = "bob";
+    };
+    await retryMedia(client, first.recipients[0]);
+    expect(state.retriedJobs).toEqual([first.id]);
+    expect(getOutboxStatusSnapshot(client)).toEqual({});
+    expect(notices.error).toEqual([]);
     client.clear();
   });
   test("terminal send failures are reported and acknowledged", async () => {

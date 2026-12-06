@@ -45,7 +45,7 @@ import { useSentMediaKinds } from "~/hooks/useSentMediaKinds";
 import type { MainTabParamList, RootStackParamList } from "~/navigation/types";
 import { trpc } from "~/utils/api";
 import { authClient } from "~/utils/auth";
-import { uploadMedia } from "~/utils/media-upload";
+import { retryMedia, uploadMedia } from "~/utils/media-upload";
 import { localMediaUri } from "~/utils/media-uri";
 import type { OutboxStatus } from "~/utils/outbox-status";
 import {
@@ -393,6 +393,9 @@ export default function FriendsScreen() {
                 void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                 setSelectedFriend(item);
                 bottomSheetRef.current?.present();
+              }}
+              onRetryRow={(item) => {
+                void retryMedia(queryClient, item.id);
               }}
             />
           )}
