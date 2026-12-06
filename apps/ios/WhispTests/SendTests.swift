@@ -98,6 +98,58 @@ import WhispCore
   }
 }
 
+@Suite struct TransferQueueTests {
+  static let device = "0b6f3c1e-8f7a-4d3b-9a51-2c9d7e4f1a20"
+  static let job = "5d2e9b47-13c8-4f6a-8e0d-7a1b3c5d9e2f"
+  static let coreTag = "\(device).\(job)"
+  static let expoTag = "\(device):\(job)"
+
+  @Test func expoTaskDescriptionsMapToTheCoreTag() {
+    #expect(TransferQueue.coreTag(forTaskDescription: Self.expoTag) == Self.coreTag)
+    #expect(TransferQueue.coreTag(forTaskDescription: Self.coreTag) == Self.coreTag)
+    // Anything else is passed on unchanged for the core to reject.
+    #expect(TransferQueue.coreTag(forTaskDescription: "a:b:c") == "a:b:c")
+  }
+
+  @Test func anExpoUploadStillRunningIsNotStartedAgain() {
+    #expect(TransferQueue.isRunning(Self.coreTag, among: [nil, Self.expoTag]))
+    #expect(TransferQueue.isRunning(Self.coreTag, among: [Self.coreTag]))
+    #expect(!TransferQueue.isRunning(Self.coreTag, among: [nil, "\(Self.device):other"]))
+  }
+
+  @Test func anExpoUploadFinishingAfterTheUpdateIsRecordedUnderTheCoreTag() throws {
+    let core = TransferRecordingCore()
+    let url = try #require(URL(string: "https://upload.example/x"))
+    let response = HTTPURLResponse(url: url, statusCode: 201, httpVersion: nil, headerFields: nil)
+
+    TransferQueue.recordCompletion(taskDescription: Self.expoTag, response: response, error: nil, core: core)
+    TransferQueue.recordCompletion(taskDescription: Self.coreTag, response: nil, error: URLError(.timedOut), core: core)
+
+    #expect(core.recorded == [.init(tag: Self.coreTag, outcome: .completed(httpStatus: 201)), .init(tag: Self.coreTag, outcome: .transportError)])
+  }
+
+  @Test func tasksWithoutADescriptionAreIgnored() {
+    let core = TransferRecordingCore()
+    TransferQueue.recordCompletion(taskDescription: nil, response: nil, error: nil, core: core)
+    #expect(core.recorded.isEmpty)
+  }
+}
+
+/// Records `recordTransferResult` calls.
+private final class TransferRecordingCore: StubCore, @unchecked Sendable {
+  struct Call: Equatable {
+    var tag: String
+    var outcome: TransferOutcome
+  }
+
+  private let calls = Mutex<[Call]>([])
+  var recorded: [Call] { calls.withLock { $0 } }
+
+  override func recordTransferResult(transferTag: String, outcome: TransferOutcome) throws {
+    calls.withLock { $0.append(Call(tag: transferTag, outcome: outcome)) }
+  }
+}
+
 @Suite struct MediaCompressorTests {
   @Test func appliesOrientationDownscalesAndStripsMetadata() async throws {
     // 3000x2000 pixels tagged "rotate 90° CW": displays as 2000x3000.

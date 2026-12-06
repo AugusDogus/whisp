@@ -47,7 +47,7 @@ final class TransferQueue: Sendable {
   func start(_ transfer: UploadTransfer) async throws {
     guard let url = URL(string: transfer.url), url.scheme == "https" else { throw Failure.insecureURL }
     let tasks = await session.allTasks
-    if tasks.contains(where: { $0.taskDescription == transfer.tag }) { return }
+    if Self.isRunning(transfer.tag, among: tasks.map(\.taskDescription)) { return }
     // The delegate records a receipt before the system drops the task, so a
     // transfer can finish between `advanceSend` and `allTasks`. Recheck.
     let receipt = receiptDirectory.appending(path: "\(transfer.tag).json")
@@ -61,6 +61,39 @@ final class TransferQueue: Sendable {
     let task = session.uploadTask(with: request, fromFile: URL(fileURLWithPath: transfer.bodyPath))
     task.taskDescription = transfer.tag
     task.resume()
+  }
+
+  /// The core's transfer tag (`<device>.<job>`) for a task in this session.
+  /// The Expo app used the same session identifier and tagged its uploads
+  /// `<device>:<job>`, so an upload it started before the update can finish
+  /// here (docs/native/migration.md, "In-flight sends"). Anything else is
+  /// returned unchanged; the core validates it.
+  static func coreTag(forTaskDescription description: String) -> String {
+    let parts = description.split(separator: ":", omittingEmptySubsequences: false)
+    guard parts.count == 2 else { return description }
+    return "\(parts[0]).\(parts[1])"
+  }
+
+  /// Whether a task in the session (native or Expo) is already uploading `tag`.
+  static func isRunning(_ tag: String, among taskDescriptions: [String?]) -> Bool {
+    taskDescriptions.contains { $0.map(coreTag(forTaskDescription:)) == tag }
+  }
+
+  /// Records a finished task's result under the core's tag. A task without a
+  /// description is not one of ours.
+  static func recordCompletion(
+    taskDescription: String?, response: URLResponse?, error: (any Error)?, core: any WhispCoreProtocol
+  ) {
+    guard let tag = taskDescription.map(coreTag(forTaskDescription:)) else { return }
+    let status = (response as? HTTPURLResponse).map { UInt16(clamping: $0.statusCode) }
+    let outcome: TransferOutcome =
+      if error == nil, let status { .completed(httpStatus: status) } else { .transportError }
+    do {
+      try core.recordTransferResult(transferTag: tag, outcome: outcome)
+    } catch {
+      // The job stays in its upload checkpoint; the next run re-checks delivery.
+      Logger.send.error("Recording a transfer result failed: \(error.localizedDescription, privacy: .public)")
+    }
   }
 }
 
@@ -93,16 +126,9 @@ private final class TransferDelegate: NSObject, URLSessionTaskDelegate, Sendable
   }
 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-    guard let tag = task.taskDescription else { return }
-    let status = (task.response as? HTTPURLResponse).map { UInt16(clamping: $0.statusCode) }
-    let outcome: TransferOutcome =
-      if error == nil, let status { .completed(httpStatus: status) } else { .transportError }
-    do {
-      try core.recordTransferResult(transferTag: tag, outcome: outcome)
-    } catch {
-      // The job stays in its upload checkpoint; the next run re-checks delivery.
-      Logger.send.error("Recording a transfer result failed: \(error.localizedDescription, privacy: .public)")
-    }
+    guard task.taskDescription != nil else { return }
+    TransferQueue.recordCompletion(
+      taskDescription: task.taskDescription, response: task.response, error: error, core: core)
     onFinished()
   }
 
