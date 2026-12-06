@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
   ) -> Bool {
     // Before `launch` is built, so crashes while building it are reported.
     Observability.start()
+    if case .failed(let failure) = launch { Observability.record(failure.telemetry) }
     if case .ready(let runtime) = launch {
       Observability.observe(runtime.model)
       runtime.scheduler?.registerBackgroundTask()

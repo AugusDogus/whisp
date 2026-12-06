@@ -14,7 +14,8 @@ import WhispCore
 ///    the account on sign-in and resets on sign-out, sends a screen event per
 ///    route change, and records send failures from the outbox.
 /// 3. `Observability.record(error, during: "…")` where the app catches a core
-///    error it does not otherwise surface (for example in `Problem.init(_:)`).
+///    error it does not otherwise surface, and in `Problem.init(_:)` for the
+///    ones it shows; `recordLater` from code that is not on the main actor.
 @MainActor
 enum Observability {
   private static let logger = Logger(subsystem: "whisp.chat", category: "observability")
@@ -85,11 +86,27 @@ enum Observability {
     ]
   }
 
+  /// Receives records instead of Sentry, for tests.
+  static var sink: (@MainActor (TelemetryRecord) -> Void)?
+
   /// Records a caught failure as a breadcrumb or event (see `TelemetryRecord`).
   /// `action` is a literal naming what failed, such as "open whisp".
-  static func record(_ error: any Error, during action: StaticString) {
+  static func record(_ error: any Error, during action: StaticString? = nil) {
+    record(.error(error, during: action))
+  }
+
+  /// `record` from any thread or actor; delivered on the main actor.
+  nonisolated static func recordLater(_ error: any Error, during action: StaticString? = nil) {
+    Task { @MainActor in record(error, during: action) }
+  }
+
+  static func record(_ record: TelemetryRecord) {
+    if let sink {
+      sink(record)
+      return
+    }
     guard settings?.sentry != nil else { return }
-    CrashReporting.record(.error(error, during: action))
+    CrashReporting.record(record)
   }
 }
 

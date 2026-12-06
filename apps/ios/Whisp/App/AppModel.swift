@@ -138,6 +138,7 @@ final class AppModel {
   private func purgePlaintext() {
     do { try core.purgePlaintext() } catch {
       Logger.app.error("Purging leftover plaintext failed: \(error.localizedDescription, privacy: .public)")
+      Observability.record(error, during: "purge plaintext")
     }
   }
 
@@ -224,6 +225,7 @@ final class AppModel {
       _ = try await core.outbox()
     } catch {
       Logger.app.notice("Loading the outbox failed: \(error.localizedDescription, privacy: .public)")
+      Observability.record(error, during: "load outbox")
     }
     sends.runNow(jobIds: nil)
     onActive?()
@@ -236,6 +238,7 @@ final class AppModel {
     } catch {
       // Sends and opens surface their own errors; this keeps keys topped up.
       Logger.app.notice("Preparing the device failed: \(error.localizedDescription, privacy: .public)")
+      Observability.record(error, during: "prepare device")
     }
   }
 
@@ -327,7 +330,8 @@ final class AppModel {
     do {
       friends = .loaded(try await core.friends())
     } catch {
-      if friends.value == nil { friends = .failed(Problem(error)) }
+      // A shown failure is recorded by `Problem`.
+      if friends.value == nil { friends = .failed(Problem(error)) } else { Observability.record(error, during: "load friends") }
       Logger.app.notice("Loading friends failed: \(error.localizedDescription, privacy: .public)")
     }
   }
@@ -348,12 +352,14 @@ final class AppModel {
   func refreshRequests() async {
     do { _ = try await core.friendRequests() } catch {
       Logger.app.notice("Loading friend requests failed: \(error.localizedDescription, privacy: .public)")
+      Observability.record(error, during: "load friend requests")
     }
   }
 
   func refreshGroups() async {
     do { _ = try await core.groups() } catch {
       Logger.app.notice("Loading groups failed: \(error.localizedDescription, privacy: .public)")
+      Observability.record(error, during: "load groups")
     }
   }
 
@@ -437,6 +443,7 @@ final class AppModel {
       }
     } catch {
       Logger.app.notice("Refreshing for a notification failed: \(error.localizedDescription, privacy: .public)")
+      Observability.record(error, during: "refresh for notification")
     }
     router.viewer = nil
     router.friendsSheet = nil

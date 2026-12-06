@@ -82,7 +82,8 @@ final class TransferQueue: Sendable {
   /// Records a finished task's result under the core's tag. A task without a
   /// description is not one of ours.
   static func recordCompletion(
-    taskDescription: String?, response: URLResponse?, error: (any Error)?, core: any WhispCoreProtocol
+    taskDescription: String?, response: URLResponse?, error: (any Error)?, core: any WhispCoreProtocol,
+    report: SendRunner.Report = { Observability.recordLater($0, during: $1) }
   ) {
     guard let tag = taskDescription.map(coreTag(forTaskDescription:)) else { return }
     let status = (response as? HTTPURLResponse).map { UInt16(clamping: $0.statusCode) }
@@ -93,6 +94,7 @@ final class TransferQueue: Sendable {
     } catch {
       // The job stays in its upload checkpoint; the next run re-checks delivery.
       Logger.send.error("Recording a transfer result failed: \(error.localizedDescription, privacy: .public)")
+      report(error, "record transfer result")
     }
   }
 }

@@ -41,6 +41,7 @@ final class LegacyMigration {
       log(result)
       return result
     } catch {
+      Observability.record(error, during: "import previous app")
       Logger.migration.error(
         "Importing the previous whisp app's data failed: \(error.localizedDescription, privacy: .public) Its data was kept; the import runs again on the next launch.")
       return nil
@@ -64,6 +65,7 @@ final class LegacyMigration {
         "Imported \(report.accounts.count, privacy: .public) account(s) from the previous whisp app; session: \(String(describing: report.session), privacy: .private).")
     case .failed(let reason):
       Logger.migration.error("The import from the previous whisp app failed: \(String(describing: reason), privacy: .public)")
+      Observability.record(.legacyImport(reason))
     case .locked:
       Logger.migration.notice("The previous whisp app's data is locked; the import runs on the next launch.")
     case .nothingToImport, .verified, .finished:

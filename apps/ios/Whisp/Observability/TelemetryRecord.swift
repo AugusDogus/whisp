@@ -88,6 +88,19 @@ struct TelemetryRecord: Equatable, Sendable {
       fingerprint: ["app-error", nsError.domain, String(nsError.code)])
   }
 
+  /// The Expo import stopped (docs/native/migration.md). Only the kind and the
+  /// code-defined operation are kept; the reason and user ID are not.
+  static func legacyImport(_ failure: LegacyImportFailure) -> TelemetryRecord {
+    let data: [String: String]
+    switch failure {
+    case .storage(let operation, _): data = ["failure": "storage", "operation": operationName(operation)]
+    case .verificationFailed: data = ["failure": "verification_failed"]
+    }
+    return TelemetryRecord(
+      delivery: .event, level: .error, category: "migration", message: "Legacy import failed", data: data,
+      fingerprint: ["legacy-import", data["failure"] ?? "", data["operation"] ?? ""])
+  }
+
   /// Operation and field names are code-defined (`mls.publish`, `send job`) but
   /// scrubbed and capped in case one ever embeds a value.
   private static func operationName(_ raw: String) -> String {

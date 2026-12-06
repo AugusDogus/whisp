@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Sentry
 import Testing
 import WhispCore
@@ -330,5 +331,100 @@ import WhispCore
   /// reporting and analytics before anything else so launch crashes are reported.
   @Test func appLaunchStartsObservability() {
     #expect(Observability.isStarted)
+  }
+}
+
+/// Core errors the app catches without showing them still reach crash
+/// reporting, as typed records only.
+@Suite(.serialized) @MainActor struct ObservabilityCallSiteTests {
+  /// Collects records until the test ends. Other tests run in parallel, so
+  /// each test looks for its own records.
+  private func recording() -> RecordedTelemetry {
+    let recorded = RecordedTelemetry()
+    Observability.sink = { recorded.records.append($0) }
+    return recorded
+  }
+
+  @Test func problemsRecordTheCoreErrorTheyDescribe() async throws {
+    let recorded = recording()
+    defer { Observability.sink = nil }
+
+    _ = Problem(CoreError.Storage(operation: "observability test", reason: "disk full at /private/var/u-me"))
+
+    try await waitUntil { recorded.first(operation: "observability test") != nil }
+    let record = try #require(recorded.first(operation: "observability test"))
+    #expect(record.message == "CoreError.Storage")
+    #expect(!record.data.values.contains { $0.contains("disk full") || $0.contains("u-me") })
+  }
+
+  @Test func coreErrorsCaughtDuringStartupAreRecorded() async throws {
+    let recorded = recording()
+    defer { Observability.sink = nil }
+
+    let model = makeModel(PreviewCore(behavior: .notImplemented, latency: .zero))
+    await model.start()
+
+    try await waitUntil { recorded.first(action: "prepare device") != nil }
+    #expect(recorded.first(action: "prepare device")?.message == "CoreError.NotImplemented")
+  }
+
+  @Test func launchFailuresAreRecordedWithoutTheirValues() {
+    let setting = LaunchFailure.invalidSetting(key: "WhispAPIBaseURL", value: "ftp://user:secret@example.com").telemetry
+    #expect(setting.data["action"] == "launch")
+    #expect(!setting.data.values.contains { $0.contains("secret") || $0.contains("ftp") })
+
+    let core = LaunchFailure.core(.InvalidInput(field: "api_base_url", requirement: "https only")).telemetry
+    #expect(core.message == "CoreError.InvalidInput")
+    #expect(core.data["field"] == "api_base_url")
+    #expect(core.data["action"] == "launch")
+  }
+
+  @Test func legacyImportFailuresAreRecordedByKind() {
+    let storage = TelemetryRecord.legacyImport(.storage(operation: "legacy key write", reason: "errSecInteractionNotAllowed"))
+    #expect(storage.message == "Legacy import failed")
+    #expect(storage.data == ["failure": "storage", "operation": "legacy key write"])
+    let verification = TelemetryRecord.legacyImport(.verificationFailed(userId: "u-me"))
+    #expect(verification.data == ["failure": "verification_failed"])
+    #expect(verification.delivery == .event)
+  }
+
+  @Test func backgroundSendFailuresAreRecorded() async {
+    let reported = Mutex<[String]>([])
+    let report: SendRunner.Report = { _, action in reported.withLock { $0.append("\(action)") } }
+    let compressing = SendRunner(
+      core: ScriptedCore(
+        steps: [.success(.compress(mediaKind: .photo, sourcePath: "/a", outputPath: "/b"))],
+        interruptionStep: .blocked(reason: "compression")),
+      compress: { _, _, _ in throw MediaCompressor.Failure.encodingFailed }, startTransfer: { _ in }, report: report)
+    _ = await compressing.run(jobIds: ["job"])
+
+    let broken = SendRunner(
+      core: ScriptedCore(steps: [.failure(.Storage(operation: "journal", reason: "full"))]),
+      compress: { _, _, _ in }, startTransfer: { _ in }, report: report)
+    _ = await broken.run(jobIds: ["job"])
+
+    #expect(reported.withLock { $0 } == ["compress whisp", "advance send"])
+  }
+
+  @Test func transferResultsTheCoreRejectsAreRecorded() {
+    let reported = Mutex<[String]>([])
+    TransferQueue.recordCompletion(
+      taskDescription: "not-a-tag", response: nil, error: nil, core: RejectingTransferCore(),
+      report: { _, action in reported.withLock { $0.append("\(action)") } })
+    #expect(reported.withLock { $0 } == ["record transfer result"])
+  }
+}
+
+@MainActor
+private final class RecordedTelemetry {
+  var records: [TelemetryRecord] = []
+
+  func first(operation: String) -> TelemetryRecord? { records.first { $0.data["operation"] == operation } }
+  func first(action: String) -> TelemetryRecord? { records.first { $0.data["action"] == action } }
+}
+
+private final class RejectingTransferCore: StubCore, @unchecked Sendable {
+  override func recordTransferResult(transferTag: String, outcome: TransferOutcome) throws {
+    throw CoreError.InvalidInput(field: "transfer_tag", requirement: "must be the tag from UploadTransfer")
   }
 }

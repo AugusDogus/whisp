@@ -89,6 +89,7 @@ final class PushCoordinator: NSObject {
       } catch {
         // Notifications stay off for this session; the next activation retries.
         Logger.push.error("Registering the push token failed: \(error.localizedDescription, privacy: .public)")
+        Observability.recordLater(error, during: "register push token")
       }
     }
   }
@@ -119,6 +120,7 @@ final class PushCoordinator: NSObject {
       // In the foreground the lists update instead of a banner (as in Expo).
       do { try await core.refreshForNotification(target: target) } catch {
         Logger.push.notice("Refreshing for a notification failed: \(error.localizedDescription, privacy: .public)")
+        Observability.recordLater(error, during: "refresh for notification")
       }
     }
   }

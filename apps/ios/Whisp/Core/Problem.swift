@@ -36,12 +36,14 @@ struct Problem: Error, Equatable, Hashable, Sendable {
     case let problem as Problem:
       self = problem
     case let error as CoreError:
+      Observability.recordLater(error)
       self.init(core: error)
     case let error as ASWebAuthenticationSessionError where error.code == .presentationContextInvalid:
       self.init(kind: .failure, title: "Couldn't open sign-in", message: "whisp couldn't show the Discord sign-in page. Try again.")
     case let error as URLError where error.code == .notConnectedToInternet:
       self.init(kind: .offline, title: "You're offline", message: "Check your connection and try again.")
     default:
+      Observability.recordLater(error)
       self.init(kind: .failure, title: "Something went wrong", message: error.localizedDescription)
     }
   }

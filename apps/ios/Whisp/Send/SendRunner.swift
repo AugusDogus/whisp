@@ -43,23 +43,28 @@ actor SendRunner {
   typealias Compress = @Sendable (_ kind: MediaKind, _ source: String, _ output: String) async throws -> Void
   typealias StartTransfer = @Sendable (UploadTransfer) async throws -> Void
   typealias Sleep = @Sendable (Duration) async throws -> Void
+  /// Records a failure nobody sees (see `Observability`).
+  typealias Report = @Sendable (_ error: any Error, _ action: StaticString) -> Void
 
   private let core: any WhispCoreProtocol
   private let compress: Compress
   private let startTransfer: StartTransfer
   private let sleep: Sleep
+  private let report: Report
   private var tail: Task<Void, Never>?
 
   init(
     core: any WhispCoreProtocol,
     compress: @escaping Compress,
     startTransfer: @escaping StartTransfer,
-    sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
+    sleep: @escaping Sleep = { try await Task.sleep(for: $0) },
+    report: @escaping Report = { Observability.recordLater($0, during: $1) }
   ) {
     self.core = core
     self.compress = compress
     self.startTransfer = startTransfer
     self.sleep = sleep
+    self.report = report
   }
 
   /// Advances `jobIds`, or every job the outbox reports as sending when nil.
@@ -90,6 +95,7 @@ actor SendRunner {
       } catch {
         outcome.merge(Self.disposition(of: error))
         Logger.send.notice("Listing the outbox failed: \(error.localizedDescription, privacy: .public)")
+        report(error, "list outbox")
         return outcome
       }
     }
@@ -117,6 +123,7 @@ actor SendRunner {
             return .cancelled
           } catch {
             Logger.send.error("Compression failed for \(jobId, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            report(error, "compress whisp")
             step = try await core.reportSendInterruption(jobId: jobId, reason: .compression)
             continue
           }
@@ -128,6 +135,7 @@ actor SendRunner {
             return .cancelled
           } catch {
             Logger.send.error("Starting the transfer failed for \(jobId, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            report(error, "start transfer")
             step = try await core.reportSendInterruption(jobId: jobId, reason: .transfer)
             continue
           }
@@ -149,6 +157,7 @@ actor SendRunner {
     } catch is CancellationError {
       return .cancelled
     } catch {
+      report(error, "advance send")
       let disposition = Self.disposition(of: error)
       guard disposition == .settled else { return disposition }
       // Unexpected failure: park the job with a storage interruption so the
@@ -158,6 +167,7 @@ actor SendRunner {
         _ = try await core.reportSendInterruption(jobId: jobId, reason: .storage)
       } catch {
         Logger.send.error("Recording the interruption for \(jobId, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+        report(error, "report send interruption")
       }
       return .settled
     }

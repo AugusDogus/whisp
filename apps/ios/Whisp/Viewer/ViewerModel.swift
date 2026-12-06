@@ -95,6 +95,7 @@ final class ViewerModel {
       // The whisp stays unread on the server and can be opened again.
       acknowledged.remove(opened.deliveryId)
       Logger.viewer.error("Acknowledging a viewed whisp failed: \(error.localizedDescription, privacy: .public)")
+      Observability.recordLater(error, during: "acknowledge viewed")
     }
   }
 
@@ -144,6 +145,7 @@ final class ViewerModel {
     } catch {
       // AppModel purges plaintext on the next foreground activation.
       Logger.viewer.error("Releasing a whisp failed: \(error.localizedDescription, privacy: .public)")
+      Observability.recordLater(error, during: "release whisp")
     }
   }
 }

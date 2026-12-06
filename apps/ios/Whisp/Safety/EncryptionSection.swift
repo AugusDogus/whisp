@@ -68,6 +68,7 @@ extension AppModel {
       return nil
     } catch {
       Logger.app.notice("Loading conversation encryption failed: \(error.localizedDescription, privacy: .public)")
+      if !(error is CancellationError) { Observability.record(error, during: "load conversation encryption") }
       return nil
     }
   }

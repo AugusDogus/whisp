@@ -114,6 +114,15 @@ enum LaunchFailure: Error, Equatable, Sendable {
   case invalidSetting(key: String, value: String)
   case core(CoreError)
 
+  /// What crash reporting receives: the core error itself, or only this
+  /// case's type and code (never the setting's value).
+  var telemetry: TelemetryRecord {
+    switch self {
+    case .core(let error): .coreError(error, during: "launch")
+    case .missingSetting, .invalidSetting: .error(self, during: "launch")
+    }
+  }
+
   var problem: Problem {
     switch self {
     case .missingSetting(let key):
