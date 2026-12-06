@@ -249,13 +249,21 @@ fun ViewerScreen(
     val haptics = rememberWhispHaptics()
     val reduceMotion = LocalReduceMotion.current
     var videoProgress by remember(position?.index) { mutableFloatStateOf(0f) }
+    // Only a tap to advance burns the outgoing photo; Close and Reply leave at once.
+    var advancing by remember { mutableStateOf(false) }
     val next = {
         haptics.tick()
+        advancing = true
         onNext()
+    }
+    val close = {
+        advancing = false
+        onClose()
     }
     val reply = item?.replyTo?.let { target ->
         {
             haptics.confirm()
+            advancing = false
             onReply(target)
         }
     }
@@ -275,7 +283,7 @@ fun ViewerScreen(
                 customActions = buildList {
                     add(CustomAccessibilityAction(advanceLabel) { next(); true })
                     if (reply != null) add(CustomAccessibilityAction(replyLabel) { reply(); true })
-                    add(CustomAccessibilityAction(closeLabel) { onClose(); true })
+                    add(CustomAccessibilityAction(closeLabel) { close(); true })
                 }
             },
     ) {
@@ -292,7 +300,7 @@ fun ViewerScreen(
             },
             transitionSpec = {
                 val leaving = initialState
-                if (!reduceMotion && leaving is ViewerUiState.Showing && leaving.whisp.mediaKind == MediaKind.PHOTO) {
+                if (advancing && !reduceMotion && leaving is ViewerUiState.Showing && leaving.whisp.mediaKind == MediaKind.PHOTO) {
                     // The photo burns away on top while the next one decrypts beneath.
                     ContentTransform(
                         targetContentEnter = fadeIn(motion.defaultEffectsSpec()),
@@ -327,7 +335,7 @@ fun ViewerScreen(
                         val burn by contentTransition.animateFloat(
                             transitionSpec = { tween(BURN_MS, easing = EaseIn) },
                             label = "burn",
-                        ) { phase -> if (phase == EnterExitState.PostExit && !reduceMotion) 1f else 0f }
+                        ) { phase -> if (phase == EnterExitState.PostExit && advancing && !reduceMotion) 1f else 0f }
                         LaunchedEffect(burn > 0f) { if (burn > 0f) haptics.gestureEnd() }
                         val showingItem = items.getOrNull(current.position.index)
                         Showing(
@@ -391,7 +399,7 @@ fun ViewerScreen(
                 Spacer(Modifier.width(8.dp))
             }
             FilledTonalIconButton(
-                onClick = onClose,
+                onClick = close,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = Color.Black.copy(alpha = 0.38f),
                     contentColor = Color.White,
@@ -467,19 +475,20 @@ private fun Footer(reply: (() -> Unit)?, replyTo: SendTarget?, modifier: Modifie
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = modifier.fillMaxWidth(),
     ) {
-        AssistChip(
-            onClick = {},
-            enabled = false,
-            label = { Text(stringResource(R.string.viewer_opens_once)) },
-            leadingIcon = { Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize)) },
-            colors = AssistChipDefaults.assistChipColors(
-                disabledContainerColor = Color.Black.copy(alpha = 0.45f),
-                disabledLabelColor = Color.White,
-                disabledLeadingIconContentColor = Color.White,
-            ),
-            border = null,
-            shape = CircleShape,
-        )
+        // A label, not a control: TalkBack reads it as text.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.45f))
+                .heightIn(min = 36.dp)
+                .padding(horizontal = 12.dp)
+                .semantics(mergeDescendants = true) {},
+        ) {
+            Icon(Icons.Rounded.Visibility, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.viewer_opens_once), color = Color.White, style = MaterialTheme.typography.labelLarge)
+        }
         if (reply != null && replyTo != null) {
             FilledTonalButton(
                 onClick = reply,

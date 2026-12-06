@@ -114,6 +114,15 @@ class Navigator(
         current.value = TopLevel.Camera
     }
 
+    /**
+     * Reply from [viewer]: the spent viewer leaves its stack (returning there must
+     * not reopen it), then the camera opens aimed at [target].
+     */
+    fun reply(viewer: Route.Viewer, target: SendTarget) {
+        stacks.values.forEach { stack -> stack.removeAll { it == viewer } }
+        openCamera(target)
+    }
+
     fun clearCameraTarget() {
         _cameraTarget.value = null
     }

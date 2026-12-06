@@ -165,15 +165,8 @@ private fun CompactShell(
             exit = slideOutVertically(motion.defaultSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
+            // Floating, the camera's own bottom scrim (under its controls) keeps the bar legible.
             Box(contentAlignment = Alignment.BottomCenter) {
-                if (floating) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(160.dp)
-                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))),
-                    )
-                }
                 ShortNavigationBar(
                     containerColor = if (floating) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
                     contentColor = if (floating) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,

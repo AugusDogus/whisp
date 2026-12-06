@@ -62,16 +62,17 @@ class NavigatorTest {
     }
 
     @Test
-    fun `reply opens the camera aimed at the sender and clears its stack`() {
+    fun `reply opens the camera aimed at the sender and the spent viewer is gone`() {
         navigator.select(TopLevel.Friends)
         navigator.push(Route.Friends, viewer)
 
-        navigator.openCamera(SendTarget.Friend("u1", "maya"))
+        navigator.reply(viewer, SendTarget.Friend("u1", "maya"))
 
         assertEquals(listOf(Route.Camera), navigator.entries)
         assertEquals(SendTarget.Friend("u1", "maya"), navigator.cameraTarget.value)
-        // Friends keeps its own stack for when the user returns.
-        assertEquals(listOf(Route.Friends, viewer), friends)
+        // Back on Friends there is the list, not the viewer that was replied from.
+        navigator.select(TopLevel.Friends)
+        assertEquals(listOf(Route.Camera, Route.Friends), navigator.entries)
     }
 
     @Test

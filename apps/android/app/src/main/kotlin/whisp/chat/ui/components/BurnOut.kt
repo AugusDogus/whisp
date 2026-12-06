@@ -28,7 +28,7 @@ uniform shader content;
 uniform float2 size;
 uniform float t;
 uniform float lift;
-uniform half4 flare;
+layout(color) uniform half4 flare;
 
 float hash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
 

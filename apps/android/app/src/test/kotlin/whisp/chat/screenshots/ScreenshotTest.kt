@@ -107,6 +107,8 @@ import whisp.chat.feature.viewer.ViewerUiState
 import whisp.chat.migration.MigrationNotice
 import whisp.chat.ui.theme.WhispTheme
 import whisp.chat.ui.theme.WhispDarkScope
+import whisp.chat.ui.components.burnOut
+import androidx.compose.foundation.background
 import whisp.chat.feature.camera.Hearth
 import whisp.chat.feature.camera.HearthFace
 import whisp.chat.feature.camera.ZoomState
@@ -476,6 +478,14 @@ class ScreenshotTest {
             onRetry = {},
             image = { _, _, _ -> FakeViewfinder() },
         )
+    }
+
+    /** The burn shader at 45%: rising from the bottom with a flare edge (API 33+ path). */
+    @Test
+    fun burnMid() = capture("burn_mid") {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().burnOut({ 0.45f })) { FakeViewfinder() }
+        }
     }
 
     @Test

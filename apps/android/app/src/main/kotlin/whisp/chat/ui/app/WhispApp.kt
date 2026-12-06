@@ -441,7 +441,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     items = route.items,
                     safety = viewModel { UserSafetyViewModel(container.core) },
                     onClosed = { navigator.pop(route) },
-                    onReply = { target -> navigator.openCamera(target) },
+                    onReply = { target -> navigator.reply(route, target) },
                     source = route.source,
                 )
             }
