@@ -5,10 +5,16 @@ use crate::SecureStoreError;
 /// Keychain (iOS) or Keystore-backed storage (Android), implemented natively.
 ///
 /// Requirements for implementations:
-/// - Device-only and not backed up (iOS `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`,
-///   Android Keystore-wrapped values with backups disabled).
+/// - Device-only and not backed up: iOS `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`;
+///   Android values encrypted with an Android Keystore key, backups disabled.
+/// - Readable while the device is locked once it has been unlocked after boot:
+///   background sends (BGProcessingTask, background `URLSession` relaunches,
+///   WorkManager) need the session and MLS storage key to confirm delivery.
+///   Android parity: the Keystore key for these values must not use
+///   `setUnlockedDeviceRequired(true)` or user-authentication requirements.
 /// - Throw `SecureStoreError::Locked` when an existing item is unreadable because
-///   the device is locked; Rust maps it to `CoreError::ProtectedDataUnavailable`.
+///   the device is locked (on iOS only before the first unlock after boot); Rust
+///   maps it to `CoreError::ProtectedDataUnavailable`.
 /// - Calls are synchronous and may arrive on any thread, including during a
 ///   background task. Rust never calls this from the constructor.
 /// - `set` replaces any existing value atomically. `delete` of a missing key succeeds.

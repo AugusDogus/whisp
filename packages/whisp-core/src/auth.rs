@@ -102,6 +102,51 @@ impl WhispCore {
         let cookie = callback_cookie(&callback_url, &self.config.auth_callback_scheme)?;
         let now = SystemTime::now();
         cookies::merge_set_cookie(&mut jar, &cookie, unix_ms(now));
+        self.finish_sign_in(jar, now, "the server did not accept the new session")
+            .await
+    }
+
+    /// Development-only sign-in with an existing Better Auth session cookie
+    /// value. Gated by `ValidatedConfig::dev_session_cookie_name`; the cookie
+    /// then takes the same path as an OAuth callback's.
+    pub(crate) async fn sign_in_with_dev_session_impl(
+        &self,
+        session_token: String,
+    ) -> Result<Account, CoreError> {
+        let cookie_name = self.config.dev_session_cookie_name()?;
+        if session_token.is_empty()
+            || !session_token
+                .chars()
+                .all(|c| c.is_ascii_graphic() && !matches!(c, ';' | ',' | '"' | '\\'))
+        {
+            return Err(CoreError::input(
+                "session_token",
+                "must be the signed Better Auth session cookie value (`<token>.<signature>`, no spaces, `;`, `,`, quotes, or backslashes)",
+            ));
+        }
+        let now = SystemTime::now();
+        let mut jar = CookieJar::new();
+        cookies::merge_set_cookie(
+            &mut jar,
+            &format!("{cookie_name}={session_token}; Path=/; HttpOnly; SameSite=Lax"),
+            unix_ms(now),
+        );
+        self.finish_sign_in(
+            jar,
+            now,
+            "the server did not accept the development session token",
+        )
+        .await
+    }
+
+    /// Validates `jar`'s session with `get-session`, persists it (replacing any
+    /// stored session), and publishes `SignedIn`. Stores nothing on failure.
+    async fn finish_sign_in(
+        &self,
+        jar: CookieJar,
+        now: SystemTime,
+        rejected: &str,
+    ) -> Result<Account, CoreError> {
         let mut stored = StoredSession {
             version: StoredSession::VERSION,
             cookies: jar,
@@ -117,9 +162,7 @@ impl WhispCore {
         }
         let account = match self.fetch_account(&mut stored.cookies).await {
             Ok(Some(account)) => account,
-            Ok(None) | Err(CoreError::Unauthorized) => {
-                return Err(failed("the server did not accept the new session"));
-            }
+            Ok(None) | Err(CoreError::Unauthorized) => return Err(failed(rejected)),
             Err(other) => return Err(other),
         };
         stored.account = account.clone();

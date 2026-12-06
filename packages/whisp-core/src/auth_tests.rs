@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    SessionState,
+    SessionState, TransportSecurity,
     listeners::tests::Recorder,
     secure_store::{keys, tests::MemoryStore},
     test_server::{MockServer, Response, SESSION_COOKIE, core_at, sign_in},
@@ -357,4 +357,111 @@ async fn a_stale_401_does_not_clear_a_newer_session_for_the_same_account() {
         core.session_state(),
         SessionState::SignedIn { .. }
     ));
+}
+
+#[tokio::test]
+async fn dev_session_sign_in_stores_and_verifies_the_cookie_like_oauth() {
+    let server = auth_server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    let core = core_at(&server, root.path(), &store);
+    let recorder = Arc::new(Recorder::default());
+    let _subscription = core.subscribe_session(Box::new(Arc::clone(&recorder)));
+    let account = core
+        .sign_in_with_dev_session("tok.sig/=".into())
+        .await
+        .expect("dev sign-in");
+    assert_eq!(account.id, "user-1");
+    assert_eq!(
+        recorder.seen().last(),
+        Some(&SessionState::SignedIn {
+            account: account.clone()
+        })
+    );
+    let [get_session] = server.requests().try_into().expect("one request");
+    assert_eq!(get_session.path, "/api/auth/get-session");
+    assert_eq!(
+        get_session.header("cookie"),
+        Some("better-auth.session_token=tok.sig/=")
+    );
+
+    let bytes = store.values.lock().expect("values")[keys::SESSION].clone();
+    let stored: StoredSession = serde_json::from_slice(&bytes).expect("stored session");
+    assert_eq!(stored.account, account);
+    assert_eq!(
+        stored.cookies["better-auth.session_token"].value,
+        "tok.sig/="
+    );
+    assert!(stored.cookies.contains_key("better-auth.session_data"));
+    let restored = core_at(&server, root.path(), &store);
+    assert_eq!(
+        restored.restore_session().await,
+        Ok(SessionState::SignedIn { account })
+    );
+}
+
+#[tokio::test]
+async fn dev_session_sign_in_rejects_unknown_or_malformed_tokens() {
+    let server = auth_server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    let core = core_at(&server, root.path(), &store);
+    assert!(matches!(
+        core.sign_in_with_dev_session("other.sig".into()).await,
+        Err(CoreError::SignInFailed { .. })
+    ));
+    for token in ["", "tok sig", "tok.sig; better-auth.x=1", "a,b"] {
+        assert!(
+            matches!(
+                core.sign_in_with_dev_session(token.into()).await,
+                Err(CoreError::InvalidInput { ref field, .. }) if field == "session_token"
+            ),
+            "{token:?}"
+        );
+    }
+    assert_eq!(server.requests().len(), 1);
+    assert!(store.values.lock().expect("values").is_empty());
+    assert_eq!(core.session_state(), SessionState::Unknown);
+}
+
+#[tokio::test]
+async fn dev_session_sign_in_is_refused_outside_local_development() {
+    let server = auth_server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    let cases = [
+        // Release transport security, even for a private host.
+        (
+            "https://192.168.1.20",
+            TransportSecurity::RequireHttps,
+            "transport_security",
+        ),
+        // Development mode, but a public host.
+        (
+            "https://whisp.example",
+            TransportSecurity::AllowCleartextForDevelopment,
+            "api_base_url",
+        ),
+        (
+            "http://8.8.8.8:3000",
+            TransportSecurity::AllowCleartextForDevelopment,
+            "api_base_url",
+        ),
+    ];
+    for (url, transport, expected) in cases {
+        let mut config = crate::config::tests::config(root.path());
+        config.api_base_url = url.into();
+        config.transport_security = transport;
+        let core = crate::WhispCore::new(config, Box::new(store.clone())).expect("core");
+        assert!(
+            matches!(
+                core.sign_in_with_dev_session("tok.sig/=".into()).await,
+                Err(CoreError::InvalidInput { ref field, .. }) if field == expected
+            ),
+            "{url}"
+        );
+        assert_eq!(core.session_state(), SessionState::Unknown);
+    }
+    assert!(server.requests().is_empty());
+    assert!(store.values.lock().expect("values").is_empty());
 }

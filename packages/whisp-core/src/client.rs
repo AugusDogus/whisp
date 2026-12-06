@@ -165,6 +165,20 @@ impl WhispCore {
         self.complete_sign_in_impl(callback_url).await
     }
 
+    /// Development only: signs in with an existing Better Auth session cookie
+    /// value (`<token>.<signature>`) from a local dev server, skipping OAuth.
+    /// Fails with `InvalidInput` unless the config uses
+    /// `AllowCleartextForDevelopment` and the API host is loopback,
+    /// `localhost`, `10.0.2.2`, or a private network address. Then behaves
+    /// like `complete_sign_in`: verifies with `get-session`, persists the
+    /// session, publishes `SignedIn` (`SignInFailed` if the server rejects it).
+    pub async fn sign_in_with_dev_session(
+        &self,
+        session_token: String,
+    ) -> Result<Account, CoreError> {
+        self.sign_in_with_dev_session_impl(session_token).await
+    }
+
     /// Validates the stored session with the server and returns the fresh account.
     /// A 401 clears the session and fails with `Unauthorized`.
     pub async fn current_account(&self) -> Result<Account, CoreError> {

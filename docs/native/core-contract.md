@@ -185,6 +185,7 @@ Android use `filesDir/whisp` with backups disabled.
 | `async restore_session() -> SessionState` | `restoreSession()` | `restoreSession()` | real |
 | `async begin_sign_in(AuthProvider) -> SignInRequest` | `beginSignIn(provider:)` | `beginSignIn(provider)` | real |
 | `async complete_sign_in(callback_url) -> Account` | `completeSignIn(callbackUrl:)` | `completeSignIn(callbackUrl)` | real |
+| `async sign_in_with_dev_session(session_token) -> Account` | `signInWithDevSession(sessionToken:)` | `signInWithDevSession(sessionToken)` | real, development only |
 | `async current_account() -> Account` | `currentAccount()` | `currentAccount()` | real |
 | `async sign_out()` | `signOut()` | `signOut()` | real |
 | `async prepare_device() -> DeviceInfo` | `prepareDevice()` | `prepareDevice()` | real |
@@ -271,7 +272,9 @@ snapshot if Rust has one, then deliver full snapshots whenever contents change;
 `outbox()` and `refreshInbox()` load and publish snapshots. Every send call
 (`enqueueSend`, `advanceSend`, `reportSendInterruption`, `retrySend`,
 `dismissSend`) publishes a fresh outbox snapshot (oldest first);
-`acknowledgeViewed` removes the item from the inbox snapshot. Sign-out, a
+`acknowledgeViewed` removes the item from the inbox snapshot, and a
+`refreshInbox` that fetched before the acknowledgment (or a server that still
+lists it) never republishes it in this process. Sign-out, a
 server-rejected session, and switching accounts publish empty snapshots. The `Subscription`
 stays active until `cancel()`, or until its last reference is released (Swift
 `deinit`, Kotlin `close()`). Keep it in the view model.
@@ -324,16 +327,28 @@ class RootViewModel(core: WhispCore) : ViewModel() {
 ## Secure storage
 
 Native implements `SecureStore { get(key) -> bytes?, set(key, bytes), delete(key) }`.
-Rust owns the keys (currently `whisp.core.session.v1` for the session; MLS
-storage keys follow) and their contents. Requirements: device-only, never backed
-up, never synced; iOS `kSecClassGenericPassword` with
-`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (throw `Locked` on
-`errSecInteractionNotAllowed`, which then only happens before the first unlock
-after boot). Background sends (BGProcessingTask, background URLSession
-relaunches) usually run while the phone is locked and must be able to read the
-session and MLS storage key to confirm delivery; Android values encrypted with an Android
-Keystore AES-GCM key and stored in private app storage with backups disabled.
-`delete` of a missing key succeeds; `set` replaces atomically.
+Rust owns the keys (`whisp.core.session.v1` for the session,
+`whisp.core.mls.v1.<base64url(user id)>` for MLS storage keys) and their
+contents. `delete` of a missing key succeeds; `set` replaces atomically.
+
+Requirements, identical on both platforms: device-only, never backed up, never
+synced, and **readable while the device is locked once it has been unlocked
+after boot**. Background sends (iOS BGProcessingTask and background URLSession
+relaunches, Android WorkManager) usually run with the screen locked and must
+read the session and the MLS storage key to confirm delivery.
+
+- iOS: `kSecClassGenericPassword` with
+  `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. Throw `Locked` on
+  `errSecInteractionNotAllowed`, which then only happens before the first
+  unlock after boot.
+- Android (parity requirement): values encrypted with an Android Keystore
+  AES-GCM key and stored in private credential-encrypted app storage with
+  backups disabled. The Keystore key for the session and MLS storage values
+  must be usable after first unlock: do **not** call
+  `setUnlockedDeviceRequired(true)`, and do not set
+  `setUserAuthenticationRequired(true)` or an authentication validity window.
+  Throw `Locked` only for `UserNotAuthenticatedException` or when credential
+  storage is unavailable (before first unlock, direct boot).
 
 ```swift
 final class KeychainStore: SecureStore {
@@ -378,6 +393,32 @@ Mirrors `@better-auth/expo` 1.6 as used by the Expo app
    foreign scheme, no `cookie`, or a session the server does not recognize
    fails with `SignInFailed` and stores nothing.
 4. User cancellation is native-only: just don't call `completeSignIn`.
+
+### Development sign-in
+
+`signInWithDevSession(sessionToken:)` signs in without OAuth, for simulators,
+emulators, and devices pointed at a local dev server with a session created
+locally (for example by a seed script). `sessionToken` is the **signed** Better
+Auth session cookie value, `<token>.<signature>` (raw or percent-encoded), as a
+browser would hold it; an unsigned token is rejected by `get-session`.
+
+It only runs when the config uses `TransportSecurity.AllowCleartextForDevelopment`
+**and** the `api_base_url` host is loopback (`127.0.0.0/8`, `::1`,
+`localhost`), the Android emulator host `10.0.2.2`, or a private network
+address (`10/8`, `172.16/12`, `192.168/16`, IPv6 `fc00::/7`). Otherwise it
+throws `InvalidInput(field: "transport_security" | "api_base_url")` before any
+I/O, so release builds (`RequireHttps`) can never use it. A token containing
+spaces, `;`, `,`, quotes, or backslashes throws `InvalidInput(field: "session_token")`.
+
+Rust stores the value under Better Auth's session cookie name for that origin
+(`better-auth.session_token` for `http://`, `__Secure-better-auth.session_token`
+for `https://`, matching Better Auth when the server's `baseURL` is the same
+origin), then proceeds exactly like `completeSignIn`: `get-session` with that
+cookie, merge refreshed cookies, persist through `SecureStore` (replacing any
+stored session), publish `SignedIn`, return the `Account`. A token the server
+does not recognize throws `SignInFailed` and stores nothing. It does not need
+or consume a pending `beginSignIn`. Native apps should expose it only in debug
+builds.
 
 `completeSignIn` is one-shot: it only succeeds for the sign-in most recently
 started by `beginSignIn` in this process, within 10 minutes, and any callback
