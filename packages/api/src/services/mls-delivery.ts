@@ -2,7 +2,10 @@ import { eq } from "@acme/db";
 import type { db } from "@acme/db/client";
 import { Message, MessageDelivery, MlsDraft } from "@acme/db/schema";
 
-import { notifyNewMessage } from "../utils/send-notification";
+import {
+  notifyNewMessage,
+  notifyUpdateRequired,
+} from "../utils/send-notification";
 import { updateStreak } from "../utils/update-streak";
 import { validateDraft, type MlsDatabase } from "./mls";
 
@@ -51,12 +54,20 @@ export const MlsDelivery = {
         .set({ completedAt: new Date() })
         .where(eq(MlsDraft.id, draft.id)),
     ]);
-    return { draft, deliveries };
+    return { draft, deliveries, skipped: draft.pendingRecipients };
   },
 
-  /** Streaks and notifications follow the committed deliveries. */
-  async announce(database: typeof db, draft: Draft, deliveries: Delivery[]) {
-    if (!deliveries.length) return;
+  /**
+   * Streaks and notifications follow the committed deliveries. Skipped
+   * friends are asked to update so they can receive whisps.
+   */
+  async announce(
+    database: typeof db,
+    draft: Draft,
+    deliveries: Delivery[],
+    skipped: string[] = [],
+  ) {
+    if (!deliveries.length && !skipped.length) return;
     const sender = await database.query.user.findFirst({
       where: (u, { eq: columnEq }) => columnEq(u.id, draft.senderId),
       columns: { name: true },
@@ -80,5 +91,13 @@ export const MlsDelivery = {
             : undefined,
         );
     }
+    if (sender)
+      for (const recipientId of skipped)
+        void notifyUpdateRequired(
+          database,
+          recipientId,
+          draft.senderId,
+          sender.name,
+        );
   },
 } as const;

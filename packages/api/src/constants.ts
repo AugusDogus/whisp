@@ -11,6 +11,8 @@ export const NOTIFICATION_TYPE = {
   MESSAGE: "message",
   FRIEND_REQUEST: "friend_request",
   FRIEND_ACCEPT: "friend_accept",
+  // Older apps ignore unknown types on tap, so this only opens the app.
+  UPDATE_REQUIRED: "update_required",
 } as const;
 
 export const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
