@@ -255,7 +255,22 @@ directory and key of those accounts are retained as for any failed account.
 space resolves them.
 
 `LegacyMigration.outcome` (iOS property, Android `StateFlow`) holds the latest
-outcome. The apps only log it today; no screen shows it yet.
+outcome. Both apps turn it into `MigrationNotice`s (iOS
+`Whisp/Migration/MigrationNotice.swift`, Android
+`migration/MigrationNotice.kt`) with the same rules and wording:
+
+| Notice                              | When                                                                                    | Where                                 | Copy                                                                                                                         |
+| ----------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| "Sign in again"                     | `report.session` is `Expired` or `Unreadable` (a signed-out Expo install shows nothing) | Sign-in screen; cleared by signing in | "whisp was updated. Sign in again to continue."                                                                              |
+| "Some older whisps can't be opened" | The signed-in account `Failed` with `MissingKey`, `WrongKey` or `DamagedState`          | Friends list, dismissible             | "Whisps sent to you before the update can't be opened on this device. New whisps work as usual." (Android says "this phone") |
+| "Finishing your upgrade"            | `Failed(Storage)`                                                                       | Sign-in screen and friends list       | "whisp couldn't finish updating. Free up some space and restart whisp. Your data is safe."                                   |
+
+`UnreadableKey` shows nothing (the next launch reads the key again), and
+`VerificationFailed` is recorded as telemetry only. The pending-import refusal
+(`ProtocolFailure("encryption setup", ...)`, see above) is shown as
+"Finishing your upgrade" / "Restart whisp to finish, then try again. Whisps
+from before the update are kept." Both apps recognize it by that operation
+name, which only `ensure_not_awaiting_import` uses.
 
 ### Onboarding
 
@@ -264,10 +279,13 @@ after every sign-in, and skipped it at launch for a signed-in user whose
 `whisp_onboarding_complete` item was `"true"`. `LegacyImportReport` carries
 that flag as `onboardingComplete` (Swift `Bool`, Kotlin `Boolean`, default
 `false` so older stored reports and existing initializers keep working).
-Apps should mark their own onboarding complete (iOS
-`AppPreferences.onboardingComplete`, Android `AppPreferences.completeOnboarding()`)
-when an `Imported` outcome's report has it set, before the first screen is
-chosen, so an upgraded user goes straight to the camera. The Expo item is then
+Both apps mark their own onboarding complete (iOS
+`AppModel.completeOnboarding()`, Android `AppPreferences.completeOnboarding()`
+through `LegacyMigration.expoOnboardingComplete`) when an `Imported`,
+`Verified` or `Finished` report has it set, before the first screen is chosen,
+so an upgraded user goes straight to the camera. Counting every outcome with a
+report means a crash before the flag is saved on the import launch is caught
+up on the next one. The Expo item is then
 deleted with the other secure-store items at retirement; the flag survives in
 the report stored in the marker (`status()`, `Verified`, `Finished`). It is
 only reported when there is something to import: a signed-out Expo install
@@ -303,10 +321,12 @@ again, so an upload that already reached the server is confirmed, not repeated.
 iOS: the Expo app and the native `TransferQueue` use the same background
 session identifier, `whisp.chat.send.transfer`, so an Expo upload that
 finishes after the update is delivered to the native delegate with the Expo
-`taskDescription` `<device>:<job>`. `recordTransferResult` only accepts the
-native tag `<device>.<job>` and rejects it; the job then falls back to the
-`uploadStatus` reconciliation above (it may upload once more). Receipts the
-Expo delegate already wrote are converted during the import.
+`taskDescription` `<device>:<job>`. `TransferQueue` maps that tag to the
+core's `<device>.<job>` (`TransferQueue.coreTag(forTaskDescription:)`) both
+when it records the result and when it checks for a running upload, so an Expo
+upload that finishes after the update is recorded with `recordTransferResult`
+and not uploaded again. Receipts the Expo delegate already wrote are converted
+during the import.
 
 ## Tests
 
