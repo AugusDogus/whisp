@@ -310,8 +310,12 @@ it on changes the privacy answers below.
   APIs the app and whisp-core call (UserDefaults `CA92.1`, file timestamps
   `C617.1`) and the data collected: Discord name, email and account IDs, a
   per-install device ID and push token, safety report text, and, when their
-  keys are set, Sentry crash/performance/diagnostic data and PostHog product
-  interaction. Photos, videos and captions are end-to-end encrypted and are not
+  keys are set, Sentry crash and diagnostic data (tracing is off, so no
+  performance data), and PostHog product interaction, other usage data (screens,
+  and masked session replay when a build turns it on), the coarse location
+  PostHog derives from the IP address, and the per-install anonymous IDs both
+  SDKs send. `PrivacyManifestTests` checks the file against the Sentry and
+  PostHog configuration. Photos, videos and captions are end-to-end encrypted and are not
   collected. Sentry and PostHog ship their own manifests for the APIs they
   call. Keep the App Store Connect privacy answers and the Play data safety
   form in line with this file; update all three when an SDK or a data flow
