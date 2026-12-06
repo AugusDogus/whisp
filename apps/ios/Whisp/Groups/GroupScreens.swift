@@ -2,7 +2,8 @@ import SwiftUI
 import WhispCore
 
 /// A group's unread whisps (Expo `group.tsx`). The group inbox has no
-/// listener, so it reloads after viewing and on pull to refresh.
+/// listener, so it reloads after viewing, when the groups snapshot reports a
+/// new unread count, and on pull to refresh.
 struct GroupScreen: View {
   let groupId: String
   @Environment(AppModel.self) private var model
@@ -33,6 +34,9 @@ struct GroupScreen: View {
       .onChange(of: router.viewer == nil) { _, closed in
         if closed { Task { await loadInbox() } }
       }
+      .onChange(of: summary?.unreadCount) {
+        Task { await loadInbox() }
+      }
       .onChange(of: summary == nil) { _, gone in
         // Left (here or elsewhere): close the screen.
         if gone, details.value != nil { router.friendsPath.removeAll() }
@@ -55,6 +59,7 @@ struct GroupScreen: View {
       } actions: {
         Button("Try Again") { Task { await load() } }.buttonStyle(.glass)
       }
+      .refreshablePlaceholder()
     case (_, .loading):
       ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
     case (_, .loaded(let items)) where items.isEmpty:
@@ -65,6 +70,7 @@ struct GroupScreen: View {
       } actions: {
         sendButton
       }
+      .refreshablePlaceholder()
     case (_, .loaded(let items)):
       List {
         Section {

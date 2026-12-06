@@ -85,6 +85,7 @@ struct FriendsScreen: View {
         Button("Try Again") { Task { await model.refresh() } }
           .buttonStyle(.glass)
       }
+      .refreshablePlaceholder()
       .refreshable { await model.refresh() }
     default:
       list(FriendRows(friends: model.friends.value ?? [], inbox: model.inbox, query: query))

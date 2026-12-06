@@ -122,6 +122,12 @@ extension ProblemCard where Actions == EmptyView {
 }
 
 extension View {
+  /// Puts a full-screen placeholder (an empty or failed state) in a scroll
+  /// view so the screen's `.refreshable` can still be pulled.
+  func refreshablePlaceholder() -> some View {
+    ScrollView { containerRelativeFrame([.horizontal, .vertical]) }
+  }
+
   /// Presents `problem` as an alert while it is non-nil.
   func problemAlert(_ problem: Binding<Problem?>) -> some View {
     alert(
