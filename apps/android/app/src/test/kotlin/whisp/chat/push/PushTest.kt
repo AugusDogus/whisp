@@ -77,7 +77,15 @@ class PushTest {
         val routes = routesFor(core, NotificationTarget.Whisp("u1", "d2"))
 
         assertEquals(
-            listOf(Route.Friends, Route.Viewer(listOf(ViewerItem("d1", "u1", "Avery"), ViewerItem("d2", "u1", "Avery")))),
+            listOf(
+                Route.Friends,
+                Route.Viewer(
+                    listOf(
+                        ViewerItem("d1", "u1", "Avery", receivedAtMillis = now.minusSeconds(60).toEpochMilli()),
+                        ViewerItem("d2", "u1", "Avery", receivedAtMillis = now.toEpochMilli()),
+                    ),
+                ),
+            ),
             routes,
         )
     }
@@ -93,7 +101,10 @@ class PushTest {
 
         val reply = SendTarget.Friend("u1", "Avery")
         assertEquals(
-            listOf(Route.Friends, Route.Viewer(listOf(ViewerItem("d1", "u1", "Avery", reply, "https://cdn.example/a.png")))),
+            listOf(
+                Route.Friends,
+                Route.Viewer(listOf(ViewerItem("d1", "u1", "Avery", reply, "https://cdn.example/a.png", now.toEpochMilli()))),
+            ),
             routes,
         )
     }

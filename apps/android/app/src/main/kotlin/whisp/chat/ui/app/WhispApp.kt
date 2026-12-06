@@ -351,7 +351,12 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     onOpen = { senders ->
                         val reply = SendTarget.Group(route.groupId, route.name)
                         val items = senders.flatMap { sender ->
-                            sender.items.map { ViewerItem(it.deliveryId, it.senderId, sender.name, replyTo = reply) }
+                            sender.items.map {
+                                ViewerItem(
+                                    it.deliveryId, it.senderId, sender.name,
+                                    replyTo = reply, senderImageUrl = sender.imageUrl, receivedAtMillis = it.receivedAt.toEpochMilli(),
+                                )
+                            }
                         }
                         navigator.push(route, Route.Viewer(items))
                     },

@@ -82,6 +82,7 @@ data class Hearth(
                     senderName = friend?.name ?: item.senderName,
                     replyTo = friend?.let { SendTarget.Friend(it.id, it.name) },
                     senderImageUrl = friend?.imageUrl,
+                    receivedAtMillis = item.receivedAt.toEpochMilli(),
                 )
             }
             return Hearth(count = maxOf(count, direct.size), faces = faces, direct = items)

@@ -46,6 +46,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -133,6 +134,8 @@ import whisp.chat.ui.theme.LocalReduceMotion
 import whisp.chat.ui.theme.WhispDarkScope
 import whisp.chat.ui.theme.WhispTheme
 import java.io.File
+import java.time.Instant
+import whisp.chat.ui.components.relativeToNow
 import kotlin.math.hypot
 
 /**
@@ -147,6 +150,8 @@ data class ViewerItem(
     val senderName: String?,
     val replyTo: SendTarget? = null,
     val senderImageUrl: String? = null,
+    /** When it arrived (epoch millis), for the header's "1 min. ago"; null when unknown. */
+    val receivedAtMillis: Long? = null,
 )
 
 @Composable
@@ -224,6 +229,8 @@ fun ViewerScreen(
     screenTransition: Transition<*>? = null,
     /** Report and block for the sender of the whisp at this index (Expo `SafetyMenu`). */
     safetyMenu: @Composable (index: Int) -> Unit = {},
+    /** The header's clock: "5 min. ago" is measured from here. */
+    now: Instant = Instant.now(),
     image: @Composable (File, String, onDisplayed: () -> Unit) -> Unit = { file, description, displayed ->
         DisplayedImage(file, description, displayed)
     },
@@ -364,6 +371,8 @@ fun ViewerScreen(
             Fuse(
                 position = position,
                 videoProgress = if (state is ViewerUiState.Showing && state.whisp.mediaKind == MediaKind.VIDEO) videoProgress else null,
+                // No timer runs on what isn't on screen: decrypting or failed, the segment waits unlit.
+                lit = state is ViewerUiState.Showing,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .safeDrawingPadding()
@@ -375,6 +384,7 @@ fun ViewerScreen(
                 item = item,
                 senderName = senderName,
                 source = source,
+                now = now,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .safeDrawingPadding()
@@ -434,7 +444,7 @@ private fun Modifier.emberBackdrop(): Modifier = drawBehind {
 }
 
 @Composable
-private fun Header(item: ViewerItem, senderName: String, source: String?, modifier: Modifier = Modifier) {
+private fun Header(item: ViewerItem, senderName: String, source: String?, now: Instant, modifier: Modifier = Modifier) {
     val group = item.replyTo as? SendTarget.Group
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.semantics(mergeDescendants = true) {}) {
         Avatar(
@@ -452,9 +462,13 @@ private fun Header(item: ViewerItem, senderName: String, source: String?, modifi
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (group != null) {
+            // "5 min. ago · in climbing crew": when, then where, on one line.
+            val time = item.receivedAtMillis?.let { Instant.ofEpochMilli(it).relativeToNow(now) }
+            val where = group?.let { stringResource(R.string.viewer_in_group, it.name) }
+            val detail = listOfNotNull(time, where).joinToString(" · ")
+            if (detail.isNotEmpty()) {
                 Text(
-                    stringResource(R.string.viewer_in_group, group.name),
+                    detail,
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.8f),
                     maxLines = 1,
@@ -464,6 +478,9 @@ private fun Header(item: ViewerItem, senderName: String, source: String?, modifi
         }
     }
 }
+
+/** The footer's chip and Reply share one height and baseline. */
+private val FooterHeight = 52.dp
 
 /** "Opens once" and Reply, in the bottom third where the thumb is. */
 @Composable
@@ -477,10 +494,10 @@ private fun Footer(reply: (() -> Unit)?, replyTo: SendTarget?, modifier: Modifie
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
+                .height(FooterHeight)
                 .clip(CircleShape)
                 .background(Color.Black.copy(alpha = 0.45f))
-                .heightIn(min = 36.dp)
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = 16.dp)
                 .semantics(mergeDescendants = true) {},
         ) {
             Icon(Icons.Rounded.Visibility, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
@@ -488,14 +505,20 @@ private fun Footer(reply: (() -> Unit)?, replyTo: SendTarget?, modifier: Modifie
             Text(stringResource(R.string.viewer_opens_once), color = Color.White, style = MaterialTheme.typography.labelLarge)
         }
         if (reply != null && replyTo != null) {
-            FilledTonalButton(
+            // The loop-closing action: a bright pill that holds up on any photo.
+            Button(
                 onClick = reply,
-                shapes = ButtonDefaults.shapes(),
-                modifier = Modifier.heightIn(min = 48.dp),
+                shapes = ButtonDefaults.shapesFor(FooterHeight),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White.copy(alpha = 0.92f),
+                    contentColor = WhispTheme.brand.onEmber,
+                ),
+                contentPadding = ButtonDefaults.contentPaddingFor(FooterHeight),
+                modifier = Modifier.height(FooterHeight),
             ) {
-                Icon(Icons.AutoMirrored.Rounded.Reply, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text(stringResource(R.string.viewer_reply))
+                Icon(Icons.AutoMirrored.Rounded.Reply, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.viewer_reply), style = MaterialTheme.typography.titleMediumEmphasized)
             }
         }
     }
@@ -507,7 +530,7 @@ private fun Footer(reply: (() -> Unit)?, replyTo: SendTarget?, modifier: Modifie
  * plays. A single photo has no bar.
  */
 @Composable
-private fun Fuse(position: ViewerPosition, videoProgress: Float?, modifier: Modifier = Modifier) {
+private fun Fuse(position: ViewerPosition, videoProgress: Float?, lit: Boolean, modifier: Modifier = Modifier) {
     if (position.count <= 1 && videoProgress == null) return
     val description = stringResource(R.string.viewer_position, position.index + 1, position.count)
     val brand = WhispTheme.brand
@@ -544,13 +567,15 @@ private fun Fuse(position: ViewerPosition, videoProgress: Float?, modifier: Modi
                     segment
                         .height(3.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(if (index <= position.index) Color.White else Color.White.copy(alpha = 0.25f)),
+                        .background(
+                            if (index < position.index || (active && lit)) Color.White else Color.White.copy(alpha = 0.25f),
+                        ),
                 )
             }
         }
     }
     // The spark rides the burning edge: the end of the active segment (static when frozen).
-    run {
+    if (lit) {
         BoxWithConstraints(modifier.fillMaxWidth().height(12.dp)) {
             val gaps = 4.dp * (position.count - 1)
             val segmentWidth = (maxWidth - gaps) / position.count
@@ -831,15 +856,34 @@ private fun BoxScope.FailedPane(
         heroContent = Color.White.copy(alpha = 0.6f),
         modifier = Modifier.align(Alignment.Center),
         footer = {
+            // Try again (above, when it can help) is the one filled action; moving on is a connected pair.
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                modifier = Modifier.padding(top = 8.dp),
             ) {
-                FilledTonalButton(onClick = onNext, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+                FilledTonalButton(
+                    onClick = onNext,
+                    shapes = if (onReply != null) {
+                        ButtonDefaults.shapes(
+                            shape = ButtonGroupDefaults.connectedLeadingButtonShape,
+                            pressedShape = ButtonGroupDefaults.connectedLeadingButtonPressShape,
+                        )
+                    } else {
+                        ButtonDefaults.shapes()
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(if (isLast) R.string.viewer_close else R.string.viewer_next))
                 }
                 if (onReply != null) {
-                    Button(onClick = onReply, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+                    FilledTonalButton(
+                        onClick = onReply,
+                        shapes = ButtonDefaults.shapes(
+                            shape = ButtonGroupDefaults.connectedTrailingButtonShape,
+                            pressedShape = ButtonGroupDefaults.connectedTrailingButtonPressShape,
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Icon(Icons.AutoMirrored.Rounded.Reply, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
                         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                         Text(stringResource(R.string.viewer_reply))

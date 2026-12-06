@@ -30,6 +30,7 @@ suspend fun routesFor(core: WhispCoreInterface, target: NotificationTarget): Lis
                         it.senderName,
                         replyTo = friend?.let { f -> SendTarget.Friend(f.id, f.name) },
                         senderImageUrl = friend?.imageUrl,
+                        receivedAtMillis = it.receivedAt.toEpochMilli(),
                     )
                 }
             if (items.isEmpty()) listOf(Route.Friends) else listOf(Route.Friends, Route.Viewer(items))

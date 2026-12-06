@@ -114,13 +114,18 @@ fun FriendsRoute(
     val openWhisps = { friend: Friend, source: String? ->
         val reply = SendTarget.Friend(friend.id, friend.name)
         val items = state.unreadFrom(friend.id).map {
-            ViewerItem(it.deliveryId, it.senderId, it.senderName ?: friend.name, replyTo = reply, senderImageUrl = friend.imageUrl)
+            ViewerItem(
+                it.deliveryId, it.senderId, it.senderName ?: friend.name,
+                replyTo = reply, senderImageUrl = friend.imageUrl, receivedAtMillis = it.receivedAt.toEpochMilli(),
+            )
         }
         if (items.isNotEmpty()) navigation.onOpenWhisps(items, source) else navigation.onSendTo(friend)
     }
     val openStranger = { senderId: String, name: String?, source: String ->
         // Not a friend: no Reply (a whisp to them would not be delivered).
-        val items = state.unreadFrom(senderId).filter { it.groupId == null }.map { ViewerItem(it.deliveryId, it.senderId, it.senderName ?: name) }
+        val items = state.unreadFrom(senderId).filter { it.groupId == null }.map {
+            ViewerItem(it.deliveryId, it.senderId, it.senderName ?: name, receivedAtMillis = it.receivedAt.toEpochMilli())
+        }
         if (items.isNotEmpty()) navigation.onOpenWhisps(items, source)
     }
     // Coming back from the viewer or another screen: pick up what changed meanwhile.

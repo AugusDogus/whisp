@@ -114,7 +114,7 @@
     </plurals>
 
     <!-- Viewer -->
-    <string name="viewer_opening">Decrypting</string>
+    <string name="viewer_opening">Decrypting…</string>
     <string name="viewer_close">Close</string>
     <string name="viewer_failed">Couldn\'t open this whisp</string>
     <string name="viewer_photo_from">Photo from %1$s</string>
