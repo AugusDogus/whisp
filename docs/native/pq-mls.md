@@ -228,6 +228,34 @@ soon as every device in them has published PQ KeyPackages. See
    migration lands, a migrated device keeps its identity and gains PQ by
    publishing PQ KeyPackages; its conversations then upgrade.
 
+### Rolling the API back
+
+Migration 0009 stays (never down-migrate it), but a pre-PQ API build does not
+know the columns: its `begin` can hand a PQ KeyPackage to a classical group
+(the Expo app cannot decode `0x004F` and native `add_members` rejects it, so
+sends to that device fail), its `inventory` counts PQ KeyPackages toward the
+classical top-up, and its `publish` drops `ciphersuite`, storing native PQ
+KeyPackages with `ciphersuite = 1`. Rollback is also not transparent for
+native users: an old `begin` omits the suite, so native clients treat new
+groups as classical and the downgrade pin refuses them for devices that were
+in PQ groups. Native-to-native sends pause until the PQ API is back.
+
+1. Deploy the pre-PQ API.
+2. Immediately remove every unused PQ KeyPackage, matched by its bytes so
+   packages mis-tagged by the old `publish` are included (a base64 KeyPackage
+   for suite `0x004F` starts `AAEABQABAE`; classical starts `AAEABQABAA`):
+
+   ```sql
+   DELETE FROM mls_key_package
+   WHERE operationId IS NULL AND substr(data, 1, 10) = 'AAEABQABAE';
+   ```
+
+   Repeat it while the old API runs (native clients keep publishing PQ
+   KeyPackages), and once more right after rolling forward, so no
+   mis-tagged package reaches a classical group. Claimed packages are left
+   alone: they belong to operations and Welcomes. Native clients top up again
+   on their next `prepareDevice`.
+
 The migration is numbered 0009 on the native rewrite branch. `main` already has
 `0009_mls_last_resort_keys` (also on `mls_key_package`); when the branches meet,
 renumber this one after it (both are additive `ALTER TABLE ADD` and commute),
