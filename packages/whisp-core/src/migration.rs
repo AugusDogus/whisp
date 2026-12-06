@@ -74,6 +74,9 @@ pub enum LegacySecureItems {
     },
     /// The device is locked (iOS `errSecInteractionNotAllowed`). Retry after unlock.
     Locked,
+    /// Reading secure storage failed for another reason (`reason` is
+    /// diagnostic and holds no secret). Retried on the next launch.
+    Unavailable { reason: String },
 }
 
 /// One expo-secure-store item: its key as JavaScript wrote it, and its UTF-8 value.
@@ -180,14 +183,17 @@ pub enum LegacyImportOutcome {
     Finished { report: Option<LegacyImportReport> },
     /// Secure storage is locked. Nothing changed; run again after unlock.
     Locked,
-    /// The import could not complete. Nothing legacy was deleted, it runs
-    /// again on the next launch, and the app works by signing in again.
+    /// The import could not complete. Nothing legacy was deleted and it runs
+    /// again on the next launch. Signing in works meanwhile, but encryption
+    /// stays unavailable for accounts still waiting to be imported, so no new
+    /// device supersedes their Expo identity.
     Failed { reason: LegacyImportFailure },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum LegacyImportFailure {
-    /// A file or secure-storage write failed (for example, the disk is full).
+    /// A file write, or a secure-storage read or write, failed (for example,
+    /// the disk is full).
     Storage { operation: String, reason: String },
     /// An identity imported on an earlier launch no longer opens from the
     /// native copy. The Expo copy is kept for diagnosis.
@@ -198,6 +204,12 @@ pub enum LegacyImportFailure {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
 enum Marker {
+    /// An import began but did not complete (`Locked`, or a failed read or
+    /// write). No native identity may be created for `accounts` (user IDs)
+    /// meanwhile: it would supersede their Expo identity for good.
+    Pending {
+        accounts: Vec<String>,
+    },
     /// `launch` identifies the process that imported, so verification only
     /// happens on a later launch.
     Imported {
@@ -235,7 +247,7 @@ impl LegacyImporter {
     /// `Finished`, native never needs to read the Expo install again.
     pub fn status(&self) -> Result<LegacyImportStatus, CoreError> {
         Ok(match read_marker(&self.core.config)? {
-            None => LegacyImportStatus::Pending,
+            None | Some(Marker::Pending { .. }) => LegacyImportStatus::Pending,
             Some(Marker::Imported { report, .. }) => {
                 LegacyImportStatus::AwaitingVerification { report }
             }
@@ -289,7 +301,7 @@ pub(crate) fn run(
             report,
         }) if imported == launch => return Ok(LegacyImportOutcome::Imported { report }),
         Some(Marker::Imported { report, .. }) => verify_and_retire(config, store, install, report),
-        None => import(config, store, install, launch, now),
+        None | Some(Marker::Pending { .. }) => import(config, store, install, launch, now),
     };
     match result {
         Err(CoreError::ProtectedDataUnavailable) => Ok(LegacyImportOutcome::Locked),
@@ -309,7 +321,7 @@ pub(crate) fn finish(config: &ValidatedConfig) -> Result<(), CoreError> {
             },
         ),
         Some(Marker::Finished { .. }) => Ok(()),
-        None => Err(CoreError::input(
+        None | Some(Marker::Pending { .. }) => Err(CoreError::input(
             "legacy import",
             "nothing was imported yet; call run first",
         )),
@@ -327,9 +339,22 @@ fn import(
     // Decrypted whisps a crash left behind are plaintext: never keep them.
     remove_path(&legacy.cache.join("whisp-decrypted"))?;
     let accounts = legacy.accounts()?;
+    if !accounts.is_empty() {
+        // Before anything can fail: until the final marker, a sign-in must
+        // not create a native identity for these accounts.
+        write_marker(
+            config,
+            &Marker::Pending {
+                accounts: accounts.iter().map(|a| a.user_id.clone()).collect(),
+            },
+        )?;
+    }
     let items = match &install.secure_items {
         // Without the Keychain the cookie jar and keys are unknown.
         LegacySecureItems::Locked => return Ok(LegacyImportOutcome::Locked),
+        LegacySecureItems::Unavailable { reason } => {
+            return Err(CoreError::storage("legacy secure storage read", reason));
+        }
         LegacySecureItems::Read {
             items,
             unreadable_keys,
@@ -365,6 +390,31 @@ fn import(
         },
     )?;
     Ok(LegacyImportOutcome::Imported { report })
+}
+
+/// Refuses to create a native identity for `user_id` while its Expo identity
+/// still waits to be imported (marker `Pending`): the new device would make
+/// the import keep it, and the Expo device, its queued whisps, and every whisp
+/// sent to it would be lost. Call under the account's device lease, before
+/// `open_locked` may create an identity. An unreadable marker never blocks
+/// (the import cannot run again until it is deleted).
+pub(crate) fn ensure_not_awaiting_import(
+    config: &ValidatedConfig,
+    root: &Path,
+    user_id: &str,
+) -> Result<(), CoreError> {
+    if !matches!(manifest_device_id(root), Ok(None)) {
+        return Ok(());
+    }
+    match read_marker(config) {
+        Ok(Some(Marker::Pending { accounts })) if accounts.iter().any(|a| a == user_id) => {
+            Err(CoreError::ProtocolFailure {
+                operation: "encryption setup".into(),
+                reason: "whisp is still moving this account's encryption from the previous version of the app. Restart whisp to finish the update, then try again; whisps from before the update are kept".into(),
+            })
+        }
+        _ => Ok(()),
+    }
 }
 
 /// A later launch: every imported identity must open from the native copy

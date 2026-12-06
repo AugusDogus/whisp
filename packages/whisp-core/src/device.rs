@@ -369,8 +369,15 @@ impl WhispCore {
         let lease = lease(&paths.root).await?;
         let store = Arc::clone(&self.secure_store);
         let user_id = session.account.id.clone();
+        let config = self.config.clone();
         blocking(move || {
-            let device = open_locked(&paths, &*store, &user_id, access);
+            let device = match access {
+                DeviceAccess::CreateIfMissing => {
+                    crate::migration::ensure_not_awaiting_import(&config, &paths.root, &user_id)
+                }
+                DeviceAccess::Existing => Ok(()),
+            }
+            .and_then(|()| open_locked(&paths, &*store, &user_id, access));
             drop(lease);
             device
         })

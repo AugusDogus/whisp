@@ -3,6 +3,7 @@ package whisp.chat.migration
 import android.content.Context
 import androidx.work.WorkManager
 import whisp.chat.core.LegacyInstall
+import whisp.chat.core.LegacySecureItems
 
 /** Reads the Expo install for whisp-core and removes what only native code can reach. */
 interface LegacyInstallSource {
@@ -24,12 +25,19 @@ class ExpoInstall(
     /**
      * expo-file-system's `documentDirectory` is `filesDir` and `cacheDirectory` is
      * `cacheDir`. The Expo send worker uploaded in-process, so there are no receipts.
+     * A secure-store read failure is passed on as `Unavailable`, so whisp-core keeps
+     * the import pending (and blocks a new identity for its accounts) until a later launch.
      */
     override fun read(): LegacyInstall = LegacyInstall(
         documentDir = context.filesDir.absolutePath,
         cacheDir = context.cacheDir.absolutePath,
         sendReceiptDir = null,
-        secureItems = secureStore.readAll(),
+        secureItems = try {
+            secureStore.readAll()
+        } catch (e: Exception) {
+            // The class name only: Keystore messages may echo aliases or item names.
+            LegacySecureItems.Unavailable("reading the previous whisp app's secure store failed (${e.javaClass.simpleName})")
+        },
     )
 
     override fun retire(retained: Set<String>) {

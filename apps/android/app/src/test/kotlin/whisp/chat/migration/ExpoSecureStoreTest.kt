@@ -154,6 +154,22 @@ class ExpoSecureStoreTest {
     }
 
     @Test
+    fun `a failing Keystore makes the secure items unavailable instead of throwing`() {
+        fixture.set("whisp_cookie", "{}")
+        val failing = object : ExpoKeys {
+            override fun secretKey(alias: String): SecretKey? = throw java.security.ProviderException("keystore hiccup")
+
+            override fun delete(alias: String) = Unit
+        }
+
+        val install = ExpoInstall(context, ExpoSecureStore(context, failing), failing).read()
+
+        val items = install.secureItems
+        assertTrue("$items", items is LegacySecureItems.Unavailable)
+        assertFalse((items as LegacySecureItems.Unavailable).reason.contains("keystore hiccup"))
+    }
+
+    @Test
     fun `retiring removes the Expo send vault and upload store`() {
         fixture.set("whisp_cookie", "{}")
         fixture.keys.create(ExpoInstall.SEND_VAULT)

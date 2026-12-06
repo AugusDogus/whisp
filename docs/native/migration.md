@@ -101,8 +101,9 @@ await importer.finish()          // after native deleted Expo secrets
 
 `LegacyInstall { documentDir, cacheDir, sendReceiptDir?, secureItems }`, where
 `secureItems` is `Read(items: [LegacySecureItem{key, value}], unreadableKeys)`
-(every expo-secure-store item native could decrypt, and the keys it could not)
-or `Locked`.
+(every expo-secure-store item native could decrypt, and the keys it could not),
+`Locked`, or `Unavailable(reason)` (the read itself failed; native never throws
+from `ExpoInstall.read()`, so the import always learns it is still pending).
 
 ### Startup sequence
 
@@ -114,7 +115,7 @@ and `restoreSession` (iOS `AppModel.start()` through `beforeRestore`, Android
    immediately: a migrated or fresh install never touches the Expo stores again.
 2. Native reads the Expo install (`ExpoInstall.read()`).
 3. `run(install)`:
-   - **First launch** (no marker): imports, writes the marker
+   - **First launch** (no marker, or `pending`): imports, writes the marker
      `{"state": "imported", "launch": <this process>, "report"}`, returns
      `Imported(report)`. Nothing legacy is deleted.
    - **Same process again**: returns `Imported(report)` without touching anything.
@@ -136,9 +137,14 @@ with `KEEP` would otherwise keep the Expo periodic work forever).
 ### First launch: import
 
 1. Delete `<caches>/whisp-decrypted/` (plaintext must never outlive a launch).
-2. `Locked` secure items: return `Locked`, write nothing. iOS waits once for
-   `protectedDataDidBecomeAvailable` and retries; otherwise the next launch retries.
-3. For each `<documents>/mls-v1/<account>/` whose name is canonical
+2. If there are Expo accounts, write the marker `{"state": "pending",
+"accounts": [<user id>...]}` before anything else can fail. See
+   [An unfinished import](#an-unfinished-import).
+3. `Locked` secure items: return `Locked`. iOS waits once for
+   `protectedDataDidBecomeAvailable` and retries; otherwise the next launch
+   retries. `Unavailable` secure items: return `Failed(Storage)`; the next
+   launch retries.
+4. For each `<documents>/mls-v1/<account>/` whose name is canonical
    `base64url(user id)` and that has a `device.json` (Expo writes the identity
    before the manifest; a directory without one never held an identity):
    1. The key `whisp.mls.v1.<account>` must exist (`MissingKey`), be readable
@@ -162,14 +168,14 @@ with `KEEP` would otherwise keep the Expo periodic work forever).
    5. iOS: Expo receipts `<device>:<job>` for this device whose job exists
       become native receipts `<device>.<job>.json` (`success` to
       `Completed(200)`, otherwise `TransportError`) unless one exists.
-4. Session: the jar from `whisp_cookie` (expired cookies dropped) plus the
+5. Session: the jar from `whisp_cookie` (expired cookies dropped) plus the
    account from `whisp_session_data` become the native stored session
    (`whisp.core.session.v1`) when the jar has a session token and both the
    token and the cached session are unexpired. No network is needed. A native
    session that already exists is kept (`KeptNative`). Otherwise the report says
    `SignedOut`, `Expired`, or `Unreadable` and the user signs in again; a
    revoked session is handled later by the normal `401` path.
-5. Write the marker and return `Imported(report)`.
+6. Write the marker `imported` and return `Imported(report)`.
 
 An install with no Expo account, no signed-in jar, and no Expo files gets the
 marker `finished` with no report and returns `NothingToImport`.
@@ -197,20 +203,35 @@ it could not carry over.
 `LegacyImportOutcome` (also available later through `status()` and the
 report stored in the marker):
 
-| Outcome                              | Meaning                                                                               | Suggested UI                                                                                                                                                                                 |
-| ------------------------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NothingToImport`                    | Fresh install                                                                         | Nothing                                                                                                                                                                                      |
-| `Imported(report)`                   | Carried over on this launch                                                           | Nothing, unless `report.session` is not `Imported`/`KeptNative` ("Sign in again to continue") or an account `Failed` ("Whisps sent to you before the update can't be opened on this device") |
-| `Verified(report, ...)`              | Expo copy retired                                                                     | Nothing                                                                                                                                                                                      |
-| `Finished(report?)`                  | Earlier launch completed it                                                           | Nothing                                                                                                                                                                                      |
-| `Locked`                             | Keychain locked                                                                       | Nothing; retried                                                                                                                                                                             |
-| `Failed(Storage(operation, reason))` | A write failed (disk full); the Expo copy is intact and the import reruns next launch | "whisp couldn't finish updating. Free up space; your data is safe."                                                                                                                          |
-| `Failed(VerificationFailed(userId))` | The native copy no longer opens; the Expo copy is kept                                | Offer sign-in; encryption recovery creates a new device                                                                                                                                      |
+| Outcome                              | Meaning                                                                                                                       | Suggested UI                                                                                                                                                                                 |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NothingToImport`                    | Fresh install                                                                                                                 | Nothing                                                                                                                                                                                      |
+| `Imported(report)`                   | Carried over on this launch                                                                                                   | Nothing, unless `report.session` is not `Imported`/`KeptNative` ("Sign in again to continue") or an account `Failed` ("Whisps sent to you before the update can't be opened on this device") |
+| `Verified(report, ...)`              | Expo copy retired                                                                                                             | Nothing                                                                                                                                                                                      |
+| `Finished(report?)`                  | Earlier launch completed it                                                                                                   | Nothing                                                                                                                                                                                      |
+| `Locked`                             | Keychain locked                                                                                                               | Nothing; retried                                                                                                                                                                             |
+| `Failed(Storage(operation, reason))` | A write or secure-storage read failed; the Expo copy is intact, the marker stays `pending`, and the import reruns next launch | "whisp couldn't finish updating. Free up space and restart whisp; your data is safe."                                                                                                        |
+| `Failed(VerificationFailed(userId))` | The native copy no longer opens; the Expo copy is kept                                                                        | Offer sign-in; encryption recovery creates a new device                                                                                                                                      |
 
 In every failure case the app stays usable: restore finds no (or the
 imported) session, and signing in again works. If the account's identity was
-imported, the new sign-in opens it; if not, `prepareDevice` creates a new
+imported, the new sign-in opens it. If the account failed for good
+(`MissingKey`, `WrongKey`, `DamagedState`), `prepareDevice` creates a new
 device as on a fresh install.
+
+### An unfinished import
+
+While the marker is `pending` (the import was `Locked`, or failed with
+`Failed(Storage)` before writing `imported`), whisp-core refuses to create a
+native identity for the accounts it lists: `WhispCore::device` with
+`CreateIfMissing` (behind `prepareDevice`, sending, opening whisps, and
+`resetEncryption`) fails with `ProtocolFailure("encryption setup", ...)`
+asking the user to restart whisp. Without this, a sign-in after a failed import
+would create a new device, the next import would keep it
+(`KeptNativeDevice`), and the Expo device, its queued whisps, and every whisp
+sent to it would be lost for good. Accounts that already have a native
+identity, and other accounts, are unaffected. An unreadable marker never
+blocks (the import cannot run again until it is deleted).
 
 `LegacyMigration.outcome` (iOS property, Android `StateFlow`) holds the latest
 outcome. The apps only log it today; no screen shows it yet.

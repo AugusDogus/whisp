@@ -45,7 +45,7 @@ final class LegacyMigration {
 
   private func importOnce() async throws -> LegacyImportOutcome {
     let install = install
-    let legacy = try await Task.detached { try install.read() }.value
+    let legacy = await Task.detached { install.read() }.value
     let outcome = try await importer.run(install: legacy)
     guard case .verified(_, let retained) = outcome else { return outcome }
     try await Task.detached { try install.retire(retaining: Set(retained)) }.value

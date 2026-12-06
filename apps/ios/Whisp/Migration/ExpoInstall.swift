@@ -27,13 +27,21 @@ struct ExpoInstall: Sendable {
   /// `BackgroundUploadStore.storageURL()`'s directory.
   var uploadStore: URL { applicationSupport.appending(path: "uploadthing-background", directoryHint: .isDirectory) }
 
-  /// Everything whisp-core needs to import the Expo install.
-  func read() throws -> LegacyInstall {
-    LegacyInstall(
+  /// Everything whisp-core needs to import the Expo install. A Keychain read
+  /// failure is passed on as `unavailable`, so whisp-core keeps the import
+  /// pending (and blocks a new identity for its accounts) until a later launch.
+  func read() -> LegacyInstall {
+    let secureItems: LegacySecureItems
+    do {
+      secureItems = try secureStore.readAll()
+    } catch {
+      secureItems = .unavailable(reason: error.localizedDescription)
+    }
+    return LegacyInstall(
       documentDir: documents.path(percentEncoded: false),
       cacheDir: caches.path(percentEncoded: false),
       sendReceiptDir: sendReceipts.path(percentEncoded: false),
-      secureItems: try secureStore.readAll())
+      secureItems: secureItems)
   }
 
   /// After whisp-core verified the import: deletes the Expo Keychain items

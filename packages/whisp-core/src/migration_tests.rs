@@ -336,7 +336,7 @@ fn a_later_launch_verifies_then_retires_the_expo_copy() {
     );
     assert!(expo.dir.exists());
     let importer_status = |fixture: &Fixture| match read_marker(&fixture.config).expect("marker") {
-        None => "pending",
+        None | Some(Marker::Pending { .. }) => "pending",
         Some(Marker::Imported { .. }) => "imported",
         Some(Marker::Finished { .. }) => "finished",
     };
@@ -614,7 +614,10 @@ fn an_install_without_expo_data_finishes_and_a_locked_keychain_defers() {
     fixture.expo_account(USER, false);
     fixture.install.secure_items = LegacySecureItems::Locked;
     assert_eq!(fixture.run(LAUNCH_A), LegacyImportOutcome::Locked);
-    assert_eq!(read_marker(&fixture.config).expect("marker"), None);
+    assert!(matches!(
+        read_marker(&fixture.config).expect("marker"),
+        Some(Marker::Pending { .. })
+    ));
     assert!(!fixture.native_root(USER).exists());
 
     let fixture = Fixture::new();
@@ -737,12 +740,20 @@ fn a_device_reset_or_wiped_after_the_import_still_retires_the_expo_copy() {
             let client = MlsClient::new(device_id.clone()).expect("client");
             fs::create_dir_all(&paths.root).expect("new native root");
             write_private_file(
-                paths.root.join("identity.age").to_string_lossy().into_owned(),
+                paths
+                    .root
+                    .join("identity.age")
+                    .to_string_lossy()
+                    .into_owned(),
                 encode_base64(client.export_state(key).expect("export")),
             )
             .expect("identity");
             write_private_file(
-                paths.root.join("device.json").to_string_lossy().into_owned(),
+                paths
+                    .root
+                    .join("device.json")
+                    .to_string_lossy()
+                    .into_owned(),
                 json!({"deviceId": device_id}).to_string(),
             )
             .expect("manifest");
@@ -759,6 +770,101 @@ fn a_device_reset_or_wiped_after_the_import_still_retires_the_expo_copy() {
         );
         assert!(!expo.dir.exists(), "wipe: {wipe}");
         assert!(!fixture.documents().join("mls-v1").exists(), "wipe: {wipe}");
+    }
+}
+
+#[tokio::test]
+async fn a_sign_in_during_an_unfinished_import_never_supersedes_the_expo_identity() {
+    let mut fixture = Fixture::new();
+    fixture.sign_in_expo(0);
+    let expo = fixture.expo_account(USER, true);
+    // The copy fails (here: the native account directory cannot be created),
+    // so the Expo session is not imported either.
+    let account_dir = fixture
+        .native_root(USER)
+        .parent()
+        .expect("parent")
+        .to_path_buf();
+    fs::create_dir_all(account_dir.parent().expect("accounts")).expect("accounts dir");
+    fs::write(&account_dir, "not a directory").expect("blocker");
+    assert!(matches!(
+        fixture.run(LAUNCH_A),
+        LegacyImportOutcome::Failed {
+            reason: LegacyImportFailure::Storage { .. }
+        }
+    ));
+    fs::remove_file(&account_dir).expect("unblock");
+
+    // The user signs in again; opening encryption must not create a native
+    // identity that would supersede the Expo one.
+    crate::test_server::sign_in(&fixture.store);
+    let core = fixture.core();
+    let session = core.active_session().await.expect("session");
+    assert!(matches!(
+        core.device(&session, crate::device::DeviceAccess::CreateIfMissing)
+            .await,
+        Err(CoreError::ProtocolFailure { .. })
+    ));
+    assert_eq!(
+        manifest_device_id(&fixture.native_root(USER)).expect("manifest"),
+        None
+    );
+    assert_eq!(fixture.native_key(USER), None);
+
+    // The next launch imports the Expo device, which the core then opens.
+    let report = imported(fixture.run(LAUNCH_B));
+    assert_eq!(
+        account_result(&report, USER),
+        LegacyAccountResult::Imported {
+            device_id: expo.device_id.clone(),
+            queued_sends: 1
+        }
+    );
+    let device = core
+        .device(&session, crate::device::DeviceAccess::CreateIfMissing)
+        .await
+        .expect("device");
+    assert_eq!(device.device_id, expo.device_id);
+}
+
+#[tokio::test]
+async fn a_locked_or_unreadable_keychain_keeps_the_import_pending_for_its_accounts() {
+    for secure_items in [
+        LegacySecureItems::Locked,
+        LegacySecureItems::Unavailable {
+            reason: "errSecInternalError".into(),
+        },
+    ] {
+        let mut fixture = Fixture::new();
+        fixture.expo_account(USER, false);
+        fixture.install.secure_items = secure_items.clone();
+        let outcome = fixture.run(LAUNCH_A);
+        assert!(
+            matches!(
+                outcome,
+                LegacyImportOutcome::Locked
+                    | LegacyImportOutcome::Failed {
+                        reason: LegacyImportFailure::Storage { .. }
+                    }
+            ),
+            "{secure_items:?}: {outcome:?}"
+        );
+        assert_eq!(
+            LegacyImporter::new(fixture.core())
+                .status()
+                .expect("status"),
+            LegacyImportStatus::Pending
+        );
+        crate::test_server::sign_in(&fixture.store);
+        let core = fixture.core();
+        let session = core.active_session().await.expect("session");
+        assert!(
+            core.device(&session, crate::device::DeviceAccess::CreateIfMissing)
+                .await
+                .is_err(),
+            "{secure_items:?}"
+        );
+        assert_eq!(fixture.native_key(USER), None);
     }
 }
 

@@ -123,7 +123,7 @@ private func items(_ secureItems: LegacySecureItems) -> [String: String] {
     try FileManager.default.createDirectory(at: install.uploadStore, withIntermediateDirectories: true)
     try Data("{}".utf8).write(to: install.uploadStore.appending(path: "tasks.json"))
 
-    let legacy = try install.read()
+    let legacy = install.read()
     #expect(legacy.documentDir == root.appending(path: "Documents").path(percentEncoded: false))
     #expect(legacy.sendReceiptDir?.hasSuffix("/Application Support/whisp-send-receipts/") == true)
     #expect(items(legacy.secureItems) == ["whisp_cookie": "{}"])
@@ -170,7 +170,7 @@ private func items(_ secureItems: LegacySecureItems) -> [String: String] {
     let importer = LegacyImporter(core: core)
     #expect(try importer.status() == .pending)
 
-    let outcome = try await importer.run(install: try install.read())
+    let outcome = try await importer.run(install: install.read())
 
     let account = Account(id: "user-1", name: "augie", imageUrl: nil, discordUsername: "augie")
     #expect(outcome == .imported(report: LegacyImportReport(accounts: [], session: .imported(account: account))))
