@@ -100,7 +100,16 @@ export const uploadthingToken = Buffer.from(
 /** Environment for `next dev`. Built from scratch so nothing from the caller's
  * shell (production URLs, Vercel or preview variables, real tokens) leaks in. */
 export function apiEnvironment(): Record<string, string> {
-  const inherited = ["PATH", "HOME", "TMPDIR", "USER", "LOGNAME", "LANG", "SHELL", "TERM"];
+  const inherited = [
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "SHELL",
+    "TERM",
+  ];
   const env: Record<string, string> = {};
   for (const name of inherited) {
     const value = process.env[name];

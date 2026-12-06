@@ -21,26 +21,26 @@ Requirements: bun, `sqld` (`brew install tursodatabase/tap/sqld`), OpenSSL 3.
 
 All commands are `bun tooling/native-dev/cli.ts <command>`.
 
-| Command | What it does |
-| --- | --- |
-| `up` | Creates the local CA, starts sqld, the fake services, and `next dev`, applies the Drizzle migrations (including the `mls_event_epoch` trigger), and warms the API routes. Processes run in the background; logs are in `.data/logs/`. Does nothing if already running. |
-| `down` | Stops every process the stack started. Data is kept. |
-| `reset` | `down`, deletes the database, uploads, and logs (keeps the CA), then `up` again if it was running. |
-| `status` | Shows processes and URLs. |
-| `seed [options]` | Creates users and Better Auth sessions directly in the database and prints JSON. See below. |
-| `ios-trust [udid]` | Adds the local CA to the booted iOS Simulator, or to the one with that UDID when several are booted (`simctl keychain add-root-cert`). |
-| `android-trust [serial]` | Installs the local CA as a user certificate on the emulator (needs `adb root`, so a Google APIs image, not Play Store; adbd is unrooted again afterwards). |
-| `android-reverse` | `adb reverse` for the API, upload, and file ports, so `localhost` URLs work in the emulator. |
+| Command                  | What it does                                                                                                                                                                                                                                                           |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `up`                     | Creates the local CA, starts sqld, the fake services, and `next dev`, applies the Drizzle migrations (including the `mls_event_epoch` trigger), and warms the API routes. Processes run in the background; logs are in `.data/logs/`. Does nothing if already running. |
+| `down`                   | Stops every process the stack started. Data is kept.                                                                                                                                                                                                                   |
+| `reset`                  | `down`, deletes the database, uploads, and logs (keeps the CA), then `up` again if it was running.                                                                                                                                                                     |
+| `status`                 | Shows processes and URLs.                                                                                                                                                                                                                                              |
+| `seed [options]`         | Creates users and Better Auth sessions directly in the database and prints JSON. See below.                                                                                                                                                                            |
+| `ios-trust [udid]`       | Adds the local CA to the booted iOS Simulator, or to the one with that UDID when several are booted (`simctl keychain add-root-cert`).                                                                                                                                 |
+| `android-trust [serial]` | Installs the local CA as a user certificate on the emulator (needs `adb root`, so a Google APIs image, not Play Store; adbd is unrooted again afterwards).                                                                                                             |
+| `android-reverse`        | `adb reverse` for the API, upload, and file ports, so `localhost` URLs work in the emulator.                                                                                                                                                                           |
 
 ## What runs
 
-| Service | Address | Notes |
-| --- | --- | --- |
-| Next.js API (`apps/nextjs`, `next dev`) | `127.0.0.1:3000` | iOS Simulator: `http://localhost:3000`. Android emulator: `http://10.0.2.2:3000`. |
-| libSQL (`sqld`) | `127.0.0.1:18080` | Data in `.data/db`. |
-| Upstash Redis REST shim | `127.0.0.1:18079` | In memory. Implements the commands `@upstash/ratelimit` uses (the sliding-window Lua script is ported to TypeScript). |
-| UploadThing ingest (fake) | `https://127.0.0.1:18443` | TLS with the local CA. Verifies presigned URLs, stores uploads, and drives the API's upload callback. |
-| UploadThing files (fake) | `http://127.0.0.1:18082/f/<key>` | Serves stored uploads (the `ufsUrl`). |
+| Service                                 | Address                          | Notes                                                                                                                 |
+| --------------------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Next.js API (`apps/nextjs`, `next dev`) | `127.0.0.1:3000`                 | iOS Simulator: `http://localhost:3000`. Android emulator: `http://10.0.2.2:3000`.                                     |
+| libSQL (`sqld`)                         | `127.0.0.1:18080`                | Data in `.data/db`.                                                                                                   |
+| Upstash Redis REST shim                 | `127.0.0.1:18079`                | In memory. Implements the commands `@upstash/ratelimit` uses (the sliding-window Lua script is ported to TypeScript). |
+| UploadThing ingest (fake)               | `https://127.0.0.1:18443`        | TLS with the local CA. Verifies presigned URLs, stores uploads, and drives the API's upload callback.                 |
+| UploadThing files (fake)                | `http://127.0.0.1:18082/f/<key>` | Serves stored uploads (the `ufsUrl`).                                                                                 |
 
 Everything listens on loopback only: the fakes trust anyone holding the
 committed fake keys. Setting `NATIVE_DEV_PUBLIC_HOST` to a LAN address (for
@@ -100,7 +100,17 @@ bun tooling/native-dev/cli.ts seed --users dave --no-friends --no-policy
 Output (stdout; errors go to stderr):
 
 ```json
-{ "users": [ { "id": "…", "name": "alice", "discordUsername": "alice", "email": "alice@native-dev.invalid", "sessionToken": "<token>.<signature>" } ] }
+{
+  "users": [
+    {
+      "id": "…",
+      "name": "alice",
+      "discordUsername": "alice",
+      "email": "alice@native-dev.invalid",
+      "sessionToken": "<token>.<signature>"
+    }
+  ]
+}
 ```
 
 - Users are keyed by name (`<slug>@native-dev.invalid`): seeding an existing name reuses the user and creates an additional session.

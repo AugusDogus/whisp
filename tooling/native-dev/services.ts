@@ -5,7 +5,8 @@ import { bindHost, fakes, paths, ports, urls } from "./config";
 import { createIngest } from "./uploadthing";
 import { upstashHandler } from "./upstash";
 
-const log = (message: string) => console.log(`[native-dev services] ${message}`);
+const log = (message: string) =>
+  console.log(`[native-dev services] ${message}`);
 
 const redis = Bun.serve({
   hostname: "127.0.0.1",
@@ -40,5 +41,9 @@ const files = Bun.serve({
 });
 
 log(`upstash shim on ${redis.url.href}`);
-log(`uploadthing ingest on https://${bindHost}:${ingest.port} (public ${urls.ingestPublic})`);
-log(`uploadthing files on http://${bindHost}:${files.port} (public ${urls.filesPublic})`);
+log(
+  `uploadthing ingest on https://${bindHost}:${ingest.port} (public ${urls.ingestPublic})`,
+);
+log(
+  `uploadthing files on http://${bindHost}:${files.port} (public ${urls.filesPublic})`,
+);

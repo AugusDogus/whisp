@@ -73,7 +73,8 @@ export function createIngest(options: IngestOptions) {
     request.headers.get("x-uploadthing-api-key") === options.apiKey;
 
   async function routeMetadata(request: Request) {
-    if (!authorized(request)) return error(401, "Invalid x-uploadthing-api-key");
+    if (!authorized(request))
+      return error(401, "Invalid x-uploadthing-api-key");
     const body = (await request.json()) as {
       fileKeys?: unknown;
       metadata?: unknown;
@@ -86,7 +87,10 @@ export function createIngest(options: IngestOptions) {
       typeof body.callbackUrl !== "string" ||
       typeof body.callbackSlug !== "string"
     )
-      return error(400, "route-metadata needs fileKeys, callbackUrl, and callbackSlug");
+      return error(
+        400,
+        "route-metadata needs fileKeys, callbackUrl, and callbackSlug",
+      );
     for (const key of body.fileKeys) {
       if (typeof key !== "string" || !KEY_PATTERN.test(key))
         return error(400, `Invalid file key ${String(key)}`);
@@ -98,14 +102,22 @@ export function createIngest(options: IngestOptions) {
         registeredAt: Date.now(),
       });
     }
-    log(`registered ${body.fileKeys.length} upload(s) for ${body.callbackSlug}`);
+    log(
+      `registered ${body.fileKeys.length} upload(s) for ${body.callbackSlug}`,
+    );
     return Response.json({ ok: true });
   }
 
   async function callbackResult(request: Request) {
-    if (!authorized(request)) return error(401, "Invalid x-uploadthing-api-key");
-    const body = (await request.json()) as { fileKey?: unknown; callbackData?: unknown; error?: unknown };
-    if (typeof body.fileKey !== "string") return error(400, "callback-result needs fileKey");
+    if (!authorized(request))
+      return error(401, "Invalid x-uploadthing-api-key");
+    const body = (await request.json()) as {
+      fileKey?: unknown;
+      callbackData?: unknown;
+      error?: unknown;
+    };
+    if (typeof body.fileKey !== "string")
+      return error(400, "callback-result needs fileKey");
     const waiter = pending.get(body.fileKey);
     if (waiter) {
       pending.delete(body.fileKey);
@@ -119,18 +131,34 @@ export function createIngest(options: IngestOptions) {
    * full URL (public origin, path, query) before the trailing `signature`. */
   function verifyPresigned(url: URL) {
     const key = url.pathname.slice(1);
-    if (!KEY_PATTERN.test(key)) return { ok: false as const, status: 404, message: "Unknown upload path" };
+    if (!KEY_PATTERN.test(key))
+      return {
+        ok: false as const,
+        status: 404,
+        message: "Unknown upload path",
+      };
     const marker = url.search.lastIndexOf("&signature=");
-    if (marker < 0) return { ok: false as const, status: 403, message: "Missing signature" };
+    if (marker < 0)
+      return { ok: false as const, status: 403, message: "Missing signature" };
     const signed = `${options.publicIngestOrigin}${url.pathname}${url.search.slice(0, marker)}`;
-    const signature = decodeURIComponent(url.search.slice(marker + "&signature=".length));
+    const signature = decodeURIComponent(
+      url.search.slice(marker + "&signature=".length),
+    );
     if (!signatureMatches(sign(signed, options.apiKey), signature))
       return { ok: false as const, status: 403, message: "Invalid signature" };
     const expires = Number(url.searchParams.get("expires"));
     if (!Number.isFinite(expires) || expires < Date.now())
-      return { ok: false as const, status: 403, message: "Presigned URL expired" };
+      return {
+        ok: false as const,
+        status: 403,
+        message: "Presigned URL expired",
+      };
     if (url.searchParams.get("x-ut-identifier") !== options.appId)
-      return { ok: false as const, status: 403, message: "Presigned URL is for another app" };
+      return {
+        ok: false as const,
+        status: 403,
+        message: "Presigned URL is for another app",
+      };
     // UploadThing encodes each value with encodeURIComponent before URLSearchParams.
     const param = (name: string) => {
       const value = url.searchParams.get(name);
@@ -151,23 +179,32 @@ export function createIngest(options: IngestOptions) {
     const presigned = verifyPresigned(url);
     if (!presigned.ok) return error(presigned.status, presigned.message);
     const registration = registrations.get(presigned.key);
-    if (!registration) return error(404, "No route metadata was registered for this file key");
+    if (!registration)
+      return error(404, "No route metadata was registered for this file key");
 
     let bytes: Uint8Array;
     const contentType = request.headers.get("content-type") ?? "";
     if (contentType.startsWith("multipart/form-data")) {
       const form = await request.formData();
       const part = form.get("file");
-      if (!(part instanceof Blob)) return error(400, "Multipart body has no `file` part");
+      if (!(part instanceof Blob))
+        return error(400, "Multipart body has no `file` part");
       bytes = new Uint8Array(await part.arrayBuffer());
     } else {
       bytes = new Uint8Array(await request.arrayBuffer());
     }
     if (Number.isFinite(presigned.size) && bytes.byteLength !== presigned.size)
-      return error(400, `Uploaded ${bytes.byteLength} bytes; the presigned URL allows exactly ${presigned.size}`);
+      return error(
+        400,
+        `Uploaded ${bytes.byteLength} bytes; the presigned URL allows exactly ${presigned.size}`,
+      );
 
     await Bun.write(filePath(presigned.key), bytes);
-    files.set(presigned.key, { name: presigned.name, type: presigned.type, size: bytes.byteLength });
+    files.set(presigned.key, {
+      name: presigned.name,
+      type: presigned.type,
+      size: bytes.byteLength,
+    });
     const fileUrl = ufsUrl(presigned.key);
     const file = {
       name: presigned.name,
@@ -192,12 +229,15 @@ export function createIngest(options: IngestOptions) {
       pending.set(presigned.key, { resolve, reject });
     });
     const timer = setTimeout(() => {
-      pending.get(presigned.key)?.reject(new Error(`No callback-result within ${timeoutMs} ms`));
+      pending
+        .get(presigned.key)
+        ?.reject(new Error(`No callback-result within ${timeoutMs} ms`));
       pending.delete(presigned.key);
     }, timeoutMs);
 
     const callback = new URL(registration.callbackUrl);
-    if (!callback.searchParams.has("slug")) callback.searchParams.set("slug", registration.callbackSlug);
+    if (!callback.searchParams.has("slug"))
+      callback.searchParams.set("slug", registration.callbackSlug);
     let callbackStatus: number;
     try {
       const response = await fetch(callback, {
@@ -215,13 +255,19 @@ export function createIngest(options: IngestOptions) {
       clearTimeout(timer);
       pending.delete(presigned.key);
       log(`callback to ${callback.origin} failed: ${String(cause)}`);
-      return error(502, "The API upload callback could not be reached. The stored file is kept; retry the upload.");
+      return error(
+        502,
+        "The API upload callback could not be reached. The stored file is kept; retry the upload.",
+      );
     }
     if (callbackStatus < 200 || callbackStatus >= 300) {
       clearTimeout(timer);
       pending.delete(presigned.key);
       log(`callback for ${presigned.key} returned HTTP ${callbackStatus}`);
-      return error(502, `The API upload callback returned HTTP ${callbackStatus}`);
+      return error(
+        502,
+        `The API upload callback returned HTTP ${callbackStatus}`,
+      );
     }
 
     if (!registration.awaitServerData) {
@@ -234,7 +280,9 @@ export function createIngest(options: IngestOptions) {
       log(`upload ${presigned.key} completed (${bytes.byteLength} bytes)`);
       return Response.json({ ...file, serverData });
     } catch (cause) {
-      log(`upload ${presigned.key} failed in onUploadComplete: ${String(cause)}`);
+      log(
+        `upload ${presigned.key} failed in onUploadComplete: ${String(cause)}`,
+      );
       return error(500, "onUploadComplete failed on the API. See the API log.");
     } finally {
       clearTimeout(timer);
@@ -242,9 +290,15 @@ export function createIngest(options: IngestOptions) {
   }
 
   async function deleteFiles(request: Request) {
-    if (!authorized(request)) return error(401, "Invalid x-uploadthing-api-key");
+    if (!authorized(request))
+      return error(401, "Invalid x-uploadthing-api-key");
     const body = (await request.json()) as { fileKeys?: unknown };
-    const keys = Array.isArray(body.fileKeys) ? body.fileKeys.filter((key): key is string => typeof key === "string" && KEY_PATTERN.test(key)) : [];
+    const keys = Array.isArray(body.fileKeys)
+      ? body.fileKeys.filter(
+          (key): key is string =>
+            typeof key === "string" && KEY_PATTERN.test(key),
+        )
+      : [];
     let deletedCount = 0;
     for (const key of keys) {
       if (existsSync(filePath(key))) {
@@ -261,23 +315,35 @@ export function createIngest(options: IngestOptions) {
     /** HTTPS ingest + UploadThing API (`/route-metadata`, `/callback-result`, `/v6/deleteFiles`). */
     async ingest(request: Request): Promise<Response> {
       const { pathname } = new URL(request.url);
-      if (request.method === "POST" && pathname === "/route-metadata") return routeMetadata(request);
-      if (request.method === "POST" && pathname === "/callback-result") return callbackResult(request);
-      if (request.method === "POST" && pathname === "/v6/deleteFiles") return deleteFiles(request);
+      if (request.method === "POST" && pathname === "/route-metadata")
+        return routeMetadata(request);
+      if (request.method === "POST" && pathname === "/callback-result")
+        return callbackResult(request);
+      if (request.method === "POST" && pathname === "/v6/deleteFiles")
+        return deleteFiles(request);
       if (request.method === "PUT") return upload(request);
-      if (request.method === "GET" && pathname === "/health") return Response.json({ ok: true });
-      return error(404, `The native-dev UploadThing fake does not implement ${request.method} ${pathname}`);
+      if (request.method === "GET" && pathname === "/health")
+        return Response.json({ ok: true });
+      return error(
+        404,
+        `The native-dev UploadThing fake does not implement ${request.method} ${pathname}`,
+      );
     },
     /** Plain HTTP file server for `ufsUrl`s. */
     async files(request: Request): Promise<Response> {
       const { pathname } = new URL(request.url);
       const key = pathname.startsWith("/f/") ? pathname.slice(3) : "";
-      if (request.method === "GET" && pathname === "/health") return Response.json({ ok: true });
-      if (request.method !== "GET" || !KEY_PATTERN.test(key)) return error(404, "Not found");
+      if (request.method === "GET" && pathname === "/health")
+        return Response.json({ ok: true });
+      if (request.method !== "GET" || !KEY_PATTERN.test(key))
+        return error(404, "Not found");
       const stored = Bun.file(filePath(key));
-      if (!(await stored.exists())) return error(404, "File not found or deleted");
+      if (!(await stored.exists()))
+        return error(404, "File not found or deleted");
       return new Response(stored, {
-        headers: { "content-type": files.get(key)?.type ?? "application/octet-stream" },
+        headers: {
+          "content-type": files.get(key)?.type ?? "application/octet-stream",
+        },
       });
     },
   };

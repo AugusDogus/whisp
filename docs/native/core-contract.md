@@ -7,15 +7,15 @@ library-mode bindgen) as the Swift module `WhispCore` and the Kotlin package
 
 ## Ownership
 
-| Rust (`whisp-core`) | Native (Swift / Kotlin) |
-| --- | --- |
-| Better Auth session (cookie jar, persisted through `SecureStore`) | OAuth web session (`ASWebAuthenticationSession` / Custom Tabs) |
-| tRPC + superjson API client, domain models | UI, navigation, view models |
-| MLS (OpenMLS via `whisp_mls`), attachment crypto (age) | Camera capture, image/video compression |
-| Send journal: durable jobs, checkpoints, retries, expiry | OS scheduling: `BGProcessingTask` + background `URLSession` / WorkManager |
-| Upload authorization, multipart body file, delivery confirmation | Executing the HTTP upload of a prepared body file |
-| Inbox, delivery authorization, decryption to a private temp file | Displaying the file, calling acknowledge/release at the right moments |
-| What is secret and under which key | Keychain / Keystore implementation of `SecureStore` |
+| Rust (`whisp-core`)                                               | Native (Swift / Kotlin)                                                   |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Better Auth session (cookie jar, persisted through `SecureStore`) | OAuth web session (`ASWebAuthenticationSession` / Custom Tabs)            |
+| tRPC + superjson API client, domain models                        | UI, navigation, view models                                               |
+| MLS (OpenMLS via `whisp_mls`), attachment crypto (age)            | Camera capture, image/video compression                                   |
+| Send journal: durable jobs, checkpoints, retries, expiry          | OS scheduling: `BGProcessingTask` + background `URLSession` / WorkManager |
+| Upload authorization, multipart body file, delivery confirmation  | Executing the HTTP upload of a prepared body file                         |
+| Inbox, delivery authorization, decryption to a private temp file  | Displaying the file, calling acknowledge/release at the right moments     |
+| What is secret and under which key                                | Keychain / Keystore implementation of `SecureStore`                       |
 
 `whisp-core` depends by path on `packages/whisp-mls` (crate `whisp_mls`; its
 README describes the MLS protocol) and reuses its send-job commands, conversation sync, attachment
@@ -48,12 +48,12 @@ to `packages/whisp-core/src` or `whisp_mls`.
 
 Outputs (all gitignored):
 
-| Path | Contents |
-| --- | --- |
-| `packages/whisp-core/apple/WhispCoreFFI.xcframework` | `libwhisp_core.a` for `ios-arm64` and `ios-arm64_x86_64-simulator`, header + module map `WhispCoreFFI` |
-| `packages/whisp-core/apple/Sources/WhispCore/WhispCore.swift` | Generated Swift API |
-| `packages/whisp-core/android/src/main/jniLibs/<abi>/libwhisp_core.so` | Native library per ABI |
-| `packages/whisp-core/android/src/main/kotlin/whisp/chat/core/whisp_core.kt` | Generated Kotlin API |
+| Path                                                                        | Contents                                                                                               |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `packages/whisp-core/apple/WhispCoreFFI.xcframework`                        | `libwhisp_core.a` for `ios-arm64` and `ios-arm64_x86_64-simulator`, header + module map `WhispCoreFFI` |
+| `packages/whisp-core/apple/Sources/WhispCore/WhispCore.swift`               | Generated Swift API                                                                                    |
+| `packages/whisp-core/android/src/main/jniLibs/<abi>/libwhisp_core.so`       | Native library per ABI                                                                                 |
+| `packages/whisp-core/android/src/main/kotlin/whisp/chat/core/whisp_core.kt` | Generated Kotlin API                                                                                   |
 
 Committed: `apple/Package.swift`, the hand-written
 `apple/Sources/WhispCore/CoreError+Description.swift`, `android/build.gradle.kts`,
@@ -179,75 +179,75 @@ Android use `filesDir/whisp` with backups disabled.
 
 ### Methods
 
-| Rust | Swift | Kotlin | Status |
-| --- | --- | --- | --- |
-| `session_state() -> SessionState` | `sessionState()` | `sessionState()` | real |
-| `subscribe_session(listener) -> Subscription` | `subscribeSession(listener:)` | `subscribeSession(listener)` | real |
-| `subscribe_outbox(listener) -> Subscription` | `subscribeOutbox(listener:)` | `subscribeOutbox(listener)` | real |
-| `subscribe_inbox(listener) -> Subscription` | `subscribeInbox(listener:)` | `subscribeInbox(listener)` | real |
-| `async restore_session() -> SessionState` | `restoreSession()` | `restoreSession()` | real |
-| `async begin_sign_in(AuthProvider) -> SignInRequest` | `beginSignIn(provider:)` | `beginSignIn(provider)` | real |
-| `async complete_sign_in(callback_url) -> Account` | `completeSignIn(callbackUrl:)` | `completeSignIn(callbackUrl)` | real |
-| `async sign_in_with_dev_session(session_token) -> Account` | `signInWithDevSession(sessionToken:)` | `signInWithDevSession(sessionToken)` | real, development only |
-| `async current_account() -> Account` | `currentAccount()` | `currentAccount()` | real |
-| `async sign_out()` | `signOut()` | `signOut()` | real |
-| `async prepare_device() -> DeviceInfo` | `prepareDevice()` | `prepareDevice()` | real |
-| `async devices() -> Vec<RegisteredDevice>` | `devices()` | `devices()` | real |
-| `async revoke_device(device_id)` | `revokeDevice(deviceId:)` | `revokeDevice(deviceId)` | real |
-| `async encryption_reset_preview() -> EncryptionResetPreview` | `encryptionResetPreview()` | `encryptionResetPreview()` | real |
-| `async reset_encryption(confirmed_device_id?) -> DeviceInfo` | `resetEncryption(confirmedDeviceId:)` | `resetEncryption(confirmedDeviceId)` | real |
-| `async delete_account()` | `deleteAccount()` | `deleteAccount()` | real |
-| `async discord_profile(user_id) -> DiscordProfile` | `discordProfile(userId:)` | `discordProfile(userId)` | real |
-| `async refresh_discord_profile(user_id, ProfileRefresh) -> DiscordProfile` | `refreshDiscordProfile(userId:mode:)` | `refreshDiscordProfile(userId, mode)` | real |
-| `async friends() -> Vec<Friend>` | `friends()` | `friends()` | real |
-| `subscribe_friends(listener) -> Subscription` | `subscribeFriends(listener:)` | `subscribeFriends(listener)` | real |
-| `async search_users(query) -> Vec<UserSearchResult>` | `searchUsers(query:)` | `searchUsers(query)` | real |
-| `async friend_requests() -> Vec<FriendRequest>` | `friendRequests()` | `friendRequests()` | real |
-| `subscribe_friend_requests(listener) -> Subscription` | `subscribeFriendRequests(listener:)` | `subscribeFriendRequests(listener)` | real |
-| `async send_friend_request(user_id)` | `sendFriendRequest(userId:)` | `sendFriendRequest(userId)` | real |
-| `async accept_friend_request(request_id)` | `acceptFriendRequest(requestId:)` | `acceptFriendRequest(requestId)` | real |
-| `async decline_friend_request(request_id)` | `declineFriendRequest(requestId:)` | `declineFriendRequest(requestId)` | real |
-| `async remove_friend(friend_id)` | `removeFriend(friendId:)` | `removeFriend(friendId)` | real |
-| `async groups() -> Vec<GroupSummary>` | `groups()` | `groups()` | real |
-| `subscribe_groups(listener) -> Subscription` | `subscribeGroups(listener:)` | `subscribeGroups(listener)` | real |
-| `async group(group_id) -> GroupDetails` | `group(groupId:)` | `group(groupId)` | real |
-| `async create_group(name, member_ids) -> String` | `createGroup(name:memberIds:)` | `createGroup(name, memberIds)` | real |
-| `async add_group_members(group_id, user_ids)` | `addGroupMembers(groupId:userIds:)` | `addGroupMembers(groupId, userIds)` | real |
-| `async rename_group(group_id, name)` | `renameGroup(groupId:name:)` | `renameGroup(groupId, name)` | real |
-| `async leave_group(group_id)` | `leaveGroup(groupId:)` | `leaveGroup(groupId)` | real |
-| `async group_inbox(group_id) -> Vec<InboxItem>` | `groupInbox(groupId:)` | `groupInbox(groupId)` | real |
-| `subscribe_group_inbox(group_id, listener) -> Subscription` | `subscribeGroupInbox(groupId:listener:)` | `subscribeGroupInbox(groupId, listener)` | real |
-| `async conversation_encryption(ConversationTarget) -> ConversationEncryption` | `conversationEncryption(target:)` | `conversationEncryption(target)` | real |
-| `async enqueue_group_send(GroupSendRequest) -> String` | `enqueueGroupSend(request:)` | `enqueueGroupSend(request)` | real |
-| `async safety_status() -> SafetyStatus` | `safetyStatus()` | `safetyStatus()` | real |
-| `async accept_content_policy()` | `acceptContentPolicy()` | `acceptContentPolicy()` | real |
-| `async blocked_users() -> Vec<BlockedUser>` | `blockedUsers()` | `blockedUsers()` | real |
-| `async block_user(user_id)` | `blockUser(userId:)` | `blockUser(userId)` | real |
-| `async unblock_user(user_id)` | `unblockUser(userId:)` | `unblockUser(userId)` | real |
-| `async report_user(ReportRequest)` | `reportUser(report:)` | `reportUser(report)` | real |
-| `content_policy_version() -> String` (free function) | `contentPolicyVersion()` | `contentPolicyVersion()` | real |
-| `async register_push_token(PushRegistration) -> String` | `registerPushToken(registration:)` | `registerPushToken(registration)` | real |
-| `async unregister_push_token(expo_push_token)` | `unregisterPushToken(expoPushToken:)` | `unregisterPushToken(expoPushToken)` | real |
-| `async notification_preferences() -> NotificationPreferences` | `notificationPreferences()` | `notificationPreferences()` | real |
-| `async set_notification_preferences(NotificationPreferences)` | `setNotificationPreferences(preferences:)` | `setNotificationPreferences(preferences)` | real |
-| `async refresh_for_notification(NotificationTarget)` | `refreshForNotification(target:)` | `refreshForNotification(target)` | real |
-| `parse_notification(payload_json) -> NotificationTarget?` (free function) | `parseNotification(payload:)` | `parseNotification(payload)` | real |
-| `inbox_counts() -> InboxCounts` | `inboxCounts()` | `inboxCounts()` | real |
-| `subscribe_inbox_counts(listener) -> Subscription` | `subscribeInboxCounts(listener:)` | `subscribeInboxCounts(listener)` | real |
-| `async sent_whisps() -> Vec<SentWhisp>` | `sentWhisps()` | `sentWhisps()` | real |
-| `async enqueue_send(SendRequest) -> String` | `enqueueSend(request:)` | `enqueueSend(request)` | real |
-| `async outbox() -> Vec<OutboxItem>` | `outbox()` | `outbox()` | real |
-| `async retry_send(job_id)` | `retrySend(jobId:)` | `retrySend(jobId)` | real |
-| `async dismiss_send(job_id)` | `dismissSend(jobId:)` | `dismissSend(jobId)` | real |
-| `async advance_send(job_id) -> SendStep` | `advanceSend(jobId:)` | `advanceSend(jobId)` | real |
-| `async report_send_interruption(job_id, SendInterruption) -> SendStep` | `reportSendInterruption(jobId:reason:)` | `reportSendInterruption(jobId, reason)` | real |
-| `record_transfer_result(tag, TransferOutcome)` | `recordTransferResult(transferTag:outcome:)` | `recordTransferResult(transferTag, outcome)` | real |
-| `async refresh_inbox() -> Vec<InboxItem>` | `refreshInbox()` | `refreshInbox()` | real |
-| `async open_whisp(delivery_id) -> OpenedWhisp` | `openWhisp(deliveryId:)` | `openWhisp(deliveryId)` | real |
-| `async acknowledge_viewed(delivery_id)` | `acknowledgeViewed(deliveryId:)` | `acknowledgeViewed(deliveryId)` | real |
-| `async release_whisp(delivery_id)` | `releaseWhisp(deliveryId:)` | `releaseWhisp(deliveryId)` | real |
-| `purge_plaintext()` | `purgePlaintext()` | `purgePlaintext()` | real |
-| `core_version() -> String` (free function) | `coreVersion()` | `coreVersion()` | real |
+| Rust                                                                          | Swift                                        | Kotlin                                       | Status                 |
+| ----------------------------------------------------------------------------- | -------------------------------------------- | -------------------------------------------- | ---------------------- |
+| `session_state() -> SessionState`                                             | `sessionState()`                             | `sessionState()`                             | real                   |
+| `subscribe_session(listener) -> Subscription`                                 | `subscribeSession(listener:)`                | `subscribeSession(listener)`                 | real                   |
+| `subscribe_outbox(listener) -> Subscription`                                  | `subscribeOutbox(listener:)`                 | `subscribeOutbox(listener)`                  | real                   |
+| `subscribe_inbox(listener) -> Subscription`                                   | `subscribeInbox(listener:)`                  | `subscribeInbox(listener)`                   | real                   |
+| `async restore_session() -> SessionState`                                     | `restoreSession()`                           | `restoreSession()`                           | real                   |
+| `async begin_sign_in(AuthProvider) -> SignInRequest`                          | `beginSignIn(provider:)`                     | `beginSignIn(provider)`                      | real                   |
+| `async complete_sign_in(callback_url) -> Account`                             | `completeSignIn(callbackUrl:)`               | `completeSignIn(callbackUrl)`                | real                   |
+| `async sign_in_with_dev_session(session_token) -> Account`                    | `signInWithDevSession(sessionToken:)`        | `signInWithDevSession(sessionToken)`         | real, development only |
+| `async current_account() -> Account`                                          | `currentAccount()`                           | `currentAccount()`                           | real                   |
+| `async sign_out()`                                                            | `signOut()`                                  | `signOut()`                                  | real                   |
+| `async prepare_device() -> DeviceInfo`                                        | `prepareDevice()`                            | `prepareDevice()`                            | real                   |
+| `async devices() -> Vec<RegisteredDevice>`                                    | `devices()`                                  | `devices()`                                  | real                   |
+| `async revoke_device(device_id)`                                              | `revokeDevice(deviceId:)`                    | `revokeDevice(deviceId)`                     | real                   |
+| `async encryption_reset_preview() -> EncryptionResetPreview`                  | `encryptionResetPreview()`                   | `encryptionResetPreview()`                   | real                   |
+| `async reset_encryption(confirmed_device_id?) -> DeviceInfo`                  | `resetEncryption(confirmedDeviceId:)`        | `resetEncryption(confirmedDeviceId)`         | real                   |
+| `async delete_account()`                                                      | `deleteAccount()`                            | `deleteAccount()`                            | real                   |
+| `async discord_profile(user_id) -> DiscordProfile`                            | `discordProfile(userId:)`                    | `discordProfile(userId)`                     | real                   |
+| `async refresh_discord_profile(user_id, ProfileRefresh) -> DiscordProfile`    | `refreshDiscordProfile(userId:mode:)`        | `refreshDiscordProfile(userId, mode)`        | real                   |
+| `async friends() -> Vec<Friend>`                                              | `friends()`                                  | `friends()`                                  | real                   |
+| `subscribe_friends(listener) -> Subscription`                                 | `subscribeFriends(listener:)`                | `subscribeFriends(listener)`                 | real                   |
+| `async search_users(query) -> Vec<UserSearchResult>`                          | `searchUsers(query:)`                        | `searchUsers(query)`                         | real                   |
+| `async friend_requests() -> Vec<FriendRequest>`                               | `friendRequests()`                           | `friendRequests()`                           | real                   |
+| `subscribe_friend_requests(listener) -> Subscription`                         | `subscribeFriendRequests(listener:)`         | `subscribeFriendRequests(listener)`          | real                   |
+| `async send_friend_request(user_id)`                                          | `sendFriendRequest(userId:)`                 | `sendFriendRequest(userId)`                  | real                   |
+| `async accept_friend_request(request_id)`                                     | `acceptFriendRequest(requestId:)`            | `acceptFriendRequest(requestId)`             | real                   |
+| `async decline_friend_request(request_id)`                                    | `declineFriendRequest(requestId:)`           | `declineFriendRequest(requestId)`            | real                   |
+| `async remove_friend(friend_id)`                                              | `removeFriend(friendId:)`                    | `removeFriend(friendId)`                     | real                   |
+| `async groups() -> Vec<GroupSummary>`                                         | `groups()`                                   | `groups()`                                   | real                   |
+| `subscribe_groups(listener) -> Subscription`                                  | `subscribeGroups(listener:)`                 | `subscribeGroups(listener)`                  | real                   |
+| `async group(group_id) -> GroupDetails`                                       | `group(groupId:)`                            | `group(groupId)`                             | real                   |
+| `async create_group(name, member_ids) -> String`                              | `createGroup(name:memberIds:)`               | `createGroup(name, memberIds)`               | real                   |
+| `async add_group_members(group_id, user_ids)`                                 | `addGroupMembers(groupId:userIds:)`          | `addGroupMembers(groupId, userIds)`          | real                   |
+| `async rename_group(group_id, name)`                                          | `renameGroup(groupId:name:)`                 | `renameGroup(groupId, name)`                 | real                   |
+| `async leave_group(group_id)`                                                 | `leaveGroup(groupId:)`                       | `leaveGroup(groupId)`                        | real                   |
+| `async group_inbox(group_id) -> Vec<InboxItem>`                               | `groupInbox(groupId:)`                       | `groupInbox(groupId)`                        | real                   |
+| `subscribe_group_inbox(group_id, listener) -> Subscription`                   | `subscribeGroupInbox(groupId:listener:)`     | `subscribeGroupInbox(groupId, listener)`     | real                   |
+| `async conversation_encryption(ConversationTarget) -> ConversationEncryption` | `conversationEncryption(target:)`            | `conversationEncryption(target)`             | real                   |
+| `async enqueue_group_send(GroupSendRequest) -> String`                        | `enqueueGroupSend(request:)`                 | `enqueueGroupSend(request)`                  | real                   |
+| `async safety_status() -> SafetyStatus`                                       | `safetyStatus()`                             | `safetyStatus()`                             | real                   |
+| `async accept_content_policy()`                                               | `acceptContentPolicy()`                      | `acceptContentPolicy()`                      | real                   |
+| `async blocked_users() -> Vec<BlockedUser>`                                   | `blockedUsers()`                             | `blockedUsers()`                             | real                   |
+| `async block_user(user_id)`                                                   | `blockUser(userId:)`                         | `blockUser(userId)`                          | real                   |
+| `async unblock_user(user_id)`                                                 | `unblockUser(userId:)`                       | `unblockUser(userId)`                        | real                   |
+| `async report_user(ReportRequest)`                                            | `reportUser(report:)`                        | `reportUser(report)`                         | real                   |
+| `content_policy_version() -> String` (free function)                          | `contentPolicyVersion()`                     | `contentPolicyVersion()`                     | real                   |
+| `async register_push_token(PushRegistration) -> String`                       | `registerPushToken(registration:)`           | `registerPushToken(registration)`            | real                   |
+| `async unregister_push_token(expo_push_token)`                                | `unregisterPushToken(expoPushToken:)`        | `unregisterPushToken(expoPushToken)`         | real                   |
+| `async notification_preferences() -> NotificationPreferences`                 | `notificationPreferences()`                  | `notificationPreferences()`                  | real                   |
+| `async set_notification_preferences(NotificationPreferences)`                 | `setNotificationPreferences(preferences:)`   | `setNotificationPreferences(preferences)`    | real                   |
+| `async refresh_for_notification(NotificationTarget)`                          | `refreshForNotification(target:)`            | `refreshForNotification(target)`             | real                   |
+| `parse_notification(payload_json) -> NotificationTarget?` (free function)     | `parseNotification(payload:)`                | `parseNotification(payload)`                 | real                   |
+| `inbox_counts() -> InboxCounts`                                               | `inboxCounts()`                              | `inboxCounts()`                              | real                   |
+| `subscribe_inbox_counts(listener) -> Subscription`                            | `subscribeInboxCounts(listener:)`            | `subscribeInboxCounts(listener)`             | real                   |
+| `async sent_whisps() -> Vec<SentWhisp>`                                       | `sentWhisps()`                               | `sentWhisps()`                               | real                   |
+| `async enqueue_send(SendRequest) -> String`                                   | `enqueueSend(request:)`                      | `enqueueSend(request)`                       | real                   |
+| `async outbox() -> Vec<OutboxItem>`                                           | `outbox()`                                   | `outbox()`                                   | real                   |
+| `async retry_send(job_id)`                                                    | `retrySend(jobId:)`                          | `retrySend(jobId)`                           | real                   |
+| `async dismiss_send(job_id)`                                                  | `dismissSend(jobId:)`                        | `dismissSend(jobId)`                         | real                   |
+| `async advance_send(job_id) -> SendStep`                                      | `advanceSend(jobId:)`                        | `advanceSend(jobId)`                         | real                   |
+| `async report_send_interruption(job_id, SendInterruption) -> SendStep`        | `reportSendInterruption(jobId:reason:)`      | `reportSendInterruption(jobId, reason)`      | real                   |
+| `record_transfer_result(tag, TransferOutcome)`                                | `recordTransferResult(transferTag:outcome:)` | `recordTransferResult(transferTag, outcome)` | real                   |
+| `async refresh_inbox() -> Vec<InboxItem>`                                     | `refreshInbox()`                             | `refreshInbox()`                             | real                   |
+| `async open_whisp(delivery_id) -> OpenedWhisp`                                | `openWhisp(deliveryId:)`                     | `openWhisp(deliveryId)`                      | real                   |
+| `async acknowledge_viewed(delivery_id)`                                       | `acknowledgeViewed(deliveryId:)`             | `acknowledgeViewed(deliveryId)`              | real                   |
+| `async release_whisp(delivery_id)`                                            | `releaseWhisp(deliveryId:)`                  | `releaseWhisp(deliveryId)`                   | real                   |
+| `purge_plaintext()`                                                           | `purgePlaintext()`                           | `purgePlaintext()`                           | real                   |
+| `core_version() -> String` (free function)                                    | `coreVersion()`                              | `coreVersion()`                              | real                   |
 
 Every method is implemented; none returns `NotImplemented` any more (the case
 stays in `CoreError` so the bindings do not change).
@@ -263,10 +263,10 @@ stays in `CoreError` so the bindings do not change).
 - `EncryptionResetPreview { deviceId?, unsentWhisps: UInt32 }`.
 - `DiscordProfile { name, username?, avatarUrl?, cosmetics?, needsRefresh }`;
   `DiscordCosmetics { bannerUrl?, accentColor: UInt32? (0xRRGGBB), avatarDecorationUrl?,
-  guildTag: GuildTag { tag, badgeUrl? }?, nameplateUrl?, badges: [String], lastSyncedAt }`;
+guildTag: GuildTag { tag, badgeUrl? }?, nameplateUrl?, badges: [String], lastSyncedAt }`;
   `ProfileRefresh`: `Force` | `IfStale`.
 - `Friend { id, name, imageUrl?, streak: UInt32, discordId?, streakExpiresAt?,
-  bothSentToday, unreadCount: UInt32, activity: FriendActivity?, encryptionReady }`.
+bothSentToday, unreadCount: UInt32, activity: FriendActivity?, encryptionReady }`.
   `encryptionReady` is false for friends on app versions that cannot receive
   whisps yet (no active encryption device): label them "Needs update" and keep
   them out of the send picker (default `true`, also when an older server omits it).
@@ -276,7 +276,7 @@ stays in `CoreError` so the bindings do not change).
 - `UserSearchResult { id, name, imageUrl?, relationship }`; `Relationship`: `None` | `Friend` | `RequestPending`.
 - `FriendRequest { requestId, fromUserId, fromName }`.
 - `GroupSummary { id, name, memberCount, memberAvatars: [GroupMemberAvatar { userId, imageUrl?, name? }],
-  lastMessageAt?, lastSentByMe, unreadCount }`. `GroupMemberAvatar.name` is for
+lastMessageAt?, lastSentByMe, unreadCount }`. `GroupMemberAvatar.name` is for
   member initials: the server's name when `groups.list` sends one, else the
   friend list or your own account; `nil` otherwise (draw a generic person, not
   the group name).
@@ -298,7 +298,7 @@ stays in `CoreError` so the bindings do not change).
 - `MediaKind`: `Photo` | `Video`.
 - `SendRequest { sourcePath, mediaKind, recipientIds }` (1 to 100 friend IDs, absolute path).
 - `OutboxItem { jobId, mediaKind, recipientIds, createdAt: Date/Instant, status, groupId?,
-  recipients: [RecipientDelivery] }`.
+recipients: [RecipientDelivery] }`.
 - `OutboxStatus`: `Sending(lastError?, lastFailure: FailureReason?)` |
   `Blocked(reason, failure: FailureReason)` | `Sent` | `Failed(reason, failure: FailureReason)`.
   `lastError` and `reason` are diagnostic (log them); word the UI from the
@@ -337,20 +337,20 @@ sealed classes (`SessionState.SignedIn(account)`, `SendStep.Continue`).
 Every throwing call throws `CoreError` (Swift) / `CoreException` (Kotlin).
 Switch on the case; never parse text.
 
-| Case | Meaning | Typical handling |
-| --- | --- | --- |
-| `NotSignedIn` | No stored session | Show sign-in; workers stop |
-| `Unauthorized` | Server rejected the session; Rust already cleared it and published `SignedOut` (a 401 for a session that was replaced meanwhile is `AccountChanged` instead) | Show sign-in; outbox preserved |
-| `Network(reason)` | No usable response | Offer retry; workers reschedule |
+| Case                                          | Meaning                                                                                                                                                               | Typical handling                                                     |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `NotSignedIn`                                 | No stored session                                                                                                                                                     | Show sign-in; workers stop                                           |
+| `Unauthorized`                                | Server rejected the session; Rust already cleared it and published `SignedOut` (a 401 for a session that was replaced meanwhile is `AccountChanged` instead)          | Show sign-in; outbox preserved                                       |
+| `Network(reason)`                             | No usable response                                                                                                                                                    | Offer retry; workers reschedule                                      |
 | `Server(operation, status, reason, failure?)` | Non-2xx other than 401. `failure` is the server's stable `FailureReason` when it sent one (for example `AlreadyViewed` when opening a whisp viewed on another device) | Word the UI from `failure` when set, else show `reason`; retry later |
-| `SignInFailed(reason)` | OAuth callback unusable (provider error, missing cookie) | Restart sign-in |
-| `ProtocolFailure(operation, reason)` | Malformed or unauthenticated data, MLS failure | Show message; report |
-| `Storage(operation, reason)` | File system / secure storage failure; data on disk kept | Show message; check free space |
-| `ProtectedDataUnavailable` | Keychain/Keystore locked | Retry after unlock; workers reschedule |
-| `AccountChanged(operation)` | Account, session, or device changed mid-operation; the stale result was dropped, not published | Retry on the current account |
-| `InvalidInput(field, requirement)` | Caller bug or bad config, rejected before side effects | Fix the call |
-| `NotFound(what)` | Job, delivery, or opened whisp is gone | Refresh the list |
-| `NotImplemented(operation)` | No longer returned (kept for binding stability) | Treat like `ProtocolFailure` |
+| `SignInFailed(reason)`                        | OAuth callback unusable (provider error, missing cookie)                                                                                                              | Restart sign-in                                                      |
+| `ProtocolFailure(operation, reason)`          | Malformed or unauthenticated data, MLS failure                                                                                                                        | Show message; report                                                 |
+| `Storage(operation, reason)`                  | File system / secure storage failure; data on disk kept                                                                                                               | Show message; check free space                                       |
+| `ProtectedDataUnavailable`                    | Keychain/Keystore locked                                                                                                                                              | Retry after unlock; workers reschedule                               |
+| `AccountChanged(operation)`                   | Account, session, or device changed mid-operation; the stale result was dropped, not published                                                                        | Retry on the current account                                         |
+| `InvalidInput(field, requirement)`            | Caller bug or bad config, rejected before side effects                                                                                                                | Fix the call                                                         |
+| `NotFound(what)`                              | Job, delivery, or opened whisp is gone                                                                                                                                | Refresh the list                                                     |
+| `NotImplemented(operation)`                   | No longer returned (kept for binding stability)                                                                                                                       | Treat like `ProtocolFailure`                                         |
 
 Swift error cases keep UniFFI's UpperCamelCase (`CoreError.NotSignedIn`,
 `.Network(reason:)`). `error.localizedDescription` and `"\(error)"` return the
@@ -574,15 +574,15 @@ its file afterwards. The job then lives in `app_data_dir` until `dismissSend`.
 Native workers call `advanceSend(jobId)` repeatedly and act on each step.
 Rust persists a checkpoint before returning each step.
 
-| Step | Native action |
-| --- | --- |
+| Step                                          | Native action                                                                                                                                                                                                                                                              |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Compress(mediaKind, sourcePath, outputPath)` | Compress (photo: oriented JPEG max 1280 px, quality 0.82, metadata stripped; video: 720p MP4, metadata stripped) into `outputPath + ".partial"`, fsync, rename to `outputPath`, then `advanceSend`. On failure `reportSendInterruption(.compression)` and act on its step. |
-| `Upload(transfer)` | Start `transfer` (below). When it ends, `recordTransferResult(transfer.tag, outcome)`, then `advanceSend`. |
-| `AwaitDeliveryConfirmation` | Sleep 250 ms, 500 ms, 1 s calling `advanceSend` between; after that, return to OS scheduling (retry). |
-| `Continue` | Call `advanceSend` immediately. |
-| `RetryLater(reason)` | Stop; reschedule with OS backoff. |
-| `Blocked(reason)` | Stop; wait for the user to `retrySend`. |
-| `Sent` / `Failed(reason)` | Stop. Outbox shows the result; UI calls `dismissSend`. |
+| `Upload(transfer)`                            | Start `transfer` (below). When it ends, `recordTransferResult(transfer.tag, outcome)`, then `advanceSend`.                                                                                                                                                                 |
+| `AwaitDeliveryConfirmation`                   | Sleep 250 ms, 500 ms, 1 s calling `advanceSend` between; after that, return to OS scheduling (retry).                                                                                                                                                                      |
+| `Continue`                                    | Call `advanceSend` immediately.                                                                                                                                                                                                                                            |
+| `RetryLater(reason)`                          | Stop; reschedule with OS backoff.                                                                                                                                                                                                                                          |
+| `Blocked(reason)`                             | Stop; wait for the user to `retrySend`.                                                                                                                                                                                                                                    |
+| `Sent` / `Failed(reason)`                     | Stop. Outbox shows the result; UI calls `dismissSend`.                                                                                                                                                                                                                     |
 
 Errors from worker calls: `ProtectedDataUnavailable` and `Network` mean
 reschedule; `NotSignedIn` / `Unauthorized` mean stop until sign-in; `NotFound`
@@ -772,15 +772,15 @@ backgrounds. `purgePlaintext` at launch removes anything a crash left behind.
 Every channel replays its last value to a new subscriber (if one exists), then
 delivers full snapshots on change. Load the first value with the matching call.
 
-| Subscribe | Listener callback | Loaded by | Also updated by |
-| --- | --- | --- | --- |
-| `subscribeSession` | `onSessionChanged(state:)` | `restoreSession` | sign-in/out, 401s, `refreshDiscordProfile` (own) |
-| `subscribeOutbox` | `onOutboxChanged(items:)` | `outbox` | every send call |
-| `subscribeInbox` | `onInboxChanged(items:)` | `refreshInbox` | `acknowledgeViewed`, `blockUser` |
-| `subscribeFriends` | `onFriendsChanged(friends:)` | `friends`, `refreshInbox` | inbox and outbox changes, `removeFriend`, `blockUser` |
-| `subscribeFriendRequests` | `onFriendRequestsChanged(requests:)` | `friendRequests` | accept/decline, `blockUser` |
-| `subscribeGroups` | `onGroupsChanged(groups:)` | `groups` | `renameGroup`, `leaveGroup`, acknowledging a group whisp |
-| `subscribeInboxCounts` | `onInboxCountsChanged(counts:)` | any of `refreshInbox`, `groups`, `friendRequests` | all of the above |
+| Subscribe                 | Listener callback                    | Loaded by                                         | Also updated by                                          |
+| ------------------------- | ------------------------------------ | ------------------------------------------------- | -------------------------------------------------------- |
+| `subscribeSession`        | `onSessionChanged(state:)`           | `restoreSession`                                  | sign-in/out, 401s, `refreshDiscordProfile` (own)         |
+| `subscribeOutbox`         | `onOutboxChanged(items:)`            | `outbox`                                          | every send call                                          |
+| `subscribeInbox`          | `onInboxChanged(items:)`             | `refreshInbox`                                    | `acknowledgeViewed`, `blockUser`                         |
+| `subscribeFriends`        | `onFriendsChanged(friends:)`         | `friends`, `refreshInbox`                         | inbox and outbox changes, `removeFriend`, `blockUser`    |
+| `subscribeFriendRequests` | `onFriendRequestsChanged(requests:)` | `friendRequests`                                  | accept/decline, `blockUser`                              |
+| `subscribeGroups`         | `onGroupsChanged(groups:)`           | `groups`                                          | `renameGroup`, `leaveGroup`, acknowledging a group whisp |
+| `subscribeInboxCounts`    | `onInboxCountsChanged(counts:)`      | any of `refreshInbox`, `groups`, `friendRequests` | all of the above                                         |
 
 Friend rows are derived in Rust (ported from Expo `useFriendRows`): server
 streak and last-activity fields, unread direct whisps from the inbox snapshot,
@@ -975,12 +975,12 @@ navigation hint: `refreshForNotification(target:)` refreshes what it affects
 friend activity), and the UI opens content only from those authenticated
 results (Expo `useMessageFromNotification`), so an old push cannot bypass a block.
 
-| Target | Navigate to |
-| --- | --- |
+| Target                         | Navigate to                                                              |
+| ------------------------------ | ------------------------------------------------------------------------ |
 | `Whisp(senderId, deliveryId?)` | Friends; open that sender's unread whisps once `refreshInbox` lists them |
-| `GroupWhisp(groupId)` | The group screen |
-| `FriendRequest(requestId?)` | Friends with the add-friends panel |
-| `FriendAccepted` | Friends |
+| `GroupWhisp(groupId)`          | The group screen                                                         |
+| `FriendRequest(requestId?)`    | Friends with the add-friends panel                                       |
+| `FriendAccepted`               | Friends                                                                  |
 
 ```swift
 // UIApplicationDelegate

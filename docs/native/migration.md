@@ -9,11 +9,11 @@ losing the sign-in, the encryption identity, or whisps still being sent.
 
 Code:
 
-| Part | Path |
-| --- | --- |
-| Import, validation, retirement (Rust) | `packages/whisp-core/src/migration.rs`, tests in `migration_tests.rs` |
-| iOS readers and startup step | `apps/ios/Whisp/Migration/`, tests in `apps/ios/WhispTests/MigrationTests.swift` |
-| Android readers and startup step | `apps/android/app/src/main/kotlin/whisp/chat/migration/`, tests in `apps/android/app/src/test/kotlin/whisp/chat/migration/` |
+| Part                                  | Path                                                                                                                        |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Import, validation, retirement (Rust) | `packages/whisp-core/src/migration.rs`, tests in `migration_tests.rs`                                                       |
+| iOS readers and startup step          | `apps/ios/Whisp/Migration/`, tests in `apps/ios/WhispTests/MigrationTests.swift`                                            |
+| Android readers and startup step      | `apps/android/app/src/main/kotlin/whisp/chat/migration/`, tests in `apps/android/app/src/test/kotlin/whisp/chat/migration/` |
 
 ## What the Expo app left behind
 
@@ -24,13 +24,13 @@ and the installed `expo-secure-store` 15.0.7, `@better-auth/expo` 1.6.33, and
 
 ### Secure storage (expo-secure-store)
 
-| Key | Written by | Value |
-| --- | --- | --- |
-| `whisp_cookie` | `@better-auth/expo` (`storagePrefix: "whisp"`) | Cookie jar JSON `{"<name>": {"value": "...", "expires": "<ISO 8601>" \| null}}` (`getSetCookie`) |
-| `whisp_session_data` | `@better-auth/expo` | The last `get-session` response: `{"session": {"expiresAt", ...}, "user": {"id", "name", "image", "discordUsername", ...}}` |
-| `whisp.mls.v1.<base64url(user id)>` | `mls-device.ts` | The age identity (`generateStorageKey()`) sealing that account's MLS state, stored `WHEN_UNLOCKED_THIS_DEVICE_ONLY` |
-| `session_token` | `session-store.ts` | Unused by the shipping app; ignored |
-| camera preferences | `usePreferredCamera*` | Not carried over |
+| Key                                 | Written by                                     | Value                                                                                                                       |
+| ----------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `whisp_cookie`                      | `@better-auth/expo` (`storagePrefix: "whisp"`) | Cookie jar JSON `{"<name>": {"value": "...", "expires": "<ISO 8601>" \| null}}` (`getSetCookie`)                            |
+| `whisp_session_data`                | `@better-auth/expo`                            | The last `get-session` response: `{"session": {"expiresAt", ...}, "user": {"id", "name", "image", "discordUsername", ...}}` |
+| `whisp.mls.v1.<base64url(user id)>` | `mls-device.ts`                                | The age identity (`generateStorageKey()`) sealing that account's MLS state, stored `WHEN_UNLOCKED_THIS_DEVICE_ONLY`         |
+| `session_token`                     | `session-store.ts`                             | Unused by the shipping app; ignored                                                                                         |
+| camera preferences                  | `usePreferredCamera*`                          | Not carried over                                                                                                            |
 
 `@better-auth/expo` splits a value longer than 1800 characters: the base key
 holds `"\u0001ba-chunks:<n>"` and the parts live in `<key>.0` … `<key>.<n-1>`.
@@ -60,13 +60,13 @@ API 23, which the Expo app never supported; such items are reported unreadable.
 `documentDirectory` is iOS `Documents/` and Android `filesDir/`;
 `cacheDirectory` is iOS `Library/Caches/` and Android `cacheDir/`.
 
-| Path | Contents |
-| --- | --- |
-| `<documents>/mls-v1/<account>/` | `device.json` (`{"deviceId"}`), `identity.age` (Base64 of the age-sealed `MlsClient` snapshot), `packages/<id>.age` (private KeyPackages), `conversations/` (MLS conversation state and pending operations), `sends/<job>/` (send journal: `job.age` sealed with the storage key, `source`, `compressed`, `ciphertext.age`, `multipart`) |
-| `<documents>/mls-v1/<account>.lock`, `sends/<job>.lock`, `sends/<job>.worker.lock` | `whisp_mls` device and job lease files (not state) |
-| `<documents>/whisp-encrypted/` | Encrypted uploads of the old JavaScript send path |
-| `<caches>/whisp-decrypted/` | Decrypted whisps a crash left behind (plaintext) |
-| `<caches>/profiles-v1.json` | React Query profile cache (reclaimable) |
+| Path                                                                               | Contents                                                                                                                                                                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<documents>/mls-v1/<account>/`                                                    | `device.json` (`{"deviceId"}`), `identity.age` (Base64 of the age-sealed `MlsClient` snapshot), `packages/<id>.age` (private KeyPackages), `conversations/` (MLS conversation state and pending operations), `sends/<job>/` (send journal: `job.age` sealed with the storage key, `source`, `compressed`, `ciphertext.age`, `multipart`) |
+| `<documents>/mls-v1/<account>.lock`, `sends/<job>.lock`, `sends/<job>.worker.lock` | `whisp_mls` device and job lease files (not state)                                                                                                                                                                                                                                                                                       |
+| `<documents>/whisp-encrypted/`                                                     | Encrypted uploads of the old JavaScript send path                                                                                                                                                                                                                                                                                        |
+| `<caches>/whisp-decrypted/`                                                        | Decrypted whisps a crash left behind (plaintext)                                                                                                                                                                                                                                                                                         |
+| `<caches>/profiles-v1.json`                                                        | React Query profile cache (reclaimable)                                                                                                                                                                                                                                                                                                  |
 
 The `<account>` directory name is `base64url(user id)` without padding, exactly
 what whisp-core uses for `app_data_dir/accounts/<account>/mls`, and the send
@@ -76,15 +76,15 @@ opens it unchanged with the same storage key.
 
 ### Native module stores
 
-| Platform | Store | Contents | Handling |
-| --- | --- | --- | --- |
-| iOS | Keychain service `whisp.native.send.v1`, account `active` | The send worker config (root, user, device, storage key, cookie) | Deleted at retirement |
-| iOS | `Library/Application Support/whisp-send-receipts/<device>:<job>` | `{"deviceId", "id", "success"}` from the background `URLSession` | Converted to native transfer receipts on import, deleted at retirement |
-| iOS | Background `URLSession` `whisp.chat.send.transfer` | In-flight uploads, `taskDescription` `<device>:<job>` | Same identifier as the native `TransferQueue`; see [In-flight sends](#in-flight-sends) |
-| iOS | `Library/Application Support/uploadthing-background/tasks.json`, session `<bundle id>.uploadthing.background` | Plaintext uploads of the debug-only background upload screen | Store deleted and session cancelled at retirement; the app delegate already completes events for that identifier immediately |
-| Android | SharedPreferences `whisp.native.send.v1` (`config`), Keystore alias `whisp.native.send.v1` | The send worker config, AES-GCM sealed | Deleted at retirement |
-| Android | SharedPreferences `uploadthing_background_uploads` | Debug upload task records | Deleted at retirement |
-| Android | WorkManager unique work `whisp-send-<job>`, `whisp-send-recovery`, `uploadthing-background-<task>` | Work for worker classes that no longer exist | Cancelled on every launch, before native work is scheduled |
+| Platform | Store                                                                                                         | Contents                                                         | Handling                                                                                                                     |
+| -------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| iOS      | Keychain service `whisp.native.send.v1`, account `active`                                                     | The send worker config (root, user, device, storage key, cookie) | Deleted at retirement                                                                                                        |
+| iOS      | `Library/Application Support/whisp-send-receipts/<device>:<job>`                                              | `{"deviceId", "id", "success"}` from the background `URLSession` | Converted to native transfer receipts on import, deleted at retirement                                                       |
+| iOS      | Background `URLSession` `whisp.chat.send.transfer`                                                            | In-flight uploads, `taskDescription` `<device>:<job>`            | Same identifier as the native `TransferQueue`; see [In-flight sends](#in-flight-sends)                                       |
+| iOS      | `Library/Application Support/uploadthing-background/tasks.json`, session `<bundle id>.uploadthing.background` | Plaintext uploads of the debug-only background upload screen     | Store deleted and session cancelled at retirement; the app delegate already completes events for that identifier immediately |
+| Android  | SharedPreferences `whisp.native.send.v1` (`config`), Keystore alias `whisp.native.send.v1`                    | The send worker config, AES-GCM sealed                           | Deleted at retirement                                                                                                        |
+| Android  | SharedPreferences `uploadthing_background_uploads`                                                            | Debug upload task records                                        | Deleted at retirement                                                                                                        |
+| Android  | WorkManager unique work `whisp-send-<job>`, `whisp-send-recovery`, `uploadthing-background-<task>`            | Work for worker classes that no longer exist                     | Cancelled on every launch, before native work is scheduled                                                                   |
 
 ## The import
 
@@ -194,15 +194,15 @@ it could not carry over.
 `LegacyImportOutcome` (also available later through `status()` and the
 report stored in the marker):
 
-| Outcome | Meaning | Suggested UI |
-| --- | --- | --- |
-| `NothingToImport` | Fresh install | Nothing |
-| `Imported(report)` | Carried over on this launch | Nothing, unless `report.session` is not `Imported`/`KeptNative` ("Sign in again to continue") or an account `Failed` ("Whisps sent to you before the update can't be opened on this device") |
-| `Verified(report, ...)` | Expo copy retired | Nothing |
-| `Finished(report?)` | Earlier launch completed it | Nothing |
-| `Locked` | Keychain locked | Nothing; retried |
-| `Failed(Storage(operation, reason))` | A write failed (disk full); the Expo copy is intact and the import reruns next launch | "whisp couldn't finish updating. Free up space; your data is safe." |
-| `Failed(VerificationFailed(userId))` | The native copy no longer opens; the Expo copy is kept | Offer sign-in; encryption recovery creates a new device |
+| Outcome                              | Meaning                                                                               | Suggested UI                                                                                                                                                                                 |
+| ------------------------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NothingToImport`                    | Fresh install                                                                         | Nothing                                                                                                                                                                                      |
+| `Imported(report)`                   | Carried over on this launch                                                           | Nothing, unless `report.session` is not `Imported`/`KeptNative` ("Sign in again to continue") or an account `Failed` ("Whisps sent to you before the update can't be opened on this device") |
+| `Verified(report, ...)`              | Expo copy retired                                                                     | Nothing                                                                                                                                                                                      |
+| `Finished(report?)`                  | Earlier launch completed it                                                           | Nothing                                                                                                                                                                                      |
+| `Locked`                             | Keychain locked                                                                       | Nothing; retried                                                                                                                                                                             |
+| `Failed(Storage(operation, reason))` | A write failed (disk full); the Expo copy is intact and the import reruns next launch | "whisp couldn't finish updating. Free up space; your data is safe."                                                                                                                          |
+| `Failed(VerificationFailed(userId))` | The native copy no longer opens; the Expo copy is kept                                | Offer sign-in; encryption recovery creates a new device                                                                                                                                      |
 
 In every failure case the app stays usable: restore finds no (or the
 imported) session, and signing in again works. If the account's identity was
@@ -217,15 +217,15 @@ outcome. The apps only log it today; no screen shows it yet.
 Every step is idempotent and ordered so that a crash at any point leaves
 either the old state or the new state, never a mix:
 
-| Crash point | Next launch |
-| --- | --- |
-| During the copy | The partial `mls.importing` is deleted and the copy restarts |
-| After the native key write, before the rename | The staging copy is recreated and renamed; the key is rewritten with the same value |
-| After the rename, before the marker | The native device matches the Expo device and key: counted as imported, nothing rewritten |
-| After the session write, before the marker | The native session exists: `KeptNative` (it is the same session) |
-| After the marker, before verification | Verification runs on this later launch |
-| During retirement deletes | Verification runs again (the native copy is unaffected); deletes are idempotent |
-| After retirement, before native deleted secrets / `finish()` | Verification and deletion run again, then `finish()` |
+| Crash point                                                  | Next launch                                                                               |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| During the copy                                              | The partial `mls.importing` is deleted and the copy restarts                              |
+| After the native key write, before the rename                | The staging copy is recreated and renamed; the key is rewritten with the same value       |
+| After the rename, before the marker                          | The native device matches the Expo device and key: counted as imported, nothing rewritten |
+| After the session write, before the marker                   | The native session exists: `KeptNative` (it is the same session)                          |
+| After the marker, before verification                        | Verification runs on this later launch                                                    |
+| During retirement deletes                                    | Verification runs again (the native copy is unaffected); deletes are idempotent           |
+| After retirement, before native deleted secrets / `finish()` | Verification and deletion run again, then `finish()`                                      |
 
 Same-process detection uses a random launch ID generated once per process, so
 a second `run` in the import launch never retires the Expo copy.

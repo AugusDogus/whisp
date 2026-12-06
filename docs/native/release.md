@@ -31,10 +31,10 @@ Rolling back the API after native clients are out is not transparent; follow
 
 ## Versions and build numbers
 
-| | iOS | Android |
-| --- | --- | --- |
-| User-visible version | `MARKETING_VERSION` in `apps/ios/Config/Version.xcconfig` (0.3.0) | `versionName` in `apps/android/app/build.gradle.kts` (0.3.0) |
-| Build number | `CURRENT_PROJECT_VERSION` in `Version.xcconfig` (default 1); override per build with `CURRENT_PROJECT_VERSION=<n>` on the `xcodebuild` command line | `-Pwhisp.versionCode=<n>` (default 1) |
+|                      | iOS                                                                                                                                                 | Android                                                      |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| User-visible version | `MARKETING_VERSION` in `apps/ios/Config/Version.xcconfig` (0.3.0)                                                                                   | `versionName` in `apps/android/app/build.gradle.kts` (0.3.0) |
+| Build number         | `CURRENT_PROJECT_VERSION` in `Version.xcconfig` (default 1); override per build with `CURRENT_PROJECT_VERSION=<n>` on the `xcodebuild` command line | `-Pwhisp.versionCode=<n>` (default 1)                        |
 
 The Expo app used EAS remote versioning (`appVersionSource: remote` with
 `autoIncrement`), so App Store Connect and Play already hold builds with

@@ -101,7 +101,10 @@ export class UpstashStore {
         const [key = "", value = "", ...options] = rest;
         const upper = options.map((option) => option.toUpperCase());
         const exists = this.read(key) !== undefined;
-        if ((upper.includes("NX") && exists) || (upper.includes("XX") && !exists))
+        if (
+          (upper.includes("NX") && exists) ||
+          (upper.includes("XX") && !exists)
+        )
           return null;
         let expiresAt: number | undefined;
         const ex = upper.indexOf("EX");
@@ -153,7 +156,10 @@ export class UpstashStore {
       }
       case "EVAL": {
         const [script = "", ...tail] = rest;
-        this.scripts.set(createHash("sha1").update(script).digest("hex"), script);
+        this.scripts.set(
+          createHash("sha1").update(script).digest("hex"),
+          script,
+        );
         const { keys, args } = this.evalArgs(tail);
         return this.runScript(script, keys, args);
       }
@@ -161,7 +167,9 @@ export class UpstashStore {
         const [hash = "", ...tail] = rest;
         const script = this.scripts.get(hash.toLowerCase());
         if (script === undefined)
-          throw new CommandError("NOSCRIPT No matching script. Please use EVAL.");
+          throw new CommandError(
+            "NOSCRIPT No matching script. Please use EVAL.",
+          );
         const { keys, args } = this.evalArgs(tail);
         return this.runScript(script, keys, args);
       }
@@ -198,30 +206,47 @@ export function upstashHandler(token: string) {
   return async (request: Request): Promise<Response> => {
     if (request.headers.get("authorization") !== `Bearer ${token}`)
       return Response.json(
-        { error: "Unauthorized: use UPSTASH_REDIS_REST_TOKEN from tooling/native-dev/config.ts" },
+        {
+          error:
+            "Unauthorized: use UPSTASH_REDIS_REST_TOKEN from tooling/native-dev/config.ts",
+        },
         { status: 401 },
       );
     if (request.method !== "POST")
       return Response.json(
-        { error: "The native-dev Upstash shim accepts only POST with a JSON command body." },
+        {
+          error:
+            "The native-dev Upstash shim accepts only POST with a JSON command body.",
+        },
         { status: 405 },
       );
-    const base64 = request.headers.get("upstash-encoding")?.toLowerCase() === "base64";
+    const base64 =
+      request.headers.get("upstash-encoding")?.toLowerCase() === "base64";
     let body: unknown;
     try {
       body = await request.json();
     } catch {
-      return Response.json({ error: "ERR request body is not JSON" }, { status: 400 });
+      return Response.json(
+        { error: "ERR request body is not JSON" },
+        { status: 400 },
+      );
     }
     const path = new URL(request.url).pathname.replace(/\/+$/, "");
     if (path === "/pipeline" || path === "/multi-exec") {
       if (!Array.isArray(body))
-        return Response.json({ error: "ERR pipeline body must be an array of commands" }, { status: 400 });
-      return Response.json(body.map((command) => encodeReply(store.reply(command), base64)));
+        return Response.json(
+          { error: "ERR pipeline body must be an array of commands" },
+          { status: 400 },
+        );
+      return Response.json(
+        body.map((command) => encodeReply(store.reply(command), base64)),
+      );
     }
     if (path !== "")
       return Response.json(
-        { error: `ERR path ${path} is not supported; send commands as a JSON body to /` },
+        {
+          error: `ERR path ${path} is not supported; send commands as a JSON body to /`,
+        },
         { status: 404 },
       );
     const reply = store.reply(body);
