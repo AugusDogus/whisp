@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // One-command local backend for the native apps. See README.md.
-//   bun tooling/native-dev/cli.ts up | down | reset | status | seed [...] | ios-trust | android-reverse
+//   bun tooling/native-dev/cli.ts up | down | reset | status | seed [...] | ios-trust [udid] | android-reverse
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
@@ -219,16 +219,17 @@ async function runSeed(args: string[]) {
   }
 }
 
-function iosTrust() {
+/** `device` is a simulator UDID; defaults to `booted`, which is ambiguous when several are booted. */
+function iosTrust(device = "booted") {
   ensureCertificates();
   const developerDir = process.env.DEVELOPER_DIR ?? "/Applications/Xcode-26.3.0.app/Contents/Developer";
-  const result = Bun.spawnSync(["xcrun", "simctl", "keychain", "booted", "add-root-cert", paths.caCert], {
+  const result = Bun.spawnSync(["xcrun", "simctl", "keychain", device, "add-root-cert", paths.caCert], {
     env: { ...process.env, DEVELOPER_DIR: developerDir },
     stdout: "inherit",
     stderr: "inherit",
   });
-  if (result.exitCode !== 0) fail("Could not add the CA to the booted simulator. Boot a simulator and retry.");
-  info("The booted iOS Simulator now trusts the native-dev upload host.");
+  if (result.exitCode !== 0) fail(`Could not add the CA to simulator ${device}. Boot it (or pass its UDID from \`xcrun simctl list devices booted\`) and retry.`);
+  info(`iOS Simulator ${device} now trusts the native-dev upload host.`);
 }
 
 function androidReverse() {
@@ -257,7 +258,7 @@ switch (command) {
     await runSeed(rest);
     break;
   case "ios-trust":
-    iosTrust();
+    iosTrust(rest[0]);
     break;
   case "android-reverse":
     androidReverse();

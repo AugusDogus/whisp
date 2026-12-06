@@ -28,7 +28,7 @@ All commands are `bun tooling/native-dev/cli.ts <command>`.
 | `reset` | `down`, deletes the database, uploads, and logs (keeps the CA), then `up` again if it was running. |
 | `status` | Shows processes and URLs. |
 | `seed [options]` | Creates users and Better Auth sessions directly in the database and prints JSON. See below. |
-| `ios-trust` | Adds the local CA to the booted iOS Simulator (`simctl keychain add-root-cert`). |
+| `ios-trust [udid]` | Adds the local CA to the booted iOS Simulator, or to the one with that UDID when several are booted (`simctl keychain add-root-cert`). |
 | `android-reverse` | `adb reverse` for the API, upload, and file ports, so `localhost` URLs work in the emulator. |
 
 ## What runs
