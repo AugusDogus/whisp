@@ -35,8 +35,6 @@ pub struct Faults {
 
 pub struct SendHarness {
     pub f: Fixture,
-    /// Partial delivery: carol has not upgraded until this is set.
-    pub carol_ready: Arc<AtomicBool>,
     pub conversation: String,
     pub receiver: MlsClient,
     pub appended: Arc<Mutex<Vec<Value>>>,
@@ -53,7 +51,7 @@ impl SendHarness {
         Self::build(recipient, capabilities, false)
     }
 
-    /// Direct send to bob (ready) and carol (pending until `carol_ready`).
+    /// Direct send to bob (ready) and carol, who has not upgraded.
     pub fn partial() -> Self {
         let mut h = Self::build(Recipient::Peer, Capabilities::Applications, true);
         h.f.recipients = vec!["bob".into(), "carol".into()];
@@ -104,8 +102,6 @@ impl SendHarness {
         let server_delivered = delivered.clone();
         let faults = Arc::new(Faults::default());
         let server_faults = faults.clone();
-        let carol_ready = Arc::new(AtomicBool::new(false));
-        let server_carol_ready = carol_ready.clone();
         let server_carol_conversation = new_id();
         listener.set_nonblocking(true).unwrap();
         let server = thread::spawn(move || {
@@ -168,7 +164,7 @@ impl SendHarness {
                                     json!({"id":conversation,"recipientId":"bob","ready":true}),
                                 );
                             }
-                            conversations.push(json!({"id":server_carol_conversation,"recipientId":"carol","ready":server_carol_ready.load(Ordering::SeqCst)}));
+                            conversations.push(json!({"id":server_carol_conversation,"recipientId":"carol","ready":false}));
                             json!({"conversations":conversations,"supportsPartialDelivery":true})
                         } else {
                             json!({"conversations":[{"id":conversation}]})
@@ -205,13 +201,11 @@ impl SendHarness {
                     }
                     "/api/trpc/mls.begin" | "/api/trpc/mls.beginSend" => {
                         assert_eq!(route.ends_with("beginSend"), atomic_begin);
-                        if input["json"]["conversationId"] == json!(server_carol_conversation) {
-                            assert!(server_carol_ready.load(Ordering::SeqCst));
-                            // Sealing carol's conversation uses the same path as bob's.
-                            let body = json!({"result":{"data":{"json":{"kind":"published","retainedMessageIds":[]}}}}).to_string();
-                            write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}", body.len(), body).unwrap();
-                            continue;
-                        }
+                        assert_ne!(
+                            input["json"]["conversationId"],
+                            json!(server_carol_conversation),
+                            "carol cannot receive encrypted whisps"
+                        );
                         if atomic_begin && server_faults.conflict.swap(false, Ordering::SeqCst) {
                             write!(socket, "HTTP/1.1 409 Conflict\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").unwrap();
                             continue;
@@ -264,14 +258,6 @@ impl SendHarness {
                     "/api/uploadthing" => {
                         json!([{"url":"https://upload.example.test/signed-ciphertext"}])
                     }
-                    "/api/trpc/mls.deliverPending" => {
-                        assert!(partial);
-                        if server_carol_ready.load(Ordering::SeqCst) {
-                            json!({"status":"complete","pending":[]})
-                        } else {
-                            json!({"status":"pending","pending":["carol"]})
-                        }
-                    }
                     "/api/trpc/mls.uploadStatus" => {
                         json!({"status":if server_delivered.load(Ordering::SeqCst) { "sent" } else { "pending" }})
                     }
@@ -288,7 +274,6 @@ impl SendHarness {
         });
         Self {
             f,
-            carol_ready,
             conversation: conversation_for_receive,
             receiver,
             appended,

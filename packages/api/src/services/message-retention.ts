@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, lt, notExists } from "@acme/db";
+import { and, inArray, isNotNull, isNull, lt } from "@acme/db";
 import type { db } from "@acme/db/client";
 import {
   FileDeletion,
@@ -12,57 +12,9 @@ import { FileDeletions } from "./file-deletions";
 export const MessageRetention = {
   // Called inside the retention transaction, before any storage-provider requests.
   async purge(
-    database: Pick<typeof db, "select" | "insert" | "update" | "delete">,
+    database: Pick<typeof db, "select" | "insert" | "delete">,
     now: Date,
   ) {
-    // Direct whisps keep their file for pending recipients until the draft
-    // expires. Release fully read ones then, as cleanupIfAllRead would have.
-    const released = await database
-      .select({
-        id: Message.id,
-        fileKey: Message.fileKey,
-        fileUrl: Message.fileUrl,
-      })
-      .from(Message)
-      .innerJoin(MlsDraft, eq(MlsDraft.id, Message.id))
-      .where(
-        and(
-          isNull(Message.deletedAt),
-          isNull(MlsDraft.groupId),
-          lt(MlsDraft.expiresAt, now),
-          notExists(
-            database
-              .select({ id: MessageDelivery.id })
-              .from(MessageDelivery)
-              .where(
-                and(
-                  eq(MessageDelivery.messageId, Message.id),
-                  isNull(MessageDelivery.readAt),
-                ),
-              ),
-          ),
-        ),
-      );
-    const releasedKeys = [
-      ...new Set(
-        released.map(FileDeletions.keyOf).filter((key) => key !== undefined),
-      ),
-    ];
-    if (releasedKeys.length > 0)
-      await database
-        .insert(FileDeletion)
-        .values(releasedKeys.map((fileKey) => ({ fileKey })))
-        .onConflictDoNothing();
-    if (released.length > 0)
-      await database
-        .update(Message)
-        .set({ deletedAt: now })
-        .where(
-          inArray(
-            Message.id,
-            released.map((message) => message.id),
-          ),
-        );
     const softExpired = and(
       isNotNull(Message.deletedAt),
       lt(Message.deletedAt, new Date(now.getTime() - 30 * 86400_000)),

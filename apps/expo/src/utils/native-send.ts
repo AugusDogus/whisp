@@ -22,8 +22,9 @@ const jobSchema = z.object({
   status: z.enum(["uploading", "blocked", "sent", "failed"]),
   error: z.string().nullable(),
   createdAt: z.number(),
-  // Older native builds omit this; they never partially deliver.
-  delivered: z.array(z.string()).default([]),
+  // Recipients who got a sent whisp; friends who could not receive encrypted
+  // whisps are left out. Older native builds omit it and deliver to everyone.
+  delivered: z.array(z.string()).optional(),
 });
 export type SendJob = z.infer<typeof jobSchema>;
 
@@ -140,8 +141,7 @@ export async function retryNativeSendsForRecipient(recipientId: string) {
       (job) =>
         job.status === "blocked" &&
         !job.groupId &&
-        job.recipients.includes(recipientId) &&
-        !job.delivered.includes(recipientId),
+        job.recipients.includes(recipientId),
     );
     for (const job of jobs) {
       if (cookie !== authClient.getCookie())

@@ -6,7 +6,6 @@ import * as schema from "@acme/db/schema";
 
 import { validateDraft } from "../../services/mls";
 import { MlsDelivery } from "../../services/mls-delivery";
-import { retainedMlsMessages } from "../../services/mls-retention";
 import {
   db,
   sender,
@@ -111,9 +110,9 @@ export function registerPartialDeliveryTests() {
     ]);
   });
 
-  test("one upload reaches sealed recipients now and pending recipients later", async () => {
+  test("one upload reaches sealed recipients and skips friends who cannot receive it", async () => {
     await befriendMallory();
-    const { draft, bob, mallory } = await prepareBoth();
+    const { draft, bob } = await prepareBoth();
     await expect(validateDraft(db, "alice", draft.draftId)).rejects.toThrow(
       "not encrypted for any recipient",
     );
@@ -121,109 +120,9 @@ export function registerPartialDeliveryTests() {
     const checked = await validateDraft(db, "alice", draft.draftId);
     expect(checked.sealedRecipients).toEqual(["bob"]);
     expect(checked.pendingRecipients).toEqual(["mallory"]);
-
     await MlsDelivery.complete(db, "alice", draft.draftId, file);
     expect(await deliveredTo(draft.draftId)).toEqual(["bob"]);
-    expect(await MlsDelivery.awaitingRecipients(db, draft.draftId)).toBe(true);
-
-    // Nothing new until mallory upgrades and her conversation is sealed.
-    expect(
-      await sender.deliverPending({
-        deviceId: senderDevice,
-        draftId: draft.draftId,
-      }),
-    ).toEqual({ status: "pending", pending: ["mallory"] });
-    await upgradeMallory();
-    const retried = await prepareBoth(draft.draftId);
-    expect(retried.mallory).toEqual({ ...mallory, ready: true });
-    await seal(draft.draftId, mallory.id);
-    expect(
-      await sender.deliverPending({
-        deviceId: senderDevice,
-        draftId: draft.draftId,
-      }),
-    ).toEqual({ status: "complete", pending: [] });
-    expect(await deliveredTo(draft.draftId)).toEqual(["bob", "mallory"]);
     const messages = await db.select().from(schema.Message);
     expect(messages.map((m) => m.id)).toEqual([draft.draftId]);
-    expect(await MlsDelivery.awaitingRecipients(db, draft.draftId)).toBe(false);
-    // Retrying a finished delivery is idempotent.
-    expect(
-      await sender.deliverPending({
-        deviceId: senderDevice,
-        draftId: draft.draftId,
-      }),
-    ).toEqual({ status: "complete", pending: [] });
-    expect(await deliveredTo(draft.draftId)).toEqual(["bob", "mallory"]);
-  });
-
-  test("a delivered recipient's later device change does not block pending recipients", async () => {
-    await befriendMallory();
-    const { draft, bob, mallory } = await prepareBoth();
-    await seal(draft.draftId, bob.id);
-    await MlsDelivery.complete(db, "alice", draft.draftId, file);
-    await db.insert(schema.MlsDevice).values({
-      id: crypto.randomUUID(),
-      userId: "bob",
-      signatureKey,
-      createdAt: new Date(),
-    });
-    await upgradeMallory();
-    await seal(draft.draftId, mallory.id);
-    expect(
-      await sender.deliverPending({
-        deviceId: senderDevice,
-        draftId: draft.draftId,
-      }),
-    ).toEqual({ status: "complete", pending: [] });
-  });
-
-  test("a delivery removed by a block is never recreated by pending delivery", async () => {
-    await befriendMallory();
-    const { draft, bob, mallory } = await prepareBoth();
-    await seal(draft.draftId, bob.id);
-    await MlsDelivery.complete(db, "alice", draft.draftId, file);
-    expect(await retainedMlsMessages(db, bob.id, "bob")).toEqual([
-      draft.draftId,
-    ]);
-    // Blocking removes deliveries; unblocking and re-friending keeps the
-    // friendship and conversation roster that validation checks.
-    await db
-      .delete(schema.MessageDelivery)
-      .where(eq(schema.MessageDelivery.recipientId, "bob"));
-    expect(await retainedMlsMessages(db, bob.id, "bob")).toEqual([]);
-    await upgradeMallory();
-    await seal(draft.draftId, mallory.id);
-    expect(
-      await sender.deliverPending({
-        deviceId: senderDevice,
-        draftId: draft.draftId,
-      }),
-    ).toEqual({ status: "complete", pending: [] });
-    expect(await deliveredTo(draft.draftId)).toEqual(["mallory"]);
-    expect(await MlsDelivery.awaitingRecipients(db, draft.draftId)).toBe(false);
-  });
-
-  test("pending delivery requires an uploaded draft from the same device and expires with it", async () => {
-    await befriendMallory();
-    const { draft, bob } = await prepareBoth();
-    await seal(draft.draftId, bob.id);
-    const input = { deviceId: senderDevice, draftId: draft.draftId };
-    await expect(sender.deliverPending(input)).rejects.toMatchObject({
-      code: "PRECONDITION_FAILED",
-    });
-    await MlsDelivery.complete(db, "alice", draft.draftId, file);
-    await expect(
-      outsider.deliverPending({ ...input, deviceId: crypto.randomUUID() }),
-    ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
-    await db
-      .update(schema.MlsDraft)
-      .set({ expiresAt: new Date(Date.now() - 1000) })
-      .where(eq(schema.MlsDraft.id, draft.draftId));
-    expect(await sender.deliverPending(input)).toEqual({
-      status: "expired",
-      pending: ["mallory"],
-    });
-    expect(await MlsDelivery.awaitingRecipients(db, draft.draftId)).toBe(false);
   });
 }

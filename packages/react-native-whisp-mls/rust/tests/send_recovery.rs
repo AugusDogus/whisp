@@ -217,7 +217,7 @@ fn jobs(h: &SendHarness) -> Value {
 }
 
 #[test]
-fn friends_who_cannot_receive_yet_do_not_block_one_shared_upload() {
+fn friends_who_cannot_receive_are_skipped_by_one_shared_upload() {
     let h = SendHarness::partial();
     h.prepare(b"private media");
     assert_eq!(h.f.advance()["stage"], "continue");
@@ -227,62 +227,19 @@ fn friends_who_cannot_receive_yet_do_not_block_one_shared_upload() {
     assert_eq!(h.f.advance()["stage"], "confirm");
     h.delivered.store(true, Ordering::SeqCst);
     assert_eq!(h.f.advance()["stage"], "continue");
-    // bob has it; carol waits without another upload.
-    let paused = h.f.advance();
-    assert_eq!(paused["failure"]["disposition"], "blocked");
-    assert!(!h.f.dir().join("ciphertext.age").exists());
-    let listed = jobs(&h);
-    assert_eq!(listed[0]["status"], "blocked");
-    assert_eq!(listed[0]["delivered"], serde_json::json!(["bob"]));
-    h.verify_first_at_peer(b"private media");
-
-    // Blocked jobs wait for an explicit retry, then deliver the same upload.
-    let before = h.routes.lock().unwrap().len();
-    assert_eq!(h.f.advance()["failure"]["disposition"], "blocked");
-    assert_eq!(h.routes.lock().unwrap().len(), before);
-    h.carol_ready.store(true, Ordering::SeqCst);
-    retry_send_job(h.f.config.clone(), h.f.id.clone()).unwrap();
-    assert_eq!(h.f.advance()["stage"], "continue");
-    let routes = h.routes.lock().unwrap()[before..].to_vec();
-    assert_eq!(
-        routes,
-        [
-            "/api/trpc/mls.prepare",
-            "/api/trpc/mls.beginSend",
-            "/api/trpc/mls.deliverPending"
-        ]
-    );
-    assert!(!routes.contains(&"/api/uploadthing".to_owned()));
     assert_eq!(h.f.advance()["stage"], "sent");
     let listed = jobs(&h);
     assert_eq!(listed[0]["status"], "sent");
-    assert_eq!(listed[0]["delivered"], serde_json::json!(["bob", "carol"]));
-}
-
-#[test]
-fn pending_friends_expire_without_hiding_completed_deliveries() {
-    let h = SendHarness::partial();
-    h.prepare(b"private media");
-    assert_eq!(h.f.advance()["stage"], "continue");
-    assert_eq!(h.f.advance()["stage"], "upload");
-    complete_send_upload(h.f.config.clone(), h.f.id.clone(), true).unwrap();
-    assert_eq!(h.f.advance()["stage"], "confirm");
-    h.delivered.store(true, Ordering::SeqCst);
-    assert_eq!(h.f.advance()["stage"], "continue");
-    assert_eq!(h.f.advance()["failure"]["disposition"], "blocked");
-    fixture::age_job(&h.f, 86_400_001);
-    assert_eq!(h.f.advance()["stage"], "failed");
-    let listed = jobs(&h);
-    assert_eq!(listed[0]["status"], "failed");
     assert_eq!(listed[0]["delivered"], serde_json::json!(["bob"]));
+    h.verify_first_at_peer(b"private media");
 }
 
 #[test]
-fn a_send_with_no_ready_friend_waits_before_uploading() {
+fn a_send_with_no_ready_friend_fails_without_uploading() {
     let mut h = SendHarness::partial();
     h.f.recipients = vec!["carol".into()];
     h.prepare(b"private media");
-    assert_eq!(h.f.advance()["failure"]["disposition"], "blocked");
+    assert_eq!(h.f.advance()["stage"], "failed");
     assert!(h.appended.lock().unwrap().is_empty());
     assert!(
         !h.routes
@@ -290,5 +247,8 @@ fn a_send_with_no_ready_friend_waits_before_uploading() {
             .unwrap()
             .contains(&"/api/uploadthing".to_owned())
     );
-    assert_eq!(jobs(&h)[0]["delivered"], serde_json::json!([]));
+    assert!(!h.f.dir().join("ciphertext.age").exists());
+    let listed = jobs(&h);
+    assert_eq!(listed[0]["status"], "failed");
+    assert_eq!(listed[0]["delivered"], serde_json::json!([]));
 }

@@ -23,7 +23,6 @@ import {
   requireDevice,
   type MlsDatabase,
 } from "../services/mls";
-import { MlsDelivery } from "../services/mls-delivery";
 import { registerMlsDevice, signatureKey } from "../services/mls-device";
 import { beginMlsOperation } from "../services/mls-operation";
 import {
@@ -556,16 +555,6 @@ export const mlsConversationsRouter = {
             "The encrypted upload expired. Send the whisp again.",
         } as const;
       return { status: "pending" } as const;
-    }),
-  // Delivers an uploaded direct whisp to recipients sealed after the upload.
-  deliverPending: protectedProcedure
-    .input(z.object({ deviceId: id, draftId: id }))
-    .mutation(async ({ ctx, input }) => {
-      const result = await ctx.db.transaction((tx) =>
-        MlsDelivery.deliverPending(tx, ctx.session.user.id, input),
-      );
-      await MlsDelivery.announce(ctx.db, result.draft, result.deliveries);
-      return { status: result.status, pending: result.pending };
     }),
   retainedMessages: protectedProcedure
     .input(z.object({ deviceId: id, conversationId: id }))
