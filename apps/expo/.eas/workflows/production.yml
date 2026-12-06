@@ -1,0 +1,75 @@
+name: Release
+
+# Native changes get new store builds (iOS goes to TestFlight). JavaScript-only
+# changes ship as an update to the builds already in the stores.
+on:
+  workflow_dispatch: {}
+
+jobs:
+  fingerprint:
+    type: fingerprint
+    environment: production
+
+  android_existing:
+    needs: [fingerprint]
+    type: get-build
+    params:
+      platform: android
+      profile: production
+      distribution: store
+      fingerprint_hash: ${{ needs.fingerprint.outputs.android_fingerprint_hash }}
+      wait_for_in_progress: true
+
+  ios_existing:
+    needs: [fingerprint]
+    type: get-build
+    params:
+      platform: ios
+      profile: production
+      distribution: store
+      fingerprint_hash: ${{ needs.fingerprint.outputs.ios_fingerprint_hash }}
+      wait_for_in_progress: true
+
+  # Upload this build in Play Console until a Play service account key is
+  # saved in EAS, then add an android_submit job.
+  android_build:
+    needs: [android_existing]
+    if: ${{ !needs.android_existing.outputs.build_id }}
+    type: build
+    params:
+      platform: android
+      profile: production
+
+  ios_build:
+    needs: [ios_existing]
+    if: ${{ !needs.ios_existing.outputs.build_id }}
+    type: build
+    params:
+      platform: ios
+      profile: production
+
+  ios_submit:
+    needs: [ios_build]
+    type: submit
+    params:
+      platform: ios
+      build_id: ${{ needs.ios_build.outputs.build_id }}
+      profile: production
+
+  android_update:
+    needs: [android_existing]
+    if: ${{ needs.android_existing.outputs.build_id }}
+    type: update
+    environment: production
+    params:
+      branch: production
+      platform: android
+
+  ios_update:
+    needs: [ios_existing]
+    if: ${{ needs.ios_existing.outputs.build_id }}
+    type: update
+    environment: production
+    params:
+      branch: production
+      platform: ios
