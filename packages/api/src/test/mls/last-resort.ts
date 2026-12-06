@@ -1,6 +1,7 @@
 /* eslint-disable unicorn/no-array-sort -- Every sorted array is newly allocated. */
 import { expect, test } from "bun:test";
 
+import { and, eq, isNotNull } from "@acme/db";
 import * as schema from "@acme/db/schema";
 
 import {
@@ -87,6 +88,37 @@ export function registerLastResortTests() {
     expect(await outsider.lastResortKey({ deviceId })).toMatchObject({
       id: lastResort.id,
     });
+  });
+
+  test("abandoned claims of a last-resort key do not accumulate", async () => {
+    const deviceId = await malloryDevice();
+    await outsider.publish({
+      deviceId,
+      packages: [{ ...key(), lastResort: true }],
+    });
+    const [direct, group] = await conversations();
+    if (!direct || !group) throw new Error("Missing fixture conversations");
+    const claims = async () =>
+      db
+        .select()
+        .from(schema.MlsKeyPackage)
+        .where(
+          and(
+            eq(schema.MlsKeyPackage.deviceId, deviceId),
+            isNotNull(schema.MlsKeyPackage.sourceId),
+          ),
+        );
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { operation } = await begin(direct.id);
+      await sender.settle({
+        operationId: operation.operationId,
+        deviceId: senderDevice,
+      });
+    }
+    expect(await claims()).toHaveLength(1);
+    // A claim that published its Welcome is kept for retention.
+    await claim(group.id, group.draftId);
+    expect(await claims()).toHaveLength(1);
   });
 
   test("one-time keys are spent before the last-resort key", async () => {

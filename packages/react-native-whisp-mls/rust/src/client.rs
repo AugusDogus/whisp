@@ -3,7 +3,7 @@ use std::sync::{Mutex, MutexGuard};
 use openmls::prelude::*;
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
-use openmls_traits::OpenMlsProvider;
+use openmls_traits::{OpenMlsProvider, storage::StorageProvider};
 use tls_codec::{Deserialize, Serialize};
 
 use crate::MlsError;
@@ -272,12 +272,23 @@ impl MlsClient {
         let config = MlsGroupJoinConfig::builder()
             .wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
             .build();
+        let invited: Vec<_> = welcome.secrets().iter().map(|s| s.new_member()).collect();
         state.group = Some(
             StagedWelcome::new_from_welcome(&state.provider, &config, welcome, None)
                 .map_err(|_| MlsError::protocol("Welcome validation"))?
                 .into_group(&state.provider)
                 .map_err(|_| MlsError::protocol("group join"))?,
         );
+        // OpenMLS keeps last-resort KeyPackages after a join. The device keeps
+        // its reusable key in a separate file, so the conversation snapshot
+        // must not carry that private init key for the conversation's life.
+        for reference in &invited {
+            state
+                .provider
+                .storage()
+                .delete_key_package(reference)
+                .map_err(|_| MlsError::protocol("joined key package removal"))?;
+        }
         Ok(())
     }
 
@@ -516,4 +527,36 @@ struct SavedIdentity {
 pub struct DeviceCredential {
     pub device_id: String,
     pub signature_key: Vec<u8>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stored_key_packages(client: &MlsClient, package: &[u8]) -> bool {
+        let MlsMessageBodyIn::KeyPackage(package) = decode(package).unwrap().extract() else {
+            panic!("expected a KeyPackage");
+        };
+        let state = client.lock().unwrap();
+        let package = package
+            .validate(state.provider.crypto(), ProtocolVersion::Mls10)
+            .unwrap();
+        let reference = package.hash_ref(state.provider.crypto()).unwrap();
+        let stored: Option<KeyPackageBundle> =
+            state.provider.storage().key_package(&reference).unwrap();
+        stored.is_some()
+    }
+
+    #[test]
+    fn joining_through_a_last_resort_key_does_not_keep_its_private_key() {
+        let bob = MlsClient::new("bob".into()).unwrap();
+        let package = bob.last_resort_key_package().unwrap();
+        assert!(stored_key_packages(&bob, &package));
+        let alice = MlsClient::new("alice".into()).unwrap();
+        alice.create_group(b"conversation".to_vec()).unwrap();
+        bob.join_group(alice.add_member(package.clone()).unwrap().welcome)
+            .unwrap();
+        // The conversation snapshot must not carry the reusable init key.
+        assert!(!stored_key_packages(&bob, &package));
+    }
 }

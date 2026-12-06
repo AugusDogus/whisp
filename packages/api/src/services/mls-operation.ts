@@ -1,6 +1,6 @@
 import { TRPCError } from "@trpc/server";
 
-import { and, asc, eq, gt, isNull } from "@acme/db";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte } from "@acme/db";
 import {
   type MlsConversation,
   MlsKeyPackage,
@@ -70,6 +70,26 @@ export async function beginMlsOperation(
         "A member device has no unused encryption keys. Ask them to open whisp, then retry.",
       );
     if (key.lastResort) {
+      // Drop this device's claims whose operation ended without a Welcome, so
+      // repeated begin/cancel cycles cannot grow its key rows without bound.
+      await tx.delete(MlsKeyPackage).where(
+        and(
+          eq(MlsKeyPackage.deviceId, key.deviceId),
+          isNotNull(MlsKeyPackage.sourceId),
+          inArray(
+            MlsKeyPackage.operationId,
+            tx
+              .select({ id: MlsOperation.id })
+              .from(MlsOperation)
+              .where(
+                and(
+                  isNull(MlsOperation.revision),
+                  lte(MlsOperation.expiresAt, new Date()),
+                ),
+              ),
+          ),
+        ),
+      );
       // Claim a single-use copy so Welcomes and retention stay one per claim.
       const copy = {
         id: crypto.randomUUID(),
