@@ -17,6 +17,10 @@ The server goes first, always.
    the production build (`docs/operations.md`). For a manual run, use
    `bun db:migrate` from the repository root with production credentials in the
    shell of the machine running it, never in the repository.
+   `0012_queue_background_upload_test_files` queues the files of the removed
+   Expo debug upload screen for deletion and empties its table, but keeps the
+   table, because the API still live while it runs reads it. Drop the table in
+   a later migration, merged only after this API deployment is live.
 2. **API.** The Vercel production deployment of `apps/nextjs` that contains the
    post-quantum `mls.*` procedures. Confirm it is live before going on:
    `/api/health` and `/api/health/db` answer, `mls.capabilities` answers (not 404) with both ciphersuites, `mls.lastResortKey` accepts `ciphersuite`, and

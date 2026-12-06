@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { eq, sql } from "@acme/db";
+import { eq } from "@acme/db";
 import { Enforcement } from "@acme/db/enforcement";
 import * as schema from "@acme/db/schema";
 
@@ -107,14 +107,6 @@ test("ordinary deletion erases linked data and queues media, without retaining i
   ).rejects.toThrow();
   await AccountDeletion.remove(database, "alice", undefined);
   expect(await database.select().from(schema.FileDeletion)).toHaveLength(2);
-});
-
-test("migrations drop the background upload test table that account deletion no longer reads", async () => {
-  expect(
-    await database.all(
-      sql`SELECT name FROM sqlite_master WHERE name = 'background_upload_test_file'`,
-    ),
-  ).toEqual([]);
 });
 
 const enforcementConfig = {

@@ -1,9 +1,98 @@
 {
+  "id": "1c460670-93d3-4f93-9336-fd61fae674a2",
+  "prevId": "d8574de6-f348-4eab-b627-395229224485",
   "version": "6",
   "dialect": "sqlite",
-  "id": "3298f2d5-f2ac-4915-96e0-6b284773975b",
-  "prevId": "d8574de6-f348-4eab-b627-395229224485",
   "tables": {
+    "background_upload_test_file": {
+      "name": "background_upload_test_file",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "userId": {
+          "name": "userId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "fileKey": {
+          "name": "fileKey",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "fileUrl": {
+          "name": "fileUrl",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "originalFileName": {
+          "name": "originalFileName",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "mimeType": {
+          "name": "mimeType",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "createdAt": {
+          "name": "createdAt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "background_upload_test_file_fileKey_unique": {
+          "name": "background_upload_test_file_fileKey_unique",
+          "columns": [
+            "fileKey"
+          ],
+          "isUnique": true
+        },
+        "background_upload_test_file_userId_createdAt_idx": {
+          "name": "background_upload_test_file_userId_createdAt_idx",
+          "columns": [
+            "userId",
+            "createdAt"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "background_upload_test_file_userId_user_id_fk": {
+          "name": "background_upload_test_file_userId_user_id_fk",
+          "tableFrom": "background_upload_test_file",
+          "columnsFrom": [
+            "userId"
+          ],
+          "tableTo": "user",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "file_deletion": {
       "name": "file_deletion",
       "columns": {
@@ -94,12 +183,18 @@
       "indexes": {
         "friend_request_fromUserId_toUserId_idx": {
           "name": "friend_request_fromUserId_toUserId_idx",
-          "columns": ["fromUserId", "toUserId"],
+          "columns": [
+            "fromUserId",
+            "toUserId"
+          ],
           "isUnique": false
         },
         "friend_request_toUserId_status_idx": {
           "name": "friend_request_toUserId_status_idx",
-          "columns": ["toUserId", "status"],
+          "columns": [
+            "toUserId",
+            "status"
+          ],
           "isUnique": false
         }
       },
@@ -107,20 +202,28 @@
         "friend_request_fromUserId_user_id_fk": {
           "name": "friend_request_fromUserId_user_id_fk",
           "tableFrom": "friend_request",
+          "columnsFrom": [
+            "fromUserId"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["fromUserId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "friend_request_toUserId_user_id_fk": {
           "name": "friend_request_toUserId_user_id_fk",
           "tableFrom": "friend_request",
+          "columnsFrom": [
+            "toUserId"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["toUserId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -191,7 +294,10 @@
       "indexes": {
         "friendship_userIdA_userIdB_idx": {
           "name": "friendship_userIdA_userIdB_idx",
-          "columns": ["userIdA", "userIdB"],
+          "columns": [
+            "userIdA",
+            "userIdB"
+          ],
           "isUnique": false
         }
       },
@@ -199,20 +305,28 @@
         "friendship_userIdA_user_id_fk": {
           "name": "friendship_userIdA_user_id_fk",
           "tableFrom": "friendship",
+          "columnsFrom": [
+            "userIdA"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["userIdA"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "friendship_userIdB_user_id_fk": {
           "name": "friendship_userIdB_user_id_fk",
           "tableFrom": "friendship",
+          "columnsFrom": [
+            "userIdB"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["userIdB"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -256,11 +370,15 @@
         "group_createdById_user_id_fk": {
           "name": "group_createdById_user_id_fk",
           "tableFrom": "group",
+          "columnsFrom": [
+            "createdById"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["createdById"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -302,12 +420,17 @@
       "indexes": {
         "group_member_groupId_userId_idx": {
           "name": "group_member_groupId_userId_idx",
-          "columns": ["groupId", "userId"],
+          "columns": [
+            "groupId",
+            "userId"
+          ],
           "isUnique": false
         },
         "group_member_userId_idx": {
           "name": "group_member_userId_idx",
-          "columns": ["userId"],
+          "columns": [
+            "userId"
+          ],
           "isUnique": false
         }
       },
@@ -315,20 +438,28 @@
         "group_member_groupId_group_id_fk": {
           "name": "group_member_groupId_group_id_fk",
           "tableFrom": "group_member",
+          "columnsFrom": [
+            "groupId"
+          ],
           "tableTo": "group",
-          "columnsFrom": ["groupId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "group_member_userId_user_id_fk": {
           "name": "group_member_userId_user_id_fk",
           "tableFrom": "group_member",
+          "columnsFrom": [
+            "userId"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["userId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -405,12 +536,18 @@
       "indexes": {
         "message_senderId_idx": {
           "name": "message_senderId_idx",
-          "columns": ["senderId"],
+          "columns": [
+            "senderId"
+          ],
           "isUnique": false
         },
         "message_groupId_deletedAt_createdAt_idx": {
           "name": "message_groupId_deletedAt_createdAt_idx",
-          "columns": ["groupId", "deletedAt", "createdAt"],
+          "columns": [
+            "groupId",
+            "deletedAt",
+            "createdAt"
+          ],
           "isUnique": false
         }
       },
@@ -418,20 +555,28 @@
         "message_senderId_user_id_fk": {
           "name": "message_senderId_user_id_fk",
           "tableFrom": "message",
+          "columnsFrom": [
+            "senderId"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["senderId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "message_groupId_group_id_fk": {
           "name": "message_groupId_group_id_fk",
           "tableFrom": "message",
+          "columnsFrom": [
+            "groupId"
+          ],
           "tableTo": "group",
-          "columnsFrom": ["groupId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -487,17 +632,27 @@
       "indexes": {
         "message_delivery_recipientId_readAt_idx": {
           "name": "message_delivery_recipientId_readAt_idx",
-          "columns": ["recipientId", "readAt"],
+          "columns": [
+            "recipientId",
+            "readAt"
+          ],
           "isUnique": false
         },
         "message_delivery_messageId_readAt_idx": {
           "name": "message_delivery_messageId_readAt_idx",
-          "columns": ["messageId", "readAt"],
+          "columns": [
+            "messageId",
+            "readAt"
+          ],
           "isUnique": false
         },
         "message_delivery_recipientId_groupId_readAt_idx": {
           "name": "message_delivery_recipientId_groupId_readAt_idx",
-          "columns": ["recipientId", "groupId", "readAt"],
+          "columns": [
+            "recipientId",
+            "groupId",
+            "readAt"
+          ],
           "isUnique": false
         }
       },
@@ -505,29 +660,41 @@
         "message_delivery_messageId_message_id_fk": {
           "name": "message_delivery_messageId_message_id_fk",
           "tableFrom": "message_delivery",
+          "columnsFrom": [
+            "messageId"
+          ],
           "tableTo": "message",
-          "columnsFrom": ["messageId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "message_delivery_recipientId_user_id_fk": {
           "name": "message_delivery_recipientId_user_id_fk",
           "tableFrom": "message_delivery",
+          "columnsFrom": [
+            "recipientId"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["recipientId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "message_delivery_groupId_group_id_fk": {
           "name": "message_delivery_groupId_group_id_fk",
           "tableFrom": "message_delivery",
+          "columnsFrom": [
+            "groupId"
+          ],
           "tableTo": "group",
-          "columnsFrom": ["groupId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -592,20 +759,28 @@
         "mls_application_attempt_conversationId_mls_conversation_id_fk": {
           "name": "mls_application_attempt_conversationId_mls_conversation_id_fk",
           "tableFrom": "mls_application_attempt",
+          "columnsFrom": [
+            "conversationId"
+          ],
           "tableTo": "mls_conversation",
-          "columnsFrom": ["conversationId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "mls_application_attempt_deviceId_mls_device_id_fk": {
           "name": "mls_application_attempt_deviceId_mls_device_id_fk",
           "tableFrom": "mls_application_attempt",
+          "columnsFrom": [
+            "deviceId"
+          ],
           "tableTo": "mls_device",
-          "columnsFrom": ["deviceId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -692,7 +867,9 @@
       "indexes": {
         "mls_conversation_scope_unique": {
           "name": "mls_conversation_scope_unique",
-          "columns": ["scope"],
+          "columns": [
+            "scope"
+          ],
           "isUnique": true
         }
       },
@@ -760,11 +937,15 @@
         "mls_device_userId_user_id_fk": {
           "name": "mls_device_userId_user_id_fk",
           "tableFrom": "mls_device",
+          "columnsFrom": [
+            "userId"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["userId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -843,11 +1024,15 @@
         "mls_draft_senderDeviceId_mls_device_id_fk": {
           "name": "mls_draft_senderDeviceId_mls_device_id_fk",
           "tableFrom": "mls_draft",
+          "columnsFrom": [
+            "senderDeviceId"
+          ],
           "tableTo": "mls_device",
-          "columnsFrom": ["senderDeviceId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -891,20 +1076,28 @@
         "mls_draft_conversation_draftId_mls_draft_id_fk": {
           "name": "mls_draft_conversation_draftId_mls_draft_id_fk",
           "tableFrom": "mls_draft_conversation",
+          "columnsFrom": [
+            "draftId"
+          ],
           "tableTo": "mls_draft",
-          "columnsFrom": ["draftId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "mls_draft_conversation_conversationId_mls_conversation_id_fk": {
           "name": "mls_draft_conversation_conversationId_mls_conversation_id_fk",
           "tableFrom": "mls_draft_conversation",
+          "columnsFrom": [
+            "conversationId"
+          ],
           "tableTo": "mls_conversation",
-          "columnsFrom": ["conversationId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -946,7 +1139,10 @@
       "indexes": {
         "mls_event_sequence_idx": {
           "name": "mls_event_sequence_idx",
-          "columns": ["conversationId", "sequence"],
+          "columns": [
+            "conversationId",
+            "sequence"
+          ],
           "isUnique": true
         }
       },
@@ -954,11 +1150,15 @@
         "mls_event_conversationId_mls_conversation_id_fk": {
           "name": "mls_event_conversationId_mls_conversation_id_fk",
           "tableFrom": "mls_event",
+          "columnsFrom": [
+            "conversationId"
+          ],
           "tableTo": "mls_conversation",
-          "columnsFrom": ["conversationId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1030,7 +1230,10 @@
       "indexes": {
         "mls_key_package_device_idx": {
           "name": "mls_key_package_device_idx",
-          "columns": ["deviceId", "operationId"],
+          "columns": [
+            "deviceId",
+            "operationId"
+          ],
           "isUnique": false
         }
       },
@@ -1038,20 +1241,28 @@
         "mls_key_package_deviceId_mls_device_id_fk": {
           "name": "mls_key_package_deviceId_mls_device_id_fk",
           "tableFrom": "mls_key_package",
+          "columnsFrom": [
+            "deviceId"
+          ],
           "tableTo": "mls_device",
-          "columnsFrom": ["deviceId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "mls_key_package_operationId_mls_operation_id_fk": {
           "name": "mls_key_package_operationId_mls_operation_id_fk",
           "tableFrom": "mls_key_package",
+          "columnsFrom": [
+            "operationId"
+          ],
           "tableTo": "mls_operation",
-          "columnsFrom": ["operationId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1124,20 +1335,28 @@
         "mls_operation_conversationId_mls_conversation_id_fk": {
           "name": "mls_operation_conversationId_mls_conversation_id_fk",
           "tableFrom": "mls_operation",
+          "columnsFrom": [
+            "conversationId"
+          ],
           "tableTo": "mls_conversation",
-          "columnsFrom": ["conversationId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "mls_operation_deviceId_mls_device_id_fk": {
           "name": "mls_operation_deviceId_mls_device_id_fk",
           "tableFrom": "mls_operation",
+          "columnsFrom": [
+            "deviceId"
+          ],
           "tableTo": "mls_device",
-          "columnsFrom": ["deviceId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1202,29 +1421,41 @@
         "mls_welcome_keyPackageId_mls_key_package_id_fk": {
           "name": "mls_welcome_keyPackageId_mls_key_package_id_fk",
           "tableFrom": "mls_welcome",
+          "columnsFrom": [
+            "keyPackageId"
+          ],
           "tableTo": "mls_key_package",
-          "columnsFrom": ["keyPackageId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "mls_welcome_conversationId_mls_conversation_id_fk": {
           "name": "mls_welcome_conversationId_mls_conversation_id_fk",
           "tableFrom": "mls_welcome",
+          "columnsFrom": [
+            "conversationId"
+          ],
           "tableTo": "mls_conversation",
-          "columnsFrom": ["conversationId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "mls_welcome_deviceId_mls_device_id_fk": {
           "name": "mls_welcome_deviceId_mls_device_id_fk",
           "tableFrom": "mls_welcome",
+          "columnsFrom": [
+            "deviceId"
+          ],
           "tableTo": "mls_device",
-          "columnsFrom": ["deviceId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1352,17 +1583,23 @@
       "indexes": {
         "push_token_token_unique": {
           "name": "push_token_token_unique",
-          "columns": ["token"],
+          "columns": [
+            "token"
+          ],
           "isUnique": true
         },
         "push_token_userId_idx": {
           "name": "push_token_userId_idx",
-          "columns": ["userId"],
+          "columns": [
+            "userId"
+          ],
           "isUnique": false
         },
         "push_token_sessionId_idx": {
           "name": "push_token_sessionId_idx",
-          "columns": ["sessionId"],
+          "columns": [
+            "sessionId"
+          ],
           "isUnique": false
         }
       },
@@ -1370,20 +1607,28 @@
         "push_token_userId_user_id_fk": {
           "name": "push_token_userId_user_id_fk",
           "tableFrom": "push_token",
+          "columnsFrom": [
+            "userId"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["userId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "push_token_sessionId_session_id_fk": {
           "name": "push_token_sessionId_session_id_fk",
           "tableFrom": "push_token",
+          "columnsFrom": [
+            "sessionId"
+          ],
           "tableTo": "session",
-          "columnsFrom": ["sessionId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1418,7 +1663,9 @@
       "indexes": {
         "waitlist_userId_unique": {
           "name": "waitlist_userId_unique",
-          "columns": ["userId"],
+          "columns": [
+            "userId"
+          ],
           "isUnique": true
         }
       },
@@ -1426,11 +1673,15 @@
         "waitlist_userId_user_id_fk": {
           "name": "waitlist_userId_user_id_fk",
           "tableFrom": "waitlist",
+          "columnsFrom": [
+            "userId"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["userId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1535,7 +1786,10 @@
       "indexes": {
         "account_userId_providerId_idx": {
           "name": "account_userId_providerId_idx",
-          "columns": ["userId", "providerId"],
+          "columns": [
+            "userId",
+            "providerId"
+          ],
           "isUnique": false
         }
       },
@@ -1543,11 +1797,15 @@
         "account_userId_user_id_fk": {
           "name": "account_userId_user_id_fk",
           "tableFrom": "account",
+          "columnsFrom": [
+            "userId"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["userId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1617,12 +1875,16 @@
       "indexes": {
         "session_token_unique": {
           "name": "session_token_unique",
-          "columns": ["token"],
+          "columns": [
+            "token"
+          ],
           "isUnique": true
         },
         "session_userId_idx": {
           "name": "session_userId_idx",
-          "columns": ["userId"],
+          "columns": [
+            "userId"
+          ],
           "isUnique": false
         }
       },
@@ -1630,11 +1892,15 @@
         "session_userId_user_id_fk": {
           "name": "session_userId_user_id_fk",
           "tableFrom": "session",
+          "columnsFrom": [
+            "userId"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["userId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1783,7 +2049,9 @@
       "indexes": {
         "user_email_unique": {
           "name": "user_email_unique",
-          "columns": ["email"],
+          "columns": [
+            "email"
+          ],
           "isUnique": true
         }
       },
@@ -1907,7 +2175,9 @@
       "indexes": {
         "abuse_enforcement_fingerprint_unique": {
           "name": "abuse_enforcement_fingerprint_unique",
-          "columns": ["fingerprint"],
+          "columns": [
+            "fingerprint"
+          ],
           "isUnique": true
         }
       },
@@ -1980,12 +2250,18 @@
       "indexes": {
         "abuse_report_status_createdAt_idx": {
           "name": "abuse_report_status_createdAt_idx",
-          "columns": ["status", "createdAt"],
+          "columns": [
+            "status",
+            "createdAt"
+          ],
           "isUnique": false
         },
         "abuse_report_reporterId_createdAt_idx": {
           "name": "abuse_report_reporterId_createdAt_idx",
-          "columns": ["reporterId", "createdAt"],
+          "columns": [
+            "reporterId",
+            "createdAt"
+          ],
           "isUnique": false
         }
       },
@@ -1993,20 +2269,28 @@
         "abuse_report_reporterId_user_id_fk": {
           "name": "abuse_report_reporterId_user_id_fk",
           "tableFrom": "abuse_report",
+          "columnsFrom": [
+            "reporterId"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["reporterId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "abuse_report_reportedUserId_user_id_fk": {
           "name": "abuse_report_reportedUserId_user_id_fk",
           "tableFrom": "abuse_report",
+          "columnsFrom": [
+            "reportedUserId"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["reportedUserId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2050,20 +2334,28 @@
         "account_suspension_enforcementId_abuse_enforcement_id_fk": {
           "name": "account_suspension_enforcementId_abuse_enforcement_id_fk",
           "tableFrom": "account_suspension",
+          "columnsFrom": [
+            "enforcementId"
+          ],
           "tableTo": "abuse_enforcement",
-          "columnsFrom": ["enforcementId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "account_suspension_userId_user_id_fk": {
           "name": "account_suspension_userId_user_id_fk",
           "tableFrom": "account_suspension",
+          "columnsFrom": [
+            "userId"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["userId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2100,11 +2392,15 @@
         "content_policy_acceptance_userId_user_id_fk": {
           "name": "content_policy_acceptance_userId_user_id_fk",
           "tableFrom": "content_policy_acceptance",
+          "columnsFrom": [
+            "userId"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["userId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2139,7 +2435,9 @@
       "indexes": {
         "user_block_blockedId_idx": {
           "name": "user_block_blockedId_idx",
-          "columns": ["blockedId"],
+          "columns": [
+            "blockedId"
+          ],
           "isUnique": false
         }
       },
@@ -2147,25 +2445,36 @@
         "user_block_blockerId_user_id_fk": {
           "name": "user_block_blockerId_user_id_fk",
           "tableFrom": "user_block",
+          "columnsFrom": [
+            "blockerId"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["blockerId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "user_block_blockedId_user_id_fk": {
           "name": "user_block_blockedId_user_id_fk",
           "tableFrom": "user_block",
+          "columnsFrom": [
+            "blockedId"
+          ],
           "tableTo": "user",
-          "columnsFrom": ["blockedId"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
         "user_block_blockerId_blockedId_pk": {
-          "columns": ["blockerId", "blockedId"],
+          "columns": [
+            "blockerId",
+            "blockedId"
+          ],
           "name": "user_block_blockerId_blockedId_pk"
         }
       },
@@ -2176,9 +2485,9 @@
   "views": {},
   "enums": {},
   "_meta": {
+    "columns": {},
     "schemas": {},
-    "tables": {},
-    "columns": {}
+    "tables": {}
   },
   "internal": {
     "indexes": {
