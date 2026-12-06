@@ -31,6 +31,10 @@ pub struct GroupSummary {
 pub struct GroupMemberAvatar {
     pub user_id: String,
     pub image_url: Option<String>,
+    /// Display name for initials: from the server when it sends one, else
+    /// your friend list or your own account. `None` for other members.
+    #[uniffi(default)]
+    pub name: Option<String>,
 }
 
 /// One group with its members (`groups.get`).
@@ -77,6 +81,8 @@ struct GroupRow {
 struct AvatarRow {
     user_id: String,
     image: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -133,9 +139,18 @@ impl WhispCore {
             .api
             .query::<Vec<GroupRow>>(&session.cookie, "groups.list", None)
             .await;
-        let groups: Vec<GroupSummary> = self
-            .authorized(&session, rows)
-            .await?
+        let rows = self.authorized(&session, rows).await?;
+        let mut names: HashMap<String, String> = self
+            .friend_rows
+            .lock()
+            .map_err(|_| crate::friends::poisoned())?
+            .iter()
+            .flatten()
+            .map(|row| (row.id.clone(), row.name.clone()))
+            .collect();
+        names.insert(session.account.id.clone(), session.account.name.clone());
+        let known = |id: &str| names.get(id).cloned();
+        let groups: Vec<GroupSummary> = rows
             .into_iter()
             .map(|row| GroupSummary {
                 id: row.id,
@@ -145,6 +160,7 @@ impl WhispCore {
                     .member_avatars
                     .into_iter()
                     .map(|a| GroupMemberAvatar {
+                        name: a.name.or_else(|| known(&a.user_id)),
                         user_id: a.user_id,
                         image_url: a.image,
                     })

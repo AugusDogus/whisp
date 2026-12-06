@@ -103,11 +103,13 @@ async fn groups_list_maps_and_publishes_with_unread_counts() {
             member_avatars: vec![
                 GroupMemberAvatar {
                     user_id: "user-1".into(),
-                    image_url: None
+                    image_url: None,
+                    name: Some("augie".into()),
                 },
                 GroupMemberAvatar {
                     user_id: "u2".into(),
-                    image_url: Some("https://cdn/2".into())
+                    image_url: Some("https://cdn/2".into()),
+                    name: None,
                 },
             ],
             last_message_at: Some(crate::timestamp::system_time(1_709_251_200_000)),
@@ -463,4 +465,33 @@ async fn an_acknowledgment_finishing_after_an_account_switch_leaves_the_new_snap
     acknowledge.await.expect("join").expect("acknowledge");
     assert_eq!(core.groups.latest(), Some(theirs));
     assert!(core.acknowledged.lock().expect("acknowledged").is_empty());
+}
+
+#[tokio::test]
+async fn member_avatars_carry_names_from_the_server_friends_or_your_account() {
+    let server = MockServer::start(|request| match request.path.as_str() {
+        "/api/trpc/groups.list" => Response::trpc(
+            json!([{"id": "g1", "name": "climbers", "memberCount": 4, "memberAvatars": [
+                        {"userId": "user-1", "image": null},
+                        {"userId": "u2", "image": null},
+                        {"userId": "u7", "image": null, "name": "gil"},
+                        {"userId": "u9", "image": null}],
+                    "lastMessageAt": null, "lastSentByMe": false, "unreadCount": 0}]),
+            None,
+        ),
+        _ => Response::json(404, &Value::Null),
+    });
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = core(&server, root.path());
+    let rows: Vec<crate::friends::FriendRow> =
+        serde_json::from_value(json!([{"id": "u2", "name": "bea", "image": null}])).expect("rows");
+    core.store_friend_rows(rows).expect("rows");
+
+    let groups = core.groups().await.expect("groups");
+    let names: Vec<Option<&str>> = groups[0]
+        .member_avatars
+        .iter()
+        .map(|avatar| avatar.name.as_deref())
+        .collect();
+    assert_eq!(names, [Some("augie"), Some("bea"), Some("gil"), None]);
 }

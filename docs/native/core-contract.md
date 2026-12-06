@@ -270,8 +270,11 @@ stays in `CoreError` so the bindings do not change).
   `PendingSendState`: `Uploading` | `Retrying` | `Blocked`.
 - `UserSearchResult { id, name, imageUrl?, relationship }`; `Relationship`: `None` | `Friend` | `RequestPending`.
 - `FriendRequest { requestId, fromUserId, fromName }`.
-- `GroupSummary { id, name, memberCount, memberAvatars: [GroupMemberAvatar { userId, imageUrl? }],
-  lastMessageAt?, lastSentByMe, unreadCount }`.
+- `GroupSummary { id, name, memberCount, memberAvatars: [GroupMemberAvatar { userId, imageUrl?, name? }],
+  lastMessageAt?, lastSentByMe, unreadCount }`. `GroupMemberAvatar.name` is for
+  member initials: the server's name when `groups.list` sends one, else the
+  friend list or your own account; `nil` otherwise (draw a generic person, not
+  the group name).
 - `GroupDetails { id, name, createdById, members: [GroupMember { id, name, imageUrl?, discordId? }] }`.
 - `GroupSendRequest { sourcePath, mediaKind, groupId }`.
 - `SafetyStatus`: `Allowed` | `AcceptanceRequired(policyVersion)` | `Suspended` | `Unavailable`.
