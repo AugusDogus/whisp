@@ -19,11 +19,11 @@ class FailureCopyTest {
     @Test
     fun `friends who need to update are named when every name is known`() {
         assertEquals(
-            "Sam needs to update whisp before they can get whisps.",
+            "Sam needs to update whisp before they can get encrypted whisps.",
             FailureCopy.needsUpdate(resources, listOf("Sam")),
         )
         assertEquals(
-            "Sam, Riley, and Quinn need to update whisp before they can get whisps.",
+            "Sam, Riley, and Quinn need to update whisp before they can get encrypted whisps.",
             FailureCopy.needsUpdate(resources, listOf("Sam", "Riley", "Quinn")),
         )
         assertEquals("Someone you picked needs to update whisp first.", FailureCopy.needsUpdate(resources, emptyList()))
@@ -51,7 +51,7 @@ class FailureCopyTest {
             FailureCopy.send(resources, FailureReason.UNKNOWN, paused = false),
         )
         assertEquals(
-            "Sam needs to update whisp before they can get whisps.",
+            "Sam needs to update whisp before they can get encrypted whisps.",
             FailureCopy.send(resources, FailureReason.RECIPIENT_UPDATE_REQUIRED, paused = true, names = listOf("Sam")),
         )
     }

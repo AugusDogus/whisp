@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import whisp.chat.R
+import whisp.chat.core.FailureReason
 import whisp.chat.core.Friend
 import whisp.chat.core.FriendActivity
 import whisp.chat.core.GroupSummary
@@ -590,8 +591,9 @@ fun recipientsLabel(item: OutboxItem, state: FriendsUiState): String {
 }
 
 /**
- * A send that stopped: paused (tertiary, can retry) or failed (error). The hero
- * glyph sits on a Sunny; Retry and Dismiss are a connected button group.
+ * A send that stopped: paused (calm, can retry), waiting on a recipient's update
+ * (calm, nothing to retry until they update) or failed (error). The hero glyph
+ * sits on a Sunny; Retry and Dismiss are a connected button group.
  */
 @Composable
 fun AttentionCard(
@@ -604,18 +606,21 @@ fun AttentionCard(
     modifier: Modifier = Modifier,
 ) {
     val status = item.status
-    val canRetry = status is OutboxStatus.Blocked
-    val scheme = MaterialTheme.colorScheme
-    // Paused is warm and calm, not tertiary: in whisp's scheme tertiary is video violet.
-    val (container, content) = if (canRetry) {
-        scheme.secondaryContainer to scheme.onSecondaryContainer
-    } else {
-        scheme.errorContainer to scheme.onErrorContainer
-    }
     val failure = when (status) {
         is OutboxStatus.Blocked -> status.failure
         is OutboxStatus.Failed -> status.failure
         else -> null
+    }
+    // Retrying can't help until the recipient updates whisp: no Retry, the update glyph.
+    val needsUpdate = failure == FailureReason.RECIPIENT_UPDATE_REQUIRED
+    val paused = status is OutboxStatus.Blocked
+    val canRetry = paused && !needsUpdate
+    val scheme = MaterialTheme.colorScheme
+    // Paused is warm and calm, not tertiary: in whisp's scheme tertiary is video violet.
+    val (container, content) = if (paused || needsUpdate) {
+        scheme.secondaryContainer to scheme.onSecondaryContainer
+    } else {
+        scheme.errorContainer to scheme.onErrorContainer
     }
     val resources = LocalResources.current
     Card(
@@ -632,7 +637,11 @@ fun AttentionCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        if (canRetry) Icons.Rounded.Pause else Icons.Rounded.PriorityHigh,
+                        when {
+                            needsUpdate -> Icons.Rounded.Download
+                            canRetry -> Icons.Rounded.Pause
+                            else -> Icons.Rounded.PriorityHigh
+                        },
                         contentDescription = null,
                         tint = container,
                         modifier = Modifier.size(22.dp),
@@ -648,8 +657,8 @@ fun AttentionCard(
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                failure?.let { FailureCopy.send(resources, it, paused = canRetry, names = names) }
-                    ?: stringResource(if (canRetry) R.string.outbox_blocked else R.string.outbox_failed),
+                failure?.let { FailureCopy.send(resources, it, paused = paused, names = names) }
+                    ?: stringResource(if (paused) R.string.outbox_blocked else R.string.outbox_failed),
                 style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(16.dp))
@@ -678,7 +687,7 @@ fun AttentionCard(
                         ButtonDefaults.shapes()
                     },
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = content),
-                ) { Text(stringResource(R.string.outbox_dismiss)) }
+                ) { Text(stringResource(if (needsUpdate) R.string.outbox_got_it else R.string.outbox_dismiss)) }
             }
         }
     }

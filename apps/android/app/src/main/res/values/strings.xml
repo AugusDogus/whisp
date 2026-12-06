@@ -26,8 +26,8 @@
     <string name="failure_open">This whisp couldn\'t be opened. Close it and try again. It stays unread.</string>
     <string name="failure_needs_update_someone">Someone you picked needs to update whisp first.</string>
     <plurals name="failure_needs_update">
-        <item quantity="one">%1$s needs to update whisp before they can get whisps.</item>
-        <item quantity="other">%1$s need to update whisp before they can get whisps.</item>
+        <item quantity="one">%1$s needs to update whisp before they can get encrypted whisps.</item>
+        <item quantity="other">%1$s need to update whisp before they can get encrypted whisps.</item>
     </plurals>
 
     <!-- Startup -->
@@ -106,6 +106,7 @@
     <string name="outbox_blocked">Paused until you retry</string>
     <string name="outbox_retry">Retry</string>
     <string name="outbox_dismiss">Dismiss</string>
+    <string name="outbox_got_it">Got it</string>
     <string name="outbox_to">To %1$s</string>
     <plurals name="outbox_and_more">
         <item quantity="one">%1$s and %2$d more</item>
