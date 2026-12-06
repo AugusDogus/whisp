@@ -1,5 +1,6 @@
 package whisp.chat.feature.viewer
 
+import whisp.chat.observability.Observability
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -106,7 +107,13 @@ class ViewerViewModel(
         // Not viewModelScope: cancelling the call does not stop the core's blocking
         // decrypt, which would then leave plaintext on disk that nobody releases.
         applicationScope.launch {
-            val outcome = CoreOutcome.of { core.openWhisp(id) }
+            val outcome = try {
+                CoreOutcome.Success(core.openWhisp(id))
+            } catch (e: CoreException) {
+                // The viewer shows plain wording; the kind and operation go to crash reporting.
+                Observability.record(e, "open whisp")
+                CoreOutcome.Failure(UiError.from(e))
+            }
             withContext(Dispatchers.Main) {
                 if (_state.value == ViewerUiState.Closed || id in released) {
                     // Closed, skipped or cleared while decrypting: an earlier release may
@@ -137,6 +144,7 @@ class ViewerViewModel(
                 // The whisp was seen; the server just doesn't know yet. It stays
                 // unread there and is retried on the next open. Logged for diagnosis.
                 Log.w(TAG, "acknowledgeViewed failed for delivery $id: ${e.message}")
+                Observability.record(e, "acknowledge whisp")
             }
         }
     }
@@ -152,6 +160,7 @@ class ViewerViewModel(
             } catch (e: CoreException) {
                 // purgePlaintext at the next launch removes anything left behind.
                 Log.w(TAG, "releaseWhisp failed for delivery $id: ${e.message}")
+                Observability.record(e, "release whisp")
             }
         }
     }

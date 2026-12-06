@@ -1,5 +1,6 @@
 package whisp.chat.data
 
+import whisp.chat.observability.Observability
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -80,6 +81,7 @@ class SessionBootstrapper(
                 // A leftover that cannot be removed must not block startup; the next
                 // launch tries again. The viewer still deletes what it opens.
                 Log.w(TAG, "Purging leftover plaintext failed: ${e.message}")
+                Observability.record(e, "purge plaintext")
             }
             _startup.value = try {
                 core.restoreSession()
@@ -92,24 +94,26 @@ class SessionBootstrapper(
         val session = core.sessionState() as? SessionState.SignedIn ?: return
         preparedAccountId = session.account.id
         // Each step is independent; a stub or an offline server must not block the rest.
-        ignoring { core.prepareDevice() }
-        ignoring {
+        ignoring("prepare device") { core.prepareDevice() }
+        ignoring("resume sends") {
             core.outbox()
                 .filter { it.status is OutboxStatus.Sending }
                 .forEach { sends.enqueue(it.jobId, SendStart.Resume) }
         }
-        ignoring { core.refreshInbox() }
-        ignoring { core.friendRequests() }
-        ignoring { core.groups() }
+        ignoring("refresh inbox") { core.refreshInbox() }
+        ignoring("refresh friend requests") { core.friendRequests() }
+        ignoring("refresh groups") { core.groups() }
         registerPush()
     }
 
-    private suspend fun ignoring(block: suspend () -> Unit) {
+    /** [action] names the step in logs and crash reporting. */
+    private suspend fun ignoring(action: String, block: suspend () -> Unit) {
         try {
             block()
         } catch (e: CoreException) {
             // Best effort: screens load and surface their own errors. Logged for diagnosis.
-            Log.w(TAG, "Foreground refresh step failed: ${e.message}")
+            Log.w(TAG, "Foreground step '$action' failed: ${e.message}")
+            Observability.record(e, action)
         }
     }
 

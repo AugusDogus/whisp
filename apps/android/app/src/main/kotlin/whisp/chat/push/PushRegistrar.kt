@@ -1,5 +1,6 @@
 package whisp.chat.push
 
+import whisp.chat.observability.Observability
 import android.util.Log
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -51,6 +52,7 @@ class PushRegistrar(private val core: WhispCoreInterface, private val environmen
             core.registerPushToken(registration).also { environment.expoPushToken = it }
         } catch (e: CoreException) {
             Log.w(TAG, "Push registration failed; the next foreground retries: ${e.message}")
+            Observability.record(e, "register push")
             null
         }
     }
@@ -63,6 +65,7 @@ class PushRegistrar(private val core: WhispCoreInterface, private val environmen
             environment.expoPushToken = null
         } catch (e: CoreException) {
             Log.w(TAG, "Push unregister failed: ${e.message}")
+            Observability.record(e, "unregister push")
         }
     }
 

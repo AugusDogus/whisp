@@ -1,5 +1,6 @@
 package whisp.chat.feature.send
 
+import whisp.chat.observability.Observability
 import kotlinx.coroutines.delay
 import whisp.chat.core.CoreException
 import whisp.chat.core.SendInterruption
@@ -70,8 +71,11 @@ class SendLoop(
         is CoreException.ProtectedDataUnavailable, is CoreException.Network -> SendRunResult.RetryLater
         is CoreException.NotSignedIn, is CoreException.Unauthorized -> SendRunResult.WaitForSignIn
         else -> try {
+            // A step failed in an unexpected way: the job pauses on storage; keep the cause.
+            Observability.record(error, "send job")
             outcome(core.reportSendInterruption(jobId, SendInterruption.STORAGE))
-        } catch (_: CoreException) {
+        } catch (e: CoreException) {
+            Observability.record(e, "report send interruption")
             SendRunResult.WaitForUser
         }
     }

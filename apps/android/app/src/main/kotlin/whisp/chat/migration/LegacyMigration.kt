@@ -1,5 +1,6 @@
 package whisp.chat.migration
 
+import whisp.chat.observability.Observability
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,9 +44,11 @@ class LegacyMigration(
             log(outcome)
         } catch (e: CoreException) {
             Log.e(TAG, "Importing the previous whisp app's data failed: ${e.message}. Its data was kept; the import runs again on the next launch.")
+            Observability.record(e, "legacy import")
         } catch (e: Exception) {
             // Reading the Expo stores (SharedPreferences, Keystore) failed.
             Log.e(TAG, "Reading the previous whisp app's data failed: ${e.javaClass.simpleName}. Its data was kept; the import runs again on the next launch.")
+            Observability.record(e, "legacy import")
         }
     }
 

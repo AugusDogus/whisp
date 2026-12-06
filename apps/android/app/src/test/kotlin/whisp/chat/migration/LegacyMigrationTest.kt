@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -38,6 +39,7 @@ import whisp.chat.data.StartupState
 import whisp.chat.feature.send.SendRecoveryWorker
 import whisp.chat.feature.send.SendScheduler
 import whisp.chat.testing.FakeCore
+import whisp.chat.testing.TelemetryRule
 import java.util.concurrent.TimeUnit
 
 private class FakeImporter(
@@ -73,6 +75,9 @@ private class FakeInstall : LegacyInstallSource {
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], application = Application::class)
 class LegacyMigrationTest {
+    @get:Rule
+    val telemetry = TelemetryRule()
+
     private val report = LegacyImportReport(emptyList(), LegacySessionImport.SignedOut)
 
     @Test
@@ -128,6 +133,8 @@ class LegacyMigrationTest {
         migration.run()
 
         assertEquals(null, migration.outcome.value)
+        assertEquals(listOf("legacy import"), telemetry.actions)
+        assertEquals("legacy import marker read", telemetry.records.single().data["operation"])
     }
 
     @Test

@@ -1,5 +1,6 @@
 package whisp.chat.observability
 
+import androidx.annotation.VisibleForTesting
 import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.Composable
@@ -93,8 +94,23 @@ object Observability {
         settings.postHog?.let { Analytics.screen(screen, it.sessionReplay) }
     }
 
-    /** Records a caught failure as a breadcrumb or event (see [TelemetryRecord]). */
+    /**
+     * Tests only: receives every [record] as if crash reporting were configured
+     * (`whisp.chat.testing.TelemetryRule`).
+     */
+    @VisibleForTesting
+    @Volatile
+    internal var testSink: ((TelemetryRecord) -> Unit)? = null
+
+    /**
+     * Records a caught failure as a breadcrumb or event (see [TelemetryRecord]).
+     * [action] is a code literal; only the error's kind and operation are kept.
+     */
     fun record(error: Throwable, action: String) {
+        testSink?.let { sink ->
+            sink(TelemetryRecord.error(error, action))
+            return
+        }
         if (settings?.sentry == null) return
         CrashReporting.record(TelemetryRecord.error(error, action))
     }

@@ -1,5 +1,6 @@
 package whisp.chat.feature.viewer
 
+import android.app.Application
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -12,16 +13,27 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import whisp.chat.core.CoreException
+import whisp.chat.core.FailureReason
 import whisp.chat.core.MediaKind
 import whisp.chat.core.OpenedWhisp
 import whisp.chat.data.UiError
 import whisp.chat.testing.FakeCore
 import whisp.chat.testing.MainDispatcherRule
+import whisp.chat.testing.TelemetryRule
 
+// Robolectric: the acknowledge and release failure paths log through android.util.Log.
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [35], application = Application::class)
 class ViewerViewModelTest {
     @get:Rule
     val main = MainDispatcherRule()
+
+    @get:Rule
+    val telemetry = TelemetryRule()
 
     private val core = FakeCore().apply {
         onOpenWhisp = { id -> OpenedWhisp(id, "m-$id", "u1", MediaKind.PHOTO, "/$id.jpg") }
@@ -31,6 +43,37 @@ class ViewerViewModelTest {
 
     private fun TestScope.viewModel(vararg ids: String) =
         ViewerViewModel(core, ids.toList(), applicationScope = this)
+
+    @Test
+    fun `a whisp that fails to open is recorded without its diagnostic text or ids`() = runTest(main.dispatcher) {
+        // (A ProtocolFailure's text comes from the native core, which JVM tests cannot load.)
+        core.onOpenWhisp = { id ->
+            throw CoreException.Server("mls.open", 409u, "delivery $id: bad ciphertext from u1", FailureReason.REJECTED)
+        }
+        val vm = viewModel("d1")
+        advanceUntilIdle()
+
+        assertEquals(true, vm.state.value is ViewerUiState.Failed)
+        val record = telemetry.records.single()
+        assertEquals("open whisp", record.data["action"])
+        assertEquals("mls.open", record.data["operation"])
+        assertEquals("CoreError.Server", record.message)
+        assertEquals(false, record.toString().contains("d1") || record.toString().contains("ciphertext"))
+    }
+
+    @Test
+    fun `failed acknowledgments and releases are recorded`() = runTest(main.dispatcher) {
+        core.onAcknowledge = { throw CoreException.Network("offline") }
+        core.onRelease = { throw CoreException.Storage("plaintext removal", "busy") }
+        val vm = viewModel("d1")
+        advanceUntilIdle()
+
+        vm.onDisplayed("d1")
+        vm.close()
+        advanceUntilIdle()
+
+        assertEquals(listOf("acknowledge whisp", "release whisp"), telemetry.actions)
+    }
 
     @Test
     fun `opens the first whisp and acknowledges it only once displayed`() = runTest(main.dispatcher) {

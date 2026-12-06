@@ -1,5 +1,6 @@
 package whisp.chat
 
+import whisp.chat.observability.Observability
 import whisp.chat.migration.MigrationNotices
 import android.content.Context
 import android.os.Build
@@ -48,6 +49,7 @@ class AppContainer(context: Context) {
     val applicationScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
             Log.e("WhispApp", "A background task failed; the app keeps running.", error)
+            Observability.record(error, "background task")
         },
     )
 

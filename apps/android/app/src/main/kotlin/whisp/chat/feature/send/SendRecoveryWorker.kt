@@ -1,5 +1,6 @@
 package whisp.chat.feature.send
 
+import whisp.chat.observability.Observability
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -24,6 +25,7 @@ class SendRecoveryWorker(context: Context, params: WorkerParameters) : Coroutine
         } catch (e: CoreException) {
             // Signed out, not implemented yet, or storage trouble: the next
             // foreground start reschedules from the outbox.
+            Observability.record(e, "send recovery")
             Result.success()
         }
     }
