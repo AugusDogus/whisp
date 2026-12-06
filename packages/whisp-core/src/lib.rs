@@ -19,6 +19,8 @@ mod client;
 pub use client::{DeviceInfo, WhispCore, core_version};
 mod error;
 pub use error::{CoreError, SecureStoreError};
+mod encryption;
+pub use encryption::{ConversationEncryption, ConversationTarget};
 mod failure;
 pub use failure::FailureReason;
 mod account;
