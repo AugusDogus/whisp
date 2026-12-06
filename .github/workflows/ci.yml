@@ -65,6 +65,9 @@ jobs:
       - name: Preview lifecycle tests
         run: bun test tooling/github
 
+      - name: Native dev tooling tests
+        run: bun test tooling/native-dev
+
       - name: Verify schema migrations are committed
         working-directory: packages/db
         run: |
