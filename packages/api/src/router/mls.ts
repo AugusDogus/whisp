@@ -113,19 +113,17 @@ export const mlsRouter = {
         .leftJoin(MlsWelcome, eq(MlsWelcome.keyPackageId, MlsKeyPackage.id))
         .where(eq(MlsKeyPackage.deviceId, input.deviceId));
       const now = new Date();
-      return (
-        rows
-          .filter(({ key, operation, welcome }) =>
-            welcome
-              ? !welcome.acknowledgedAt
-              : operation
-                ? operation.revision === null && operation.expiresAt > now
-                : key.expiresAt > now,
-          )
-          // Claims of a last-resort key keep its shared private key file.
-          .map(({ key }) => key.sourceId ?? key.id)
-          .filter((keyId, index, all) => all.indexOf(keyId) === index)
-      );
+      const retained = rows
+        .filter(({ key, operation, welcome }) =>
+          welcome
+            ? !welcome.acknowledgedAt
+            : operation
+              ? operation.revision === null && operation.expiresAt > now
+              : key.expiresAt > now,
+        )
+        // Claims of a last-resort key keep its shared private key file.
+        .map(({ key }) => key.sourceId ?? key.id);
+      return [...new Set(retained)];
     }),
   publish: protectedProcedure
     .input(

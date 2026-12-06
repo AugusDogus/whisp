@@ -50,6 +50,14 @@ export function registerDeviceTests() {
       ]);
     });
   }
+  test("a new device publishes one-time and last-resort keys within the publish limit", async () => {
+    state.handlers["mls.inventory"] = () => [];
+    state.handlers["mls.lastResortKey"] = () => null;
+    const keys = await publishedKeys();
+    // The server accepts at most 32 keys per publish.
+    expect(keys).toHaveLength(32);
+    expect(keys.filter((key) => key.lastResort)).toHaveLength(1);
+  });
   test("key maintenance keeps a fresh last-resort key", async () => {
     state.handlers["mls.inventory"] = () => [];
     const keys = await publishedKeys();

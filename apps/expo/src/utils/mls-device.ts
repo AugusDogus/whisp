@@ -351,7 +351,11 @@ export async function replenishKeys(device: EncryptionDevice) {
         await FS.deleteAsync(info.uri, { idempotent: true });
     }
     const generated: { id: string; data: string; lastResort?: true }[] = [];
-    const wanted = available.length >= 16 ? 0 : 32 - available.length;
+    // One publish accepts at most 32 keys, including the last-resort key.
+    const wanted =
+      available.length >= 16
+        ? 0
+        : 32 - available.length - (renewLastResort ? 1 : 0);
     for (let i = 0; i < wanted + (renewLastResort ? 1 : 0); i++) {
       const participant = await restoreClient(device);
       const id = newId();
