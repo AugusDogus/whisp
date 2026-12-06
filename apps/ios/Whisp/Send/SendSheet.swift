@@ -1,23 +1,34 @@
+@preconcurrency import AVFoundation
 import SwiftUI
 import WhispCore
 
 /// Pick friends or one group for a capture. A group excludes individual
-/// friends and vice versa (Expo `useSendModeSelection`). Selected friends
-/// become glass chips that morph in and out next to the send button.
+/// friends and vice versa (Expo `useSendModeSelection`). Recent people come
+/// first (streaks at risk before all), chosen faces light up, and the
+/// selection becomes glass chips that split off the send button.
 struct SendSheet: View {
   let capture: Capture
   /// Queues the capture; false means the user backed out (terms prompt).
   let send: (SendTarget) async throws(Problem) -> Bool
 
   @Environment(AppModel.self) private var model
+  @Environment(Router.self) private var router
   @Environment(\.dismiss) private var dismiss
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Namespace private var chips
   @State private var friendIds: [String]
   @State private var groupId: String?
   @State private var query = ""
   @State private var isSending = false
+  /// The paper plane has left: the send went out.
+  @State private var launched = false
+  @State private var launches = 0
+  @State private var explaining: String?
   @State private var problem: Problem?
+
+  /// The Recent row's length.
+  nonisolated static let recentLimit = 8
 
   init(
     capture: Capture, initialTarget: SendTarget?, send: @escaping (SendTarget) async throws(Problem) -> Bool
@@ -55,6 +66,21 @@ struct SendSheet: View {
     return ids.filter { !needsUpdate.contains($0) }
   }
 
+  /// Streaks about to end first, then the longest streaks, then whoever you
+  /// traded whisps with most recently. Only friends who can receive whisps.
+  nonisolated static func recent(_ friends: [Friend], limit: Int = recentLimit) -> [Friend] {
+    let candidates = friends.filter { $0.encryptionReady && ($0.streak > 0 || $0.activity != nil) }
+    return Array(
+      candidates.sorted { a, b in
+        let aRisk = a.streakExpiresAt != nil && a.streak > 0
+        let bRisk = b.streakExpiresAt != nil && b.streak > 0
+        if aRisk != bRisk { return aRisk }
+        if a.streak != b.streak { return a.streak > b.streak }
+        return (FriendStatus(a).date ?? .distantPast) > (FriendStatus(b).date ?? .distantPast)
+      }
+      .prefix(limit))
+  }
+
   var body: some View {
     NavigationStack {
       content
@@ -64,8 +90,14 @@ struct SendSheet: View {
           ToolbarItem(placement: .cancellationAction) {
             Button(role: .close) { dismiss() }
           }
+          ToolbarItem(placement: .topBarTrailing) {
+            CaptureThumbnail(capture: capture)
+          }
+          .sharedBackgroundVisibility(.hidden)
         }
-        .safeAreaBar(edge: .bottom) { sendBar }
+        .safeAreaBar(edge: .bottom) {
+          if hasRecipients { sendBar }
+        }
     }
     .presentationDetents([.medium, .large])
     .presentationDragIndicator(.visible)
@@ -74,8 +106,13 @@ struct SendSheet: View {
     .interactiveDismissDisabled(isSending)
     .sensoryFeedback(.selection, trigger: friendIds)
     .sensoryFeedback(.selection, trigger: groupId)
+    .sensoryFeedback(.success, trigger: launches)
     .sendGatePrompt(model.sendGate)
     .problemAlert($problem)
+  }
+
+  private var hasRecipients: Bool {
+    !(model.friends.value ?? []).isEmpty || !model.groups.isEmpty
   }
 
   @ViewBuilder
@@ -84,18 +121,24 @@ struct SendSheet: View {
     case .loading:
       ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
     case .failed(let problem):
-      ContentUnavailableView {
-        Label(problem.title, systemImage: problem.systemImage)
-      } description: {
-        Text(problem.message)
-      } actions: {
+      ProblemCard(problem: problem) {
         Button("Try Again") { Task { await model.refreshFriends() } }
-          .buttonStyle(.glass)
+          .buttonStyle(.glassProminent)
       }
+      .padding(24)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
     case .loaded(let friends) where friends.isEmpty && model.groups.isEmpty:
-      ContentUnavailableView(
-        "No friends yet", systemImage: "person.2",
-        description: Text("Add friends on whisp to send them photos and videos."))
+      ProblemCard(
+        problem: Problem(
+          kind: .failure, title: "No friends yet", message: "Add friends on whisp to send them photos and videos."),
+        systemImage: "person.2"
+      ) {
+        Button("Add Friends", systemImage: "person.badge.plus") { addFriends() }
+          .buttonStyle(.glassProminent)
+          .controlSize(.large)
+      }
+      .padding(24)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
     case .loaded(let friends):
       list(friends)
     }
@@ -107,12 +150,35 @@ struct SendSheet: View {
       .filter { trimmed.isEmpty || $0.name.localizedStandardContains(trimmed) }
       .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     let groups = model.groups.filter { trimmed.isEmpty || $0.name.localizedStandardContains(trimmed) }
+    let recent = trimmed.isEmpty ? Self.recent(friends) : []
     return List {
+      if !recent.isEmpty {
+        Section("Recent") {
+          if dynamicTypeSize.isAccessibilitySize {
+            ForEach(recent, id: \.id) { friend in friendRow(friend) }
+          } else {
+            ScrollView(.horizontal) {
+              HStack(spacing: 4) {
+                ForEach(recent, id: \.id) { friend in recentItem(friend) }
+              }
+              .padding(.vertical, 6)
+            }
+            .contentMargins(.horizontal, 12, for: .scrollContent)
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+          }
+        }
+      }
       if !groups.isEmpty {
         Section("Groups") {
           ForEach(groups, id: \.id) { group in
-            SelectableRow(isSelected: groupId == group.id) {
-              GroupAvatar(members: group.memberAvatars.map(model.person(for:)), size: 44)
+            let selected = groupId == group.id
+            SelectableRow(isSelected: selected) {
+              EmberRing(state: RingState(ring: selected ? .selected : .none), diameter: 44, surface: .clear) {
+                GroupAvatar(members: group.memberAvatars.map(model.person(for:)), size: 44, surface: Color(.systemBackground))
+              }
             } title: {
               Text(group.name)
             } subtitle: {
@@ -126,23 +192,7 @@ struct SendSheet: View {
       }
       if !visible.isEmpty {
         Section("Friends") {
-          ForEach(visible, id: \.id) { friend in
-            SelectableRow(
-              isSelected: friend.encryptionReady && friendIds.contains(friend.id), isAvailable: friend.encryptionReady
-            ) {
-              Avatar(name: friend.name, imageURL: friend.imageUrl.flatMap(URL.init(string:)), size: 44)
-            } title: {
-              Text(friend.name)
-            } subtitle: {
-              if !friend.encryptionReady {
-                Text("Needs update")
-              } else if friend.streak > 0 {
-                StreakBadge(friend: friend)
-              }
-            } toggle: {
-              toggle(friend.id)
-            }
-          }
+          ForEach(visible, id: \.id) { friend in friendRow(friend) }
         }
       }
     }
@@ -156,11 +206,97 @@ struct SendSheet: View {
     }
   }
 
+  private func isSelected(_ friend: Friend) -> Bool {
+    friend.encryptionReady && friendIds.contains(friend.id)
+  }
+
+  private func friendRow(_ friend: Friend) -> some View {
+    let selected = isSelected(friend)
+    return SelectableRow(isSelected: selected, isAvailable: friend.encryptionReady) {
+      EmberRing(
+        Person(friend), diameter: 44,
+        state: friend.encryptionReady
+          ? RingState(ring: selected ? .selected : .none) : RingState(badge: .needsUpdate, isDimmed: true),
+        surface: Color(.systemBackground))
+    } title: {
+      Text(friend.name)
+    } subtitle: {
+      if !friend.encryptionReady {
+        Text("Needs update")
+      } else if friend.streak > 0 {
+        StreakBadge(friend: friend)
+      }
+    } accessory: {
+      if !friend.encryptionReady {
+        Button {
+          explaining = friend.id
+        } label: {
+          Image(systemName: "info.circle")
+            .font(.title3)
+            .foregroundStyle(.secondary)
+            .frame(width: 44, height: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Why \(friend.name) can't get whisps")
+        .popover(isPresented: Binding(get: { explaining == friend.id }, set: { if !$0 { explaining = nil } })) {
+          Text("\(friend.name) needs to update whisp before they can get encrypted whisps.")
+            .font(.subheadline)
+            .padding(18)
+            .frame(idealWidth: 280)
+            .fixedSize(horizontal: false, vertical: true)
+            .presentationCompactAdaptation(.popover)
+        }
+      }
+    } toggle: {
+      toggle(friend.id)
+    }
+  }
+
+  private func recentItem(_ friend: Friend) -> some View {
+    let selected = isSelected(friend)
+    return Button {
+      toggle(friend.id)
+    } label: {
+      VStack(spacing: 6) {
+        EmberRing(
+          Person(friend), diameter: 56, state: RingState(ring: selected ? .selected : .none, badge: selected ? .selected : nil),
+          surface: Color(.systemBackground))
+        Text(Person(friend).firstName)
+          .font(.caption.weight(.semibold))
+          .lineLimit(1)
+        Group {
+          if friend.streak > 0 {
+            HStack(spacing: 2) {
+              Image(systemName: friend.streakExpiresAt == nil ? "flame.fill" : "hourglass")
+                .foregroundStyle(friend.streakExpiresAt == nil ? Theme.ember : Theme.flare)
+              Text("\(friend.streak)").font(.number(.caption2))
+            }
+          } else {
+            Text(" ")
+          }
+        }
+        .font(.caption2.weight(.bold))
+      }
+      .frame(width: 76)
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .animation(Motion.pop(reduceMotion), value: selected)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(
+      friend.streak > 0
+        ? "\(friend.name), \(friend.streak) day streak\(friend.streakExpiresAt == nil ? "" : ", ending soon")" : friend.name)
+    .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+  }
+
   private var selectedFriends: [Friend] {
     let byId = Dictionary((model.friends.value ?? []).map { ($0.id, $0) }) { first, _ in first }
     return readyFriendIds.compactMap { byId[$0] }
   }
 
+  /// One capsule while nothing is chosen; the first choice splits the send
+  /// button off it and chips morph in beside it.
   private var sendBar: some View {
     GlassEffectContainer(spacing: 10) {
       HStack(spacing: 10) {
@@ -170,8 +306,10 @@ struct SendSheet: View {
           Text("Choose who gets this whisp")
             .font(.subheadline)
             .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 8)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .padding(.leading, 18)
+            .glassEffect(.regular, in: .capsule)
+            .glassEffectUnion(id: "bar", namespace: chips)
         } else {
           ScrollView(.horizontal) {
             HStack(spacing: 8) {
@@ -219,8 +357,8 @@ struct SendSheet: View {
       toggle(friend.id)
     } label: {
       HStack(spacing: 6) {
-        Avatar(name: friend.name, imageURL: friend.imageUrl.flatMap(URL.init(string:)), size: 26)
-        Text(friend.name.split(separator: " ").first.map(String.init) ?? friend.name)
+        Avatar(Person(friend), size: 26)
+        Text(Person(friend).firstName)
           .font(.subheadline.weight(.semibold))
           .lineLimit(1)
         Image(systemName: "xmark")
@@ -239,24 +377,23 @@ struct SendSheet: View {
   }
 
   private var sendButton: some View {
-    Button {
+    let empty = target == nil
+    return Button {
       Task { await submit() }
     } label: {
-      Group {
-        if isSending {
-          ProgressView().tint(.white)
-        } else {
-          Image(systemName: "paperplane.fill")
-            .font(.title3.weight(.semibold))
-        }
-      }
-      .frame(width: 40, height: 40)
+      Image(systemName: "paperplane.fill")
+        .font(.title3.weight(.semibold))
+        .foregroundStyle(empty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.white))
+        .offset(x: launched && !reduceMotion ? 24 : 0, y: launched && !reduceMotion ? -24 : 0)
+        .opacity(launched ? 0 : 1)
+        .frame(width: 48, height: 48)
+        .contentShape(.circle)
     }
-    .buttonStyle(.glassProminent)
-    .buttonBorderShape(.circle)
-    .tint(Theme.ember)
+    .buttonStyle(SendPressStyle())
+    .glassEffect(empty ? .regular : .regular.tint(Theme.emberCTA).interactive(), in: .circle)
+    .glassEffectUnion(id: empty ? "bar" : "send", namespace: chips)
     .glassEffectID("send", in: chips)
-    .disabled(target == nil || isSending)
+    .disabled(empty || isSending)
     .accessibilityLabel(target.map { "Send to \(model.summary(of: $0))" } ?? "Send")
   }
 
@@ -269,53 +406,129 @@ struct SendSheet: View {
     }
   }
 
+  private func addFriends() {
+    dismiss()
+    router.tab = .friends
+    Task {
+      do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
+      router.friendsSheet = .addFriends
+    }
+  }
+
   private func submit() async {
     guard let target else { return }
     isSending = true
     defer { isSending = false }
+    withAnimation(.easeOut(duration: 0.26)) { launched = true }
     do {
-      if try await send(target) { dismiss() }
+      if try await send(target) {
+        launches += 1
+        dismiss()
+      } else {
+        launched = false
+      }
     } catch {
+      launched = false
       problem = Problem(error)
     }
   }
 }
 
-/// A list row with a trailing selection check. An unavailable row is dimmed,
-/// can't be selected, and shows no check.
-private struct SelectableRow<Leading: View, Title: View, Subtitle: View>: View {
+/// The send circle compresses under the thumb.
+private struct SendPressStyle: ButtonStyle {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .scaleEffect(configuration.isPressed && !reduceMotion ? 0.9 : 1)
+      .animation(.snappy(duration: 0.08), value: configuration.isPressed)
+  }
+}
+
+/// A list row with a trailing selection check that bounces in. An
+/// unavailable row is dimmed, can't be selected, and shows no check.
+private struct SelectableRow<Leading: View, Title: View, Subtitle: View, Accessory: View>: View {
   let isSelected: Bool
   var isAvailable = true
   @ViewBuilder let leading: Leading
   @ViewBuilder let title: Title
   @ViewBuilder let subtitle: Subtitle
+  @ViewBuilder let accessory: Accessory
   let toggle: () -> Void
 
   var body: some View {
-    Button(action: toggle) {
-      HStack(spacing: 14) {
-        leading
-        VStack(alignment: .leading, spacing: 2) {
-          title.font(.body.weight(.semibold))
-          subtitle.font(.caption).foregroundStyle(.secondary)
+    HStack(spacing: 14) {
+      Button(action: toggle) {
+        HStack(spacing: 14) {
+          leading
+          VStack(alignment: .leading, spacing: 2) {
+            title.font(.body.weight(.semibold))
+            subtitle.font(.caption).foregroundStyle(.secondary)
+          }
+          Spacer()
+          if isAvailable {
+            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+              .font(.title2)
+              .foregroundStyle(isSelected ? AnyShapeStyle(Theme.emberCTA) : AnyShapeStyle(.tertiary))
+              .contentTransition(.symbolEffect(.replace))
+              .symbolEffect(.bounce, value: isSelected)
+              .accessibilityHidden(true)
+          }
         }
-        Spacer()
-        if isAvailable {
-          Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-            .font(.title2)
-            .foregroundStyle(isSelected ? AnyShapeStyle(Theme.ember) : AnyShapeStyle(.tertiary))
-            .contentTransition(.symbolEffect(.replace))
-            .accessibilityHidden(true)
-        }
+        .contentShape(.rect)
+        .opacity(isAvailable ? 1 : 0.6)
       }
-      .contentShape(.rect)
-      .opacity(isAvailable ? 1 : 0.5)
+      .buttonStyle(.plain)
+      .disabled(!isAvailable)
+      .accessibilityElement(children: .combine)
+      .accessibilityAddTraits(isSelected ? .isSelected : [])
+      accessory
     }
-    .buttonStyle(.plain)
-    .disabled(!isAvailable)
     .listRowBackground(Color.clear)
-    .accessibilityElement(children: .combine)
-    .accessibilityAddTraits(isSelected ? .isSelected : [])
+  }
+}
+
+extension SelectableRow where Accessory == EmptyView {
+  init(
+    isSelected: Bool, isAvailable: Bool = true, @ViewBuilder leading: () -> Leading, @ViewBuilder title: () -> Title,
+    @ViewBuilder subtitle: () -> Subtitle, toggle: @escaping () -> Void
+  ) {
+    self.init(
+      isSelected: isSelected, isAvailable: isAvailable, leading: leading, title: title, subtitle: subtitle,
+      accessory: { EmptyView() }, toggle: toggle)
+  }
+}
+
+/// The capture being sent, small, in the sheet's corner (a video's first frame).
+private struct CaptureThumbnail: View {
+  let capture: Capture
+  @State private var frame: UIImage?
+
+  var body: some View {
+    Group {
+      switch capture.media {
+      case .photo(let image):
+        Image(uiImage: image).resizable().scaledToFill()
+      case .video:
+        ZStack {
+          if let frame { Image(uiImage: frame).resizable().scaledToFill() } else { Color(.tertiarySystemFill) }
+          Image(systemName: "play.fill").font(.caption2).foregroundStyle(.white).shadow(radius: 2)
+        }
+        .task { frame = await Self.firstFrame(of: capture.fileURL) }
+      }
+    }
+    .frame(width: 40, height: 56)
+    .clipShape(.rect(cornerRadius: 12))
+    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.2), lineWidth: 1) }
+    .accessibilityHidden(true)
+  }
+
+  private static func firstFrame(of url: URL) async -> UIImage? {
+    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = CGSize(width: 160, height: 160)
+    guard let (image, _) = try? await generator.image(at: .zero) else { return nil }
+    return UIImage(cgImage: image)
   }
 }
 

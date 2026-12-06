@@ -324,7 +324,7 @@ import WhispCore
 
   @Test func sendSheet() async throws {
     let capture = PreviewData.capture
-    try await render("send-sheet", settle: .seconds(1.5)) {
+    try await render("send-sheet", settle: .seconds(3)) {
       Image(uiImage: capture.displayImage)
         .resizable()
         .scaledToFill()
@@ -341,7 +341,7 @@ import WhispCore
   /// them, and their row is dimmed with "Needs update".
   @Test func sendSheetNeedsUpdate() async throws {
     let capture = PreviewData.capture
-    try await render("send-sheet-needs-update", settle: .seconds(1.5)) {
+    try await render("send-sheet-needs-update", settle: .seconds(3)) {
       Color.black
         .sheet(isPresented: .constant(true)) {
           SendSheet(capture: capture, initialTarget: .friends(["u-lena", "u-noah"])) { _ in true }
@@ -363,12 +363,40 @@ import WhispCore
 
   @Test func sendSheetGroup() async throws {
     let capture = PreviewData.capture
-    try await render("send-sheet-group", settle: .seconds(1.5)) {
+    try await render("send-sheet-group", settle: .seconds(3)) {
       Color.black
         .sheet(isPresented: .constant(true)) {
           SendSheet(capture: capture, initialTarget: .group("g-climb")) { _ in true }
         }
         .previewEnvironment(.signedIn)
+    }
+  }
+
+  /// Nothing chosen yet: Recent first, and the bar is one capsule.
+  @Test func sendSheetRecent() async throws {
+    let capture = PreviewData.capture
+    try await render("send-sheet-recent", settle: .seconds(3)) {
+      Image(uiImage: capture.displayImage)
+        .resizable()
+        .scaledToFill()
+        .ignoresSafeArea()
+        .sheet(isPresented: .constant(true)) {
+          SendSheet(capture: capture, initialTarget: nil) { _ in true }
+            .presentationDetents([.large])
+        }
+        .previewEnvironment(.signedIn)
+    }
+  }
+
+  /// No friends: an Add Friends action instead of a dead end.
+  @Test func sendSheetEmpty() async throws {
+    let capture = PreviewData.capture
+    try await render("send-sheet-empty", settle: .seconds(3)) {
+      Color.black
+        .sheet(isPresented: .constant(true)) {
+          SendSheet(capture: capture, initialTarget: nil) { _ in true }
+        }
+        .previewEnvironment(.empty)
     }
   }
 
