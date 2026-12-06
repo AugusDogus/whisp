@@ -384,6 +384,12 @@ export const MlsOperation = sqliteTable("mls_operation", (t) => ({
   revision: t.integer(),
   members: t.text({ mode: "json" }).$type<MlsMember[]>().notNull(),
   expiresAt: t.integer({ mode: "timestamp" }).notNull(),
+  // Never rewritten (cancellation rewrites expiresAt), so per-day key claim
+  // quotas count cancelled operations too. 0 for rows of older servers.
+  createdAt: t
+    .integer({ mode: "timestamp" })
+    .notNull()
+    .default(sql`0`),
 }));
 export const MlsKeyPackage = sqliteTable(
   "mls_key_package",

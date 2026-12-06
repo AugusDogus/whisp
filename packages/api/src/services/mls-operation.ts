@@ -42,8 +42,8 @@ async function recentOneTimeClaims(
   deviceIds: string[],
 ) {
   if (deviceIds.length === 0) return new Map<string, number>();
-  // Operations have no creation time; they expire OPERATION_TTL_MS after it.
-  const since = new Date(Date.now() - DAY_MS + OPERATION_TTL_MS);
+  // Cancellation rewrites expiresAt, so a cancelled claim still counts here.
+  const since = new Date(Date.now() - DAY_MS);
   const rows = await tx
     .select({ deviceId: MlsKeyPackage.deviceId, claims: count() })
     .from(MlsKeyPackage)
@@ -56,7 +56,7 @@ async function recentOneTimeClaims(
         // Claims of a last-resort key are copies with a source.
         isNull(MlsKeyPackage.sourceId),
         eq(MlsDevice.userId, userId),
-        gt(MlsOperation.expiresAt, since),
+        gt(MlsOperation.createdAt, since),
       ),
     )
     .groupBy(MlsKeyPackage.deviceId);
@@ -87,13 +87,15 @@ export async function beginMlsOperation(
     await conversationUsers(tx, conversation),
   );
   const operationId = crypto.randomUUID();
+  const now = Date.now();
   await tx.insert(MlsOperation).values({
     id: operationId,
     conversationId: conversation.id,
     deviceId: input.deviceId,
     baseRevision: input.revision,
     members: desired,
-    expiresAt: new Date(Date.now() + OPERATION_TTL_MS),
+    createdAt: new Date(now),
+    expiresAt: new Date(now + OPERATION_TTL_MS),
   });
   const joining = desired.filter(
     (device) =>

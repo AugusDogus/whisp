@@ -117,6 +117,14 @@ await client.executeMultiple(
     ),
   ).text(),
 );
+await client.executeMultiple(
+  await Bun.file(
+    new URL(
+      "../../../../db/drizzle/0011_mls_operation_created_at.sql",
+      import.meta.url,
+    ),
+  ).text(),
+);
 beforeEach(async () => {
   await client.executeMultiple(
     "DELETE FROM message_delivery; DELETE FROM message; DELETE FROM mls_draft; DELETE FROM mls_conversation; DELETE FROM mls_key_package; DELETE FROM mls_device; DELETE FROM friendship; DELETE FROM group_member; DELETE FROM message_delivery; DELETE FROM user; INSERT INTO user (id) VALUES ('alice'), ('bob'), ('mallory');",

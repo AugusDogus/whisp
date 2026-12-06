@@ -8,6 +8,8 @@ import { MlsFailure } from "../../services/mls-failure";
 import { MLS_ONE_TIME_CLAIMS_PER_DAY } from "../../services/mls-operation";
 import {
   db,
+  sender,
+  senderDevice,
   receiver,
   recipientDevice,
   keyPackage,
@@ -17,8 +19,11 @@ import {
 
 const key = () => ({ id: crypto.randomUUID(), data: keyPackage() });
 
-/** Starts and abandons operations, as a peer draining keys would. */
-async function claimRepeatedly(times: number) {
+/**
+ * Starts and abandons operations, as a peer draining keys would, optionally
+ * cancelling each one the way a client discarding staged state does.
+ */
+async function claimRepeatedly(times: number, settle = false) {
   const { conversationId } = await prepare();
   const claimed = [];
   for (let attempt = 0; attempt < times; attempt++) {
@@ -26,6 +31,11 @@ async function claimRepeatedly(times: number) {
     const bob = operation.packages.find((p) => p.userId === "bob");
     if (!bob) throw new Error("Missing bob key");
     claimed.push(bob.keyPackageId);
+    if (settle)
+      await sender.settle({
+        operationId: operation.operationId,
+        deviceId: senderDevice,
+      });
   }
   return claimed;
 }
@@ -58,6 +68,29 @@ export function registerKeyClaimTests() {
     ).toHaveLength(published - MLS_ONE_TIME_CLAIMS_PER_DAY);
     for (const keyPackageId of claimed.slice(MLS_ONE_TIME_CLAIMS_PER_DAY))
       expect(await sourceOf(keyPackageId)).toBe(lastResort.id);
+  });
+
+  test("cancelling claimed operations does not refund the one-time quota", async () => {
+    const lastResort = key();
+    await receiver.publish({
+      deviceId: recipientDevice,
+      packages: [
+        ...Array.from({ length: 16 }, key),
+        { ...lastResort, lastResort: true },
+      ],
+    });
+
+    const claimed = await claimRepeatedly(
+      MLS_ONE_TIME_CLAIMS_PER_DAY + 3,
+      true,
+    );
+
+    expect(
+      await receiver.inventory({ deviceId: recipientDevice }),
+    ).toHaveLength(20 - MLS_ONE_TIME_CLAIMS_PER_DAY);
+    // Cancelled last-resort copies are pruned by the next claim; the newest
+    // one remains.
+    expect(await sourceOf(claimed.at(-1) ?? "")).toBe(lastResort.id);
   });
 
   test("over the quota, a device without a last-resort key needs an update instead of losing one-time keys", async () => {

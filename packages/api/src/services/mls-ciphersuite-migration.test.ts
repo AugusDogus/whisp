@@ -75,3 +75,57 @@ test("ciphersuite migration keeps existing MLS rows classical and the epoch trig
     await rm(directory, { recursive: true });
   }
 });
+
+test("operation creation-time migration backfills live operations and leaves cancelled ones uncounted", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "whisp-operation-migration-"));
+  const client = createClient({ url: `file:${join(directory, "test.db")}` });
+  try {
+    await client.executeMultiple(
+      "CREATE TABLE user (id TEXT PRIMARY KEY); INSERT INTO user VALUES ('alice');",
+    );
+    for (const name of [
+      "0003_mls",
+      "0004_mls_device_names",
+      "0005_mls_application_epochs",
+      "0009_mls_last_resort_keys",
+      "0010_mls_ciphersuites",
+    ])
+      await client.executeMultiple(await migration(name));
+    await client.executeMultiple(`
+      INSERT INTO mls_device (id, userId, signatureKey, createdAt)
+      VALUES ('device', 'alice', 'key', 0);
+      INSERT INTO mls_conversation (id, scope, users, revision, members)
+      VALUES ('conversation', 'direct', '[]', 0, '[]');
+      INSERT INTO mls_operation (id, conversationId, deviceId, baseRevision, members, expiresAt)
+      VALUES ('live', 'conversation', 'device', 0, '[]', 1800000600),
+             ('cancelled', 'conversation', 'device', 0, '[]', 0);
+    `);
+    await client.executeMultiple(
+      await migration("0011_mls_operation_created_at"),
+    );
+    expect(
+      (
+        await client.execute(
+          "SELECT id, createdAt FROM mls_operation ORDER BY id",
+        )
+      ).rows,
+    ).toMatchObject([
+      { id: "cancelled", createdAt: 0 },
+      { id: "live", createdAt: 1800000000 },
+    ]);
+    // An older deployed server inserts without the new column.
+    await client.execute(
+      "INSERT INTO mls_operation (id, conversationId, deviceId, baseRevision, members, expiresAt) VALUES ('legacy', 'conversation', 'device', 0, '[]', 1)",
+    );
+    expect(
+      (
+        await client.execute(
+          "SELECT createdAt FROM mls_operation WHERE id = 'legacy'",
+        )
+      ).rows[0],
+    ).toMatchObject({ createdAt: 0 });
+  } finally {
+    client.close();
+    await rm(directory, { recursive: true });
+  }
+});
