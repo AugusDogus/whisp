@@ -1,6 +1,6 @@
 //! Friend row derivation, ported from `apps/expo/src/hooks/useFriendRows.test.tsx`.
 use super::*;
-use crate::MediaKind;
+use crate::{MediaKind, RecipientDelivery};
 
 const T0: i64 = 1_700_000_000_000;
 
@@ -32,6 +32,7 @@ fn job(recipient: &str, ms: i64, status: OutboxStatus) -> OutboxItem {
         created_at: at(ms),
         status,
         group_id: None,
+        recipients: Vec::new(),
     }
 }
 
@@ -104,7 +105,11 @@ fn received_and_opened_when_the_partner_was_last() {
 fn pending_and_failed_jobs_override_the_row() {
     let rows = |status| friend_rows(&[row("a")], &[], &[job("a", T0, status)], None);
     assert_eq!(
-        rows(OutboxStatus::Sending { last_error: None })[0].activity,
+        rows(OutboxStatus::Sending {
+            last_error: None,
+            last_failure: None,
+        })[0]
+            .activity,
         Some(FriendActivity::Sending {
             media_kind: MediaKind::Video,
             state: PendingSendState::Uploading
@@ -112,7 +117,8 @@ fn pending_and_failed_jobs_override_the_row() {
     );
     assert!(matches!(
         rows(OutboxStatus::Sending {
-            last_error: Some("offline".into())
+            last_error: Some("offline".into()),
+            last_failure: Some(FailureReason::Offline),
         })[0]
             .activity,
         Some(FriendActivity::Sending {
@@ -121,16 +127,53 @@ fn pending_and_failed_jobs_override_the_row() {
         })
     ));
     assert!(matches!(
-        rows(OutboxStatus::Blocked { reason: "x".into() })[0].activity,
+        rows(OutboxStatus::Blocked {
+            reason: "x".into(),
+            failure: FailureReason::Unknown,
+        })[0]
+            .activity,
         Some(FriendActivity::Sending {
             state: PendingSendState::Blocked,
             ..
         })
     ));
     assert_eq!(
-        rows(OutboxStatus::Failed { reason: "x".into() })[0].activity,
+        rows(OutboxStatus::Failed {
+            reason: "x".into(),
+            failure: FailureReason::Expired,
+        })[0]
+            .activity,
         Some(FriendActivity::SendFailed {
-            media_kind: MediaKind::Video
+            media_kind: MediaKind::Video,
+            failure: FailureReason::Expired,
+        })
+    );
+}
+
+#[test]
+fn a_sent_job_that_skipped_a_friend_shows_failed_for_them_and_sent_for_others() {
+    let mut sent = job("a", T0, OutboxStatus::Sent);
+    sent.recipient_ids = vec!["a".into(), "b".into()];
+    sent.recipients = vec![
+        RecipientDelivery {
+            user_id: "a".into(),
+            status: RecipientStatus::Delivered,
+        },
+        RecipientDelivery {
+            user_id: "b".into(),
+            status: RecipientStatus::Skipped,
+        },
+    ];
+    let rows = friend_rows(&[row("a"), row("b")], &[], &[sent], None);
+    assert!(matches!(
+        rows[0].activity,
+        Some(FriendActivity::Sent { opened: false, .. })
+    ));
+    assert_eq!(
+        rows[1].activity,
+        Some(FriendActivity::SendFailed {
+            media_kind: MediaKind::Video,
+            failure: FailureReason::RecipientUpdateRequired,
         })
     );
 }
@@ -165,8 +208,22 @@ fn a_sent_job_newer_than_the_server_shows_sent_not_opened() {
 #[test]
 fn the_newest_job_per_recipient_decides() {
     let outbox = [
-        job("a", T0, OutboxStatus::Failed { reason: "x".into() }),
-        job("a", T0 + 1, OutboxStatus::Sending { last_error: None }),
+        job(
+            "a",
+            T0,
+            OutboxStatus::Failed {
+                reason: "x".into(),
+                failure: FailureReason::Unknown,
+            },
+        ),
+        job(
+            "a",
+            T0 + 1,
+            OutboxStatus::Sending {
+                last_error: None,
+                last_failure: None,
+            },
+        ),
     ];
     assert!(matches!(
         friend_rows(&[row("a")], &[], &outbox, None)[0].activity,
@@ -176,7 +233,14 @@ fn the_newest_job_per_recipient_decides() {
 
 #[test]
 fn group_jobs_do_not_touch_friend_rows() {
-    let mut group_job = job("a", T0, OutboxStatus::Sending { last_error: None });
+    let mut group_job = job(
+        "a",
+        T0,
+        OutboxStatus::Sending {
+            last_error: None,
+            last_failure: None,
+        },
+    );
     group_job.group_id = Some("g".into());
     assert_eq!(
         friend_rows(&[row("a")], &[], &[group_job], None)[0].activity,

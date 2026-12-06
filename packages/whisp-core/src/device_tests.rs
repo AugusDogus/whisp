@@ -10,6 +10,15 @@ use std::sync::Mutex;
 struct Inventory {
     classical: Vec<String>,
     post_quantum: Vec<String>,
+    /// `mls.lastResortKey` results (classical, post-quantum) as superjson
+    /// `{json, meta}`; `None` answers 404 like a server without the procedure.
+    last_resort: Option<[Value; 2]>,
+}
+
+/// A last-resort key result expiring `days` from now.
+fn last_resort_key(days: i64) -> Value {
+    let expires = crate::session::unix_ms(SystemTime::now()) as i64 + days * 86_400_000;
+    json!({"id": new_id(), "expiresAt": expires})
 }
 
 fn healthy() -> Vec<String> {
@@ -30,6 +39,18 @@ fn mls_server(inventory: Arc<Mutex<Inventory>>, retained: Vec<String>) -> MockSe
             }
         }
         "/api/trpc/mls.retainedKeys" => Response::trpc(json!(retained), None),
+        "/api/trpc/mls.lastResortKey" => {
+            let inventory = inventory.lock().expect("inventory");
+            let index = match request.input()["ciphersuite"].as_u64() {
+                Some(1) => 0,
+                Some(79) => 1,
+                _ => return Response::trpc_error(400, "lastResortKey needs a ciphersuite"),
+            };
+            match &inventory.last_resort {
+                None => Response::trpc_error(404, "No procedure found on path"),
+                Some(keys) => Response::trpc(keys[index].clone(), None),
+            }
+        }
         _ => Response::json(404, &Value::Null),
     })
 }
@@ -86,15 +107,18 @@ async fn prepare_device_creates_registers_and_publishes_key_packages_for_both_su
             .expect("key"),
     );
 
-    // retainedKeys and both inventories run concurrently, so compare as a set.
+    // retainedKeys, both inventories and both last-resort keys run
+    // concurrently, so compare as a set.
     let mut routes = server.routes();
-    routes[1..4].sort();
+    routes[1..6].sort();
     assert_eq!(
         routes,
         [
             "POST /api/trpc/mls.register",
             "GET /api/trpc/mls.inventory",
             "GET /api/trpc/mls.inventory",
+            "GET /api/trpc/mls.lastResortKey",
+            "GET /api/trpc/mls.lastResortKey",
             "GET /api/trpc/mls.retainedKeys",
             "POST /api/trpc/mls.publish",
             "POST /api/trpc/mls.publish",
@@ -150,12 +174,13 @@ async fn prepare_device_creates_registers_and_publishes_key_packages_for_both_su
     *inventory.lock().expect("inventory") = Inventory {
         classical: healthy(),
         post_quantum: healthy(),
+        last_resort: None,
     };
     let again = core.prepare_device().await.expect("prepare again");
     assert_eq!(again, info);
     let routes = server.routes();
     assert_eq!(
-        routes[6..]
+        routes[8..]
             .iter()
             .filter(|r| r.contains("register") || r.contains("publish"))
             .count(),
@@ -170,6 +195,7 @@ async fn a_device_with_only_classical_keys_tops_up_post_quantum_keys_that_join_p
     let inventory = Arc::new(Mutex::new(Inventory {
         classical: healthy(),
         post_quantum: Vec::new(),
+        last_resort: None,
     }));
     let server = mls_server(Arc::clone(&inventory), Vec::new());
     let root = tempfile::tempdir().expect("temp dir");
@@ -220,6 +246,83 @@ async fn a_device_with_only_classical_keys_tops_up_post_quantum_keys_that_join_p
 }
 
 #[tokio::test]
+async fn each_suite_keeps_a_last_resort_key_that_joins_several_groups_of_that_suite() {
+    // The classical key is fresh; the post-quantum one is missing.
+    let inventory = Arc::new(Mutex::new(Inventory {
+        classical: Vec::new(),
+        post_quantum: healthy(),
+        last_resort: Some([last_resort_key(30), Value::Null]),
+    }));
+    let server = mls_server(Arc::clone(&inventory), Vec::new());
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let core = core_at(&server, root.path(), &store);
+    core.prepare_device().await.expect("prepare");
+
+    let published = publishes(&server);
+    assert_eq!(published.len(), 2, "{published:?}");
+    // Classical: one-time keys only, topped up to 32.
+    let classical = published[0]["packages"].as_array().expect("packages");
+    assert_eq!(classical.len(), 32);
+    assert!(classical.iter().all(|p| p["ciphersuite"] == json!(1)));
+    assert!(classical.iter().all(|p| p.get("lastResort").is_none()));
+    // Post-quantum: inventory is healthy, so only the missing last-resort key.
+    let post_quantum = published[1]["packages"].as_array().expect("packages");
+    assert_eq!(post_quantum.len(), 1);
+    let package = &post_quantum[0];
+    assert_eq!(package["ciphersuite"], json!(79));
+    assert_eq!(package["lastResort"], json!(true));
+    assert_eq!(key_package_codepoint(&package["data"]), 0x004F);
+
+    // One saved private state accepts Welcomes into several PQ groups.
+    let key = store.values.lock().expect("values")["whisp.core.mls.v1.dXNlci0x"].clone();
+    let storage_key = String::from_utf8(key).expect("utf8 key");
+    let private = fs::read_to_string(
+        account_root(root.path())
+            .join("packages")
+            .join(format!("{}.age", package["id"].as_str().expect("id"))),
+    )
+    .expect("private half");
+    let data = decode_base64(package["data"].as_str().expect("data").into()).expect("base64");
+    for group in ["first", "second"] {
+        let creator = MlsClient::new(new_id()).expect("creator");
+        creator
+            .create_group_with(group.as_bytes().to_vec(), MlsCiphersuite::PostQuantum)
+            .expect("create");
+        let joiner = MlsClient::restore_state(
+            decode_base64(private.clone()).expect("base64"),
+            storage_key.clone(),
+        )
+        .expect("restore");
+        joiner
+            .join_group(creator.add_member(data.clone()).expect("add").welcome)
+            .expect("join");
+    }
+
+    // A key expiring within the renewal window is replaced, together with a
+    // low inventory in one publish of at most 32 keys.
+    *inventory.lock().expect("inventory") = Inventory {
+        classical: (0..3).map(|_| new_id()).collect(),
+        post_quantum: healthy(),
+        last_resort: Some([last_resort_key(2), last_resort_key(30)]),
+    };
+    core.prepare_device().await.expect("prepare again");
+    let published = publishes(&server);
+    assert_eq!(published.len(), 3, "{published:?}");
+    let renewed = published[2]["packages"].as_array().expect("packages");
+    assert_eq!(renewed.len(), 32 - 3);
+    assert!(renewed.iter().all(|p| p["ciphersuite"] == json!(1)));
+    assert_eq!(
+        renewed
+            .iter()
+            .filter(|p| p["lastResort"] == json!(true))
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
 async fn key_package_cleanup_keeps_retained_and_recent_private_keys() {
     let root = tempfile::tempdir().expect("temp dir");
     let store = MemoryStore::default();
@@ -228,6 +331,7 @@ async fn key_package_cleanup_keeps_retained_and_recent_private_keys() {
         Arc::new(Mutex::new(Inventory {
             classical: healthy(),
             post_quantum: healthy(),
+            last_resort: None,
         })),
         vec!["retained".into()],
     );

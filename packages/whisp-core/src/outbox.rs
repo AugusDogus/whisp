@@ -3,8 +3,8 @@
 //! `android/.../WhispSendWorker.kt`): receipts are applied before advancing,
 //! and Rust writes the multipart upload body the OS transfer streams verbatim.
 use crate::{
-    CoreError, HttpHeader, MediaKind, OutboxItem, OutboxStatus, SendInterruption, SendRequest,
-    SendStep, UploadTransfer, WhispCore,
+    CoreError, FailureReason, HttpHeader, MediaKind, OutboxItem, OutboxStatus, RecipientDelivery,
+    RecipientStatus, SendInterruption, SendRequest, SendStep, UploadTransfer, WhispCore,
     client::blocking,
     device::{Device, DeviceAccess, UPLOADTHING_VERSION},
     send::{TransferReceipt, TransferTag},
@@ -372,6 +372,21 @@ fn media_kind(kind: mls::MediaKind) -> MediaKind {
 }
 
 fn outbox_item(job: mls::SendJobStatus) -> OutboxItem {
+    let failure = job.reason.map(FailureReason::from_send);
+    let recipients = job
+        .recipients
+        .iter()
+        .map(|user_id| RecipientDelivery {
+            user_id: user_id.clone(),
+            status: match job.status {
+                mls::SendStatus::Uploading | mls::SendStatus::Blocked => RecipientStatus::Pending,
+                mls::SendStatus::Sent if job.delivered.contains(user_id) => {
+                    RecipientStatus::Delivered
+                }
+                mls::SendStatus::Sent | mls::SendStatus::Failed => RecipientStatus::Skipped,
+            },
+        })
+        .collect();
     OutboxItem {
         job_id: job.id,
         media_kind: media_kind(job.kind),
@@ -380,20 +395,24 @@ fn outbox_item(job: mls::SendJobStatus) -> OutboxItem {
             i64::try_from(job.created_at).unwrap_or(i64::MAX),
         ),
         group_id: job.group_id,
+        recipients,
         status: match job.status {
             mls::SendStatus::Uploading => OutboxStatus::Sending {
                 last_error: job.error,
+                last_failure: failure,
             },
             mls::SendStatus::Blocked => OutboxStatus::Blocked {
                 reason: job
                     .error
                     .unwrap_or_else(|| "This whisp needs attention. Retry to continue.".into()),
+                failure: failure.unwrap_or(FailureReason::Unknown),
             },
             mls::SendStatus::Sent => OutboxStatus::Sent,
             mls::SendStatus::Failed => OutboxStatus::Failed {
                 reason: job
                     .error
                     .unwrap_or_else(|| "This whisp could not be sent.".into()),
+                failure: failure.unwrap_or(FailureReason::Unknown),
             },
         },
     }

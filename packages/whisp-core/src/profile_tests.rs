@@ -124,7 +124,7 @@ async fn refresh_rejections_keep_the_saved_profile() {
     let core = core_at(&server, root.path(), &store);
     assert!(matches!(
         core.refresh_discord_profile("u2".into(), ProfileRefresh::Force).await,
-        Err(CoreError::Server { operation, status: 502, reason })
+        Err(CoreError::Server { operation, status: 502, reason, .. })
             if operation == "auth.refreshAvatar" && reason.contains("unchanged")
     ));
 }

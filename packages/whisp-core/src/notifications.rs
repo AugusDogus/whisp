@@ -280,6 +280,7 @@ impl WhispCore {
                 reason:
                     "The push service did not issue a token. Notifications stay off; retry later."
                         .into(),
+                failure: None,
             });
         }
         serde_json::from_slice::<ExpoTokenResponse>(&body)

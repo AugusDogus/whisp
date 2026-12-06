@@ -256,7 +256,13 @@ async fn group_sends_journal_the_group_and_publish_through_its_conversation() {
     assert_eq!(outbox[0].job_id, job_id);
     assert_eq!(outbox[0].group_id.as_deref(), Some("g1"));
     assert!(outbox[0].recipient_ids.is_empty());
-    assert_eq!(outbox[0].status, OutboxStatus::Sending { last_error: None });
+    assert_eq!(
+        outbox[0].status,
+        OutboxStatus::Sending {
+            last_error: None,
+            last_failure: None,
+        }
+    );
 
     let SendStep::Compress { output_path, .. } =
         core.advance_send(job_id.clone()).await.expect("compress")

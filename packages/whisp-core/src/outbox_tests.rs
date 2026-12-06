@@ -111,7 +111,13 @@ async fn enqueue_send_creates_a_durable_journal_and_publishes_the_outbox() {
     assert_eq!(items[0].job_id, job_id);
     assert_eq!(items[0].media_kind, MediaKind::Photo);
     assert_eq!(items[0].recipient_ids, ["u2"]);
-    assert_eq!(items[0].status, OutboxStatus::Sending { last_error: None });
+    assert_eq!(
+        items[0].status,
+        OutboxStatus::Sending {
+            last_error: None,
+            last_failure: None,
+        }
+    );
     assert_eq!(
         snapshots.0.lock().expect("snapshots").first(),
         Some(&items),
@@ -190,7 +196,10 @@ async fn compression_failure_blocks_until_the_user_retries() {
     assert!(matches!(step, SendStep::Blocked { .. }), "{step:?}");
     assert!(matches!(
         f.core.outbox().await.expect("outbox")[0].status,
-        OutboxStatus::Blocked { .. }
+        OutboxStatus::Blocked {
+            failure: FailureReason::Compression,
+            ..
+        }
     ));
     assert!(matches!(
         f.core.advance_send(job_id.clone()).await,
@@ -239,9 +248,13 @@ async fn a_successful_transfer_receipt_confirms_delivery() {
         f.core.advance_send(job_id.clone()).await,
         Ok(SendStep::Sent)
     );
-    assert_eq!(
-        f.core.outbox().await.expect("outbox")[0].status,
-        OutboxStatus::Sent
+    let sent = &f.core.outbox().await.expect("outbox")[0];
+    assert_eq!(sent.status, OutboxStatus::Sent);
+    assert!(
+        sent.recipients
+            .iter()
+            .all(|r| r.status == RecipientStatus::Delivered),
+        "{sent:?}"
     );
     f.core.dismiss_send(job_id.clone()).await.expect("dismiss");
     assert!(!f.job_dir(&job_id).exists());
@@ -267,7 +280,9 @@ async fn a_failed_transfer_receipt_schedules_a_retry() {
     assert!(matches!(
         &f.core.outbox().await.expect("outbox")[0].status,
         OutboxStatus::Sending {
-            last_error: Some(_)
+            last_error: Some(_),
+            // whisp_mls reports an interrupted transfer as a connection problem.
+            last_failure: Some(FailureReason::Offline),
         }
     ));
 }
@@ -345,4 +360,72 @@ async fn an_outbox_snapshot_from_a_previous_account_is_not_published() {
         Err(CoreError::AccountChanged { .. })
     ));
     assert_eq!(f.core.outbox.latest(), Some(Vec::new()));
+}
+
+#[test]
+fn outbox_items_report_each_recipient_and_the_stable_failure_reason() {
+    let status = |status, delivered: &[&str], reason| mls::SendJobStatus {
+        id: "job".into(),
+        kind: mls::MediaKind::Photo,
+        recipients: vec!["ready".into(), "outdated".into()],
+        group_id: None,
+        status,
+        error: Some("diagnostic".into()),
+        reason,
+        created_at: 0,
+        delivered: delivered.iter().map(|id| (*id).to_owned()).collect(),
+    };
+    let recipients = |item: &OutboxItem| -> Vec<RecipientStatus> {
+        item.recipients.iter().map(|r| r.status).collect()
+    };
+
+    let partial = outbox_item(status(mls::SendStatus::Sent, &["ready"], None));
+    assert_eq!(partial.status, OutboxStatus::Sent);
+    assert_eq!(
+        partial.recipients,
+        [
+            RecipientDelivery {
+                user_id: "ready".into(),
+                status: RecipientStatus::Delivered
+            },
+            RecipientDelivery {
+                user_id: "outdated".into(),
+                status: RecipientStatus::Skipped
+            },
+        ]
+    );
+
+    let paused = outbox_item(status(
+        mls::SendStatus::Blocked,
+        &[],
+        Some(mls::SendReason::SharingRestricted),
+    ));
+    assert_eq!(
+        paused.status,
+        OutboxStatus::Blocked {
+            reason: "diagnostic".into(),
+            failure: FailureReason::SharingRestricted,
+        }
+    );
+    assert_eq!(
+        recipients(&paused),
+        [RecipientStatus::Pending, RecipientStatus::Pending]
+    );
+
+    let unreachable = outbox_item(status(
+        mls::SendStatus::Failed,
+        &[],
+        Some(mls::SendReason::RecipientUpdateRequired),
+    ));
+    assert_eq!(
+        unreachable.status,
+        OutboxStatus::Failed {
+            reason: "diagnostic".into(),
+            failure: FailureReason::RecipientUpdateRequired,
+        }
+    );
+    assert_eq!(
+        recipients(&unreachable),
+        [RecipientStatus::Skipped, RecipientStatus::Skipped]
+    );
 }

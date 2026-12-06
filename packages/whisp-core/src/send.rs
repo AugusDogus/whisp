@@ -1,7 +1,7 @@
 //! Durable encrypted sends. Rust owns the journal (whisp_mls send jobs),
 //! attachment encryption, MLS publication, upload authorization, and delivery
 //! confirmation. Native owns compression, OS scheduling, and the HTTP transfer.
-use crate::{CoreError, config::ValidatedConfig};
+use crate::{CoreError, FailureReason, config::ValidatedConfig};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf, time::SystemTime};
 
@@ -35,20 +35,59 @@ pub struct OutboxItem {
     /// Set for group whisps (`enqueue_group_send`); `recipient_ids` is then empty.
     #[uniffi(default)]
     pub group_id: Option<String>,
+    /// Per-recipient outcome of a direct send, in `recipient_ids` order. Empty
+    /// for group whisps.
+    #[uniffi(default)]
+    pub recipients: Vec<RecipientDelivery>,
 }
 
+/// Messages (`last_error`, `reason`) are diagnostic: log them. Pick the
+/// wording from the typed `FailureReason`.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum OutboxStatus {
     /// In progress or waiting for an automatic retry. A native worker should be
     /// scheduled for every job in this state.
-    Sending { last_error: Option<String> },
+    Sending {
+        last_error: Option<String>,
+        /// Why the last attempt failed, when it did (`Offline`, `ServerUnavailable`).
+        #[uniffi(default)]
+        last_failure: Option<FailureReason>,
+    },
     /// Needs user action (sign in again, fix storage, recipient keys missing).
     /// Call `retry_send` after the user acts; the worker then resumes it.
-    Blocked { reason: String },
-    /// Delivered. Call `dismiss_send` once the UI has shown it.
+    Blocked {
+        reason: String,
+        failure: FailureReason,
+    },
+    /// Uploaded. Recipients that could not receive it are `Skipped` in
+    /// `OutboxItem::recipients`. Call `dismiss_send` once the UI has shown it.
     Sent,
-    /// Permanently failed (expired after 24 h, rejected). Call `dismiss_send`.
-    Failed { reason: String },
+    /// Permanently failed (expired after 24 h, rejected, or no recipient could
+    /// receive it: `RecipientUpdateRequired`). Call `dismiss_send`.
+    Failed {
+        reason: String,
+        failure: FailureReason,
+    },
+}
+
+/// One direct recipient of a send job.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RecipientDelivery {
+    pub user_id: String,
+    pub status: RecipientStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RecipientStatus {
+    /// The job has not finished yet (sending, retrying, or paused).
+    Pending,
+    /// The whisp was delivered to this recipient.
+    Delivered,
+    /// The job finished without this recipient: they could not receive
+    /// encrypted whisps yet (`Sent`), or the whole send failed (`Failed`, see
+    /// its `failure`). After `RecipientUpdateRequired` the server asked them to
+    /// update whisp.
+    Skipped,
 }
 
 /// What the native send worker must do next for a job. Returned by

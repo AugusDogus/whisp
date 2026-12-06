@@ -37,6 +37,9 @@ const KEY_PACKAGE_SUITES: [MlsCiphersuite; 2] =
 /// Unpublished private KeyPackages younger than this survive cleanup, so an
 /// interrupted maintenance run never deletes keys the server may hand out.
 const KEY_PACKAGE_GRACE: Duration = Duration::from_secs(3_600);
+/// Renew a suite's last-resort KeyPackage this long before it expires, so an
+/// idle device stays reachable until it reopens (Expo `LAST_RESORT_RENEWAL_MS`).
+const LAST_RESORT_RENEWAL: Duration = Duration::from_secs(7 * 86_400);
 
 /// Where one account's encryption state lives.
 pub(crate) struct AccountPaths {
@@ -198,21 +201,77 @@ fn open_locked(
 
 /// A KeyPackage ready to publish (`mls.publish` input item).
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct PackageUpload {
     id: String,
     data: String,
     /// MLS codepoint of the suite `data` encodes; the server checks it.
     ciphersuite: u16,
+    /// A reusable key, claimed once this suite's one-time keys run out.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    last_resort: bool,
 }
 
-/// Deletes stale private KeyPackages and generates new ones for each suite
-/// whose server inventory (`available`, unclaimed count per suite) is low.
-/// Returns one non-empty batch per suite, in `available` order. Private halves
-/// are durable before anything is published. The caller holds the device lease.
+/// The server's current last-resort KeyPackage of one suite (`mls.lastResortKey`).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LastResortKey {
+    /// Unix milliseconds (superjson `Date`).
+    expires_at: i64,
+}
+
+/// What one suite needs: its unclaimed one-time KeyPackage count, and whether
+/// its last-resort key is missing or about to expire.
+#[derive(Clone, Copy)]
+struct SuiteInventory {
+    suite: MlsCiphersuite,
+    available: usize,
+    renew_last_resort: bool,
+}
+
+impl SuiteInventory {
+    /// `None` when the server predates last-resort keys.
+    fn new(
+        suite: MlsCiphersuite,
+        available: usize,
+        last_resort: Option<Option<LastResortKey>>,
+        now: SystemTime,
+    ) -> Self {
+        let renew_by = crate::session::unix_ms(now + LAST_RESORT_RENEWAL);
+        let renew_last_resort = match last_resort {
+            None => false,
+            Some(None) => true,
+            Some(Some(key)) => u64::try_from(key.expires_at).unwrap_or(0) < renew_by,
+        };
+        Self {
+            suite,
+            available,
+            renew_last_resort,
+        }
+    }
+
+    /// One-time KeyPackages to generate. One publish takes at most
+    /// `KEY_PACKAGE_TARGET` keys, including the last-resort key.
+    fn one_time_wanted(self) -> usize {
+        if self.available >= KEY_PACKAGE_LOW_WATER {
+            0
+        } else {
+            KEY_PACKAGE_TARGET - self.available - usize::from(self.renew_last_resort)
+        }
+    }
+}
+
+/// Deletes stale private KeyPackages and generates, for each suite, one-time
+/// KeyPackages when its server inventory is low and a last-resort KeyPackage
+/// when its current one is missing or about to expire (one per suite, so a
+/// post-quantum conversation always finds a post-quantum key). Returns one
+/// non-empty batch per suite, in `suites` order, the last-resort key last.
+/// Private halves are durable before anything is published. The caller holds
+/// the device lease.
 fn maintain_packages(
     device: &Device,
     retained: &HashSet<String>,
-    available: &[(MlsCiphersuite, usize)],
+    suites: &[SuiteInventory],
     now: SystemTime,
 ) -> Result<Vec<Vec<PackageUpload>>, CoreError> {
     let packages = device.root.join("packages");
@@ -238,15 +297,20 @@ fn maintain_packages(
             }
         }
     }
-    available
+    suites
         .iter()
-        .filter(|(_, count)| *count < KEY_PACKAGE_LOW_WATER)
-        .map(|&(suite, count)| {
-            (count..KEY_PACKAGE_TARGET)
-                .map(|_| {
+        .map(|inventory| {
+            let one_time = inventory.one_time_wanted();
+            (0..one_time + usize::from(inventory.renew_last_resort))
+                .map(|index| {
+                    let last_resort = index == one_time;
                     let participant = device.restore_identity()?;
                     let id = new_id();
-                    let data = encode_base64(participant.key_package_for(suite)?);
+                    let data = encode_base64(if last_resort {
+                        participant.last_resort_key_package_for(inventory.suite)?
+                    } else {
+                        participant.key_package_for(inventory.suite)?
+                    });
                     write_private_file(
                         packages
                             .join(format!("{id}.age"))
@@ -257,11 +321,13 @@ fn maintain_packages(
                     Ok(PackageUpload {
                         id,
                         data,
-                        ciphersuite: suite.codepoint(),
+                        ciphersuite: inventory.suite.codepoint(),
+                        last_resort,
                     })
                 })
-                .collect()
+                .collect::<Result<Vec<_>, CoreError>>()
         })
+        .filter(|batch| batch.as_ref().map_or(true, |batch| !batch.is_empty()))
         .collect()
 }
 
@@ -370,8 +436,15 @@ impl WhispCore {
                 Some(json!({"deviceId": device.device_id, "ciphersuite": suite.codepoint()})),
             )
         };
+        let last_resort = |suite: MlsCiphersuite| {
+            self.api.query::<Option<LastResortKey>>(
+                &session.cookie,
+                "mls.lastResortKey",
+                Some(json!({"deviceId": device.device_id, "ciphersuite": suite.codepoint()})),
+            )
+        };
         let [classical, post_quantum] = KEY_PACKAGE_SUITES;
-        let (retained, classical_ids, post_quantum_ids) = tokio::join!(
+        let (retained, classical_ids, post_quantum_ids, classical_key, post_quantum_key) = tokio::join!(
             self.api.query::<Vec<String>>(
                 &session.cookie,
                 "mls.retainedKeys",
@@ -379,26 +452,33 @@ impl WhispCore {
             ),
             inventory(classical),
             inventory(post_quantum),
+            last_resort(classical),
+            last_resort(post_quantum),
         );
         let retained: HashSet<String> = self
             .authorized(&session, retained)
             .await?
             .into_iter()
             .collect();
-        let available = [
-            (
+        let now = SystemTime::now();
+        let suites = [
+            SuiteInventory::new(
                 classical,
                 self.authorized(&session, classical_ids).await?.len(),
+                self.last_resort_key(&session, classical_key).await?,
+                now,
             ),
-            (
+            SuiteInventory::new(
                 post_quantum,
                 self.authorized(&session, post_quantum_ids).await?.len(),
+                self.last_resort_key(&session, post_quantum_key).await?,
+                now,
             ),
         ];
         let lease = lease(&device.root).await?;
         let locked = device.clone();
         let batches = blocking(move || {
-            let batches = maintain_packages(&locked, &retained, &available, SystemTime::now());
+            let batches = maintain_packages(&locked, &retained, &suites, now);
             drop(lease);
             batches
         })
@@ -419,6 +499,20 @@ impl WhispCore {
         Ok(DeviceInfo {
             device_id: device.device_id,
         })
+    }
+
+    /// `None` when the server predates last-resort keys (no such procedure),
+    /// so the device keeps publishing one-time keys only, like before.
+    async fn last_resort_key(
+        &self,
+        session: &ActiveSession,
+        result: Result<Option<LastResortKey>, CoreError>,
+    ) -> Result<Option<Option<LastResortKey>>, CoreError> {
+        match self.authorized(session, result).await {
+            Ok(key) => Ok(Some(key)),
+            Err(CoreError::Server { status: 404, .. }) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 }
 

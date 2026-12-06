@@ -171,6 +171,7 @@ impl WhispCore {
                         _ => 502,
                     },
                     reason: error,
+                    failure: None,
                 });
             }
         };

@@ -35,6 +35,11 @@ pub struct Friend {
     /// exchanged yet.
     #[uniffi(default)]
     pub activity: Option<FriendActivity>,
+    /// False for friends on app versions that cannot receive whisps yet (no
+    /// active encryption device). Label them "Needs update" and keep them out
+    /// of the send picker; a send to them would skip them.
+    #[uniffi(default = true)]
+    pub encryption_ready: bool,
 }
 
 /// The friend row status (Expo `lastMessageStatus` plus the outbox override).
@@ -45,8 +50,13 @@ pub enum FriendActivity {
         media_kind: MediaKind,
         state: PendingSendState,
     },
-    /// The latest whisp to this friend failed permanently on this device.
-    SendFailed { media_kind: MediaKind },
+    /// The latest whisp to this friend failed permanently on this device, or
+    /// was sent without them (`RecipientUpdateRequired`: they cannot receive
+    /// encrypted whisps until they update whisp).
+    SendFailed {
+        media_kind: MediaKind,
+        failure: crate::FailureReason,
+    },
     /// The latest exchange was a whisp you sent.
     Sent {
         media_kind: Option<MediaKind>,
@@ -132,6 +142,13 @@ pub(crate) struct FriendRow {
     pub last_mime_type: Option<String>,
     #[serde(default)]
     pub last_message_id: Option<String>,
+    /// Older servers omit it; treat everyone as reachable, as they did.
+    #[serde(default = "encryption_ready_by_default")]
+    pub encryption_ready: bool,
+}
+
+fn encryption_ready_by_default() -> bool {
+    true
 }
 
 impl FriendRow {
@@ -157,6 +174,7 @@ impl FriendRow {
             both_sent_today: self.both_sent_today,
             unread_count: 0,
             activity: None,
+            encryption_ready: self.encryption_ready,
         }
     }
 }

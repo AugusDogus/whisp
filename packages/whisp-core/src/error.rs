@@ -21,11 +21,14 @@ pub enum CoreError {
     #[error("whisp could not reach the server: {reason}. Check your connection and retry.")]
     Network { reason: String },
     /// The server answered with a non-success status other than 401.
+    /// `reason` is diagnostic text; pick wording from `failure` when set.
     #[error("The whisp server could not complete {operation} (HTTP {status}). {reason}")]
     Server {
         operation: String,
         status: u16,
         reason: String,
+        /// The stable reason the server gave (`error.data.reason`), if any.
+        failure: Option<crate::FailureReason>,
     },
     /// The web sign-in returned without a usable session (provider error,
     /// missing cookie, malformed callback). Start sign-in again.
@@ -88,10 +91,14 @@ impl From<whisp_mls::MlsError> for CoreError {
                 operation,
                 status,
                 recovery,
+                reason,
             } => Self::Server {
                 operation,
                 status,
                 reason: recovery,
+                failure: reason
+                    .as_deref()
+                    .and_then(crate::FailureReason::from_server),
             },
             MlsError::Protocol {
                 operation,

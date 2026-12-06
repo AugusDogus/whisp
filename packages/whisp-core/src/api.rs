@@ -207,6 +207,7 @@ impl Api {
                 status,
                 reason: "The media could not be downloaded. It remains unread; retry shortly."
                     .into(),
+                failure: None,
             });
         }
         let mut file = private_file(destination)
@@ -301,18 +302,23 @@ pub(crate) fn status_error(operation: &str, status: u16, body: &[u8]) -> CoreErr
     if status == 401 {
         return CoreError::Unauthorized;
     }
-    let message = matches!(status, 403 | 404 | 409 | 412)
+    let body = matches!(status, 403 | 404 | 409 | 412)
         .then(|| serde_json::from_slice::<Value>(body).ok())
-        .flatten()
-        .and_then(|body| {
-            body.pointer("/error/json/message")
-                .or_else(|| body.get("message"))
-                .and_then(Value::as_str)
-                .filter(|text| {
-                    !text.is_empty() && text.len() <= 512 && !text.chars().any(char::is_control)
-                })
-                .map(str::to_owned)
-        });
+        .flatten();
+    let failure = body
+        .as_ref()
+        .and_then(|body| body.pointer("/error/json/data/reason"))
+        .and_then(Value::as_str)
+        .and_then(crate::FailureReason::from_server);
+    let message = body.and_then(|body| {
+        body.pointer("/error/json/message")
+            .or_else(|| body.get("message"))
+            .and_then(Value::as_str)
+            .filter(|text| {
+                !text.is_empty() && text.len() <= 512 && !text.chars().any(char::is_control)
+            })
+            .map(str::to_owned)
+    });
     let fallback = match status {
         403 => "This account is not allowed to do that.",
         404 | 410 => "It is no longer available. Refresh and try again.",
@@ -326,6 +332,7 @@ pub(crate) fn status_error(operation: &str, status: u16, body: &[u8]) -> CoreErr
         operation: operation.into(),
         status,
         reason: message.unwrap_or_else(|| fallback.into()),
+        failure,
     }
 }
 
@@ -343,8 +350,23 @@ mod tests {
                 operation: "messages.cleanupIfAllRead".into(),
                 status: 403,
                 reason: "Only a recipient can clean up this whisp.".into(),
+                failure: None,
             }
         );
+        let viewed = br#"{"error":{"json":{"message":"This whisp has already been viewed on your account.","data":{"httpStatus":412,"reason":"already_viewed"}}}}"#;
+        assert!(matches!(
+            status_error("mls.openDelivery", 412, viewed),
+            CoreError::Server {
+                failure: Some(crate::FailureReason::AlreadyViewed),
+                ..
+            }
+        ));
+        let unknown =
+            br#"{"error":{"json":{"message":"Nope.","data":{"reason":"something_new"}}}}"#;
+        assert!(matches!(
+            status_error("mls.openDelivery", 412, unknown),
+            CoreError::Server { failure: None, .. }
+        ));
         let internal = br#"{"error":{"json":{"message":"relation \"user\" does not exist"}}}"#;
         assert!(matches!(
             status_error("friends.list", 500, internal),

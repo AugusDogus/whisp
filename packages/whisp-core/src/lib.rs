@@ -19,6 +19,8 @@ mod client;
 pub use client::{DeviceInfo, WhispCore, core_version};
 mod error;
 pub use error::{CoreError, SecureStoreError};
+mod failure;
+pub use failure::FailureReason;
 mod account;
 pub use account::{EncryptionResetPreview, RegisteredDevice};
 mod friends;
@@ -52,8 +54,8 @@ mod secure_store;
 pub use secure_store::SecureStore;
 mod send;
 pub use send::{
-    HttpHeader, MediaKind, OutboxItem, OutboxStatus, SendInterruption, SendRequest, SendStep,
-    TransferOutcome, UploadTransfer,
+    HttpHeader, MediaKind, OutboxItem, OutboxStatus, RecipientDelivery, RecipientStatus,
+    SendInterruption, SendRequest, SendStep, TransferOutcome, UploadTransfer,
 };
 mod session;
 pub use session::{Account, AuthProvider, SessionState, SignInRequest};

@@ -2,8 +2,9 @@
 //! `hooks/useFriendRows.ts`) and badge counts. Recomputed from the latest
 //! friends, inbox, outbox, groups, and requests snapshots whenever one changes.
 use crate::{
-    CoreError, Friend, FriendActivity, InboxCountsListener, InboxItem, OutboxItem, OutboxStatus,
-    PendingSendState, SessionState, Subscription, WhispCore, friends::FriendRow,
+    CoreError, FailureReason, Friend, FriendActivity, InboxCountsListener, InboxItem, OutboxItem,
+    OutboxStatus, PendingSendState, RecipientStatus, SessionState, Subscription, WhispCore,
+    friends::FriendRow,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -248,9 +249,12 @@ fn activity(
 ) -> Option<FriendActivity> {
     if let Some(job) = job {
         let pending = match &job.status {
-            OutboxStatus::Sending { last_error: None } => Some(PendingSendState::Uploading),
+            OutboxStatus::Sending {
+                last_error: None, ..
+            } => Some(PendingSendState::Uploading),
             OutboxStatus::Sending {
                 last_error: Some(_),
+                ..
             } => Some(PendingSendState::Retrying),
             OutboxStatus::Blocked { .. } => Some(PendingSendState::Blocked),
             OutboxStatus::Sent | OutboxStatus::Failed { .. } => None,
@@ -261,9 +265,20 @@ fn activity(
                 state,
             });
         }
-        if matches!(job.status, OutboxStatus::Failed { .. }) {
+        if let OutboxStatus::Failed { failure, .. } = job.status {
             return Some(FriendActivity::SendFailed {
                 media_kind: job.media_kind,
+                failure,
+            });
+        }
+        // A sent whisp that skipped this friend (they cannot receive encrypted
+        // whisps yet) failed for them, like the Expo app's partial delivery.
+        if job.recipients.iter().any(|recipient| {
+            recipient.user_id == row.id && recipient.status == RecipientStatus::Skipped
+        }) {
+            return Some(FriendActivity::SendFailed {
+                media_kind: job.media_kind,
+                failure: FailureReason::RecipientUpdateRequired,
             });
         }
     }

@@ -80,6 +80,7 @@ async fn friends_maps_streaks_and_activity_and_publishes_rows() {
                 both_sent_today: false,
                 unread_count: 0,
                 activity: None,
+                encryption_ready: true,
             },
             Friend {
                 id: "u3".into(),
@@ -95,6 +96,7 @@ async fn friends_maps_streaks_and_activity_and_publishes_rows() {
                     at: crate::timestamp::system_time(1_709_210_096_789),
                     opened: true,
                 }),
+                encryption_ready: true,
             },
         ]
     );
@@ -114,7 +116,7 @@ async fn server_failures_map_to_typed_errors_and_keep_the_session() {
     let (store, core) = signed_in(&server, root.path());
     assert!(matches!(
         core.friends().await,
-        Err(CoreError::Server { operation, status: 500, reason })
+        Err(CoreError::Server { operation, status: 500, reason, .. })
             if operation == "friends.list" && !reason.contains("relation")
     ));
     assert!(!store.values.lock().expect("values").is_empty());
@@ -415,4 +417,22 @@ async fn a_friends_fetch_started_before_removal_does_not_bring_the_friend_back()
 
     // A fetch started after the removal shows them again (friends again).
     assert_eq!(ids(core.friends().await.expect("friends")), ["u2", "u3"]);
+}
+
+#[test]
+fn friends_without_an_encryption_device_need_an_update() {
+    let row = |extra: Value| {
+        let mut json = serde_json::json!({"id": "u2", "name": "bea", "image": null});
+        if let (Value::Object(row), Value::Object(extra)) = (&mut json, extra) {
+            row.extend(extra);
+        }
+        serde_json::from_value::<FriendRow>(json)
+            .expect("row")
+            .base()
+            .encryption_ready
+    };
+    assert!(!row(serde_json::json!({"encryptionReady": false})));
+    assert!(row(serde_json::json!({"encryptionReady": true})));
+    // Older servers do not say; they delivered to everyone.
+    assert!(row(serde_json::json!({})));
 }

@@ -264,8 +264,11 @@ stays in `CoreError` so the bindings do not change).
   guildTag: GuildTag { tag, badgeUrl? }?, nameplateUrl?, badges: [String], lastSyncedAt }`;
   `ProfileRefresh`: `Force` | `IfStale`.
 - `Friend { id, name, imageUrl?, streak: UInt32, discordId?, streakExpiresAt?,
-  bothSentToday, unreadCount: UInt32, activity: FriendActivity? }`.
-- `FriendActivity`: `Sending(mediaKind, state: PendingSendState)` | `SendFailed(mediaKind)` |
+  bothSentToday, unreadCount: UInt32, activity: FriendActivity?, encryptionReady }`.
+  `encryptionReady` is false for friends on app versions that cannot receive
+  whisps yet (no active encryption device): label them "Needs update" and keep
+  them out of the send picker (default `true`, also when an older server omits it).
+- `FriendActivity`: `Sending(mediaKind, state: PendingSendState)` | `SendFailed(mediaKind, failure: FailureReason)` |
   `Sent(mediaKind?, at, opened)` | `Received(mediaKind?, at, unread)`;
   `PendingSendState`: `Uploading` | `Retrying` | `Blocked`.
 - `UserSearchResult { id, name, imageUrl?, relationship }`; `Relationship`: `None` | `Friend` | `RequestPending`.
@@ -289,8 +292,23 @@ stays in `CoreError` so the bindings do not change).
 - `SentWhisp { messageId, groupId?, sentAt, mediaKind?, openedByAll }`.
 - `MediaKind`: `Photo` | `Video`.
 - `SendRequest { sourcePath, mediaKind, recipientIds }` (1 to 100 friend IDs, absolute path).
-- `OutboxItem { jobId, mediaKind, recipientIds, createdAt: Date/Instant, status, groupId? }`.
-- `OutboxStatus`: `Sending(lastError?)` | `Blocked(reason)` | `Sent` | `Failed(reason)`.
+- `OutboxItem { jobId, mediaKind, recipientIds, createdAt: Date/Instant, status, groupId?,
+  recipients: [RecipientDelivery] }`.
+- `OutboxStatus`: `Sending(lastError?, lastFailure: FailureReason?)` |
+  `Blocked(reason, failure: FailureReason)` | `Sent` | `Failed(reason, failure: FailureReason)`.
+  `lastError` and `reason` are diagnostic (log them); word the UI from the
+  `FailureReason`.
+- `RecipientDelivery { userId, status: RecipientStatus }`, one per direct
+  recipient in `recipientIds` order (empty for group whisps).
+  `RecipientStatus`: `Pending` (job not finished) | `Delivered` | `Skipped`
+  (the job finished without them: they cannot receive encrypted whisps yet
+  when the job is `Sent`, or the whole send `Failed`).
+- `FailureReason`: `Offline` | `SignedOut` | `SharingRestricted` |
+  `DeviceUnavailable` | `RecipientUpdateRequired` | `RecipientsChanged` |
+  `Expired` | `AlreadyViewed` | `Rejected` | `ServerUnavailable` |
+  `Compression` | `Storage` | `Unknown`. Stable reasons from the server
+  (`error.data.reason`) and from `whisp_mls` send jobs, matching the Expo app's
+  `FailureCopy`.
 - `SendStep`: `Compress(mediaKind, sourcePath, outputPath)` | `Upload(transfer)` |
   `AwaitDeliveryConfirmation` | `Continue` | `RetryLater(reason)` | `Blocked(reason)` |
   `Sent` | `Failed(reason)`.
@@ -301,7 +319,7 @@ stays in `CoreError` so the bindings do not change).
 - `OpenedWhisp { deliveryId, messageId, senderId, mediaKind, plaintextPath, groupId?, durationMs: UInt64? }`.
 
 Fields added after the first release (`Friend` beyond `streak`, `groupId`,
-`durationMs`) have defaults in the generated Swift initializers and Kotlin
+`durationMs`, `OutboxItem.recipients`, `Sending.lastFailure`) have defaults in the generated Swift initializers and Kotlin
 constructors, so existing construction sites keep compiling.
 
 Timestamps are `Date` (Swift) and `java.time.Instant` (Kotlin). IDs are strings.
@@ -319,7 +337,7 @@ Switch on the case; never parse text.
 | `NotSignedIn` | No stored session | Show sign-in; workers stop |
 | `Unauthorized` | Server rejected the session; Rust already cleared it and published `SignedOut` (a 401 for a session that was replaced meanwhile is `AccountChanged` instead) | Show sign-in; outbox preserved |
 | `Network(reason)` | No usable response | Offer retry; workers reschedule |
-| `Server(operation, status, reason)` | Non-2xx other than 401 | Show `reason`; retry later |
+| `Server(operation, status, reason, failure?)` | Non-2xx other than 401. `failure` is the server's stable `FailureReason` when it sent one (for example `AlreadyViewed` when opening a whisp viewed on another device) | Word the UI from `failure` when set, else show `reason`; retry later |
 | `SignInFailed(reason)` | OAuth callback unusable (provider error, missing cookie) | Restart sign-in |
 | `ProtocolFailure(operation, reason)` | Malformed or unauthenticated data, MLS failure | Show message; report |
 | `Storage(operation, reason)` | File system / secure storage failure; data on disk kept | Show message; check free space |
@@ -568,7 +586,19 @@ Server failures inside a send step do not throw: `whisp_mls` records them and
 `advanceSend` returns `RetryLater` (connection loss, 408/409/425/429/5xx),
 `Blocked` (401/403/412, missing keys; call `retrySend` after the user acts, for
 example after signing in again), or `Failed` (400/404/410/413/422, or 24 h
-expiry). `advanceSend` first applies a recorded transfer receipt: a 2xx
+expiry). The outbox carries a `FailureReason` for each (`Sending.lastFailure`,
+`Blocked.failure`, `Failed.failure`).
+
+Partial delivery: a direct send goes to every friend who can receive encrypted
+whisps now (`mls.prepare` reports per-conversation readiness) and skips the
+rest instead of pausing the whole send; the server asks skipped friends to
+update whisp. The job ends `Sent` with those friends `Skipped` in
+`OutboxItem.recipients` (their friend row shows
+`SendFailed(failure: RecipientUpdateRequired)`), or `Failed(RecipientUpdateRequired)`
+when nobody could receive it (nothing is uploaded). Group sends still need
+every member. To retry the paused sends to one friend (the Expo "Send paused ·
+Tap to retry" row), call `retrySend` for each `Blocked` direct job whose
+`recipientIds` contains them. `advanceSend` first applies a recorded transfer receipt: a 2xx
 `Completed` moves the job to delivery confirmation; anything else returns
 `RetryLater` and the next run reauthorizes and re-uploads. `Upload` steps are
 returned again (same tag and body file) while a transfer is unconfirmed, so
@@ -667,13 +697,17 @@ codepoint `0x004F`) whenever the server selects it; there is no native API or
 setting for it. Design: `docs/native/pq-mls.md`.
 
 - `prepareDevice` keeps two KeyPackage inventories (classical `1` and
-  post-quantum `79`). Publishing a post-quantum KeyPackage is what makes the
-  server treat this device as PQ-capable, so call `prepareDevice` at launch
-  and sign-in as before.
+  post-quantum `79`) and one last-resort KeyPackage per suite (reused by the
+  server once that suite's one-time keys run out, so an idle device stays
+  reachable; renewed a week before its 30-day expiry). Publishing a
+  post-quantum KeyPackage is what makes the server treat this device as
+  PQ-capable, so call `prepareDevice` at launch and sign-in as before.
 - `mls.prepare` picks each conversation's suite: post-quantum when every
   current device of every member (including the sender's other devices) is
-  PQ-capable and the other devices have unused PQ KeyPackages, classical
-  otherwise (any Expo device keeps a conversation classical). An existing
+  PQ-capable, classical otherwise (any Expo device keeps a conversation
+  classical). Running out of PQ keys never downgrades: a PQ conversation only
+  claims PQ keys (one-time first, then the PQ last-resort key), and a friend
+  without any is skipped like any friend who cannot receive yet. An existing
   classical conversation is replaced by a PQ one on the next send once
   everyone is ready. The send job creates the group with the suite the
   operation names and refuses a local group of another suite.
@@ -787,7 +821,7 @@ try await core.declineFriendRequest(requestId: requests[1].requestId)
 try await core.removeFriend(friendId: rows[0].id)
 switch rows[0].activity {
 case let .sending(kind, state)?: showPending(kind, state)
-case let .sendFailed(kind)?: showFailed(kind)
+case let .sendFailed(kind, failure)?: showFailed(kind, failure)
 case let .sent(kind, at, opened)?: showSent(kind, at, opened)
 case let .received(kind, at, unread)?: showReceived(kind, at, unread)
 case nil: showNew()
@@ -1097,9 +1131,16 @@ HTTP server (`src/test_server.rs`). Summary of behavior native code can rely on:
   (`name` = `device_name`, at most 100 UTF-16 units) runs once per process and
   account; each suite's KeyPackages (classical `1`, post-quantum `79`) are
   topped up to 32 when fewer than 16 are unclaimed (`mls.inventory` with
-  `ciphersuite`), private halves written before `mls.publish` (one call per
-  suite, classical first, each package tagged with its `ciphersuite`);
-  unretained private KeyPackages older than one hour are deleted.
+  `ciphersuite`, which never counts last-resort keys). Each suite also keeps a
+  last-resort KeyPackage (`mls.lastResortKey` with `ciphersuite`): a new one
+  (`lastResort: true`, at most one per suite per publish, counted in the 32)
+  is published when it is missing or expires within 7 days, and replaces only
+  that suite's previous one; a server without `mls.lastResortKey` (404) gets
+  one-time keys only. Private halves are written before `mls.publish` (one
+  call per suite, classical first, each package tagged with its
+  `ciphersuite`); unretained private KeyPackages older than one hour are
+  deleted (`mls.retainedKeys` reports a last-resort key, and the key its
+  pending claims reuse, until their Welcomes are acknowledged).
 - **Sending**: `whisp_mls` send jobs with config
   `{root, userId, deviceId, storageKey, cookie, baseUrl, uploadthingVersion: "7.7.4", allowInsecureHttp}`.
   `enqueueSend` requires an existing source file (`InvalidInput` otherwise) and
