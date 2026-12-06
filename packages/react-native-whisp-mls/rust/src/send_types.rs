@@ -18,10 +18,50 @@ pub enum SendDisposition {
     Terminal,
 }
 
+/// Why a send stopped, for the app's wording. `message` stays diagnostic.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum SendReason {
+    Offline,
+    SignedOut,
+    SharingRestricted,
+    DeviceUnavailable,
+    RecipientUpdateRequired,
+    RecipientsChanged,
+    Expired,
+    Rejected,
+    ServerUnavailable,
+    Compression,
+    Storage,
+    #[default]
+    Unknown,
+}
+impl SendReason {
+    fn from_server(reason: Option<&str>, status: u16) -> Self {
+        match reason {
+            Some("recipient_update_required") => Self::RecipientUpdateRequired,
+            Some("recipients_changed") => Self::RecipientsChanged,
+            Some("expired") => Self::Expired,
+            Some("device_unavailable") => Self::DeviceUnavailable,
+            Some("sharing_restricted") => Self::SharingRestricted,
+            _ => match status {
+                401 => Self::SignedOut,
+                404 | 410 => Self::Expired,
+                400 | 413 | 422 => Self::Rejected,
+                408 | 409 | 425 | 429 | 500..=599 => Self::ServerUnavailable,
+                _ => Self::Unknown,
+            },
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, uniffi::Record)]
 pub struct SendFailure {
     pub disposition: SendDisposition,
     pub message: String,
+    // Journals written before reasons existed read as unknown.
+    #[serde(default)]
+    pub reason: SendReason,
 }
 impl SendFailure {
     pub(crate) fn from_error(error: MlsError) -> Self {
@@ -29,18 +69,26 @@ impl SendFailure {
             MlsError::Transport => Self {
                 disposition: SendDisposition::Retry,
                 message: "The send could not reach the server. whisp will retry when connected; the queued whisp is preserved.".into(),
+                reason: SendReason::Offline,
             },
-            MlsError::Request { status, recovery, .. } => Self {
+            MlsError::Request {
+                status,
+                recovery,
+                reason,
+                ..
+            } => Self {
                 disposition: match status {
                     408 | 409 | 425 | 429 | 500..=599 => SendDisposition::Retry,
                     400 | 404 | 410 | 413 | 422 => SendDisposition::Terminal,
                     _ => SendDisposition::Blocked,
                 },
                 message: recovery,
+                reason: SendReason::from_server(reason.as_deref(), status),
             },
             other => Self {
                 disposition: SendDisposition::Blocked,
                 message: format!("{other} The queued whisp is preserved. Reopen whisp to retry."),
+                reason: SendReason::Unknown,
             },
         }
     }
@@ -60,14 +108,17 @@ impl From<SendInterruption> for SendFailure {
             SendInterruption::Compression => Self {
                 disposition: SendDisposition::Blocked,
                 message: "This photo or video could not be compressed. The original capture is preserved. Reopen whisp to retry, or capture it again.".into(),
+                reason: SendReason::Compression,
             },
             SendInterruption::Transfer => Self {
                 disposition: SendDisposition::Retry,
                 message: "The encrypted upload was interrupted. whisp will retry when connected.".into(),
+                reason: SendReason::Offline,
             },
             SendInterruption::Storage => Self {
                 disposition: SendDisposition::Blocked,
                 message: "The queued send could not be processed on this device. Check available storage, then reopen whisp to retry.".into(),
+                reason: SendReason::Storage,
             },
         }
     }
@@ -120,6 +171,7 @@ pub struct SendJobStatus {
     pub group_id: Option<String>,
     pub status: SendStatus,
     pub error: Option<String>,
+    pub reason: Option<SendReason>,
     pub created_at: u64,
     /// Recipients that received a sent whisp. Others could not receive it.
     pub delivered: Vec<String>,

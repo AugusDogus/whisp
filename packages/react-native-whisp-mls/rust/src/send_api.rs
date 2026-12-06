@@ -151,23 +151,31 @@ fn successful_response(
     };
     // Only public, actionable 4xx messages are shown. Never persist raw HTTP
     // bodies, internal server errors, validation dumps, or signed upload URLs.
-    let message = if matches!(status, 401 | 403 | 412) {
+    let (message, reason) = if matches!(status, 401 | 403 | 412) {
         let body: Value = serde_json::from_reader(response.take(4096)).unwrap_or(Value::Null);
-        body.pointer("/error/json/message")
+        let message = body
+            .pointer("/error/json/message")
             .or_else(|| body.get("message"))
             .and_then(Value::as_str)
             .filter(|text| {
                 !text.is_empty() && text.len() <= 512 && !text.chars().any(char::is_control)
             })
             .unwrap_or(fallback)
-            .to_owned()
+            .to_owned();
+        let reason = body
+            .pointer("/error/json/data/reason")
+            .and_then(Value::as_str)
+            .filter(|reason| reason.len() <= 64)
+            .map(str::to_owned);
+        (message, reason)
     } else {
-        fallback.into()
+        (fallback.into(), None)
     };
     Err(MlsError::Request {
         operation: operation.into(),
         status,
         recovery: message,
+        reason,
     })
 }
 

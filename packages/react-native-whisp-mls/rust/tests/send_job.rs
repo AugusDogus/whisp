@@ -484,15 +484,19 @@ fn blocked_send_preserves_recovery_reason_and_waits_for_explicit_retry() {
     let server = respond_once(
         listener,
         412,
-        json!({"error":{"json":{"message":reason,"data":{"code":"PRECONDITION_FAILED"}}}}),
+        json!({"error":{"json":{"message":reason,"data":{"code":"PRECONDITION_FAILED","reason":"recipient_update_required"}}}}),
     );
-    assert_eq!(f.advance()["failure"]["disposition"], "blocked");
+    let paused = f.advance();
+    assert_eq!(paused["failure"]["disposition"], "blocked");
+    // The stable reason drives the app's wording; the message is diagnostic.
+    assert_eq!(paused["failure"]["reason"], "recipient_update_required");
     server.join().unwrap();
     // The server is gone. Automatic advances must not call it again.
     assert_eq!(f.advance()["failure"]["message"], reason);
     let jobs: Value = serde_json::from_str(&list_send_jobs(f.config.clone()).unwrap()).unwrap();
     assert_eq!(jobs[0]["status"], "blocked");
     assert_eq!(jobs[0]["error"], reason);
+    assert_eq!(jobs[0]["reason"], "recipient_update_required");
     acknowledge_send_job(f.config.clone(), f.id.clone()).unwrap();
     assert!(f.dir().join("job.age").exists());
     retry_send_job(f.config.clone(), f.id.clone()).unwrap();
