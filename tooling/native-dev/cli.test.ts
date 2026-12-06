@@ -42,6 +42,9 @@ function androidTrust(adb: { uid: string; failPush?: boolean }) {
         ...process.env,
         PATH: `${join(dir, "bin")}:${process.env.PATH}`,
         NATIVE_DEV_DATA_DIR: join(dir, "data"),
+        NATIVE_DEV_API_PORT: "3000",
+        NATIVE_DEV_INGEST_PORT: "18443",
+        NATIVE_DEV_FILES_PORT: "18082",
       },
       stdout: "pipe",
       stderr: "pipe",
@@ -61,13 +64,24 @@ describe("android-trust", () => {
     expect(calls.findLastIndex((c) => c.startsWith("push"))).toBeLessThan(
       calls.indexOf("unroot"),
     );
-    expect(calls.at(-1)).toBe("wait-for-device");
+    // adbd restarts drop `adb reverse` forwards, so they are restored last.
+    const firstReverse = calls.findIndex((c) => c.startsWith("reverse"));
+    expect(calls.lastIndexOf("wait-for-device")).toBeGreaterThan(
+      calls.indexOf("unroot"),
+    );
+    expect(calls.lastIndexOf("wait-for-device")).toBeLessThan(firstReverse);
+    expect(calls.slice(-3)).toEqual([
+      "reverse tcp:3000 tcp:3000",
+      "reverse tcp:18443 tcp:18443",
+      "reverse tcp:18082 tcp:18082",
+    ]);
   });
 
   test("restores adbd even when installing fails", () => {
     const { exitCode, calls } = androidTrust({ uid: "2000", failPush: true });
     expect(exitCode).toBe(1);
     expect(calls).toContain("unroot");
+    expect(calls.some((c) => c.startsWith("reverse"))).toBe(false);
   });
 
   test("leaves an adbd that was already root alone", () => {
@@ -75,5 +89,6 @@ describe("android-trust", () => {
     expect(exitCode).toBe(0);
     expect(calls).not.toContain("root");
     expect(calls).not.toContain("unroot");
+    expect(calls.some((c) => c.startsWith("reverse"))).toBe(false);
   });
 });
