@@ -348,7 +348,8 @@ snapshot if Rust has one, then deliver full snapshots whenever contents change;
 recomputes friend rows;
 `acknowledgeViewed` removes the item from the inbox snapshot, and a
 `refreshInbox` that fetched before the acknowledgment (or a server that still
-lists it) never republishes it in this process. Sign-out, a
+lists it) never republishes it in this process (if the account changed while
+it was marked read, it succeeds without touching the new account's snapshots). Sign-out, a
 server-rejected session, and switching accounts publish empty snapshots on
 every channel (friends, requests, groups, and zero counts too). The `Subscription`
 stays active until `cancel()`, or until its last reference is released (Swift

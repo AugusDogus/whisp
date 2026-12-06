@@ -395,3 +395,72 @@ async fn a_groups_fetch_finishing_after_sign_out_is_not_published() {
     assert_eq!(core.groups.latest(), None);
     assert_eq!(core.inbox_counts(), crate::InboxCounts::default());
 }
+
+#[tokio::test]
+async fn an_acknowledgment_finishing_after_an_account_switch_leaves_the_new_snapshots_alone() {
+    let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    let marking = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let base = Arc::new(Mutex::new(String::new()));
+    let server = {
+        let (gate, marking, base) = (Arc::clone(&gate), Arc::clone(&marking), Arc::clone(&base));
+        MockServer::start_concurrent(move |request| match request.path.as_str() {
+            "/api/trpc/groups.get" => Response::trpc(details(), None),
+            "/api/trpc/groups.inbox" => Response::trpc(
+                json!([{"deliveryId": "gd1", "messageId": "gm1", "senderId": "u2",
+                        "fileUrl": format!("{}/media/photo", base.lock().expect("base")),
+                        "mimeType": "image/jpeg", "createdAt": "2024-03-01T00:00:00.000Z"}]),
+                Some(json!({"values": {"0.createdAt": ["Date"]}})),
+            ),
+            "/api/trpc/messages.markRead" => {
+                marking.store(true, std::sync::atomic::Ordering::SeqCst);
+                let (open, changed) = &*gate;
+                let mut open = open.lock().expect("gate");
+                while !*open {
+                    open = changed.wait(open).expect("gate");
+                }
+                Response::trpc(json!({"ok": true}), None)
+            }
+            "/api/trpc/mls.register" => Response::trpc(json!({"ok": true}), None),
+            "/api/trpc/mls.delivery" => Response::trpc(json!({"kind": "legacy"}), None),
+            "/media/photo" => Response::bytes(200, b"jpeg"),
+            _ => Response::json(404, &Value::Null),
+        })
+    };
+    *base.lock().expect("base") = server.base_url.clone();
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = core(&server, root.path());
+    let items = core.group_inbox("g1".into()).await.expect("inbox");
+    let opened = core
+        .open_whisp(items[0].delivery_id.clone())
+        .await
+        .expect("open");
+    let acknowledge = tokio::spawn({
+        let core = Arc::clone(&core);
+        async move { core.acknowledge_viewed(opened.delivery_id).await }
+    });
+    while !marking.load(std::sync::atomic::Ordering::SeqCst) {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    // Another account, also in a group "g1", loads its groups meanwhile.
+    core.reset_account_state();
+    let theirs = vec![GroupSummary {
+        id: "g1".into(),
+        name: "theirs".into(),
+        member_count: 2,
+        member_avatars: Vec::new(),
+        last_message_at: None,
+        last_sent_by_me: false,
+        unread_count: 3,
+    }];
+    core.groups.publish(theirs.clone());
+    {
+        let (open, changed) = &*gate;
+        *open.lock().expect("gate") = true;
+        changed.notify_all();
+    }
+
+    // The server marked it read: that still succeeds.
+    acknowledge.await.expect("join").expect("acknowledge");
+    assert_eq!(core.groups.latest(), Some(theirs));
+    assert!(core.acknowledged.lock().expect("acknowledged").is_empty());
+}

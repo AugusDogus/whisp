@@ -428,6 +428,7 @@ impl WhispCore {
         &self,
         delivery_id: String,
     ) -> Result<(), CoreError> {
+        let epoch = self.account_epoch();
         let record = self
             .opened
             .lock()
@@ -455,7 +456,11 @@ impl WhispCore {
         self.authorized(&session, marked).await?;
         *view = ViewState::Acknowledged;
         drop(view);
-        {
+        // Under the epoch lock, so the read-modify-write of the snapshots
+        // cannot interleave with a refresh publishing or reach the next
+        // account. After an account switch the server's read still stands;
+        // only the local updates are skipped.
+        let updated = self.in_account(epoch, "acknowledging a whisp", || {
             // A refresh already in flight filters it out when it publishes.
             let mut acknowledged = self.acknowledged.lock().map_err(|_| poisoned())?;
             acknowledged.insert(delivery_id.clone());
@@ -476,6 +481,11 @@ impl WhispCore {
             }
             drop(acknowledged);
             self.publish_views();
+            Ok(())
+        });
+        match updated {
+            Ok(()) | Err(CoreError::AccountChanged { .. }) => {}
+            Err(error) => return Err(error),
         }
         // Retire the consumed media key (README: consumed descriptors are retired locally).
         if let Some(conversation) = record.conversation_id {
