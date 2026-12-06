@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -102,7 +103,9 @@ import whisp.chat.core.PendingSendState
 import whisp.chat.data.FailureCopy
 import whisp.chat.data.UiError
 import whisp.chat.data.message
+import whisp.chat.migration.MigrationNotice
 import whisp.chat.ui.components.Avatar
+import whisp.chat.ui.components.MigrationNoticeCard
 import whisp.chat.ui.components.ErrorPane
 import whisp.chat.ui.components.GroupAvatar
 import whisp.chat.ui.components.StatusPane
@@ -129,6 +132,7 @@ data class FriendsActions(
     /** Retries the friend's paused direct sends. */
     val onRetryFriend: (Friend) -> Unit = {},
     val onDismissSend: (String) -> Unit = {},
+    val onDismissNotice: (MigrationNotice) -> Unit = {},
 )
 
 @Composable
@@ -138,6 +142,8 @@ fun FriendsScreen(
     snackbarHostState: SnackbarHostState,
     actions: FriendsActions,
     now: Instant = Instant.now(),
+    /** What the Expo import has to say to this account ([MigrationNotice.signedIn]). */
+    notices: List<MigrationNotice> = emptyList(),
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     var fabMenuOpen by rememberSaveable { mutableStateOf(false) }
@@ -225,7 +231,7 @@ fun FriendsScreen(
                         .fillMaxSize()
                         .padding(top = 48.dp),
                 )
-                else -> FriendsList(state, actions, now, bottomPadding = padding.calculateBottomPadding())
+                else -> FriendsList(state, actions, notices, now, bottomPadding = padding.calculateBottomPadding())
             }
         }
     }
@@ -294,7 +300,13 @@ private fun FriendsFabMenu(expanded: Boolean, onExpandedChange: (Boolean) -> Uni
 }
 
 @Composable
-private fun FriendsList(state: FriendsUiState, actions: FriendsActions, now: Instant, bottomPadding: Dp) {
+private fun FriendsList(
+    state: FriendsUiState,
+    actions: FriendsActions,
+    notices: List<MigrationNotice>,
+    now: Instant,
+    bottomPadding: Dp,
+) {
     val attentionTitle = stringResource(R.string.friends_section_attention)
     val groupsTitle = stringResource(R.string.friends_section_groups)
     val friendsTitle = stringResource(R.string.friends_section_friends)
@@ -308,6 +320,15 @@ private fun FriendsList(state: FriendsUiState, actions: FriendsActions, now: Ins
         }
         if (state.error != null) {
             item(key = "error", contentType = "error") { RefreshProblem(state.error) }
+        }
+        items(notices, key = { "notice-$it" }, contentType = { "notice" }) { notice ->
+            MigrationNoticeCard(
+                notice,
+                Modifier
+                    .padding(top = 8.dp)
+                    .animateItem(),
+                onDismiss = { actions.onDismissNotice(notice) },
+            )
         }
         val attention = state.needsAttention
         if (attention.isNotEmpty()) {

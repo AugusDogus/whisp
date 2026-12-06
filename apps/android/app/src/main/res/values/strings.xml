@@ -32,6 +32,13 @@
 
     <!-- Startup -->
     <string name="startup_loading">Opening whisp</string>
+    <!-- Expo import outcomes (docs/native/migration.md, "Outcomes for the UI"); same wording as iOS. -->
+    <string name="migration_sign_in_again_title">Sign in again</string>
+    <string name="migration_sign_in_again_body">whisp was updated. Sign in again to continue.</string>
+    <string name="migration_older_whisps_title">Some older whisps can\'t be opened</string>
+    <string name="migration_older_whisps_body">Whisps sent to you before the update can\'t be opened on this phone. New whisps work as usual.</string>
+    <string name="migration_restart_title">Finishing your upgrade</string>
+    <string name="migration_restart_body">whisp couldn\'t finish updating. Free up some space and restart whisp. Your data is safe.</string>
     <string name="startup_failed_title">whisp couldn\'t start</string>
 
     <!-- Sign-in -->
@@ -125,6 +132,7 @@
     <!-- Common -->
     <string name="action_cancel">Cancel</string>
     <string name="action_clear">Clear</string>
+    <string name="action_dismiss">Dismiss</string>
     <string name="action_not_now">Not now</string>
     <string name="action_back">Back</string>
 

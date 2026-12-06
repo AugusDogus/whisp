@@ -1,5 +1,6 @@
 package whisp.chat.ui.app
 
+import whisp.chat.migration.MigrationNotice
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.fadeIn
@@ -103,6 +104,11 @@ fun WhispApp(container: AppContainer) {
     val state by root.state.collectAsStateWithLifecycle()
     // Signed in, the graph below reports the screen from its back stack.
     Screen.of(state)?.let { TrackScreen(it) }
+    val notices by container.migrationNotices.notices.collectAsStateWithLifecycle(emptyList())
+    // Signed in: "sign in again" is done, also after a later sign-out.
+    LaunchedEffect(state is AppState.SignedIn) {
+        if (state is AppState.SignedIn) container.migrationNotices.dismiss(MigrationNotice.SignInAgain)
+    }
     val motion = MaterialTheme.motionScheme
     AnimatedContent(
         targetState = state,
@@ -133,8 +139,9 @@ fun WhispApp(container: AppContainer) {
                     SignInViewModel(container.core, container.authCallbacks)
                 },
                 developerSignIn = container.developerSignIn,
+                notices = MigrationNotice.signedOut(notices),
             )
-            is AppState.SignedIn -> SignedInGraph(container, current.account)
+            is AppState.SignedIn -> SignedInGraph(container, current.account, MigrationNotice.signedIn(notices, current.account.id))
         }
     }
 }
@@ -166,7 +173,7 @@ class SignedInViewModel : ViewModel() {
 }
 
 @Composable
-private fun SignedInGraph(container: AppContainer, account: Account) {
+private fun SignedInGraph(container: AppContainer, account: Account, notices: List<MigrationNotice>) {
     // Entry view models are keyed by route ("Camera", "Friends"), so they must not
     // outlive this account's graph: a later sign-in gets fresh ones.
     val accountOwner = rememberScopedViewModelStoreOwner(account.id)
@@ -174,7 +181,7 @@ private fun SignedInGraph(container: AppContainer, account: Account) {
     CompositionLocalProvider(LocalViewModelStoreOwner provides accountOwner) {
         AnimatedContent(targetState = onboarded, label = "onboarding") { done ->
             if (done) {
-                SignedInNavigation(container, account)
+                SignedInNavigation(container, account, notices)
             } else {
                 TrackScreen(Screen.ONBOARDING)
                 val context = LocalContext.current
@@ -194,7 +201,7 @@ private fun SignedInGraph(container: AppContainer, account: Account) {
 }
 
 @Composable
-private fun SignedInNavigation(container: AppContainer, account: Account) {
+private fun SignedInNavigation(container: AppContainer, account: Account, notices: List<MigrationNotice>) {
     val graph = viewModel { SignedInViewModel() }
     val backStack = rememberNavBackStack(Route.Camera)
     val navigator = remember(backStack) { Navigator(backStack, graph.cameraTarget) }
@@ -258,6 +265,8 @@ private fun SignedInNavigation(container: AppContainer, account: Account) {
                         onNewGroup = { navigator.push(Route.Friends, Route.CreateGroup) },
                         onProfile = { navigator.push(Route.Friends, Route.Profile) },
                     ),
+                    migrationNotices = notices,
+                    onDismissNotice = container.migrationNotices::dismiss,
                 )
             }
             entry<Route.AddFriends> {

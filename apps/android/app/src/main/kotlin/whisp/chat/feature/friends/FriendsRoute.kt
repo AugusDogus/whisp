@@ -1,5 +1,6 @@
 package whisp.chat.feature.friends
 
+import whisp.chat.migration.MigrationNotice
 import android.content.Intent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -95,6 +96,9 @@ fun FriendsRoute(
     /** Background send results, shown here while the list is on screen. */
     sendNotices: Flow<SendNotice>,
     navigation: FriendsNavigation,
+    /** What the Expo import has to say to this account ([MigrationNotice.signedIn]). */
+    migrationNotices: List<MigrationNotice> = emptyList(),
+    onDismissNotice: (MigrationNotice) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -147,7 +151,9 @@ fun FriendsRoute(
             onRetrySend = viewModel::retrySend,
             onRetryFriend = { viewModel.retryFriend(it.id) },
             onDismissSend = viewModel::dismissSend,
+            onDismissNotice = onDismissNotice,
         ),
+        notices = migrationNotices,
     )
     when (val current = sheet) {
         is FriendsSheet.FriendMenu -> FriendMenu(

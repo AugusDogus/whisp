@@ -1,5 +1,6 @@
 package whisp.chat
 
+import whisp.chat.migration.MigrationNotices
 import android.content.Context
 import android.os.Build
 import android.util.Log
@@ -66,12 +67,21 @@ class AppContainer(context: Context) {
     /** Imports the shipping Expo app's data before the session is first restored. */
     val legacyMigration = LegacyMigration(LegacyImporter(core), ExpoInstall(appContext))
 
+    /** What the import has to tell the person on this launch. */
+    val migrationNotices = MigrationNotices(legacyMigration.outcome)
+
     val bootstrapper = SessionBootstrapper(
         core,
         sendScheduler,
         applicationScope,
         registerPush = { push.register() },
-        beforeRestore = { legacyMigration.run() },
+        beforeRestore = {
+            legacyMigration.run()
+            // Onboarding hook: Expo's `whisp_onboarding_complete` (secure store) should skip
+            // onboarding for an upgraded install, but whisp-core does not report it with the
+            // import yet (LegacyImportReport has no such field). Once it does:
+            // `if ((legacyMigration.outcome.value as? LegacyImportOutcome.Imported)?.report?.onboardingComplete == true) preferences.completeOnboarding()`
+        },
     )
 
     /** Send toasts (partial delivery, paused, failed) for the camera and friends screens. */

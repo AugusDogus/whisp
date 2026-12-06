@@ -103,6 +103,7 @@ import whisp.chat.feature.send.RecipientPicker
 import whisp.chat.feature.send.SendSheetContent
 import whisp.chat.feature.viewer.ViewerScreen
 import whisp.chat.feature.viewer.ViewerUiState
+import whisp.chat.migration.MigrationNotice
 import whisp.chat.ui.theme.WhispTheme
 import java.io.File
 import java.time.Instant
@@ -143,6 +144,18 @@ class ScreenshotTest {
             onSignIn = {},
             onCancel = {},
             animate = false,
+        )
+    }
+
+    /** The Expo sign-in could not be carried over. */
+    @Test
+    fun signInMigration() = capture("sign_in_migration") {
+        SignInScreen(
+            SignInUiState.Idle(),
+            onSignIn = {},
+            onCancel = {},
+            animate = false,
+            notices = listOf(MigrationNotice.SignInAgain),
         )
     }
 
@@ -233,6 +246,23 @@ class ScreenshotTest {
     @Test
     fun friends() = capture("friends") {
         FriendsScreen(FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now)
+    }
+
+    /** The account's Expo identity could not be carried over, and the import must restart. */
+    @Test
+    fun friendsMigration() = capture("friends_migration") {
+        FriendsScreen(
+            FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now,
+            notices = listOf(MigrationNotice.OlderWhispsLocked(Account.id), MigrationNotice.RestartToFinish),
+        )
+    }
+
+    @Test
+    fun friendsMigrationDark() = capture("friends_migration_dark", dark = true) {
+        FriendsScreen(
+            FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now,
+            notices = listOf(MigrationNotice.OlderWhispsLocked(Account.id)),
+        )
     }
 
     @Test

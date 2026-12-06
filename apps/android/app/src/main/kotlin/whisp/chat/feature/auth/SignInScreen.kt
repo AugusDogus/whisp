@@ -1,5 +1,7 @@
 package whisp.chat.feature.auth
 
+import whisp.chat.migration.MigrationNotice
+import whisp.chat.ui.components.MigrationNoticeCard
 import android.content.ActivityNotFoundException
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.animation.AnimatedContent
@@ -75,7 +77,12 @@ import whisp.chat.ui.theme.DiscordBlurple
 import whisp.chat.ui.theme.WhispTheme
 
 @Composable
-fun SignInRoute(viewModel: SignInViewModel, developerSignIn: DeveloperSignIn?) {
+fun SignInRoute(
+    viewModel: SignInViewModel,
+    developerSignIn: DeveloperSignIn?,
+    /** What the Expo import has to say while signed out ([MigrationNotice.signedOut]). */
+    notices: List<MigrationNotice> = emptyList(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     LaunchedEffect(viewModel) {
@@ -96,6 +103,7 @@ fun SignInRoute(viewModel: SignInViewModel, developerSignIn: DeveloperSignIn?) {
         state = state,
         onSignIn = viewModel::signIn,
         onCancel = viewModel::cancel,
+        notices = notices,
         developerEntry = developerSignIn?.let { dev -> { dev.Entry() } },
     )
 }
@@ -107,6 +115,7 @@ fun SignInScreen(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
     animate: Boolean = true,
+    notices: List<MigrationNotice> = emptyList(),
     /** Debug builds on a local backend: the developer sign-in button. */
     developerEntry: (@Composable () -> Unit)? = null,
 ) {
@@ -161,6 +170,7 @@ fun SignInScreen(
                 )
             }
             Spacer(Modifier.height(32.dp))
+            for (notice in notices) MigrationNoticeCard(notice, Modifier.padding(bottom = 16.dp))
             ProblemCard(problem = (state as? SignInUiState.Idle)?.problem)
             SignInAction(state = state, onSignIn = onSignIn, onCancel = onCancel)
             developerEntry?.invoke()
