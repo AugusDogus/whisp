@@ -29,7 +29,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     name: isPreview ? "whisp preview" : "whisp",
     slug: "whisp",
     scheme: isPreview ? "whisp-preview" : "whisp",
-    version: "0.2.0",
+    version: "0.3.0",
     orientation: "portrait",
     icon: "./assets/icon.png",
     userInterfaceStyle: "automatic",
