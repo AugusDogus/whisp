@@ -28,13 +28,17 @@ const KEY_PACKAGE_LOW_WATER: usize = 16;
 /// most 32 per call).
 const KEY_PACKAGE_TARGET: usize = 32;
 /// Suites this device publishes KeyPackages for, in publication order.
-/// Classical keeps the device reachable from conversations with classical-only
-/// devices; post-quantum lets the server select hybrid PQ conversations
+/// Post-quantum lets the server select hybrid PQ conversations
 /// (docs/native/pq-mls.md), and is published only when `mls.capabilities`
-/// lists it. Classical goes first so a failed PQ publication
-/// never leaves the device unreachable.
+/// lists it; classical keeps the device reachable from conversations with
+/// classical-only devices. The server records a device's capabilities from
+/// what it publishes and leaves devices without KeyPackages out of suite
+/// selection, so post-quantum goes first: a peer preparing between the two
+/// publications sees a PQ-capable device, never a classical-only one whose
+/// arrival it would record as a downgrade. A failed PQ publication stops the
+/// run before the classical one for the same reason.
 const KEY_PACKAGE_SUITES: [MlsCiphersuite; 2] =
-    [MlsCiphersuite::Classical, MlsCiphersuite::PostQuantum];
+    [MlsCiphersuite::PostQuantum, MlsCiphersuite::Classical];
 /// Unpublished private KeyPackages younger than this survive cleanup, so an
 /// interrupted maintenance run never deletes keys the server may hand out.
 const KEY_PACKAGE_GRACE: Duration = Duration::from_secs(3_600);
@@ -457,7 +461,7 @@ impl WhispCore {
                 Some(json!({"deviceId": device.device_id, "ciphersuite": suite.codepoint()})),
             )
         };
-        let [classical, post_quantum] = KEY_PACKAGE_SUITES;
+        let [post_quantum, classical] = KEY_PACKAGE_SUITES;
         let (
             capabilities,
             retained,
@@ -488,12 +492,7 @@ impl WhispCore {
             .into_iter()
             .collect();
         let now = SystemTime::now();
-        let mut suites = vec![SuiteInventory::new(
-            classical,
-            self.authorized(&session, classical_ids).await?.len(),
-            self.last_resort_key(&session, classical_key).await?,
-            now,
-        )];
+        let mut suites = Vec::with_capacity(KEY_PACKAGE_SUITES.len());
         // A server without post-quantum support ignores the suite and would
         // store PQ KeyPackages as classical, so its PQ answers are discarded.
         if post_quantum_supported {
@@ -504,6 +503,12 @@ impl WhispCore {
                 now,
             ));
         }
+        suites.push(SuiteInventory::new(
+            classical,
+            self.authorized(&session, classical_ids).await?.len(),
+            self.last_resort_key(&session, classical_key).await?,
+            now,
+        ));
         let lease = lease(&device.root).await?;
         let locked = device.clone();
         let batches = blocking(move || {

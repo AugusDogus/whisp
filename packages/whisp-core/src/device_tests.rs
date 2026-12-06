@@ -159,10 +159,11 @@ async fn prepare_device_creates_registers_and_publishes_key_packages_for_both_su
         ]
     );
 
-    // Classical first, so the device stays reachable from classical
-    // conversations even if the post-quantum publication fails.
+    // Post-quantum first: until it lands the device has no KeyPackages and
+    // stays out of suite selection, so it is never seen as classical-only.
     let published = publishes(&server);
-    for (input, codepoint) in published.iter().zip([0x0001, 0x004F]) {
+    assert_eq!(published.len(), 2, "{published:?}");
+    for (input, codepoint) in published.iter().zip([0x004F, 0x0001]) {
         assert_eq!(input["deviceId"], json!(info.device_id));
         let packages = input["packages"].as_array().expect("packages");
         assert_eq!(packages.len(), 32);
@@ -198,6 +199,41 @@ async fn prepare_device_creates_registers_and_publishes_key_packages_for_both_su
         0,
         "{routes:?}"
     );
+}
+
+#[tokio::test]
+async fn a_failed_post_quantum_publication_never_leaves_the_device_classical_only() {
+    // The server records a device's capabilities from what it publishes, so a
+    // classical batch alone would make a new device classical-only and let a
+    // peer preparing meanwhile record a downgrade.
+    let server = MockServer::start(|request| match request.path.as_str() {
+        "/api/trpc/mls.register" => Response::trpc(json!({"ok": true}), None),
+        "/api/trpc/mls.publish" => {
+            if request.input()["packages"][0]["ciphersuite"] == json!(79) {
+                Response::trpc_error(500, "post-quantum publication failed")
+            } else {
+                Response::trpc(json!({"ok": true}), None)
+            }
+        }
+        "/api/trpc/mls.inventory" | "/api/trpc/mls.retainedKeys" => {
+            Response::trpc(json!([]), None)
+        }
+        "/api/trpc/mls.capabilities" => Response::trpc(json!({"ciphersuites": [1, 79]}), None),
+        "/api/trpc/mls.lastResortKey" => Response::trpc(Value::Null, None),
+        _ => Response::json(404, &Value::Null),
+    });
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let core = core_at(&server, root.path(), &store);
+
+    assert!(matches!(
+        core.prepare_device().await,
+        Err(CoreError::Server { status: 500, .. })
+    ));
+    let published = publishes(&server);
+    assert_eq!(published.len(), 1, "{published:?}");
+    assert_eq!(published[0]["packages"][0]["ciphersuite"], json!(79));
 }
 
 #[tokio::test]
@@ -306,12 +342,12 @@ async fn each_suite_keeps_a_last_resort_key_that_joins_several_groups_of_that_su
     let published = publishes(&server);
     assert_eq!(published.len(), 2, "{published:?}");
     // Classical: one-time keys only, topped up to 32.
-    let classical = published[0]["packages"].as_array().expect("packages");
+    let classical = published[1]["packages"].as_array().expect("packages");
     assert_eq!(classical.len(), 32);
     assert!(classical.iter().all(|p| p["ciphersuite"] == json!(1)));
     assert!(classical.iter().all(|p| p.get("lastResort").is_none()));
     // Post-quantum: inventory is healthy, so only the missing last-resort key.
-    let post_quantum = published[1]["packages"].as_array().expect("packages");
+    let post_quantum = published[0]["packages"].as_array().expect("packages");
     assert_eq!(post_quantum.len(), 1);
     let package = &post_quantum[0];
     assert_eq!(package["ciphersuite"], json!(79));

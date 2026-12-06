@@ -248,7 +248,12 @@ queries `mls.inventory` per suite the server lists and tops up each one
 separately: classical KeyPackages from
 `key_package()` and PQ KeyPackages from
 `key_package_for(MlsCiphersuite::PostQuantum)`, published in one
-`mls.publish` call per suite (classical first) with `ciphersuite` set. Sends go
+`mls.publish` call per suite with `ciphersuite` set. The PQ batch goes first,
+and a failed PQ publish stops before the classical one: the server records
+capabilities from what a device publishes, so a classical batch alone would
+make a new device briefly classical-only, and a peer preparing in that window
+would replace its PQ conversation with a classical one and record a downgrade.
+Sends go
 through the `whisp_mls` send job above, so native conversations become PQ as
 soon as every device in them has published PQ KeyPackages. See
 `docs/native/core-contract.md` ("Post-quantum encryption").

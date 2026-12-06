@@ -1180,7 +1180,9 @@ HTTP server (`src/test_server.rs`). Summary of behavior native code can rely on:
   is published when it is missing or expires within 7 days, and replaces only
   that suite's previous one; a server without `mls.lastResortKey` (404) gets
   one-time keys only. Private halves are written before `mls.publish` (one
-  call per suite, classical first, each package tagged with its
+  call per suite, post-quantum first so a new device is never briefly
+  classical-only (a failed post-quantum publish skips the classical one until
+  the next run), each package tagged with its
   `ciphersuite`; the post-quantum suite only when `mls.capabilities` lists
   `79`, all of its queries running concurrently); unretained private KeyPackages older than one hour are
   deleted (`mls.retainedKeys` reports a last-resort key, and the key its
