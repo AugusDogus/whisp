@@ -8,7 +8,7 @@
 PRODUCT_BUNDLE_IDENTIFIER = whisp.chat.dev
 WHISP_DISPLAY_NAME = whisp dev
 WHISP_API_BASE_URL = http:/$()/localhost:3000
-// The EAS project push tokens are exchanged under (public, from apps/expo/app.config.ts).
+// The EAS project push tokens are exchanged under (public; the former Expo app's project).
 WHISP_EAS_PROJECT_ID = 9d685be4-a82e-4a29-885f-4fbb76fb008c
 // Must match the aps-environment entitlement (Whisp/Whisp.entitlements reads it).
 WHISP_APS_ENVIRONMENT = development

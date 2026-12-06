@@ -2,6 +2,30 @@
 
 [Back to README](../README.md) · [Development](development.md)
 
+## 🚀 Release and deploy order
+
+The server always goes first, because native clients depend on server
+procedures that older APIs do not have:
+
+1. **Database.** Merging to `main` makes Vercel apply committed Drizzle
+   migrations before the production build (below). For a manual run, use
+   `bun db:migrate` with production credentials in the shell of the machine
+   running it, never in the repository.
+2. **API and website.** The Vercel production deployment of `apps/nextjs`.
+   Confirm it is live (`/api/health`, `/api/health/db`) before releasing apps.
+3. **Native apps.** Archive and upload the iOS build to TestFlight and the
+   Android bundle to the Play internal track, then promote. Build numbers must
+   exceed every number already in App Store Connect and Play, including the
+   Expo app's. Step-by-step instructions, credentials, and the post-quantum
+   rollback rules are in [Releasing the native apps](native/release.md) and
+   [post-quantum MLS](native/pq-mls.md).
+
+Rolling the API back after post-quantum clients are out is not transparent;
+follow "Rolling the API back" in `docs/native/pq-mls.md`. Installs of the old
+Expo app keep working with classical conversations until they update; the
+native app imports their session and keys on first launch
+([migration](native/migration.md)).
+
 ## 📊 Database Maintenance
 
 ### Automatic production migrations
@@ -65,71 +89,28 @@ under the same concurrency lock as deployment, skips open/reopened PRs, and retr
 cleanup for closed PRs. GitHub can delay scheduled runs; file removal is eventual.
 Other services still use the Vercel Preview environment configuration.
 
-#### Mobile preview builds
+#### Testing the apps against a preview
 
-Every same-repository PR automatically gets a mobile preview. The
-[preview workflow](../.github/workflows/preview.yml) deploys the PR backend first,
-then starts the [EAS workflow](../apps/expo/.eas/workflows/preview.yml). Subsequent
-pushes redeploy both. Fork and Dependabot PRs are excluded, just like backend
-previews. The GitHub repository needs an
-`EXPO_TOKEN` secret; GitHub supplies its own token for posting the PR comment.
+There are no mobile preview builds. The native apps have no separate preview
+variant, and store or TestFlight builds need signing credentials that PR
+workflows do not hold. To try a PR on a phone, point a Debug build at its
+preview URL (from the workflow summary):
 
-EAS fingerprints the native app for each platform, reuses a compatible
-`preview:dev` build or creates one, and publishes the JavaScript and assets to the
-`pr-<number>` update branch. Fingerprinting runs on EAS so it can read the same
-Google Services file secret as native builds. The PR backend URL is passed into
-each job, overriding the shared preview environment's URL without changing it.
+- iOS: `WHISP_API_BASE_URL = https:/$()/<preview host>` and
+  `WHISP_ALLOW_CLEARTEXT_HTTP = NO` in the gitignored
+  `apps/ios/Config/Local.xcconfig`.
+- Android: `./gradlew :app:installDebug -Pwhisp.debug.apiBaseUrl=https://<preview host>`.
 
-The workflow updates one PR comment with Android/iOS install links and QR codes.
-Install the linked development build once, then scan the PR's QR code. Native
-changes require installing the newly linked build. These previews use the Expo
-development client, not Expo Go. iOS devices must be included in the provisioning
-profile. The initial build for each platform requires signing credentials to be
-configured in EAS. Build minutes and update usage count toward the Expo plan.
+Debug builds install as `whisp.chat.dev`, next to the store app. Preview
+deployments set `ALLOW_SELF_MESSAGES=true`, so the API accepts sends to
+yourself there.
 
-In whisp Preview, **Profile → Developer settings → Send to myself** adds a
-**Me (testing)** recipient. It defaults off and remembers your choice on the
-device. Turning it off removes the recipient, while unread self-messages remain
-accessible in the inbox. This setting is unavailable in production and needs no
-environment flag, server redeployment, or native rebuild.
-
-The workflow runs after backend deployment and shares its per-PR concurrency
-lock, so closing the PR waits for mobile deployment before backend cleanup.
-Builds and update branches remain in EAS after closure, but the PR backend is
-removed and those previews are no longer usable.
-
-The EAS `preview` profile sets `APP_VARIANT=preview`. Preview builds use the name
-**whisp Preview**, Android application ID (and iOS bundle ID) `whisp.chat.preview`,
-and deep-link scheme `whisp-preview://`. They install alongside production with
-separate app data. All PRs share this preview app identity; installing another
-preview build replaces the previous preview app, not production.
-
-For a manual standalone build, set `EXPO_PUBLIC_API_URL` in the EAS **preview**
-environment before running `eas build --profile preview --platform android`. The
-profile produces an APK. Local builds need `APP_VARIANT=preview` and the same URL
-when generating native files and bundling JavaScript. Preview configuration
-rejects a missing URL or the production `whisp.chat` URL instead of silently
-using production.
-
-Android push delivery still uses Expo's existing FCM setup. Register
-`whisp.chat.preview` as an additional Android app in the existing Firebase project
-and use its downloaded config as `apps/expo/google-services.preview.json` for local
-builds, or as the EAS preview environment's `GOOGLE_SERVICES_JSON` file variable.
-The config must include a client matching `whisp.chat.preview`. Associate the
-existing project's FCM V1 credentials with the preview application in EAS.
-Production keeps its current package and Google Services configuration. iOS
-preview builds need provisioning and push credentials for the new bundle ID.
-
-OAuth and navigation read the build's scheme, and the backend accepts both mobile
-schemes. Regenerate local native projects when switching variants so the installed
-package and intent filters match the selected configuration.
-
-Preview login uses Better Auth's OAuth proxy, as in Ask AMLI. Discord keeps its
-registered callback at `https://whisp.chat/api/auth/callback/discord`. Production
-relays the encrypted identity back to the preview, where the user and session are
-stored. This requires Better Auth 1.6 on both servers; the old 1.3 proxy expects a
-shared database. The Expo adapter enables proxying and returns the preview cookie
-to `whisp-preview://`. It also preserves the browser state handoff for older APKs.
+Preview login uses Better Auth's OAuth proxy. Discord keeps its registered
+callback at `https://whisp.chat/api/auth/callback/discord`. Production relays
+the encrypted identity back to the preview, where the user and session are
+stored. This requires Better Auth 1.6 on both servers. The server's Expo
+authorization adapter (still used by the native apps' sign-in) enables proxying
+and returns the preview cookie to the app's scheme.
 
 #### One-time configuration
 
@@ -258,7 +239,7 @@ no bulk backfill: their next successful sign-in or refresh populates the columns
 
 Avatars, banners, decorations, and nameplates animate only while the profile is
 visible and the app is active. System reduced-motion changes take effect live.
-Nameplates load Discord's transparent APNG directly through `expo-image`, using
+Nameplates load Discord's transparent APNG directly, using
 `img.png?passthrough=true` beside the stored `static.png` asset. The static image
 stays visible during loading or animation failures and is used when motion is
 disabled. No conversion endpoint, native server binary, or schema change is needed.
@@ -272,8 +253,8 @@ in PR #21 before this change so production applies it automatically before the
 new app builds. It preserves existing users and avatar URLs.
 
 For phone testing, use the PR preview workflow described above. It provisions
-the isolated database branch and applies these columns through Drizzle. Set
-`EXPO_PUBLIC_API_URL` to that deployment when building whisp Preview. Recreate
+the isolated database branch and applies these columns through Drizzle. Point a
+Debug build at that deployment (see "Testing the apps against a preview"). Recreate
 older disposable preview branches when switching them from schema push to
 migrations, since their existing cosmetic columns have no migration receipt.
 

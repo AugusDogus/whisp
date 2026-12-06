@@ -23,8 +23,9 @@ The server goes first, always.
    `prepareDevice`; a pre-PQ API ignores `ciphersuite` and stores them as
    classical, which later breaks sends to that device (see "Rolling the API
    back" in `docs/native/pq-mls.md`).
-4. **Expo app.** Keep the Expo build live until the native rollout is complete.
-   Expo devices keep their conversations classical and keep working.
+4. **Expo installs.** The Expo app's source was removed at the cutover, but its
+   installs keep working (with classical conversations) until they update to
+   the native app, which imports their state.
 
 Rolling back the API after native clients are out is not transparent; follow
 `docs/native/pq-mls.md` ("Rolling the API back"). Never down-migrate 0010.
@@ -41,7 +42,8 @@ The Expo app used EAS remote versioning (`appVersionSource: remote` with
 EAS-assigned numbers. The first native build must use a higher number than
 the latest one in each store: check App Store Connect (TestFlight, build list)
 and Play Console (App bundle explorer), or run
-`eas build:version:get -p ios` / `-p android` in `apps/expo`. Keep incrementing
+`eas build:version:get -p ios` / `-p android` in `apps/expo` of a commit before
+the cutover (the Expo app is no longer in the tree). Keep incrementing
 from there; never reuse a number.
 
 If 0.3.0 has already been released on the App Store by the Expo app, App Store
@@ -140,7 +142,8 @@ Credentials (none of them live in the repo):
 
 - The **upload key** of the existing Play listing (the Expo app's; with Play
   App Signing, Google holds the app signing key). For EAS-managed credentials,
-  download the keystore with `eas credentials -p android` in `apps/expo`. A
+  download the keystore with `eas credentials -p android` in `apps/expo` of a
+  commit before the cutover. A
   different key cannot update the listing. Keep the keystore outside the
   repository (`*.jks` is gitignored, but do not rely on that).
 - `google-services.json` for `whisp.chat` (Firebase console), placed at

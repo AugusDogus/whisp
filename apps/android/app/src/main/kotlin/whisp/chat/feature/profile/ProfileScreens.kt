@@ -503,7 +503,7 @@ fun DiscordProfileCard(profile: DiscordProfile?, account: Account, refreshing: B
 
 /**
  * Discord's public badge artwork, bundled so badges render offline: vector
- * drawables converted from Expo's `apps/expo/assets/discord-badges` (sources there).
+ * drawables converted from the former Expo app's `assets/discord-badges` SVGs.
  */
 private val DiscordBadgeArt = mapOf(
     "Discord Staff" to R.drawable.discord_badge_staff,
