@@ -1,7 +1,9 @@
 //! Two-account, cross-device end-to-end tests through the real Rust core and
 //! the local server stack. Skipped (with a message) when the stack is down.
 use serde_json::json;
-use whisp_core::{MediaKind, SendStep};
+use whisp_core::{
+    FailureReason, FriendActivity, MediaKind, OutboxStatus, RecipientStatus, SendStep,
+};
 use whisp_native_e2e::{Device, Stack, photo_bytes, wait_for_whisp};
 
 async fn open_and_check(device: &Device, delivery_id: &str, expected: &[u8]) {
@@ -133,4 +135,76 @@ async fn sends_to_a_user_who_blocked_the_sender_are_refused() {
         inbox.iter().all(|item| item.sender_id != alice_user.id),
         "nothing from alice reached bob"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn friends_who_cannot_receive_yet_are_skipped_while_the_rest_get_the_whisp() {
+    let Some(stack) = Stack::connect().await else {
+        return;
+    };
+    // carol never opened a native build, so she has no encryption device.
+    let users = stack.seed(&["alice", "bob", "carol"]);
+    let (alice_user, bob_user, carol_user) = (&users[0], &users[1], &users[2]);
+    let alice = Device::sign_in(&stack, alice_user, "alice phone").await;
+    let bob = Device::sign_in(&stack, bob_user, "bob phone").await;
+    stack.befriend(alice_user, bob_user).await;
+    stack.befriend(alice_user, carol_user).await;
+    let friends = alice.core.friends().await.expect("friends");
+    let ready = |id: &str| {
+        friends
+            .iter()
+            .find(|friend| friend.id == id)
+            .map(|friend| friend.encryption_ready)
+    };
+    assert_eq!(ready(&bob_user.id), Some(true));
+    assert_eq!(ready(&carol_user.id), Some(false), "carol needs an update");
+
+    let photo = photo_bytes();
+    let job = alice.enqueue_photo(&photo, &[bob_user, carol_user]).await;
+    assert_eq!(alice.drive_send(&stack, &job).await, SendStep::Sent);
+    let outbox = alice.core.outbox().await.expect("outbox");
+    let item = outbox
+        .iter()
+        .find(|item| item.job_id == job)
+        .expect("sent job");
+    assert_eq!(item.status, OutboxStatus::Sent);
+    let status = |id: &str| {
+        item.recipients
+            .iter()
+            .find(|recipient| recipient.user_id == id)
+            .map(|recipient| recipient.status)
+    };
+    assert_eq!(status(&bob_user.id), Some(RecipientStatus::Delivered));
+    assert_eq!(status(&carol_user.id), Some(RecipientStatus::Skipped));
+    let friends = alice.core.friends().await.expect("friends");
+    assert!(matches!(
+        friends
+            .iter()
+            .find(|friend| friend.id == carol_user.id)
+            .and_then(|friend| friend.activity.clone()),
+        Some(FriendActivity::SendFailed {
+            failure: FailureReason::RecipientUpdateRequired,
+            ..
+        })
+    ));
+    let delivered = wait_for_whisp(&bob, alice_user, &[]).await;
+    open_and_check(&bob, &delivered.delivery_id, &photo).await;
+
+    // A send nobody can receive fails without uploading anything.
+    let job = alice.enqueue_photo(&photo_bytes(), &[carol_user]).await;
+    assert!(matches!(
+        alice.drive_send(&stack, &job).await,
+        SendStep::Failed { .. }
+    ));
+    let outbox = alice.core.outbox().await.expect("outbox");
+    assert!(matches!(
+        outbox
+            .iter()
+            .find(|item| item.job_id == job)
+            .map(|item| &item.status),
+        Some(OutboxStatus::Failed {
+            failure: FailureReason::RecipientUpdateRequired,
+            ..
+        })
+    ));
 }
