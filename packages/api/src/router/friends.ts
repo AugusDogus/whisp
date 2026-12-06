@@ -1,8 +1,13 @@
 import { TRPCError, type TRPCRouterRecord } from "@trpc/server";
 import { z } from "zod/v4";
 
-import { and, eq, inArray, ne, or, sql } from "@acme/db";
-import { FriendRequest, Friendship, user as User } from "@acme/db/schema";
+import { and, eq, inArray, isNull, ne, or, sql } from "@acme/db";
+import {
+  FriendRequest,
+  Friendship,
+  MlsDevice,
+  user as User,
+} from "@acme/db/schema";
 
 import { FRIEND_REQUEST_STATUS } from "../constants";
 import { Blocking } from "../services/blocking";
@@ -187,12 +192,25 @@ export const friendsRouter = {
       hasPendingSentTo,
       lastSentMessageMap,
       lastReceivedMessageMap,
+      encryptionDevices,
     ] = await Promise.all([
       getFriendsWithDiscordIds(ctx.db, friendIds),
       getPendingSentDeliveries(ctx.db, me, friendIdsWhereSentLast),
       getLastSentMessages(ctx.db, me, friendIdsWhereSentLast),
       getLastReceivedMessages(ctx.db, me, friendIdsWhereReceivedLast),
+      ctx.db
+        .selectDistinct({ userId: MlsDevice.userId })
+        .from(MlsDevice)
+        .where(
+          and(
+            inArray(MlsDevice.userId, friendIds),
+            isNull(MlsDevice.revokedAt),
+          ),
+        ),
     ]);
+    // Friends on app versions without encryption have no active device, so
+    // they cannot receive whisps until they update. The picker labels them.
+    const encryptionReady = new Set(encryptionDevices.map((d) => d.userId));
 
     return friends.map((u) => {
       const streakInfo = friendshipMap.get(u.id);
@@ -221,6 +239,7 @@ export const friendsRouter = {
         lastSentOpened,
         lastMimeType: lastMessage?.mimeType ?? null,
         lastMessageId: lastMessage?.messageId ?? null,
+        encryptionReady: encryptionReady.has(u.id),
       };
     });
   }),

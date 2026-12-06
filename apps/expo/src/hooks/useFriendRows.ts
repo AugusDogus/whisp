@@ -153,6 +153,7 @@ export function useFriendRows({
         lastMessageAt,
         outboxState,
         outboxUpdatedAt,
+        encryptionReady: f.encryptionReady,
       };
     });
   }, [

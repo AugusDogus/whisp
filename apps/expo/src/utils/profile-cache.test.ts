@@ -75,6 +75,7 @@ function friend(): RouterOutputs["friends"]["list"][number] {
     lastSentOpened: true,
     lastMimeType: "image/jpeg",
     lastMessageId: null,
+    encryptionReady: true,
   };
 }
 afterEach(() => {

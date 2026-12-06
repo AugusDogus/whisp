@@ -45,6 +45,9 @@ const friends = z.array(
     lastSentOpened: z.boolean().nullable(),
     lastMimeType: z.string().nullable(),
     lastMessageId: z.string().nullable().default(null),
+    // Older caches predate this flag. The server's answer replaces it shortly,
+    // and a send still reports a friend who cannot receive it.
+    encryptionReady: z.boolean().default(true),
   }),
 ) satisfies z.ZodType<RouterOutputs["friends"]["list"]>;
 

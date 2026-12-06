@@ -43,6 +43,9 @@ await db.run(sql`CREATE TABLE friend_request (
 await client.executeMultiple(`
   CREATE TABLE account (id TEXT, userId TEXT, providerId TEXT, accountId TEXT);
   CREATE TABLE message (id TEXT, senderId TEXT, mimeType TEXT);
+  CREATE TABLE mls_device (
+    id TEXT, name TEXT, userId TEXT, signatureKey TEXT, createdAt INTEGER, revokedAt INTEGER
+  );
   CREATE TABLE message_delivery (
     id TEXT, messageId TEXT, recipientId TEXT, groupId TEXT, readAt INTEGER, createdAt INTEGER
   );
@@ -60,6 +63,7 @@ await client.executeMultiple(
 beforeEach(async () => {
   await db.delete(schema.FriendRequest);
   await db.delete(schema.Friendship);
+  await db.delete(schema.MlsDevice);
   await db.delete(schema.user);
   await db.run(sql`INSERT INTO user (id, name, discordUsername, image) VALUES
     ('me', 'Self Display', 'fixture_self', NULL),
@@ -169,6 +173,18 @@ test("the friend list includes saved cosmetics and freshness before opening a pr
     needsRefresh: true,
     profile: { cosmetics: null },
   });
+});
+
+test("the friend list marks only friends with an active encryption device as ready", async () => {
+  await db.run(sql`INSERT INTO user (id, name) VALUES ('revoked', 'Revoked')`);
+  await db.run(sql`INSERT INTO friendship (id, userIdA, userIdB) VALUES
+    ('a', 'friend', 'me'), ('b', 'me', 'legacy'), ('c', 'me', 'revoked')`);
+  await db.run(sql`INSERT INTO mls_device (id, userId, signatureKey, createdAt, revokedAt) VALUES
+    ('d1', 'friend', 'key', 0, NULL), ('d2', 'revoked', 'key', 0, 1)`);
+  const friends = await caller.list();
+  expect(
+    Object.fromEntries(friends.map((f) => [f.id, f.encryptionReady])),
+  ).toEqual({ friend: true, legacy: false, revoked: false });
 });
 
 test("incoming requests include only pending senders for this account in one query", async () => {
