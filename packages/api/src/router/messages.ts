@@ -75,10 +75,13 @@ export const messagesRouter = {
       //
       // Actual file deletion is handled by `cleanupIfAllRead` (called when the
       // viewer closes).
+      // deletedAt is write-once: keep the first time the whisp was finished.
       await ctx.db
         .update(Message)
         .set({ deletedAt: new Date() })
-        .where(eq(Message.id, delivery.messageId));
+        .where(
+          and(eq(Message.id, delivery.messageId), isNull(Message.deletedAt)),
+        );
       return { ok: true };
     }),
 
@@ -150,10 +153,11 @@ export const messagesRouter = {
         await utapi.deleteFiles(derivedKey).catch(() => undefined);
       }
 
+      // deletedAt is write-once: markRead or an earlier cleanup may have set it.
       await ctx.db
         .update(Message)
         .set({ deletedAt: new Date() })
-        .where(eq(Message.id, input.messageId));
+        .where(and(eq(Message.id, input.messageId), isNull(Message.deletedAt)));
       return { ok: true } as const;
     }),
 } satisfies TRPCRouterRecord;
