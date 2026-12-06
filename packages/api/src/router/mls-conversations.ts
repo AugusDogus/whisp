@@ -241,7 +241,10 @@ export const mlsConversationsRouter = {
           input.conversationId,
           ctx.session.user.id,
         );
-        return beginMlsOperation(tx, conversation, input);
+        return beginMlsOperation(tx, conversation, {
+          ...input,
+          userId: ctx.session.user.id,
+        });
       }),
     ),
   beginSend: protectedProcedure
@@ -299,7 +302,10 @@ export const mlsConversationsRouter = {
               ctx.session.user.id,
             ),
           } as const;
-        const operation = await beginMlsOperation(tx, conversation, input);
+        const operation = await beginMlsOperation(tx, conversation, {
+          ...input,
+          userId: ctx.session.user.id,
+        });
         const retainedMessageIds = await retainedMlsMessages(
           tx,
           conversation.id,

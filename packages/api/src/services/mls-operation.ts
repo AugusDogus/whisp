@@ -1,8 +1,19 @@
 import { TRPCError } from "@trpc/server";
 
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lte } from "@acme/db";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+} from "@acme/db";
 import {
   type MlsConversation,
+  MlsDevice,
   MlsKeyPackage,
   MlsOperation,
 } from "@acme/db/schema";
@@ -14,11 +25,49 @@ import {
   type MlsDatabase,
 } from "./mls";
 
+const OPERATION_TTL_MS = 600_000;
+const DAY_MS = 86_400_000;
+
+/**
+ * One-time KeyPackages one user may claim from one device per day. Beyond it,
+ * that user only gets the device's reusable last-resort key, so a peer that
+ * repeatedly begins and abandons operations cannot drain a device's keys.
+ */
+export const MLS_ONE_TIME_CLAIMS_PER_DAY = 8;
+
+/** One-time keys `userId` claimed from each device in the last day. */
+async function recentOneTimeClaims(
+  tx: MlsDatabase,
+  userId: string,
+  deviceIds: string[],
+) {
+  if (deviceIds.length === 0) return new Map<string, number>();
+  // Operations have no creation time; they expire OPERATION_TTL_MS after it.
+  const since = new Date(Date.now() - DAY_MS + OPERATION_TTL_MS);
+  const rows = await tx
+    .select({ deviceId: MlsKeyPackage.deviceId, claims: count() })
+    .from(MlsKeyPackage)
+    .innerJoin(MlsOperation, eq(MlsOperation.id, MlsKeyPackage.operationId))
+    .innerJoin(MlsDevice, eq(MlsDevice.id, MlsOperation.deviceId))
+    .where(
+      and(
+        inArray(MlsKeyPackage.deviceId, deviceIds),
+        eq(MlsKeyPackage.lastResort, false),
+        // Claims of a last-resort key are copies with a source.
+        isNull(MlsKeyPackage.sourceId),
+        eq(MlsDevice.userId, userId),
+        gt(MlsOperation.expiresAt, since),
+      ),
+    )
+    .groupBy(MlsKeyPackage.deviceId);
+  return new Map(rows.map((row) => [row.deviceId, row.claims]));
+}
+
 /** Caller authorized the device and conversation and holds a transaction. */
 export async function beginMlsOperation(
   tx: MlsDatabase,
   conversation: typeof MlsConversation.$inferSelect,
-  input: { deviceId: string; revision: number },
+  input: { userId: string; deviceId: string; revision: number },
 ) {
   if (conversation.revision !== input.revision)
     throw new TRPCError({
@@ -44,15 +93,22 @@ export async function beginMlsOperation(
     deviceId: input.deviceId,
     baseRevision: input.revision,
     members: desired,
-    expiresAt: new Date(Date.now() + 600_000),
+    expiresAt: new Date(Date.now() + OPERATION_TTL_MS),
   });
+  const joining = desired.filter(
+    (device) =>
+      device.deviceId !== input.deviceId &&
+      !conversation.members.some((m) => m.deviceId === device.deviceId),
+  );
+  const claims = await recentOneTimeClaims(
+    tx,
+    input.userId,
+    joining.map((device) => device.deviceId),
+  );
   const packages = [];
-  for (const device of desired) {
-    if (
-      device.deviceId === input.deviceId ||
-      conversation.members.some((m) => m.deviceId === device.deviceId)
-    )
-      continue;
+  for (const device of joining) {
+    const overQuota =
+      (claims.get(device.deviceId) ?? 0) >= MLS_ONE_TIME_CLAIMS_PER_DAY;
     const [key] = await tx
       .select()
       .from(MlsKeyPackage)
@@ -63,6 +119,7 @@ export async function beginMlsOperation(
           eq(MlsKeyPackage.ciphersuite, conversation.ciphersuite),
           isNull(MlsKeyPackage.operationId),
           gt(MlsKeyPackage.expiresAt, new Date()),
+          overQuota ? eq(MlsKeyPackage.lastResort, true) : undefined,
         ),
       )
       // Spend one-time keys first; the last-resort key is reused afterward.
