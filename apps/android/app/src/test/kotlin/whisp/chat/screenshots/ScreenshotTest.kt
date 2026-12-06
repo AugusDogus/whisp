@@ -102,6 +102,7 @@ import whisp.chat.feature.send.FriendsState
 import whisp.chat.feature.send.RecipientPicker
 import whisp.chat.feature.send.SendSheetContent
 import whisp.chat.feature.viewer.ViewerScreen
+import whisp.chat.feature.viewer.ViewerItem
 import whisp.chat.feature.viewer.ViewerUiState
 import whisp.chat.migration.MigrationNotice
 import whisp.chat.ui.theme.WhispTheme
@@ -450,7 +451,37 @@ class ScreenshotTest {
     fun viewer() = capture("viewer") {
         ViewerScreen(
             state = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/whisp.jpg"), ViewerPosition(1, 3)),
-            senderFor = { "Avery" },
+            items = ViewerItems,
+            onDrawn = {},
+            onDisplayed = {},
+            onNext = {},
+            onClose = {},
+            onRetry = {},
+            image = { _, _, _ -> FakeViewfinder() },
+        )
+    }
+
+    @Test
+    fun viewerOpening() = capture("viewer_opening") {
+        ViewerScreen(
+            state = ViewerUiState.Opening(ViewerPosition(0, 3)),
+            items = ViewerItems,
+            onDrawn = {},
+            onDisplayed = {},
+            onNext = {},
+            onClose = {},
+            onRetry = {},
+        )
+    }
+
+    @Test
+    fun viewerGroup() = capture("viewer_group") {
+        ViewerScreen(
+            state = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/whisp.jpg", groupId = "g1"), ViewerPosition(0, 2)),
+            items = listOf(
+                ViewerItem("d1", "u1", "Avery", SendTarget.Group("g1", "climbing crew")),
+                ViewerItem("d2", "u4", "Riley", SendTarget.Group("g1", "climbing crew")),
+            ),
             onDrawn = {},
             onDisplayed = {},
             onNext = {},
@@ -467,7 +498,7 @@ class ScreenshotTest {
                 OpenedWhisp("d1", "m1", "u1", MediaKind.VIDEO, "/whisp.mp4", durationMs = 8_000uL),
                 ViewerPosition(0, 1),
             ),
-            senderFor = { "Riley" },
+            items = listOf(ViewerItem("d1", "u4", "Riley", SendTarget.Friend("u4", "Riley"))),
             onDrawn = {},
             onDisplayed = {},
             onNext = {},
@@ -481,7 +512,7 @@ class ScreenshotTest {
     fun viewerFailed() = capture("viewer_failed") {
         ViewerScreen(
             ViewerUiState.Failed(UiError.Offline, ViewerPosition(0, 2)),
-            senderFor = { "Avery" },
+            items = ViewerItems,
             onDrawn = {},
             onDisplayed = {},
             onNext = {},
@@ -494,7 +525,7 @@ class ScreenshotTest {
     fun viewerAlreadyViewed() = capture("viewer_already_viewed") {
         ViewerScreen(
             ViewerUiState.Failed(UiError.Failure(FailureReason.ALREADY_VIEWED), ViewerPosition(0, 1)),
-            senderFor = { "Avery" },
+            items = ViewerItems,
             onDrawn = {},
             onDisplayed = {},
             onNext = {},
@@ -745,6 +776,7 @@ class ScreenshotTest {
                 GroupMember("u4", "Riley", null, null),
             ),
         )
+        val ViewerItems = listOf("d1", "d2", "d3").map { ViewerItem(it, "u1", "Avery", SendTarget.Friend("u1", "Avery")) }
         val HearthSample = Hearth(
             count = 3,
             faces = listOf(HearthFace("u10", "maya", null), HearthFace("u11", "theo", null), HearthFace("u4", "Riley", null)),

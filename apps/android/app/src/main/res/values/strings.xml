@@ -427,6 +427,7 @@
     <string name="send_selected">Selected</string>
     <string name="send_capture_preview">Your capture</string>
     <string name="viewer_reply">Reply</string>
+    <string name="viewer_in_group">in %1$s</string>
     <string name="viewer_reply_to">Reply to %1$s</string>
     <string name="viewer_opens_once">Opens once</string>
     <string name="viewer_already_opened">Already opened</string>

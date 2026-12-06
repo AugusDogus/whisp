@@ -32,7 +32,7 @@ class ViewerScreenTest {
         compose.setContent {
             ViewerScreen(
                 state = state,
-                senderFor = { "Avery" },
+                items = listOf(ViewerItem("d1", "u1", "Avery")),
                 onDrawn = { id -> if (id == "d1") drawn += 1 },
                 onDisplayed = { id -> if (id == "d1") acknowledged += 1 },
                 onNext = {},
