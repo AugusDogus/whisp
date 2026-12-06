@@ -65,10 +65,7 @@ import whisp.chat.feature.profile.ProfileRoute
 import whisp.chat.feature.profile.ProfileViewModel
 import whisp.chat.push.routesFor
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import whisp.chat.feature.friends.AddFriendsRoute
 import whisp.chat.feature.friends.AddFriendsViewModel
@@ -166,7 +163,7 @@ private fun SignedInGraph(container: AppContainer, account: Account) {
     // Entry view models are keyed by route ("Camera", "Friends"), so they must not
     // outlive this account's graph: a later sign-in gets fresh ones.
     val accountOwner = rememberScopedViewModelStoreOwner(account.id)
-    var onboarded by rememberSaveable { mutableStateOf(container.preferences.onboardingComplete) }
+    val onboarded by container.preferences.onboardingComplete.collectAsStateWithLifecycle()
     CompositionLocalProvider(LocalViewModelStoreOwner provides accountOwner) {
         AnimatedContent(targetState = onboarded, label = "onboarding") { done ->
             if (done) {
@@ -176,9 +173,9 @@ private fun SignedInGraph(container: AppContainer, account: Account) {
                 val scope = rememberCoroutineScope()
                 OnboardingRoute(
                     viewModel = viewModel {
+                        // Only app-scoped state here: this view model outlives the composition.
                         OnboardingViewModel(container.core, missingPermissions(context)) {
-                            container.preferences.onboardingComplete = true
-                            onboarded = true
+                            container.preferences.completeOnboarding()
                         }
                     },
                     onNotificationsGranted = { scope.launch { container.push.register() } },

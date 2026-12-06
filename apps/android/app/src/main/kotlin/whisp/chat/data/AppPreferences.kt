@@ -3,6 +3,9 @@ package whisp.chat.data
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
 /**
@@ -14,9 +17,18 @@ class AppPreferences(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("whisp.app", Context.MODE_PRIVATE)
 
-    var onboardingComplete: Boolean
-        get() = prefs.getBoolean(KEY_ONBOARDING, false)
-        set(value) = prefs.edit { putBoolean(KEY_ONBOARDING, value) }
+    private val onboarding = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDING, false))
+
+    /**
+     * Whether onboarding finished. Observed rather than read once, so a screen
+     * recreated mid-onboarding (rotation, dark mode) still sees it finish.
+     */
+    val onboardingComplete: StateFlow<Boolean> = onboarding.asStateFlow()
+
+    fun completeOnboarding() {
+        prefs.edit { putBoolean(KEY_ONBOARDING, true) }
+        onboarding.value = true
+    }
 
     /** Generated once per install; Expo's token exchange keys devices by it. */
     val installationId: String
