@@ -353,6 +353,16 @@ function iosTrust(device = "booted") {
   info(`iOS Simulator ${device} now trusts the native-dev upload host.`);
 }
 
+/** Runs a command and returns its trimmed stdout, throwing with `what` and the output on failure. */
+const run = (command: string[], what: string) => {
+  const result = Bun.spawnSync(command, { stdout: "pipe", stderr: "pipe" });
+  if (result.exitCode !== 0)
+    throw new Error(
+      `${what} failed (exit ${result.exitCode}): ${result.stderr.toString().trim() || result.stdout.toString().trim()}`,
+    );
+  return result.stdout.toString().trim();
+};
+
 /**
  * Installs the local CA in an emulator's user certificate store, the same file
  * Settings > Install certificate writes. Needs `adb root`, which Google APIs
@@ -362,14 +372,6 @@ function iosTrust(device = "booted") {
  */
 function androidTrust(serial?: string) {
   ensureCertificates();
-  const run = (command: string[], what: string) => {
-    const result = Bun.spawnSync(command, { stdout: "pipe", stderr: "pipe" });
-    if (result.exitCode !== 0)
-      throw new Error(
-        `${what} failed (exit ${result.exitCode}): ${result.stderr.toString().trim() || result.stdout.toString().trim()}`,
-      );
-    return result.stdout.toString().trim();
-  };
   const adb = (args: string[], what: string) =>
     run(["adb", ...(serial ? ["-s", serial] : []), ...args], what);
   let rooted = false;

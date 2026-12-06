@@ -13,7 +13,7 @@ const port = (name: string, fallback: number): number => {
   return value;
 };
 
-const host = (name: string, fallback: string): string => {
+const hostFromEnv = (name: string, fallback: string): string => {
   const value = process.env[name] ?? fallback;
   if (!/^[A-Za-z0-9.-]+$/.test(value))
     throw new Error(
@@ -39,7 +39,7 @@ export const ports = {
 /** Host that devices use for the upload ingest and file URLs the server hands
  * out. `localhost` works for the iOS Simulator and, with `adb reverse`, for the
  * Android emulator. A LAN IP works for both and for physical devices. */
-export const publicHost = host("NATIVE_DEV_PUBLIC_HOST", "localhost");
+export const publicHost = hostFromEnv("NATIVE_DEV_PUBLIC_HOST", "localhost");
 
 /** Where the API, ingest and file server listen. Loopback unless devices need a
  * LAN host: the fakes accept anyone holding the public fake keys in this file
@@ -47,7 +47,7 @@ export const publicHost = host("NATIVE_DEV_PUBLIC_HOST", "localhost");
  * by default. The iOS Simulator and the emulator (10.0.2.2, `adb reverse`)
  * reach loopback. */
 export const bindHostFor = (host: string): string =>
-  host === "localhost" || /^127\./.test(host) ? "127.0.0.1" : "0.0.0.0";
+  host === "localhost" || host.startsWith("127.") ? "127.0.0.1" : "0.0.0.0";
 
 export const bindHost = bindHostFor(publicHost);
 
