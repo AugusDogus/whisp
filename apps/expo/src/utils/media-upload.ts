@@ -12,6 +12,7 @@ import {
 } from "~/utils/outbox-status";
 
 import { authClient } from "./auth";
+import { FailureCopy } from "./failure-copy";
 import {
   enqueueNativeSend,
   listNativeSends,
@@ -95,18 +96,18 @@ function applyFailedUploadSideEffects(params: {
   queryClient: QueryClient;
   recipients: string[];
   isGroupSend: boolean;
-  message?: string;
+  message: string;
 }) {
   const { recipients, isGroupSend, message } = params;
 
   if (!isGroupSend && recipients.length > 0) {
     markWhispFailed(params.queryClient, recipients);
   }
-  toast.error(message ?? "Upload failed");
+  toast.error(message);
 }
 
-/** Names friends who were skipped because they cannot receive whisps yet. */
-function needsUpdateMessage(queryClient: QueryClient, recipientIds: string[]) {
+/** Friend names for copy, or none unless every friend is known. */
+function friendNames(queryClient: QueryClient, recipientIds: string[]) {
   const names = new Map(
     queryClient
       .getQueriesData<FriendsListOutput>({ queryKey: [["friends", "list"]] })
@@ -114,13 +115,7 @@ function needsUpdateMessage(queryClient: QueryClient, recipientIds: string[]) {
       .map((friend) => [friend.id, friend.name]),
   );
   const known = recipientIds.flatMap((id) => names.get(id) ?? []);
-  if (known.length !== recipientIds.length)
-    return "Some friends need to update whisp before they can get whisps.";
-  const list =
-    known.length <= 2
-      ? known.join(" and ")
-      : `${known.slice(0, -1).join(", ")}, and ${known.at(-1)}`;
-  return `${list} ${known.length === 1 ? "needs" : "need"} to update whisp before they can get whisps.`;
+  return known.length === recipientIds.length ? known : [];
 }
 
 // Native jobs are the durable source of truth. JS only enqueues and observes.
@@ -170,17 +165,21 @@ export async function reconcileNativeSends(queryClient: QueryClient) {
             queryClient,
             recipients: missed,
             isGroupSend,
-            message: needsUpdateMessage(queryClient, missed),
+            message: FailureCopy.needsUpdate(friendNames(queryClient, missed)),
           });
       } else if (job.status === "failed")
         applyFailedUploadSideEffects({
           queryClient,
           recipients: job.recipients,
           isGroupSend,
-          message: job.error ?? undefined,
+          message: FailureCopy.send(
+            job,
+            job.reason === "recipient_update_required"
+              ? friendNames(queryClient, job.recipients)
+              : [],
+          ),
         });
-      else if (job.status === "blocked")
-        toast.info(job.error ?? "This send is paused. Reopen whisp to retry.");
+      else if (job.status === "blocked") toast.info(FailureCopy.send(job));
     }
     if (job.status === "sent" || job.status === "failed")
       await acknowledgeNativeSend(job.id);
@@ -222,10 +221,7 @@ export async function uploadMedia(params: UploadMediaParams): Promise<void> {
       queryClient: params.queryClient,
       recipients: params.recipients,
       isGroupSend,
-      message:
-        error instanceof Error
-          ? error.message
-          : "The whisp could not be queued. Retry sending.",
+      message: FailureCopy.queue(error, "send"),
     });
   }
 }
@@ -243,10 +239,6 @@ export async function retryMedia(
     }
   } catch (error) {
     if (cookie !== authClient.getCookie()) return;
-    toast.error(
-      error instanceof Error
-        ? error.message
-        : "The queued whisp could not be retried. Try again.",
-    );
+    toast.error(FailureCopy.queue(error, "retry"));
   }
 }

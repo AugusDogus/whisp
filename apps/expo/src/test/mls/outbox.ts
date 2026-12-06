@@ -5,6 +5,7 @@ import { act, create } from "react-test-renderer";
 import type { ReactTestRenderer } from "react-test-renderer";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { TRPCClientError } from "@trpc/client";
 import { expect, test } from "bun:test";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -16,6 +17,8 @@ import {
   openWhisp,
   useInboxMediaKinds,
   reconcileNativeSends,
+  SendUpdateRequiredError,
+  FailureCopy,
   uploadMedia,
   retryMedia,
   message,
@@ -40,6 +43,41 @@ function queuedSend(
 }
 
 export function registerOutboxTests() {
+  test("failures that could not be sent at all name the friends who must update", async () => {
+    const client = new QueryClient();
+    client.setQueryData(
+      [["friends", "list"], { type: "query" }],
+      [{ id: "carol", name: "Carol" }],
+    );
+    state.nativeJobs = [
+      {
+        ...queuedSend("failed", "Not sent. Ask your friends to update whisp."),
+        recipients: ["carol"],
+        reason: "recipient_update_required",
+      },
+    ];
+    await reconcileNativeSends(client);
+    expect(notices.error).toEqual([
+      "Carol needs to update whisp before they can get whisps.",
+    ]);
+    client.clear();
+  });
+  test("opening a whisp explains failures without protocol details", () => {
+    expect(FailureCopy.open(new Error("MLS Welcome validation failed."))).toBe(
+      "This whisp couldn't be opened. Close it and try again. It stays unread.",
+    );
+    expect(
+      FailureCopy.open(
+        TRPCClientError.from({
+          error: {
+            code: -32012,
+            message: "This whisp has already been viewed on your account.",
+            data: { code: "PRECONDITION_FAILED", reason: "already_viewed" },
+          },
+        }),
+      ),
+    ).toBe("You already opened this whisp.");
+  });
   test("a sent whisp fails only the friends who could not receive it", async () => {
     const client = new QueryClient();
     client.setQueryData(
@@ -86,18 +124,27 @@ export function registerOutboxTests() {
     expect(state.acknowledgedJobs).toEqual([job.id]);
     client.clear();
   });
-  test("blocked sends stay paused and keep their recovery reason", async () => {
+  test("blocked sends stay paused and explain why in plain words", async () => {
     const client = new QueryClient();
-    const reason =
-      "Ask the recipient to open whisp, then reopen whisp to retry.";
-    const job = queuedSend("blocked", reason);
-    state.nativeJobs = [job];
+    const job = {
+      ...queuedSend(
+        "blocked",
+        "A member device has no unused encryption keys. Ask them to open whisp, then retry.",
+      ),
+      reason: "recipient_update_required",
+    };
+    // Older native builds report no reason; their raw text is never shown.
+    const legacy = queuedSend("blocked", "MLS send failed. Check the message.");
+    state.nativeJobs = [job, legacy];
     await reconcileNativeSends(client);
     await reconcileNativeSends(client);
     expect(getOutboxStatusSnapshot(client)[job.recipients[0]]?.state).toBe(
       "blocked",
     );
-    expect(notices.info).toEqual([reason]);
+    expect(notices.info).toEqual([
+      "Someone you picked needs to update whisp first.",
+      "This whisp is paused. Tap retry on your friend to try again.",
+    ]);
     expect(notices.error).toEqual([]);
     expect(state.acknowledgedJobs).toEqual([]);
     client.clear();
@@ -130,28 +177,35 @@ export function registerOutboxTests() {
     state.nativeJobs = [paused];
     await reconcileNativeSends(client);
     state.nativeRetry = async () => {
-      throw new Error("Install the latest whisp update to retry this send.");
+      throw new SendUpdateRequiredError();
     };
     await retryMedia(client, paused.recipients[0]);
     expect(getOutboxStatusSnapshot(client)[paused.recipients[0]]?.state).toBe(
       "blocked",
     );
+    state.nativeRetry = async () => {
+      throw new Error("send job journal validation");
+    };
+    await retryMedia(client, paused.recipients[0]);
     expect(notices.error).toEqual([
-      "Install the latest whisp update to retry this send.",
+      "Update whisp to retry this send.",
+      "This whisp couldn't be retried. Try again in a moment.",
     ]);
     expect(state.acknowledgedJobs).toEqual([]);
     client.clear();
   });
   test("manual retry reports a repeated encryption readiness failure", async () => {
     const client = new QueryClient();
-    const reason =
-      "Ask the recipient to open the latest whisp app, then retry.";
-    const paused = queuedSend("blocked", reason);
+    const paused = {
+      ...queuedSend("blocked", "A member has not registered a device."),
+      reason: "recipient_update_required",
+    };
     state.nativeJobs = [paused];
     await reconcileNativeSends(client);
     await retryMedia(client, paused.recipients[0]);
     await reconcileNativeSends(client);
-    expect(notices.info).toEqual([reason, reason]);
+    const copy = "Someone you picked needs to update whisp first.";
+    expect(notices.info).toEqual([copy, copy]);
     expect(state.acknowledgedJobs).toEqual([]);
     client.clear();
   });
@@ -188,14 +242,18 @@ export function registerOutboxTests() {
   });
   test("terminal send failures are reported and acknowledged", async () => {
     const client = new QueryClient();
-    const reason = "The whisp expired. Capture it again.";
-    const job = queuedSend("failed", reason);
+    const job = {
+      ...queuedSend("failed", "This queued whisp expired after 24 hours."),
+      reason: "expired",
+    };
     state.nativeJobs = [job];
     await reconcileNativeSends(client);
     expect(getOutboxStatusSnapshot(client)[job.recipients[0]]?.state).toBe(
       "failed",
     );
-    expect(notices.error).toEqual([reason]);
+    expect(notices.error).toEqual([
+      "This whisp expired before it could send. Take it again.",
+    ]);
     expect(state.acknowledgedJobs).toEqual([job.id]);
     client.clear();
   });

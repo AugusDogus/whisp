@@ -17,6 +17,7 @@ import { toast } from "sonner-native";
 
 import { SafetyMenu } from "~/components/safety-actions";
 import type { ViewerState } from "~/hooks/useMessageViewerState";
+import { FailureCopy } from "~/utils/failure-copy";
 import { isVideoMime } from "~/utils/media-kind";
 import { openWhisp, type OpenedWhisp } from "~/utils/mls-media";
 
@@ -73,10 +74,7 @@ export function MessageViewerModal({
         if (!cancelled)
           setState({
             kind: "error",
-            message:
-              error instanceof Error
-                ? error.message
-                : "This whisp could not be decrypted. Close the viewer and retry. It remains unread.",
+            message: FailureCopy.open(error),
           });
       });
     return () => {

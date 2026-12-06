@@ -248,7 +248,9 @@ mock.module("expo-file-system/legacy", () => ({
     },
   }),
 }));
+class SendUpdateRequiredError extends Error {}
 mock.module("react-native-whisp-mls", () => ({
+  SendUpdateRequiredError,
   MlsError: {
     instanceOf: (error: unknown) =>
       error instanceof NativeTransportError ||
@@ -332,6 +334,7 @@ const { enqueueNativeSend, configureNativeSends } =
   await import("../../utils/native-send");
 const { reconcileNativeSends, uploadMedia, retryMedia } =
   await import("../../utils/media-upload");
+const { FailureCopy } = await import("../../utils/failure-copy");
 beforeEach(() => {
   files.clear();
   secure.clear();
@@ -435,6 +438,7 @@ async function seedDescriptor() {
 }
 
 export {
+  SendUpdateRequiredError,
   files,
   secure,
   encode,
@@ -457,6 +461,7 @@ export {
   reconcileNativeSends,
   uploadMedia,
   retryMedia,
+  FailureCopy,
   descriptor,
   message,
   selfConversation,

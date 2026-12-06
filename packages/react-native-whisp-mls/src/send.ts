@@ -1,5 +1,12 @@
 import { requireNativeModule, type EventSubscription } from "expo-modules-core";
 
+/** The installed native build predates an operation the app needs. */
+export class SendUpdateRequiredError extends Error {
+  constructor() {
+    super("Install the latest whisp update to retry this send.");
+  }
+}
+
 interface NativeSend {
   configure(config: string | null): Promise<void>;
   enqueue(input: string): Promise<string>;
@@ -28,10 +35,7 @@ export const nativeSend = {
   resume: () => getModule().resume(),
   retry: (id) => {
     const native = getModule();
-    if (!native.retry)
-      return Promise.reject(
-        new Error("Install the latest whisp update to retry this send."),
-      );
+    if (!native.retry) return Promise.reject(new SendUpdateRequiredError());
     return native.retry(id);
   },
   acknowledge: (id) => getModule().acknowledge(id),
