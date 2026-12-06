@@ -107,6 +107,26 @@ struct FriendsScreen: View {
           }
         }
       }
+      ForEach(model.signedInNotices, id: \.self) { notice in
+        Section {
+          HStack(alignment: .top) {
+            Label {
+              VStack(alignment: .leading, spacing: 2) {
+                Text(notice.title).font(.subheadline.weight(.semibold))
+                Text(notice.message).font(.footnote).foregroundStyle(.secondary)
+              }
+            } icon: {
+              Image(systemName: notice.systemImage).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 8)
+            Button("Dismiss", systemImage: "xmark") { model.dismiss(notice) }
+              .labelStyle(.iconOnly)
+              .buttonStyle(.borderless)
+              .foregroundStyle(.secondary)
+          }
+        }
+      }
       if !model.requests.isEmpty, query.isEmpty {
         Section {
           Button {

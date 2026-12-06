@@ -15,6 +15,8 @@ struct Problem: Error, Equatable, Hashable, Sendable {
     case signedOut
     /// Protected data (Keychain) is locked.
     case locked
+    /// The upgrade from the previous whisp app has not finished; a restart finishes it.
+    case finishingUpdate
     /// Anything else.
     case failure
   }
@@ -79,6 +81,12 @@ struct Problem: Error, Equatable, Hashable, Sendable {
       self.init(kind: .failure, title: "Couldn't save", message: "\(text) Check free space and try again.")
     case .NotFound:
       self.init(kind: .failure, title: "No longer available", message: "\(text) Pull to refresh.")
+    case .ProtocolFailure(operation: "encryption setup", _):
+      // whisp-core's only failure for this operation: the Expo import is still
+      // pending for this account (docs/native/migration.md, "An unfinished import").
+      self.init(
+        kind: .finishingUpdate, title: "Finishing your upgrade",
+        message: "Restart whisp to finish, then try again. Whisps from before the update are kept.")
     case .ProtocolFailure, .AccountChanged, .InvalidInput:
       self.init(kind: .failure, title: "Something went wrong", message: text)
     }
@@ -90,6 +98,7 @@ struct Problem: Error, Equatable, Hashable, Sendable {
     case .offline: "wifi.slash"
     case .signedOut: "person.crop.circle.badge.exclamationmark"
     case .locked: "lock"
+    case .finishingUpdate: "arrow.clockwise"
     case .failure: "exclamationmark.triangle"
     }
   }

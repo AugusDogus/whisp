@@ -36,6 +36,36 @@ import WhispCore
     }
   }
 
+  /// The Expo sign-in did not carry over.
+  @Test func signInAfterUpdate() async throws {
+    try await render("sign-in-after-update") {
+      let model = PreviewEnvironment.signedOut.makeModel()
+      model.seedForPreview(session: .signedOut, migrationNotices: [.signInAgain])
+      return SignInView().environment(model).environment(model.router)
+    }
+  }
+
+  /// The account's Expo identity could not be carried over.
+  @Test func friendsOlderWhispsLocked() async throws {
+    try await render("friends-older-whisps-locked", settle: .seconds(1.5)) {
+      let model = PreviewEnvironment.signedIn.makeModel()
+      model.seedForPreview(
+        session: .signedIn(account: PreviewData.account), friends: .loaded(PreviewData.friends()),
+        inbox: PreviewData.inbox(), groups: PreviewData.groups(),
+        migrationNotices: [.olderWhispsLocked(userId: PreviewData.account.id)])
+      return FriendsScreen().environment(model).environment(model.router)
+    }
+  }
+
+  /// Opening a whisp while the Expo import is still pending.
+  @Test func viewerFinishingUpdate() async throws {
+    try await render("viewer-finishing-update") {
+      let item = PreviewData.inbox()[0]
+      let request = ViewerRequest(ViewerEntry(item: item, sender: Person(id: "u-maya", name: "Maya Chen", imageURL: nil)))
+      return ViewerScreen(model: ViewerModel(request: request, core: PendingImportCore())).previewEnvironment(.signedIn)
+    }
+  }
+
   @Test func launchLocked() async throws {
     try await render("launch-locked") { LaunchView().previewEnvironment(.locked) }
   }
@@ -344,4 +374,11 @@ import WhispCore
 /// Nobody is blocked.
 private final class NoBlockedUsersCore: StubCore, @unchecked Sendable {
   override func blockedUsers() async throws -> [BlockedUser] { [] }
+}
+
+/// Opening fails as it does while the Expo import is still pending.
+private final class PendingImportCore: StubCore, @unchecked Sendable {
+  override func openWhisp(deliveryId: String) async throws -> OpenedWhisp {
+    throw CoreError.ProtocolFailure(operation: "encryption setup", reason: "pending import")
+  }
 }

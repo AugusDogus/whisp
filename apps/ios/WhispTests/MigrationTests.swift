@@ -247,3 +247,97 @@ private final class StubImporter: LegacyImporterProtocol, @unchecked Sendable {
     #expect(!importer.finished)
   }
 }
+
+@Suite struct MigrationNoticeTests {
+  private func report(_ session: LegacySessionImport, _ accounts: [LegacyAccountImport] = []) -> LegacyImportReport {
+    LegacyImportReport(accounts: accounts, session: session)
+  }
+
+  @Test func aSessionThatDidNotCarryOverAsksToSignInAgain() {
+    for session in [LegacySessionImport.expired, .unreadable] {
+      #expect(MigrationNotice.notices(for: .imported(report: report(session))) == [.signInAgain])
+    }
+    // Signed out before the update, or still signed in: nothing to say.
+    let account = Account(id: "u-me", name: "Alex", imageUrl: nil, discordUsername: nil)
+    for session in [LegacySessionImport.signedOut, .keptNative, .imported(account: account)] {
+      #expect(MigrationNotice.notices(for: .imported(report: report(session))).isEmpty)
+    }
+  }
+
+  @Test func anAccountThatFailedForGoodHasLockedOlderWhisps() {
+    let accounts = [
+      LegacyAccountImport(userId: "u-gone", result: .failed(reason: .wrongKey)),
+      LegacyAccountImport(userId: "u-missing", result: .failed(reason: .missingKey)),
+      LegacyAccountImport(userId: "u-damaged", result: .failed(reason: .damagedState)),
+      // Read again on the next launch, so not final yet.
+      LegacyAccountImport(userId: "u-retry", result: .failed(reason: .unreadableKey)),
+      LegacyAccountImport(userId: "u-ok", result: .imported(deviceId: "d", queuedSends: 1)),
+      LegacyAccountImport(userId: "u-kept", result: .keptNativeDevice(deviceId: "d2")),
+    ]
+    #expect(
+      MigrationNotice.notices(for: .imported(report: report(.keptNative, accounts)))
+        == [.olderWhispsLocked(userId: "u-gone"), .olderWhispsLocked(userId: "u-missing"), .olderWhispsLocked(userId: "u-damaged")])
+  }
+
+  @Test func aStorageFailureAsksToRestart() {
+    #expect(MigrationNotice.notices(for: .failed(reason: .storage(operation: "copy", reason: "full"))) == [.restartToFinish])
+  }
+
+  @Test func otherOutcomesSayNothing() {
+    let quiet: [LegacyImportOutcome] = [
+      .nothingToImport, .locked, .finished(report: nil), .failed(reason: .verificationFailed(userId: "u-me")),
+      .verified(report: report(.expired, [LegacyAccountImport(userId: "u-me", result: .failed(reason: .wrongKey))]), retainSecureKeys: []),
+    ]
+    for outcome in quiet { #expect(MigrationNotice.notices(for: outcome).isEmpty) }
+  }
+
+  @Test func aPendingImportAsksToRestartInsteadOfAGenericError() {
+    let problem = Problem(
+      CoreError.ProtocolFailure(operation: "encryption setup", reason: "whisp is still moving this account's encryption"))
+    #expect(problem.kind == .finishingUpdate)
+    #expect(problem.title == "Finishing your upgrade")
+    #expect(problem.message == "Restart whisp to finish, then try again. Whisps from before the update are kept.")
+    // Other protocol failures keep the generic wording.
+    #expect(Problem(CoreError.ProtocolFailure(operation: "mls.open", reason: "bad")).kind == .failure)
+  }
+}
+
+@MainActor @Suite struct MigrationNoticeModelTests {
+  private func importedReport(session: LegacySessionImport, failedAccount: String? = nil) -> LegacyImportOutcome {
+    .imported(
+      report: LegacyImportReport(
+        accounts: failedAccount.map { [LegacyAccountImport(userId: $0, result: .failed(reason: .wrongKey))] } ?? [],
+        session: session))
+  }
+
+  @Test func theImportOutcomeReachesTheSignInScreenUntilSignedIn() async throws {
+    let core = PreviewCore(storedSession: .signedOut, latency: .zero)
+    let model = makeModel(core)
+    model.beforeRestore = { self.importedReport(session: .expired) }
+
+    await model.start()
+
+    #expect(model.signedOutNotices == [.signInAgain])
+    _ = try await core.signInWithDevSession(sessionToken: "dev.token")
+    try await waitUntil { model.account != nil }
+    #expect(model.signedOutNotices.isEmpty)
+  }
+
+  @Test func lockedOlderWhispsShowOnlyForThatAccountUntilDismissed() async throws {
+    let model = makeModel(PreviewCore(latency: .zero))
+    model.beforeRestore = { self.importedReport(session: .keptNative, failedAccount: PreviewData.account.id) }
+
+    await model.start()
+    try await waitUntil { model.account != nil }
+
+    #expect(model.signedInNotices == [.olderWhispsLocked(userId: PreviewData.account.id)])
+    model.dismiss(.olderWhispsLocked(userId: PreviewData.account.id))
+    #expect(model.signedInNotices.isEmpty)
+
+    let other = makeModel(PreviewCore(latency: .zero))
+    other.beforeRestore = { self.importedReport(session: .keptNative, failedAccount: "u-someone-else") }
+    await other.start()
+    try await waitUntil { other.account != nil }
+    #expect(other.signedInNotices.isEmpty)
+  }
+}

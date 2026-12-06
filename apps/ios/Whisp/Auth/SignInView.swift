@@ -50,6 +50,21 @@ struct SignInView: View {
 
   private var actions: some View {
     VStack(spacing: 16) {
+      ForEach(model.signedOutNotices, id: \.self) { notice in
+        Label {
+          VStack(alignment: .leading, spacing: 2) {
+            Text(notice.title).font(.subheadline.weight(.semibold))
+            Text(notice.message).font(.footnote).foregroundStyle(.white.opacity(0.7))
+          }
+        } icon: {
+          Image(systemName: notice.systemImage)
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+        .accessibilityElement(children: .combine)
+      }
       Button {
         Task { await model.signIn(authenticate: authenticate) }
       } label: {

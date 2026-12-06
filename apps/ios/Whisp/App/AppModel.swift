@@ -37,6 +37,8 @@ final class AppModel {
   /// False until permissions and terms were offered once on this install.
   private(set) var onboardingComplete: Bool
   var signInProblem: Problem?
+  /// What the Expo import has to tell the person (see `MigrationNotice`).
+  private(set) var migrationNotices: [MigrationNotice] = []
 
   @ObservationIgnored private let directories: AppDirectories?
   @ObservationIgnored private var observers: [Task<Void, Never>] = []
@@ -50,7 +52,8 @@ final class AppModel {
   /// Called with the unread total whenever counts change (app icon badge).
   @ObservationIgnored var onCountsChanged: (@MainActor (Int) -> Void)?
   /// Runs once before the session is first restored: the Expo data import.
-  @ObservationIgnored var beforeRestore: (@MainActor () async -> Void)?
+  /// Returns its outcome, or nil when it could not run.
+  @ObservationIgnored var beforeRestore: (@MainActor () async -> LegacyImportOutcome?)?
 
   init(
     core: any WhispCoreProtocol, sends: any SendScheduling, camera: CameraModel, directories: AppDirectories?,
@@ -87,7 +90,7 @@ final class AppModel {
       }
     }
     CaptureStore.purge()
-    await beforeRestore?()
+    if let beforeRestore, let outcome = await beforeRestore() { showMigrationOutcome(outcome) }
     purgePlaintext()
     await restoreSession()
     #if DEBUG
@@ -187,6 +190,7 @@ final class AppModel {
     switch state {
     case .signedIn(let account) where !wasSignedIn || account.id != previousId:
       startupProblem = nil
+      migrationNotices.removeAll { $0 == .signInAgain }
       if wasSignedIn { clearAccountState() }
       Task { await didSignIn() }
       if let target = pendingNotification {
@@ -280,6 +284,36 @@ final class AppModel {
     } catch {
       throw Problem(error)
     }
+  }
+
+  // MARK: Expo import
+
+  /// Notices for the sign-in screen.
+  var signedOutNotices: [MigrationNotice] {
+    migrationNotices.filter { $0 == .signInAgain || $0 == .restartToFinish }
+  }
+
+  /// Notices for the signed-in account's friends list.
+  var signedInNotices: [MigrationNotice] {
+    migrationNotices.filter { notice in
+      switch notice {
+      case .restartToFinish: true
+      case .olderWhispsLocked(let userId): userId == account?.id
+      case .signInAgain: false
+      }
+    }
+  }
+
+  func dismiss(_ notice: MigrationNotice) {
+    migrationNotices.removeAll { $0 == notice }
+  }
+
+  private func showMigrationOutcome(_ outcome: LegacyImportOutcome) {
+    migrationNotices = MigrationNotice.notices(for: outcome)
+    // Expo's `whisp_onboarding_complete` (secure store) should skip onboarding
+    // here once whisp-core reports it with the import; the contract does not
+    // expose it yet (docs/native/core-contract.md, migration.md). Then:
+    // `if case .imported(let report) = outcome, report.onboardingComplete { completeOnboarding() }`.
   }
 
   func completeOnboarding() {
@@ -535,9 +569,11 @@ enum UNUserNotificationCenterBridge {
     /// Puts the model straight into a state for previews and snapshots.
     func seedForPreview(
       session: SessionState, startupProblem: Problem? = nil, friends: Loadable<[Friend]> = .loading,
-      inbox: [InboxItem] = [], outbox: [OutboxItem] = [], requests: [FriendRequest] = [], groups: [GroupSummary] = []
+      inbox: [InboxItem] = [], outbox: [OutboxItem] = [], requests: [FriendRequest] = [], groups: [GroupSummary] = [],
+      migrationNotices: [MigrationNotice] = []
     ) {
       self.session = session
+      self.migrationNotices = migrationNotices
       self.startupProblem = startupProblem
       self.friends = friends
       self.inbox = inbox

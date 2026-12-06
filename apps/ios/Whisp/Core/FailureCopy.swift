@@ -44,7 +44,7 @@ enum FailureCopy {
     }
     let problem = Problem(error)
     switch problem.kind {
-    case .offline, .signedOut, .locked, .unavailable:
+    case .offline, .signedOut, .locked, .unavailable, .finishingUpdate:
       return problem
     case .failure:
       return Problem(

@@ -19,11 +19,13 @@ final class LegacyMigration {
     self.install = install
   }
 
-  func run() async {
+  /// Returns the outcome, or nil when the import could not run.
+  @discardableResult
+  func run() async -> LegacyImportOutcome? {
     do {
       if case .finished(let report) = try importer.status() {
         outcome = .finished(report: report)
-        return
+        return outcome
       }
       var result = try await importOnce()
       if case .locked = result {
@@ -37,9 +39,11 @@ final class LegacyMigration {
       }
       outcome = result
       log(result)
+      return result
     } catch {
       Logger.migration.error(
         "Importing the previous whisp app's data failed: \(error.localizedDescription, privacy: .public) Its data was kept; the import runs again on the next launch.")
+      return nil
     }
   }
 
