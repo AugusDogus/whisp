@@ -6,10 +6,10 @@ state stays readable until its pending whisps drain.
 
 ## Suite choice
 
-| Role | Suite | Codepoint |
-| --- | --- | --- |
-| Classical (existing) | `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519` | `0x0001` |
-| Post-quantum (new) | `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519` | `0x004F` |
+| Role                 | Suite                                             | Codepoint |
+| -------------------- | ------------------------------------------------- | --------- |
+| Classical (existing) | `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`    | `0x0001`  |
+| Post-quantum (new)   | `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519` | `0x004F`  |
 
 The PQ suite uses the X-Wing KEM (ML-KEM-768 + X25519, `XWingKemDraft6`) for
 HPKE, and keeps AES-128-GCM, SHA-256 and Ed25519. Reasons:
@@ -40,7 +40,7 @@ builds incompatible. Mitigations:
   a protocol change that needs this document revisited.
 - The server stores the numeric codepoint everywhere (devices, KeyPackages,
   conversations), never a boolean, and accepts only an allowlist
-  (`MlsCiphersuite.supported`). A final codepoint is added as a new suite, not
+  (`MlsCiphersuite.schema`). A final codepoint is added as a new suite, not
   by redefining `0x004F`.
 - Moving to a new suite uses the same upgrade path as classical to PQ: new
   conversations, old ones stay readable.
@@ -68,9 +68,13 @@ builds incompatible. Mitigations:
 ## Conversation suite selection
 
 Each conversation has a fixed suite (`mls_conversation.ciphersuite`); MLS
-groups cannot change suite in place. The server picks it when it creates a
-conversation in `mls.prepare`, over the current roster (every non-revoked
-device of every user in the scope, including the sender's devices):
+groups cannot change suite in place. In `mls.prepare` the server selects a
+suite for every scope, over the current roster (every non-revoked device of
+every user in the scope, including the sender's devices). When the active
+conversation's suite differs from the selection (an upgrade, or a newly added
+classical-only device), the active conversation is replaced exactly like
+new-device recovery. A classical-only sender skips the capability reads, so the
+Expo app pays no extra queries.
 
 1. If any device is classical-only, the conversation is classical.
 2. Otherwise, if the conversation replaces a PQ conversation, it is PQ
@@ -117,16 +121,17 @@ Server (`MlsCiphersuite.select` in `services/mls-ciphersuite.ts`):
   server refuses with `PRECONDITION_FAILED` instead of downgrading.
 - An allowed downgrade is recorded on the new conversation
   (`mls_conversation.downgrade`: previous conversation, previous suite,
-  classical device IDs) and returned by `mls.prepare` for each conversation
-  (`conversations[].ciphersuite`, `conversations[].downgrade`) and by `mls.sync`
-  (the conversation row), so the UI can say which device lowered protection.
+  classical device IDs) and returned by `mls.prepare` (`encryption[]`, one
+  `{ conversationId, ciphersuite, downgrade }` per conversation) and by
+  `mls.sync` (the conversation row), so the UI can say which device lowered
+  protection.
 - `append` checks every Welcome's suite against the conversation suite, so a
   client cannot establish a classical group inside a PQ conversation.
 
 Client (`whisp_mls`):
 
 - After it creates or joins a PQ group, a device pins the scope (sorted user
-  IDs) together with the device IDs that were members (`suite-pins.json`,
+  IDs) together with the device IDs that were members (`suite-pins.age`,
   sealed with the device storage key).
 - Before creating a classical group for a pinned scope, it requires at least
   one member device that is not in the pin. Otherwise it fails with
@@ -145,13 +150,13 @@ pin removes the server's ability to downgrade without also adding a device.
 Migration `0009_mls_ciphersuites.sql` (additive, compatible with the running
 server, which ignores the new columns):
 
-| Table | Column | Default | Meaning |
-| --- | --- | --- | --- |
-| `mls_device` | `ciphersuites text NOT NULL` | `'[1]'` | capability set, union of published suites |
-| `mls_key_package` | `ciphersuite integer NOT NULL` | `1` | suite of `data`, validated |
-| `mls_conversation` | `ciphersuite integer NOT NULL` | `1` | fixed group suite |
-| `mls_conversation` | `replacesId text` | `NULL` | conversation this one replaced |
-| `mls_conversation` | `downgrade text` (JSON) | `NULL` | recorded legitimate downgrade |
+| Table              | Column                         | Default | Meaning                                   |
+| ------------------ | ------------------------------ | ------- | ----------------------------------------- |
+| `mls_device`       | `ciphersuites text NOT NULL`   | `'[1]'` | capability set, union of published suites |
+| `mls_key_package`  | `ciphersuite integer NOT NULL` | `1`     | suite of `data`, validated                |
+| `mls_conversation` | `ciphersuite integer NOT NULL` | `1`     | fixed group suite                         |
+| `mls_conversation` | `replacesId text`              | `NULL`  | conversation this one replaced            |
+| `mls_conversation` | `downgrade text` (JSON)        | `NULL`  | recorded legitimate downgrade             |
 
 Existing rows become classical, which is what they are. The `mls_event_epoch`
 trigger from 0005 is untouched: no column it reads or writes changes, and it
@@ -163,7 +168,8 @@ API (all additive; old clients send and read nothing new):
 
 - `mls.publish`: `packages[].ciphersuite?: 1 | 79`.
 - `mls.inventory`: `ciphersuite?: 1 | 79` (default 1).
-- `mls.prepare`: response `conversations[]` gains `ciphersuite` and `downgrade`.
+- `mls.prepare`: response gains `encryption: { conversationId, ciphersuite,
+downgrade }[]`. `conversations` keeps its `{ id }` shape for older clients.
 - `mls.begin` / `mls.beginSend`: operation gains `ciphersuite`; claimed
   packages match it.
 - `mls.append`: rejects a Welcome whose suite differs from the conversation's.
@@ -174,12 +180,12 @@ The server does not run MLS, but the suite is in fixed positions of the TLS
 encoding, so it checks it without a parser dependency:
 
 - KeyPackage: `MLSMessage { version = 0x0001, wire_format = 0x0005,
-  KeyPackage { version = 0x0001, cipher_suite } }`. Bytes 0..6 must be
+KeyPackage { version = 0x0001, cipher_suite } }`. Bytes 0..6 must be
   `00 01 00 05 00 01`, bytes 6..8 are the suite. It must be supported and equal
   the declared suite (or `0x0001` when undeclared). Expo KeyPackages already
   satisfy this, so validation is on for every publish.
-- Welcome: `MLSMessage { version, wire_format = 0x0003, Welcome { cipher_suite } }`,
-  bytes 4..6 must equal the conversation suite.
+- Welcome: `MLSMessage { version = 0x0001, wire_format = 0x0003,
+Welcome { cipher_suite } }`, bytes 4..6 must equal the conversation suite.
 
 Full signature and structure validation still happens on clients
 (`KeyPackageIn::validate`, Welcome processing).
@@ -189,7 +195,8 @@ Full signature and structure validation still happens on clients
 `MlsClient` keeps every existing method and its classical behavior:
 `key_package()` and `create_group()` remain classical. New:
 
-- `enum Ciphersuite { Classical, PostQuantum }` (UniFFI) with codepoints.
+- `enum MlsCiphersuite { Classical, PostQuantum }` (UniFFI), with
+  `codepoint()` / `from_codepoint()` in Rust.
 - `key_package_for(ciphersuite)`, `create_group_with(group_id, ciphersuite)`,
   `ciphersuite()` for the joined group.
 - `add_members` rejects KeyPackages of another suite with an explicit error.
@@ -198,9 +205,12 @@ Full signature and structure validation still happens on clients
 
 whisp-core follow-up (owned by the core agent): in `maintain_packages`, call
 `mls.inventory` per suite, generate PQ KeyPackages with
-`key_package_for(Ciphersuite::PostQuantum)`, and publish them with
+`key_package_for(MlsCiphersuite::PostQuantum)`, and publish them with
 `ciphersuite: 79`. Until then native devices stay classical-capable only and
-everything keeps working classically.
+everything keeps working classically. Enabling the feature added crates to
+`whisp_mls`'s `Cargo.lock` (`ml-kem`, `x-wing`, libcrux), so
+`packages/whisp-core/Cargo.lock` needs a matching update before its `--locked`
+builds pass.
 
 ## Migration
 
@@ -211,6 +221,11 @@ everything keeps working classically.
 3. Expo devices keep their conversations classical. When the Expo state
    migration lands, a migrated device keeps its identity and gains PQ by
    publishing PQ KeyPackages; its conversations then upgrade.
+
+The migration is numbered 0009 on the native rewrite branch. `main` already has
+`0009_mls_last_resort_keys` (also on `mls_key_package`); when the branches meet,
+renumber this one after it (both are additive `ALTER TABLE ADD` and commute),
+and have last-resort claims also filter by the conversation suite.
 
 ## Test plan
 
