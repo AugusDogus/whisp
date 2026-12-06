@@ -199,3 +199,33 @@ fn upgraded_devices_run_a_post_quantum_replacement_beside_retained_classical_sta
     );
     Ok(())
 }
+
+#[test]
+fn post_quantum_last_resort_key_joins_several_pq_groups_and_only_pq_groups() -> Result<(), MlsError>
+{
+    let storage = generate_storage_key();
+    let bob = MlsClient::new("bob".into())?;
+    let package = bob.last_resort_key_package_for(PQ)?;
+    assert_eq!(key_package_codepoint(&package), PQ.codepoint());
+    assert_eq!(
+        key_package_codepoint(&bob.last_resort_key_package()?),
+        CLASSICAL.codepoint()
+    );
+    let saved = bob.export_state(storage.clone())?;
+    for (name, group) in [("alice", "first"), ("carol", "second")] {
+        let sender = MlsClient::new(name.into())?;
+        sender.create_group_with(group.as_bytes().to_vec(), PQ)?;
+        let welcome = sender.add_member(package.clone())?.welcome;
+        let joined = MlsClient::restore_state(saved.clone(), storage.clone())?;
+        joined.join_group(welcome)?;
+        assert_eq!(joined.ciphersuite()?, PQ);
+        assert_eq!(
+            joined.process(sender.encrypt(b"hello".to_vec())?)?,
+            application(name, b"hello")
+        );
+    }
+    let classical = MlsClient::new("dave".into())?;
+    classical.create_group(b"classical".to_vec())?;
+    assert!(classical.add_member(package).is_err());
+    Ok(())
+}
