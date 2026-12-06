@@ -148,10 +148,9 @@ final class CameraModel {
     let recorded: Task<URL, any Error>
     switch source {
     case .live(let engine):
-      if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined,
-        await AVCaptureDevice.requestAccess(for: .audio)
-      {
-        await engine.attachMicrophoneIfAllowed()
+      // The engine attaches the microphone for the recording once granted.
+      if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+        _ = await AVCaptureDevice.requestAccess(for: .audio)
       }
       // Released during the microphone prompt: nothing was recorded yet.
       guard pendingStart == .starting else { return }

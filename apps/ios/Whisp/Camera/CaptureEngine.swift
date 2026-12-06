@@ -95,9 +95,11 @@ actor CaptureEngine {
       session.addOutput(movieOutput)
       movieOutput.maxRecordedDuration = Self.maxRecordingDuration
       photoOutput.maxPhotoQualityPrioritization = .balanced
+      // The microphone is attached only while recording (AppAudioSession),
+      // so the preview neither shows the mic indicator nor stops music.
+      session.automaticallyConfiguresApplicationAudioSession = false
       isConfigured = true
     }
-    attachMicrophoneIfAllowed()
     if !session.isRunning { session.startRunning() }
     return input?.device.hasFlash ?? false
   }
@@ -107,17 +109,31 @@ actor CaptureEngine {
     if session.isRunning { session.stopRunning() }
   }
 
-  /// Adds the microphone once access is granted; videos without it are silent.
-  func attachMicrophoneIfAllowed() {
+  /// Adds the microphone for one recording when access is granted; videos
+  /// without it are silent.
+  private func attachMicrophoneIfAllowed() {
     guard audioInput == nil, AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
       let microphone = AVCaptureDevice.default(for: .audio),
-      let input = try? AVCaptureDeviceInput(device: microphone)
+      let input = try? AVCaptureDeviceInput(device: microphone),
+      AppAudioSession.beginRecording()
     else { return }
     session.beginConfiguration()
     defer { session.commitConfiguration() }
-    guard session.canAddInput(input) else { return }
+    guard session.canAddInput(input) else {
+      AppAudioSession.end()
+      return
+    }
     session.addInput(input)
     audioInput = input
+  }
+
+  private func detachMicrophone() {
+    guard let audioInput else { return }
+    session.beginConfiguration()
+    session.removeInput(audioInput)
+    session.commitConfiguration()
+    self.audioInput = nil
+    AppAudioSession.end()
   }
 
   /// Starts recording into `url`. The returned task finishes when recording
@@ -131,6 +147,7 @@ actor CaptureEngine {
         connection.isVideoMirrored = input?.device.position == .front
       }
     }
+    attachMicrophoneIfAllowed()
     setTorch(torch)
     let (stream, continuation) = AsyncThrowingStream<URL, any Error>.makeStream()
     let delegate = MovieRecordingDelegate(continuation)
@@ -150,6 +167,7 @@ actor CaptureEngine {
   private func finishRecording() {
     recording = nil
     setTorch(false)
+    detachMicrophone()
   }
 
   private func setTorch(_ on: Bool) {
