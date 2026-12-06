@@ -42,7 +42,7 @@ android {
         minSdk = 29
         targetSdk = 37
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "0.3.0"
 
         // Must be a scheme the server trusts (packages/auth trustedOrigins).
         val authScheme = "whisp"
