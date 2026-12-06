@@ -1,5 +1,9 @@
 package whisp.chat.feature.camera
 
+import androidx.camera.core.ImageCapture
+import android.view.WindowManager
+import android.os.Looper
+import android.os.Handler
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -146,6 +150,9 @@ data class CameraActions(
     val onDismissTerms: () -> Unit = {},
 )
 
+/** How long the front flash shows before the exposure. */
+private const val SCREEN_FLASH_SETTLE_MS = 150L
+
 /** Longest hold-to-record take. */
 private const val MAX_RECORDING_MS = 60_000L
 
@@ -234,12 +241,45 @@ fun CameraRoute(
             }
         }
     }
+    // Front flash: CameraX asks for a white, full-brightness screen around the exposure.
+    var screenFlashOn by remember { mutableStateOf(false) }
+    val window = activity?.window
+    DisposableEffect(controller, window) {
+        val main = Handler(Looper.getMainLooper())
+        var previousBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        fun setBrightness(value: Float) {
+            window?.let { it.attributes = it.attributes.apply { screenBrightness = value } }
+        }
+        controller.setScreenFlash(
+            object : ImageCapture.ScreenFlash {
+                override fun apply(expirationTimeMillis: Long, listener: ImageCapture.ScreenFlashListener) {
+                    previousBrightness = window?.attributes?.screenBrightness ?: previousBrightness
+                    screenFlashOn = true
+                    setBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL)
+                    // Let the overlay and brightness reach the display first, as on iOS.
+                    main.postDelayed({ listener.onCompleted() }, SCREEN_FLASH_SETTLE_MS)
+                }
+
+                override fun clear() {
+                    screenFlashOn = false
+                    setBrightness(previousBrightness)
+                }
+            },
+        )
+        onDispose {
+            controller.setScreenFlash(null)
+            screenFlashOn = false
+            setBrightness(previousBrightness)
+        }
+    }
+
     val currentTakePhoto by rememberUpdatedState(takePhoto)
     if (stage is CaptureStage.Viewfinder && availability == CameraAvailability.Ready) {
         LaunchedEffect(Unit) { VolumeShutter.listen { currentTakePhoto() } }
     }
 
     LightSystemBarIcons()
+    Box(Modifier.fillMaxSize()) {
     CameraScreen(
         stage = stage,
         account = account,
@@ -343,6 +383,8 @@ fun CameraRoute(
             }
         },
     )
+        if (screenFlashOn) Box(Modifier.fillMaxSize().background(Color.White))
+    }
 }
 
 @Composable

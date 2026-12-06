@@ -125,6 +125,7 @@ class CameraController(private val context: Context) {
                 provider.bindToLifecycle(owner, selector, preview, imageCapture)
             }
             boundLens = lens
+            applyFlash()
             _availability.value = CameraAvailability.Ready
         } catch (e: CancellationException) {
             throw e
@@ -165,7 +166,22 @@ class CameraController(private val context: Context) {
 
     fun setFlash(mode: FlashMode) {
         flash = mode
-        imageCapture.flashMode = mode.cameraX
+        applyFlash()
+    }
+
+    /**
+     * How the front camera flashes: [screenFlash] lights the subject with a white,
+     * full-brightness screen (Expo's front flash overlay). Null turns it off.
+     */
+    fun setScreenFlash(screenFlash: ImageCapture.ScreenFlash?) {
+        if (screenFlash == null) imageCapture.flashMode = flash.cameraX
+        imageCapture.screenFlash = screenFlash
+        applyFlash()
+    }
+
+    private fun applyFlash() {
+        val screen = boundLens == Lens.Front && flash == FlashMode.On && imageCapture.screenFlash != null
+        imageCapture.flashMode = if (screen) ImageCapture.FLASH_MODE_SCREEN else flash.cameraX
     }
 
     /** Writes a JPEG to [file]. Returns false when CameraX could not capture. */
