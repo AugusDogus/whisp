@@ -130,7 +130,7 @@ jobs:
           echo "Preview: $url (database: whisp-pr-$PR_NUMBER)" >> "$GITHUB_STEP_SUMMARY"
           # No mobile preview build: the native apps have no preview variant and
           # store builds need signing credentials. Point a debug build at this
-          # URL instead (docs/operations.md, "Preview deployments").
+          # URL instead (docs/operations.md, "Testing the apps against a preview").
 
   cleanup:
     if: >-
