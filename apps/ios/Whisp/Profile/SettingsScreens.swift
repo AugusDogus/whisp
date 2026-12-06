@@ -452,7 +452,7 @@ struct OutboxScreen: View {
             }
             if item.canRetry {
               Button("Retry", systemImage: "arrow.clockwise") { perform { try await model.retrySend(item) } }
-                .tint(Theme.ember)
+                .tint(Theme.emberCTA)
             }
           }
           .contextMenu {

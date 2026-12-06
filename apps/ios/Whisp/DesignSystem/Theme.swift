@@ -12,7 +12,8 @@ import UIKit
 enum Theme {
   /// Discord's brand blurple, for the sign-in button only (white 4.61:1).
   static let discord = Color(hex: 0x5865F2)
-  /// Ember fill (asset `AccentColor`): rings, glows, unread fills, count badges.
+  /// Ember fill: rings, glows, unread fills, count badges. (`AccentColor` is
+  /// `emberCTA`, so default prominent buttons keep white labels legible.)
   static let ember = Color(hex: 0xF96A3E)
   /// Digits and glyphs on ember fills (6.16:1).
   static let onEmber = Color(hex: 0x2A0E04)
