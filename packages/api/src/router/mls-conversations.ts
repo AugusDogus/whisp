@@ -28,6 +28,7 @@ import { registerMlsDevice, signatureKey } from "../services/mls-device";
 import { beginMlsOperation } from "../services/mls-operation";
 import {
   directScope,
+  groupScope,
   hasConversationScope,
   prepareMlsDraft,
 } from "../services/mls-preparation";
@@ -103,6 +104,53 @@ async function descriptorPublished(
 }
 
 export const mlsConversationsRouter = {
+  // The current encrypted conversation with a friend or group, for showing
+  // its protection. `null` before the first send or outside the group. A
+  // downgrade names the users whose classical-only devices replaced a
+  // post-quantum conversation; it is cleared when that conversation is.
+  encryption: protectedProcedure
+    .input(
+      z.union([
+        z.object({ userId: z.string().min(1) }),
+        z.object({ groupId: z.string().min(1) }),
+      ]),
+    )
+    .query(async ({ ctx, input }) => {
+      const me = ctx.session.user.id;
+      const [conversation] = await ctx.db
+        .select()
+        .from(MlsConversation)
+        .where(
+          eq(
+            MlsConversation.scope,
+            "groupId" in input
+              ? groupScope(input.groupId)
+              : directScope(me, input.userId),
+          ),
+        );
+      if (
+        !conversation ||
+        !(await conversationUsers(ctx.db, conversation)).includes(me)
+      )
+        return null;
+      const classicalDeviceIds = conversation.downgrade?.classicalDeviceIds;
+      const classicalUsers = classicalDeviceIds?.length
+        ? await ctx.db
+            .select({ userId: MlsDevice.userId })
+            .from(MlsDevice)
+            .where(inArray(MlsDevice.id, classicalDeviceIds))
+        : [];
+      return {
+        ciphersuite: conversation.ciphersuite,
+        downgrade: classicalDeviceIds
+          ? {
+              classicalUserIds: [
+                ...new Set(classicalUsers.map((d) => d.userId)),
+              ].sort(),
+            }
+          : null,
+      };
+    }),
   prepare: protectedProcedure
     .input(
       z

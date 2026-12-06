@@ -7,6 +7,7 @@ import {
   begin,
   db,
   keyPackage,
+  outsider,
   prepare,
   receiver,
   recipientDevice,
@@ -192,6 +193,10 @@ export function registerCiphersuiteTests() {
     await upgradeBoth();
     const pq = await prepare();
     await establish(pq.conversationId, pq.draftId);
+    expect(await sender.encryption({ userId: "bob" })).toEqual({
+      ciphersuite: PQ,
+      downgrade: null,
+    });
 
     // Bob installs the Expo app on another phone: classical-only.
     const expoDevice = crypto.randomUUID();
@@ -216,6 +221,30 @@ export function registerCiphersuiteTests() {
     expect(synced.conversation.downgrade?.classicalDeviceIds).toEqual([
       expoDevice,
     ]);
+    // Both sides can show who lowered the protection, by user.
+    for (const [caller, peer] of [
+      [sender, "bob"],
+      [receiver, "alice"],
+    ] as const)
+      expect(await caller.encryption({ userId: peer })).toEqual({
+        ciphersuite: 1,
+        downgrade: { classicalUserIds: ["bob"] },
+      });
+  });
+
+  test("encryption state is null before a conversation exists or outside a group", async () => {
+    expect(await sender.encryption({ userId: "bob" })).toBeNull();
+    await db.insert(schema.GroupMember).values([
+      { groupId: "climbers", userId: "alice" },
+      { groupId: "climbers", userId: "bob" },
+    ]);
+    const group = await prepare("climbers");
+    await establish(group.conversationId, group.draftId);
+    expect(await receiver.encryption({ groupId: "climbers" })).toEqual({
+      ciphersuite: 1,
+      downgrade: null,
+    });
+    expect(await outsider.encryption({ groupId: "climbers" })).toBeNull();
   });
 
   test("a retry leaves a never-joined classical conversation once every device is post-quantum", async () => {

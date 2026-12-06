@@ -53,6 +53,10 @@ export function directScope(senderId: string, recipientId: string) {
   return JSON.stringify(["direct", ...[senderId, recipientId].sort()]);
 }
 
+export function groupScope(groupId: string) {
+  return JSON.stringify(["group", groupId]);
+}
+
 function retiredScope(scope: string, id: string) {
   return JSON.stringify(["retired", scope, id]);
 }
@@ -127,7 +131,7 @@ export async function prepareMlsDraft(
   const scopes = input.groupId
     ? [
         {
-          scope: JSON.stringify(["group", input.groupId]),
+          scope: groupScope(input.groupId),
           users: [me, ...recipients].sort(),
         },
       ]
