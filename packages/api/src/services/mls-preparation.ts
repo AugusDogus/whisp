@@ -1,5 +1,5 @@
 /* eslint-disable unicorn/no-array-sort -- Every sorted array is newly allocated. */
-import { and, eq, gt, inArray, isNull } from "@acme/db";
+import { and, eq, gt, inArray, isNull, or } from "@acme/db";
 import {
   MlsConversation,
   MlsDevice,
@@ -31,8 +31,20 @@ import {
 
 type Conversation = typeof MlsConversation.$inferSelect;
 
-/** Current devices of `users` with their suites. */
-async function suiteDevices(tx: MlsDatabase, users: string[]) {
+/**
+ * Current devices of `users` with their suites. A device that has never
+ * published a KeyPackage is left out: it cannot join yet (readiness reports it
+ * pending), and its suites are still the registration default, so counting it
+ * would downgrade a post-quantum scope while a native device is between
+ * `register` and its PQ publish. Once it publishes classical-only keys, it
+ * still causes a recorded downgrade. The sending device is always counted, as
+ * it creates groups without a KeyPackage.
+ */
+async function suiteDevices(
+  tx: MlsDatabase,
+  users: string[],
+  senderDeviceId: string,
+) {
   const devices = await tx
     .select({
       deviceId: MlsDevice.id,
@@ -40,7 +52,19 @@ async function suiteDevices(tx: MlsDatabase, users: string[]) {
       ciphersuites: MlsDevice.ciphersuites,
     })
     .from(MlsDevice)
-    .where(and(inArray(MlsDevice.userId, users), isNull(MlsDevice.revokedAt)));
+    .where(
+      and(
+        inArray(MlsDevice.userId, users),
+        isNull(MlsDevice.revokedAt),
+        or(
+          eq(MlsDevice.id, senderDeviceId),
+          inArray(
+            MlsDevice.id,
+            tx.select({ deviceId: MlsKeyPackage.deviceId }).from(MlsKeyPackage),
+          ),
+        ),
+      ),
+    );
   const byUser = new Map<string, MlsSuiteDevice[]>();
   for (const device of devices)
     byUser.set(device.userId, [
@@ -163,9 +187,11 @@ export async function prepareMlsDraft(
         ciphersuite: MlsCiphersuite.classical,
         downgrade: null,
       };
-    devicesByUser ??= await suiteDevices(tx, [
-      ...new Set(scopes.flatMap((s) => s.users)),
-    ]);
+    devicesByUser ??= await suiteDevices(
+      tx,
+      [...new Set(scopes.flatMap((s) => s.users))],
+      input.deviceId,
+    );
     const known = devicesByUser;
     const selection = MlsCiphersuite.select({
       devices: users.flatMap((user) => known.get(user) ?? []),

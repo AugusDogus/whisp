@@ -232,6 +232,31 @@ export function registerCiphersuiteTests() {
       });
   });
 
+  test("a registered device that has not published keys yet does not turn a post-quantum scope classical", async () => {
+    await upgradeBoth();
+    const pq = await prepare();
+    await establish(pq.conversationId, pq.draftId);
+
+    // Bob's new native phone registered but has not published its keys yet.
+    const newDevice = crypto.randomUUID();
+    await receiver.register({ deviceId: newDevice, signatureKey });
+    const pending = await prepare();
+    expect(pending.encryption).toEqual([
+      { conversationId: pq.conversationId, ciphersuite: PQ, downgrade: null },
+    ]);
+    expect(pending.conversations[0]?.ready).toBe(false);
+
+    // Once it publishes post-quantum keys, the PQ scope is replaced as PQ.
+    await publish(receiver, newDevice, 1);
+    await publish(receiver, newDevice, PQ);
+    const replaced = await prepare();
+    expect(replaced.encryption[0]).toMatchObject({
+      ciphersuite: PQ,
+      downgrade: null,
+    });
+    expect(replaced.conversations[0]?.ready).toBe(true);
+  });
+
   test("encryption state is null before a conversation exists or outside a group", async () => {
     expect(await sender.encryption({ userId: "bob" })).toBeNull();
     await db.insert(schema.GroupMember).values([
