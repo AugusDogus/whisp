@@ -485,6 +485,7 @@ class ScreenshotTest {
             onNext = {},
             onClose = {},
             onRetry = {},
+            now = Now,
             image = { _, _, _ -> FakeViewfinder() },
         )
     }
@@ -492,7 +493,11 @@ class ScreenshotTest {
     /** The burn shader at 45%: rising from the bottom with a flare edge (API 33+ path). */
     @Test
     fun burnMid() = capture("burn_mid") {
-        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+        // Burnt areas are transparent: the viewer's warm ink backdrop shows through.
+        val backdrop = androidx.compose.ui.graphics.Brush.radialGradient(
+            listOf(androidx.compose.ui.graphics.Color(0xFF541F0D), androidx.compose.ui.graphics.Color(0xFF0B0B0E)),
+        )
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(backdrop)) {
             androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().burnOut({ 0.45f })) { FakeViewfinder() }
         }
     }
@@ -507,6 +512,7 @@ class ScreenshotTest {
             onNext = {},
             onClose = {},
             onRetry = {},
+            now = Now,
         )
     }
 
@@ -515,14 +521,15 @@ class ScreenshotTest {
         ViewerScreen(
             state = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/whisp.jpg", groupId = "g1"), ViewerPosition(0, 2)),
             items = listOf(
-                ViewerItem("d1", "u1", "Avery", SendTarget.Group("g1", "climbing crew")),
-                ViewerItem("d2", "u4", "Riley", SendTarget.Group("g1", "climbing crew")),
+                ViewerItem("d1", "u1", "Avery", SendTarget.Group("g1", "climbing crew"), receivedAtMillis = Now.minusSeconds(60).toEpochMilli()),
+                ViewerItem("d2", "u4", "Riley", SendTarget.Group("g1", "climbing crew"), receivedAtMillis = Now.toEpochMilli()),
             ),
             onDrawn = {},
             onDisplayed = {},
             onNext = {},
             onClose = {},
             onRetry = {},
+            now = Now,
             image = { _, _, _ -> FakeViewfinder() },
         )
     }
@@ -534,12 +541,13 @@ class ScreenshotTest {
                 OpenedWhisp("d1", "m1", "u1", MediaKind.VIDEO, "/whisp.mp4", durationMs = 8_000uL),
                 ViewerPosition(0, 1),
             ),
-            items = listOf(ViewerItem("d1", "u4", "Riley", SendTarget.Friend("u4", "Riley"))),
+            items = listOf(ViewerItem("d1", "u4", "Riley", SendTarget.Friend("u4", "Riley"), receivedAtMillis = Now.minusSeconds(300).toEpochMilli())),
             onDrawn = {},
             onDisplayed = {},
             onNext = {},
             onClose = {},
             onRetry = {},
+            now = Now,
             video = { _, _, _, progress -> FakeViewfinder(); progress(0.4f) },
         )
     }
@@ -554,6 +562,7 @@ class ScreenshotTest {
             onNext = {},
             onClose = {},
             onRetry = {},
+            now = Now,
         )
     }
 
@@ -567,6 +576,7 @@ class ScreenshotTest {
             onNext = {},
             onClose = {},
             onRetry = {},
+            now = Now,
         )
     }
 
@@ -812,7 +822,9 @@ class ScreenshotTest {
                 GroupMember("u4", "Riley", null, null),
             ),
         )
-        val ViewerItems = listOf("d1", "d2", "d3").map { ViewerItem(it, "u1", "Avery", SendTarget.Friend("u1", "Avery")) }
+        val ViewerItems = listOf("d1", "d2", "d3").map {
+            ViewerItem(it, "u1", "Avery", SendTarget.Friend("u1", "Avery"), receivedAtMillis = Now.minusSeconds(120).toEpochMilli())
+        }
         val HearthSample = Hearth(
             count = 3,
             faces = listOf(HearthFace("u10", "maya", null), HearthFace("u11", "theo", null), HearthFace("u4", "Riley", null)),
