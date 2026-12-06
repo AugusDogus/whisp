@@ -21,6 +21,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
@@ -91,12 +93,16 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import whisp.chat.feature.viewer.ViewerRoute
 import whisp.chat.feature.viewer.ViewerViewModel
+import whisp.chat.observability.Screen
+import whisp.chat.observability.TrackScreen
 import whisp.chat.ui.components.ErrorPane
 
 @Composable
 fun WhispApp(container: AppContainer) {
     val root = viewModel { RootViewModel(container.core, container.bootstrapper.startup) }
     val state by root.state.collectAsStateWithLifecycle()
+    // Signed in, the graph below reports the screen from its back stack.
+    Screen.of(state)?.let { TrackScreen(it) }
     val motion = MaterialTheme.motionScheme
     AnimatedContent(
         targetState = state,
@@ -170,6 +176,7 @@ private fun SignedInGraph(container: AppContainer, account: Account) {
             if (done) {
                 SignedInNavigation(container, account)
             } else {
+                TrackScreen(Screen.ONBOARDING)
                 val context = LocalContext.current
                 val scope = rememberCoroutineScope()
                 OnboardingRoute(
@@ -191,6 +198,8 @@ private fun SignedInNavigation(container: AppContainer, account: Account) {
     val graph = viewModel { SignedInViewModel() }
     val backStack = rememberNavBackStack(Route.Camera)
     val navigator = remember(backStack) { Navigator(backStack, graph.cameraTarget) }
+    var reviewingCapture by remember { mutableStateOf(false) }
+    TrackScreen(Screen.of(onboarded = true, top = backStack.lastOrNull(), hasCapture = reviewingCapture))
     val context = LocalContext.current
     // A tapped notification: refresh what it affects, then open what is still there.
     val notification by container.notificationTargets.collectAsStateWithLifecycle()
@@ -227,6 +236,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account) {
                     onOpenProfile = { navigator.push(Route.Camera, Route.Profile) },
                     initialLens = container.preferences.cameraLens,
                     onLensChange = { lens -> container.preferences.cameraLens = lens },
+                    onReviewingChange = { reviewingCapture = it },
                 )
             }
             entry<Route.Friends> {

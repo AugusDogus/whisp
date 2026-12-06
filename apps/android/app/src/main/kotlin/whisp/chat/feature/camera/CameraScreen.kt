@@ -170,6 +170,8 @@ fun CameraRoute(
     /** The camera last used, and where to remember a switch. */
     initialLens: Lens = Lens.Back,
     onLensChange: (Lens) -> Unit = {},
+    /** Whether a capture is under review (the Expo app's Media screen), for screen analytics. */
+    onReviewingChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -187,6 +189,8 @@ fun CameraRoute(
             !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
     }
     val stage by viewModel.stage.collectAsStateWithLifecycle()
+    val reviewing = stage is CaptureStage.Review
+    LaunchedEffect(reviewing) { onReviewingChange(reviewing) }
     val unread by viewModel.unreadCount.collectAsStateWithLifecycle()
     val target by viewModel.target.collectAsStateWithLifecycle()
     val controller = remember { CameraController(context.applicationContext) }

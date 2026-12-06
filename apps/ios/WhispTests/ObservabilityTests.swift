@@ -324,3 +324,11 @@ import WhispCore
     #expect(tracker.next(.signedOut) == .reset)
   }
 }
+
+@Suite @MainActor struct ObservabilityLaunchTests {
+  /// The test host launched through `AppDelegate`, which must start crash
+  /// reporting and analytics before anything else so launch crashes are reported.
+  @Test func appLaunchStartsObservability() {
+    #expect(Observability.isStarted)
+  }
+}

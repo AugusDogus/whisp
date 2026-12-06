@@ -21,6 +21,9 @@ enum Observability {
   private static var settings: ObservabilitySettings?
   private static var observers: [Task<Void, Never>] = []
 
+  /// Whether `start()` has run (whatever it enabled).
+  static var isStarted: Bool { settings != nil }
+
   static func start(bundle: Bundle = .main) {
     guard settings == nil else { return }
     #if DEBUG

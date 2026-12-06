@@ -31,7 +31,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
   func application(
     _ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
+    // Before `launch` is built, so crashes while building it are reported.
+    Observability.start()
     if case .ready(let runtime) = launch {
+      Observability.observe(runtime.model)
       runtime.scheduler?.registerBackgroundTask()
       runtime.push?.install()
     }
