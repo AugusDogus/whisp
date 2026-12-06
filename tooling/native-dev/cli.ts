@@ -244,31 +244,55 @@ function iosTrust(device = "booted") {
  * Installs the local CA in an emulator's user certificate store, the same file
  * Settings > Install certificate writes. Needs `adb root`, which Google APIs
  * emulator images allow and Play Store images refuse (install it through
- * Settings there). `serial` picks the emulator when several are attached.
+ * Settings there). adbd is put back to unprivileged afterwards unless it was
+ * already root. `serial` picks the emulator when several are attached.
  */
 function androidTrust(serial?: string) {
   ensureCertificates();
   const run = (command: string[], what: string) => {
     const result = Bun.spawnSync(command, { stdout: "pipe", stderr: "pipe" });
     if (result.exitCode !== 0)
-      fail(`${what} failed (exit ${result.exitCode}): ${result.stderr.toString().trim() || result.stdout.toString().trim()}`);
+      throw new Error(`${what} failed (exit ${result.exitCode}): ${result.stderr.toString().trim() || result.stdout.toString().trim()}`);
     return result.stdout.toString().trim();
   };
   const adb = (args: string[], what: string) => run(["adb", ...(serial ? ["-s", serial] : []), ...args], what);
-  // Android names user CAs by OpenSSL's old subject hash and stores them as DER.
-  const name = `${run(["openssl", "x509", "-subject_hash_old", "-noout", "-in", paths.caCert], "Hashing the CA subject")}.0`;
-  const der = join(paths.tls, name);
-  run(["openssl", "x509", "-in", paths.caCert, "-outform", "DER", "-out", der], "Converting the CA to DER");
-  adb(["root"], "adb root (Play Store emulator images refuse it; install the CA through Settings instead)");
-  adb(["wait-for-device"], "Waiting for adbd to restart as root");
-  const dir = "/data/misc/user/0/cacerts-added";
-  adb(["shell", `mkdir -p ${dir}`], `Creating ${dir}`);
-  adb(["push", der, `${dir}/${name}`], "Pushing the CA");
-  adb(
-    ["shell", `chown system:system ${dir} ${dir}/${name} && chmod 755 ${dir} && chmod 644 ${dir}/${name} && restorecon -R ${dir}`],
-    "Setting the CA's owner, mode and SELinux label",
-  );
-  info(`The emulator now trusts the native-dev upload host (${dir}/${name}). Restart the app if it was running.`);
+  let rooted = false;
+  let failure: string | undefined;
+  try {
+    // Android names user CAs by OpenSSL's old subject hash and stores them as DER.
+    const name = `${run(["openssl", "x509", "-subject_hash_old", "-noout", "-in", paths.caCert], "Hashing the CA subject")}.0`;
+    const der = join(paths.tls, name);
+    run(["openssl", "x509", "-in", paths.caCert, "-outform", "DER", "-out", der], "Converting the CA to DER");
+    if (adb(["shell", "id -u"], "Checking adbd's user") !== "0") {
+      adb(["root"], "adb root (Play Store emulator images refuse it; install the CA through Settings instead)");
+      rooted = true;
+      adb(["wait-for-device"], "Waiting for adbd to restart as root");
+    }
+    const dir = "/data/misc/user/0/cacerts-added";
+    adb(["shell", `mkdir -p ${dir}`], `Creating ${dir}`);
+    adb(["push", der, `${dir}/${name}`], "Pushing the CA");
+    adb(
+      ["shell", `chown system:system ${dir} ${dir}/${name} && chmod 755 ${dir} && chmod 644 ${dir}/${name} && restorecon -R ${dir}`],
+      "Setting the CA's owner, mode and SELinux label",
+    );
+  } catch (error) {
+    failure = error instanceof Error ? error.message : String(error);
+  } finally {
+    if (rooted) restoreAdbd(adb);
+  }
+  if (failure !== undefined) fail(failure);
+  info("The emulator now trusts the native-dev upload host (/data/misc/user/0/cacerts-added). Restart the app if it was running.");
+}
+
+function restoreAdbd(adb: (args: string[], what: string) => string) {
+  try {
+    adb(["unroot"], "adb unroot");
+    adb(["wait-for-device"], "Waiting for adbd to restart unprivileged");
+  } catch (error) {
+    info(
+      `adbd may still be running as root: ${error instanceof Error ? error.message : String(error)}. Run \`adb unroot\` to restore it.`,
+    );
+  }
 }
 
 function androidReverse() {

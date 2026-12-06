@@ -29,7 +29,7 @@ All commands are `bun tooling/native-dev/cli.ts <command>`.
 | `status` | Shows processes and URLs. |
 | `seed [options]` | Creates users and Better Auth sessions directly in the database and prints JSON. See below. |
 | `ios-trust [udid]` | Adds the local CA to the booted iOS Simulator, or to the one with that UDID when several are booted (`simctl keychain add-root-cert`). |
-| `android-trust [serial]` | Installs the local CA as a user certificate on the emulator (needs `adb root`, so a Google APIs image, not Play Store). |
+| `android-trust [serial]` | Installs the local CA as a user certificate on the emulator (needs `adb root`, so a Google APIs image, not Play Store; adbd is unrooted again afterwards). |
 | `android-reverse` | `adb reverse` for the API, upload, and file ports, so `localhost` URLs work in the emulator. |
 
 ## What runs
