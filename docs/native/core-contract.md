@@ -216,6 +216,8 @@ Android use `filesDir/whisp` with backups disabled.
 | `async rename_group(group_id, name)` | `renameGroup(groupId:name:)` | `renameGroup(groupId, name)` | real |
 | `async leave_group(group_id)` | `leaveGroup(groupId:)` | `leaveGroup(groupId)` | real |
 | `async group_inbox(group_id) -> Vec<InboxItem>` | `groupInbox(groupId:)` | `groupInbox(groupId)` | real |
+| `subscribe_group_inbox(group_id, listener) -> Subscription` | `subscribeGroupInbox(groupId:listener:)` | `subscribeGroupInbox(groupId, listener)` | real |
+| `async conversation_encryption(ConversationTarget) -> ConversationEncryption` | `conversationEncryption(target:)` | `conversationEncryption(target)` | real |
 | `async enqueue_group_send(GroupSendRequest) -> String` | `enqueueGroupSend(request:)` | `enqueueGroupSend(request)` | real |
 | `async safety_status() -> SafetyStatus` | `safetyStatus()` | `safetyStatus()` | real |
 | `async accept_content_policy()` | `acceptContentPolicy()` | `acceptContentPolicy()` | real |
@@ -279,6 +281,9 @@ stays in `CoreError` so the bindings do not change).
   friend list or your own account; `nil` otherwise (draw a generic person, not
   the group name).
 - `GroupDetails { id, name, createdById, members: [GroupMember { id, name, imageUrl?, discordId? }] }`.
+- `ConversationTarget`: `Direct(userId)` | `Group(groupId)`.
+- `ConversationEncryption`: `NotEstablished` | `Classical` | `PostQuantum` |
+  `Downgraded(classicalUserIds)`. See "Post-quantum encryption".
 - `GroupSendRequest { sourcePath, mediaKind, groupId }`.
 - `SafetyStatus`: `Allowed` | `AcceptanceRequired(policyVersion)` | `Suspended` | `Unavailable`.
 - `BlockedUser { id, name, imageUrl? }`; `ReportRequest { userId, reason, details }`;
@@ -370,7 +375,9 @@ recomputes friend rows;
 `acknowledgeViewed` removes the item from the inbox snapshot, and a
 `refreshInbox` that fetched before the acknowledgment (or a server that still
 lists it) never republishes it in this process (if the account changed while
-it was marked read, it succeeds without touching the new account's snapshots). Sign-out, a
+it was marked read, it succeeds without touching the new account's snapshots).
+The set of acknowledged deliveries stays small: the first `refreshInbox`
+fetched after an acknowledgment that no longer lists the delivery retires it. Sign-out, a
 server-rejected session, and switching accounts publish empty snapshots on
 every channel (friends, requests, groups, and zero counts too). The `Subscription`
 stays active until `cancel()`, or until its last reference is released (Swift
@@ -702,7 +709,11 @@ setting for it. Design: `docs/native/pq-mls.md`.
   reachable; renewed a week before its 30-day expiry). Publishing a
   post-quantum KeyPackage is what makes the server treat this device as
   PQ-capable, so call `prepareDevice` at launch and sign-in as before.
-- `mls.prepare` picks each conversation's suite: post-quantum when every
+- Post-quantum KeyPackages are published only when the server lists `79` in
+  `mls.capabilities`. A server without that procedure (404, for example an API
+  rolled back to before post-quantum support) gets classical KeyPackages only,
+  because it would store PQ ones as classical.
+- `mls.prepare` picks each conversation's suite: post-quantum whenever every
   current device of every member (including the sender's other devices) is
   PQ-capable, classical otherwise (any Expo device keeps a conversation
   classical). Running out of PQ keys never downgrades: a PQ conversation only
@@ -711,18 +722,26 @@ setting for it. Design: `docs/native/pq-mls.md`.
   classical conversation is replaced by a PQ one on the next send once
   everyone is ready. The send job creates the group with the suite the
   operation names and refuses a local group of another suite.
-- Downgrade protection: once this device shared a PQ group with a set of users,
-  it refuses to create a classical group for them unless a device it has not
-  seen in that group joined. The send stops with `SendStep.Blocked` (local
-  state kept, nothing published); the server likewise refuses a reported
-  downgrade of an existing PQ member (`412`, also `Blocked`).
-- Not exposed yet: the server records a legitimate downgrade (a newly added
-  classical-only device) in `mls.prepare` `encryption[].downgrade` and on the
-  `mls.sync` conversation, but no whisp-core API returns it, so the apps cannot
-  show it.
-- The server must run the ciphersuite migration and API before native builds
-  that publish PQ KeyPackages reach it: an older server ignores `ciphersuite`
-  and would store PQ KeyPackages as classical.
+- Downgrade protection is pinned per device: every device this device ever
+  shared a PQ group with is remembered, and it refuses to create a classical
+  group whose devices are all remembered (only a device that was never in a
+  PQ group can be classical-only). Removing a member or starting a new group
+  over the same devices does not reopen a downgrade. The send stops with
+  `SendStep.Blocked` (local state kept, nothing published); the server
+  likewise refuses a reported downgrade of an existing PQ member (`412`, also
+  `Blocked`).
+- `conversationEncryption(target)` returns the current protection of a direct
+  (`ConversationTarget.Direct(userId)`) or group conversation
+  (`mls.encryption`): `PostQuantum`, `Classical`, `NotEstablished` (no
+  encrypted conversation yet, or you are not in the group), or
+  `Downgraded(classicalUserIds)` when a legitimately added classical-only
+  device of those users replaced a PQ conversation (for example "bea's other
+  device uses an older whisp"). A downgrade shows until that conversation is
+  replaced again, then reads `Classical`. Load it when a friend or group screen
+  opens and after a send; a server without post-quantum support answers
+  `Server(404)`, so show nothing then.
+- A peer cannot drain this device's one-time KeyPackages: the server gives one
+  user at most 8 of one device per day, then only its last-resort key.
 
 ## Receiving
 
@@ -862,6 +881,30 @@ empty `recipientIds`. `groupInbox(groupId)` lists unread group whisps (newest
 first, `groupId` set, `senderName` from the member list) and caches them for
 `openWhisp`; `acknowledgeViewed` on a group whisp also decrements that group's
 `unreadCount`. Group items never appear in the direct inbox snapshot.
+
+`subscribeGroupInbox(groupId, listener)` keeps a group screen current without
+manual reloads (`InvalidInput` for an empty ID). It replays the group's last
+known unread whisps, then delivers every change: `groupInbox` loads,
+`refreshInbox` (call it on pushes and on foreground as today; it lists group
+deliveries too, so it updates every subscribed group without another request),
+acknowledgments, blocking a sender, and `leaveGroup` (empty). Senders are named
+from the group's last `groupInbox` load, else from the friend list, else
+`nil`, so call `groupInbox` once when the screen opens. Sign-out and account
+switches publish an empty list; keep the `Subscription` in the screen's view
+model and cancel it when the screen closes.
+
+```swift
+let subscription = try core.subscribeGroupInbox(groupId: groupId, listener: forwarder)
+_ = try await core.groupInbox(groupId: groupId) // names senders, publishes
+```
+
+```kotlin
+val subscription = core.subscribeGroupInbox(groupId, listener)
+core.groupInbox(groupId)
+```
+
+`groups.list` now sends `memberAvatars[].name` for every member, so
+`GroupMemberAvatar.name` is set for members who are not your friends too.
 
 ```swift
 let groups = try await core.groups()
@@ -1138,7 +1181,8 @@ HTTP server (`src/test_server.rs`). Summary of behavior native code can rely on:
   that suite's previous one; a server without `mls.lastResortKey` (404) gets
   one-time keys only. Private halves are written before `mls.publish` (one
   call per suite, classical first, each package tagged with its
-  `ciphersuite`); unretained private KeyPackages older than one hour are
+  `ciphersuite`; the post-quantum suite only when `mls.capabilities` lists
+  `79`, all of its queries running concurrently); unretained private KeyPackages older than one hour are
   deleted (`mls.retainedKeys` reports a last-resort key, and the key its
   pending claims reuse, until their Welcomes are acknowledged).
 - **Sending**: `whisp_mls` send jobs with config
@@ -1154,7 +1198,8 @@ HTTP server (`src/test_server.rs`). Summary of behavior native code can rely on:
 - **Inbox**: `refreshInbox` lists unread **direct** whisps newest first, with
   `senderName` from `friends.list` (it also republishes friend rows from that
   list). Group deliveries in `messages.inbox` are cached for `openWhisp` but
-  listed only by `groupInbox`. `mediaKind` comes from the MIME type for legacy plaintext
+  listed only by `groupInbox` and published to `subscribeGroupInbox`
+  listeners. `mediaKind` comes from the MIME type for legacy plaintext
   whisps and from the authenticated local descriptor for encrypted ones (one
   conversation sync if missing); `nil` means not verified yet.
 - **Opening**: `openWhisp` registers the device if needed, always reauthorizes

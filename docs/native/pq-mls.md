@@ -47,6 +47,11 @@ builds incompatible. Mitigations:
 
 ## Capability advertisement
 
+- The server lists the suites it stores KeyPackages for in `mls.capabilities`
+  (`{ ciphersuites: [1, 79] }`). Native clients publish PQ KeyPackages only
+  when `79` is listed; a server without the procedure (404) is classical-only
+  and gets classical KeyPackages only. This is what makes rolling the API back
+  safe (see "Rolling the API back").
 - Every published KeyPackage is tagged with its suite (`mls_key_package.ciphersuite`).
   `mls.publish` accepts an optional `ciphersuite` per package (default `0x0001`,
   which is what the Expo app sends implicitly) and validates it against the
@@ -86,17 +91,23 @@ new-device recovery. A classical-only sender skips the capability reads, so the
 Expo app pays no extra queries.
 
 1. If any device is classical-only, the conversation is classical.
-2. Otherwise it is PQ. Missing PQ KeyPackages never downgrade it: a device
-   becomes PQ-capable only by publishing a PQ KeyPackage, so "capable without
-   PQ keys" always means exhausted (and any user sharing a scope can drain an
-   inventory through `begin`), never "not yet able". Native devices also keep a
-   PQ last-resort key, so this only happens when that key is missing or
-   expired. The direct conversation is then reported not ready by `prepare`
-   (readiness counts unused keys of the conversation's suite only), so the
-   recipient is skipped like any friend who cannot receive yet and the rest of
-   the send is delivered; a group send (and `begin` itself) fails with
+2. Otherwise it is PQ, whenever every device is PQ-capable. Missing PQ
+   KeyPackages never downgrade it: a device becomes PQ-capable only by
+   publishing a PQ KeyPackage, so "capable without PQ keys" always means
+   exhausted, never "not yet able". Native devices also keep a PQ last-resort
+   key, so this only happens when that key is missing or expired. The direct
+   conversation is then reported not ready by `prepare` (readiness counts
+   unused keys of the conversation's suite only), so the recipient is skipped
+   like any friend who cannot receive yet and the rest of the send is
+   delivered; a group send (and `begin` itself) fails with
    `recipient_update_required` until that device tops up, just like classical
    exhaustion.
+
+Draining is bounded: `begin` gives one user at most 8 one-time KeyPackages of
+one device per day (`MLS_ONE_TIME_CLAIMS_PER_DAY` in
+`services/mls-operation.ts`, counted over that user's operations of the last
+day), then only that device's last-resort key, so a peer that keeps beginning
+and abandoning operations cannot exhaust another device's one-time keys.
 
 `beginSend`/`begin` return the conversation suite in the operation, and only
 claim KeyPackages of that suite. Native clients create the group with that
@@ -139,9 +150,15 @@ Server (`MlsCiphersuite.select` in `services/mls-ciphersuite.ts`):
 - An allowed downgrade is recorded on the new conversation
   (`mls_conversation.downgrade`: previous conversation, previous suite,
   classical device IDs) and returned by `mls.prepare` (`encryption[]`, one
-  `{ conversationId, ciphersuite, downgrade }` per conversation) and by
-  `mls.sync` (the conversation row), so the UI can say which device lowered
-  protection.
+  `{ conversationId, ciphersuite, downgrade }` per conversation), by
+  `mls.sync` (the conversation row), and by `mls.encryption` (input
+  `{ userId }` or `{ groupId }`; the active conversation's `{ ciphersuite,
+downgrade: { classicalUserIds } | null }`, or `null` before the first send or
+  outside the group), so the UI can say whose device lowered protection.
+  whisp-core exposes the last one as `conversationEncryption`
+  (`NotEstablished` | `Classical` | `PostQuantum` |
+  `Downgraded(classicalUserIds)`). The record lives on that conversation only:
+  a later replacement that is classical anyway carries no downgrade.
 - `append` checks every Welcome's suite against the conversation suite, so a
   client cannot establish a classical group inside a PQ conversation.
 
@@ -152,7 +169,8 @@ Client (`whisp_mls`):
   pin is per device, not per user set or conversation: device capabilities
   only grow, so a pinned device can never legitimately be classical-only,
   whichever users are in the new group (a removed member, or a new group over
-  the same devices, does not reopen a downgrade).
+  the same devices, does not reopen a downgrade). Pins written by earlier
+  builds per user set are read as the union of their device IDs.
 - Before creating any classical group, it requires at least one member device
   that is not pinned. Otherwise it fails with
   `MlsError::Protocol { operation: "post-quantum downgrade verification" }`,
@@ -186,6 +204,8 @@ matches what old clients create.
 
 API (all additive; old clients send and read nothing new):
 
+- `mls.capabilities` (new query): `{ ciphersuites: number[] }`.
+- `mls.encryption` (new query): see "Downgrade resistance".
 - `mls.publish`: `packages[].ciphersuite?: 1 | 79`.
 - `mls.inventory`: `ciphersuite?: 1 | 79` (default 1).
 - `mls.prepare`: response gains `encryption: { conversationId, ciphersuite,
@@ -223,8 +243,9 @@ Full signature and structure validation still happens on clients
 - Native send (`conversation.rs`) creates groups with the operation's suite,
   enforces the downgrade pin, and checks suite consistency.
 
-whisp-core (`prepareDevice`, `src/device.rs`) queries `mls.inventory` per
-suite and tops up each one separately: classical KeyPackages from
+whisp-core (`prepareDevice`, `src/device.rs`) reads `mls.capabilities`, then
+queries `mls.inventory` per suite the server lists and tops up each one
+separately: classical KeyPackages from
 `key_package()` and PQ KeyPackages from
 `key_package_for(MlsCiphersuite::PostQuantum)`, published in one
 `mls.publish` call per suite (classical first) with `ciphersuite` set. Sends go
@@ -248,8 +269,10 @@ Migration 0010 stays (never down-migrate it), but a pre-PQ API build does not
 know the columns: its `begin` can hand a PQ KeyPackage to a classical group
 (the Expo app cannot decode `0x004F` and native `add_members` rejects it, so
 sends to that device fail), its `inventory` counts PQ KeyPackages toward the
-classical top-up, and its `publish` drops `ciphersuite`, storing native PQ
-KeyPackages with `ciphersuite = 1`. Rollback is also not transparent for
+classical top-up, and its `publish` would drop `ciphersuite`. Native clients
+stop publishing PQ KeyPackages as soon as `mls.capabilities` answers 404, so
+the old API receives no new PQ KeyPackages; only those published before the
+rollback need removing. Rollback is also not transparent for
 native users: an old `begin` omits the suite, so native clients treat new
 groups as classical and the downgrade pin refuses them for devices that were
 in PQ groups. Native-to-native sends pause until the PQ API is back.
@@ -264,11 +287,13 @@ in PQ groups. Native-to-native sends pause until the PQ API is back.
    WHERE operationId IS NULL AND substr(data, 1, 10) = 'AAEABQABAE';
    ```
 
-   Repeat it while the old API runs (native clients keep publishing PQ
-   KeyPackages), and once more right after rolling forward, so no
-   mis-tagged package reaches a classical group. Claimed packages are left
-   alone: they belong to operations and Welcomes. Native clients top up again
-   on their next `prepareDevice`.
+   Once is enough: native clients publish only classical KeyPackages to a
+   server without `mls.capabilities`. (Native builds from before that check
+   would keep publishing PQ KeyPackages; none shipped, but if one did, repeat
+   the `DELETE` while the old API runs and once right after rolling forward.)
+   Claimed packages are left alone: they belong to operations and Welcomes.
+   Native clients top up both suites again on their first `prepareDevice`
+   after the PQ API is back.
 
 The migration follows `main`'s `0009_mls_last_resort_keys` (also on
 `mls_key_package`); both are additive `ALTER TABLE ADD` and commute. A pre-PQ
@@ -299,8 +324,14 @@ API (`bun test` in `packages/api`):
 
 - Publish validation: declared suite must match bytes; unsupported suites and
   non-KeyPackage bytes are rejected; capability union is recorded.
+- Capabilities: `mls.capabilities` lists both suites.
 - Selection: all PQ-capable devices gives PQ; any classical-only device
   gives classical; begin claims only matching KeyPackages.
+- Draining: past the daily one-time claim quota a peer gets the last-resort
+  key, or `recipient_update_required` when there is none, and the device's
+  one-time inventory stays.
+- Encryption state: `mls.encryption` reports PQ, a recorded downgrade by user
+  for both sides, and `null` before a conversation or outside the group.
 - Upgrade: an active classical conversation is replaced by PQ once every
   device is PQ-capable; a device without PQ keys makes begin fail until it
   tops up instead of keeping the scope classical.
@@ -313,3 +344,11 @@ API (`bun test` in `packages/api`):
   readiness counts only keys of the conversation's suite.
 - Migration: 0010 applies after 0003 to 0009 on existing rows, defaults them to
   classical, and keeps the epoch trigger working.
+
+whisp-core (`cargo test` in `packages/whisp-core`):
+
+- `prepareDevice` publishes both suites to a server listing PQ, and only
+  classical KeyPackages (with a classical last-resort key) to a server whose
+  `mls.capabilities` answers 404.
+- `conversationEncryption` maps suites and downgrades and rejects unknown
+  codepoints.
