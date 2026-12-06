@@ -313,10 +313,16 @@ final class AppModel {
 
   private func showMigrationOutcome(_ outcome: LegacyImportOutcome) {
     migrationNotices = MigrationNotice.notices(for: outcome)
-    // Expo's `whisp_onboarding_complete` (secure store) should skip onboarding
-    // here once whisp-core reports it with the import; the contract does not
-    // expose it yet (docs/native/core-contract.md, migration.md). Then:
-    // `if case .imported(let report) = outcome, report.onboardingComplete { completeOnboarding() }`.
+    // Someone who finished onboarding in the Expo app is not asked again.
+    // Every outcome with a report counts, so a crash before this runs on the
+    // import launch is caught up on the next one.
+    let report: LegacyImportReport? =
+      switch outcome {
+      case .imported(let report), .verified(let report, _): report
+      case .finished(let report): report
+      case .nothingToImport, .locked, .failed: nil
+      }
+    if report?.onboardingComplete == true, !onboardingComplete { completeOnboarding() }
   }
 
   func completeOnboarding() {

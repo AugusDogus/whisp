@@ -323,6 +323,35 @@ private final class StubImporter: LegacyImporterProtocol, @unchecked Sendable {
     #expect(model.signedOutNotices.isEmpty)
   }
 
+  @Test func expoOnboardingIsHonored() async throws {
+    let finished = LegacyImportReport(accounts: [], session: .keptNative, onboardingComplete: true)
+    let outcomes: [LegacyImportOutcome] = [
+      .imported(report: finished), .verified(report: finished, retainSecureKeys: []), .finished(report: finished),
+    ]
+    for outcome in outcomes {
+      let preferences = AppPreferences.ephemeral(onboarded: false)
+      let core = PreviewCore(latency: .zero)
+      let model = AppModel(
+        core: core, sends: InProcessSends(core: core), camera: CameraModel(source: .sample), directories: nil,
+        preferences: preferences)
+      model.beforeRestore = { outcome }
+
+      await model.start()
+
+      #expect(model.onboardingComplete, "\(outcome)")
+      #expect(preferences.onboardingComplete, "\(outcome)")
+    }
+
+    let preferences = AppPreferences.ephemeral(onboarded: false)
+    let core = PreviewCore(latency: .zero)
+    let model = AppModel(
+      core: core, sends: InProcessSends(core: core), camera: CameraModel(source: .sample), directories: nil,
+      preferences: preferences)
+    model.beforeRestore = { .imported(report: LegacyImportReport(accounts: [], session: .keptNative)) }
+    await model.start()
+    #expect(!model.onboardingComplete)
+  }
+
   @Test func lockedOlderWhispsShowOnlyForThatAccountUntilDismissed() async throws {
     let model = makeModel(PreviewCore(latency: .zero))
     model.beforeRestore = { self.importedReport(session: .keptNative, failedAccount: PreviewData.account.id) }
