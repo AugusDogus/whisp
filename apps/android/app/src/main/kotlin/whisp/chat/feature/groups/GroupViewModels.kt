@@ -8,10 +8,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import whisp.chat.core.ConversationEncryption
+import whisp.chat.core.CoreException
 import whisp.chat.core.ConversationTarget
 import whisp.chat.core.Friend
 import whisp.chat.core.GroupDetails
@@ -20,6 +22,8 @@ import whisp.chat.core.InboxItem
 import whisp.chat.core.WhispCoreInterface
 import whisp.chat.data.CoreOutcome
 import whisp.chat.data.UiError
+import whisp.chat.data.groupInboxSnapshots
+import whisp.chat.observability.Observability
 
 /** A loading value as a closed set of states. */
 sealed interface Load<out T> {
@@ -63,16 +67,30 @@ data class GroupUiState(
         }
 }
 
-/** Mirrors Expo `group.tsx`: the group's members and unread whisps. */
+/**
+ * Mirrors Expo `group.tsx`: the group's members and unread whisps. The unread list
+ * follows `subscribeGroupInbox` (acknowledgments, pushes, foreground refreshes,
+ * blocks, leaving), so returning from the viewer needs no reload.
+ */
 class GroupViewModel(private val core: WhispCoreInterface, private val groupId: String) : ViewModel() {
     private val _state = MutableStateFlow(GroupUiState())
     val state: StateFlow<GroupUiState> = _state.asStateFlow()
 
     init {
+        // Closed with viewModelScope when the screen leaves the back stack.
+        viewModelScope.launch {
+            core.groupInboxSnapshots(groupId)
+                .catch { error ->
+                    // Only InvalidInput (an empty id) is documented: pull to refresh still loads.
+                    if (error !is CoreException) throw error
+                    Observability.record(error, "group inbox subscribe")
+                }
+                .collect { items -> _state.update { it.copy(unread = items) } }
+        }
         refresh()
     }
 
-    /** groupInbox has no listener: call after viewing whisps or blocking someone. */
+    /** Opening and pull to refresh: details and the group inbox (which also names senders). */
     fun refresh() {
         if (_state.value.refreshing) return
         _state.update { it.copy(refreshing = true) }
@@ -81,16 +99,28 @@ class GroupViewModel(private val core: WhispCoreInterface, private val groupId: 
             val inbox = async { CoreOutcome.of { core.groupInbox(groupId) } }
             _state.update { current ->
                 current.copy(
-                    details = when (val loaded = details.await()) {
-                        is CoreOutcome.Success -> Load.Loaded(loaded.value)
-                        // Keep what is on screen when a refresh fails.
-                        is CoreOutcome.Failure -> if (current.details is Load.Loaded) current.details else Load.Failed(loaded.error)
-                    },
+                    details = merge(current.details, details.await()),
                     unread = (inbox.await() as? CoreOutcome.Success)?.value ?: current.unread,
                     refreshing = false,
                 )
             }
         }
+    }
+
+    /** Back from settings: the name or members may have changed; nothing publishes those. */
+    fun reloadDetails() {
+        // The first resume comes while the opening refresh is still loading them.
+        if (_state.value.refreshing) return
+        viewModelScope.launch {
+            val details = CoreOutcome.of { core.group(groupId) }
+            _state.update { it.copy(details = merge(it.details, details)) }
+        }
+    }
+
+    /** Keeps what is on screen when a reload fails. */
+    private fun merge(current: Load<GroupDetails>, loaded: CoreOutcome<GroupDetails>): Load<GroupDetails> = when (loaded) {
+        is CoreOutcome.Success -> Load.Loaded(loaded.value)
+        is CoreOutcome.Failure -> if (current is Load.Loaded) current else Load.Failed(loaded.error)
     }
 }
 

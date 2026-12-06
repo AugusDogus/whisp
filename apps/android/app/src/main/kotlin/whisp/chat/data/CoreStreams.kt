@@ -8,6 +8,7 @@ import whisp.chat.core.Friend
 import whisp.chat.core.FriendRequest
 import whisp.chat.core.FriendRequestsListener
 import whisp.chat.core.FriendsListener
+import whisp.chat.core.GroupInboxListener
 import whisp.chat.core.GroupSummary
 import whisp.chat.core.GroupsListener
 import whisp.chat.core.InboxCounts
@@ -79,6 +80,19 @@ fun WhispCoreInterface.groupSnapshots(): Flow<List<GroupSummary>> = callbackFlow
     val subscription = subscribeGroups(object : GroupsListener {
         override fun onGroupsChanged(groups: List<GroupSummary>) {
             trySend(groups)
+        }
+    })
+    awaitClose { subscription.close() }
+}.conflate()
+
+/**
+ * [groupId]'s unread whisps (newest first): the last known list (if any), then every
+ * change. Fails with the [whisp.chat.core.CoreException] `subscribeGroupInbox` throws.
+ */
+fun WhispCoreInterface.groupInboxSnapshots(groupId: String): Flow<List<InboxItem>> = callbackFlow {
+    val subscription = subscribeGroupInbox(groupId, object : GroupInboxListener {
+        override fun onGroupInboxChanged(items: List<InboxItem>) {
+            trySend(items)
         }
     })
     awaitClose { subscription.close() }

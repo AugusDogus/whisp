@@ -108,8 +108,8 @@ fun GroupRoute(
     onSettings: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    // groupInbox has no listener: reload after the viewer acknowledged something.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
+    // Unread whisps follow the core's group inbox; only details can be stale here.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.reloadDetails() }
     // Opened from a group row with unread whisps: show them right away, once.
     var autoOpened by rememberSaveable { mutableStateOf(!autoOpenUnread) }
     LaunchedEffect(state, autoOpened) {

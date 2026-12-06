@@ -50,6 +50,43 @@ class GroupViewModelsTest {
     }
 
     @Test
+    fun `group whisps follow the core's group inbox without reloading`() = runTest(main.dispatcher) {
+        var loads = 0
+        core.onGroupInbox = {
+            loads += 1
+            listOf(item("a1", "u1", 10), item("b1", "u2", 5))
+        }
+        val vm = GroupViewModel(core, "g1")
+        advanceUntilIdle()
+        assertEquals(1, loads)
+
+        // The viewer acknowledged a1 (or a push refreshed the inbox): the core publishes.
+        core.groupInboxListeners.getValue("g1").forEach { it.onGroupInboxChanged(listOf(item("b1", "u2", 5))) }
+        advanceUntilIdle()
+
+        assertEquals(listOf("b1"), vm.state.value.unread.map { it.deliveryId })
+        assertEquals(1, loads)
+    }
+
+    @Test
+    fun `reloading details on return leaves the group inbox to the subscription`() = runTest(main.dispatcher) {
+        var loads = 0
+        core.onGroupInbox = {
+            loads += 1
+            emptyList()
+        }
+        val vm = GroupViewModel(core, "g1")
+        advanceUntilIdle()
+        core.onGroup = { details.copy(name = "boulderers") }
+
+        vm.reloadDetails()
+        advanceUntilIdle()
+
+        assertEquals("boulderers", (vm.state.value.details as Load.Loaded).value.name)
+        assertEquals(1, loads)
+    }
+
+    @Test
     fun `group settings show how the conversation is protected`() = runTest(main.dispatcher) {
         core.onConversationEncryption = { target ->
             assertEquals(ConversationTarget.Group("g1"), target)
