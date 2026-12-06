@@ -180,6 +180,23 @@ class ScreenshotTest {
     }
 
     @Test
+    fun signInWaitingDark() = capture("sign_in_waiting_dark", dark = true) {
+        SignInScreen(SignInUiState.WaitingForBrowser, onSignIn = {}, onCancel = {}, animate = false)
+    }
+
+    /** Font scale 2 with a notice and a problem: the content scrolls, nothing overlaps the button. */
+    @Test
+    fun signInLargeText() = capture("sign_in_large_text", fontScale = 2f) {
+        SignInScreen(
+            SignInUiState.Idle(SignInProblem.Core(UiError.NotAvailableYet)),
+            onSignIn = {},
+            onCancel = {},
+            animate = false,
+            notices = listOf(MigrationNotice.SignInAgain),
+        )
+    }
+
+    @Test
     fun camera() = capture("camera") {
         CameraScreen(
             stage = CaptureStage.Viewfinder,

@@ -5,6 +5,18 @@ import whisp.chat.ui.components.MigrationNoticeCard
 import android.content.ActivityNotFoundException
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import kotlinx.coroutines.delay
+import whisp.chat.ui.components.rememberWhispHaptics
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -119,28 +131,35 @@ fun SignInScreen(
     /** Debug builds on a local backend: the developer sign-in button. */
     developerEntry: (@Composable () -> Unit)? = null,
 ) {
+    val haptics = rememberWhispHaptics()
+    // Success hands off to the signed-in app; a problem coming back is felt too.
+    val problem = (state as? SignInUiState.Idle)?.problem
+    LaunchedEffect(problem) { if (problem != null) haptics.reject() }
+    LaunchedEffect(state == SignInUiState.Finishing) { if (state == SignInUiState.Finishing) haptics.confirm() }
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        // Scrolls at large font scales, so notices never overlap the button.
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .safeDrawingPadding()
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .padding(top = 24.dp, bottom = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 BrandMark(animate = animate)
             }
             Text(
                 text = stringResource(R.string.sign_in_wordmark),
-                style = MaterialTheme.typography.displayLargeEmphasized.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-1.5).sp,
-                ),
+                style = MaterialTheme.typography.displayMediumEmphasized.copy(letterSpacing = (-1).sp),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.semantics { heading() },
             )
@@ -169,11 +188,14 @@ fun SignInScreen(
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-            Spacer(Modifier.height(32.dp))
+          }
+          Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 32.dp)) {
             for (notice in notices) MigrationNoticeCard(notice, Modifier.padding(bottom = 16.dp))
-            ProblemCard(problem = (state as? SignInUiState.Idle)?.problem)
+            ProblemCard(problem = problem)
             SignInAction(state = state, onSignIn = onSignIn, onCancel = onCancel)
             developerEntry?.invoke()
+          }
+        }
         }
     }
 }
@@ -181,7 +203,7 @@ fun SignInScreen(
 @Composable
 private fun SignInAction(state: SignInUiState, onSignIn: () -> Unit, onCancel: () -> Unit) {
     val busy = state !is SignInUiState.Idle
-    val height = ButtonDefaults.MediumContainerHeight
+    val height = 64.dp
     Button(
         onClick = onSignIn,
         enabled = !busy,
@@ -218,7 +240,11 @@ private fun SignInAction(state: SignInUiState, onSignIn: () -> Unit, onCancel: (
                         )
                     }
                     else -> {
-                        LoadingIndicator(color = Color.White, modifier = Modifier.size(36.dp))
+                        ContainedLoadingIndicator(
+                            containerColor = Color.White.copy(alpha = 0.18f),
+                            indicatorColor = Color.White,
+                            modifier = Modifier.size(40.dp),
+                        )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = stringResource(
@@ -267,34 +293,59 @@ private fun ProblemCard(problem: SignInProblem?) {
     }
 }
 
-/** The flame on a slowly breathing, rotating expressive shape. */
+/**
+ * The hero (spec 5.2): the flame on a Cookie12 that morphs to a SoftBurst, a
+ * Flower and back every 2.4 s on the slow spatial spring, turning once per 18 s.
+ * Static Cookie12 when frozen, so the splash hand-off never jumps.
+ */
 @Composable
 private fun BrandMark(animate: Boolean) {
-    val morph = remember { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.SoftBurst) }
-    val (progress, rotation) = if (animate) {
-        val transition = rememberInfiniteTransition(label = "brand")
-        val progress by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(2_800), RepeatMode.Reverse),
-            label = "morph",
-        )
-        val rotation by transition.animateFloat(
+    val shapes = remember { listOf(MaterialShapes.Cookie12Sided, MaterialShapes.SoftBurst, MaterialShapes.Flower) }
+    val morphs = remember { shapes.indices.map { i -> Morph(shapes[i], shapes[(i + 1) % shapes.size]) } }
+    val live = animate && WhispTheme.ambientMotion
+    var step by remember { mutableIntStateOf(0) }
+    val progress = remember { Animatable(0f) }
+    val slow = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
+    if (live) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(2_400)
+                progress.animateTo(1f, slow)
+                step = (step + 1) % morphs.size
+                progress.snapTo(0f)
+            }
+        }
+    }
+    val rotation = if (live) {
+        rememberInfiniteTransition(label = "brand").animateFloat(
             initialValue = 0f,
             targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing)),
+            animationSpec = infiniteRepeatable(tween(18_000, easing = LinearEasing)),
             label = "rotation",
         )
-        progress to rotation
     } else {
-        0.35f to 0f
+        null
     }
-    Box(contentAlignment = Alignment.Center) {
+    val ember = WhispTheme.brand.ember
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(280.dp)
+            .drawBehind {
+                drawCircle(
+                    Brush.radialGradient(listOf(ember.copy(alpha = 0.28f), Color.Transparent)),
+                    radius = size.minDimension / 2,
+                )
+            },
+    ) {
         Box(
             Modifier
-                .size(248.dp)
-                .graphicsLayer { rotationZ = rotation }
-                .clip(MorphShape(morph, progress))
+                .size(240.dp)
+                .graphicsLayer {
+                    rotationZ = rotation?.value ?: 0f
+                    shape = MorphShape(morphs[step], progress.value)
+                    clip = true
+                }
                 .background(MaterialTheme.colorScheme.primaryContainer),
         )
         Image(
