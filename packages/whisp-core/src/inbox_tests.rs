@@ -1,0 +1,461 @@
+use super::*;
+use crate::{
+    InboxListener,
+    secure_store::tests::MemoryStore,
+    test_server::{MockServer, Response, core_at, sign_in},
+};
+use std::sync::{Arc, Mutex};
+
+const CONVERSATION: &str = "7d444840-9dc0-41b2-9b0a-9e1b8a0f5d11";
+const MESSAGE: &str = "0b7c7e9a-4b1e-4bb4-9d0c-2f8f1c8c6a01";
+const LEGACY_MESSAGE: &str = "5f1d2c3b-aaaa-4bb4-9d0c-2f8f1c8c6a02";
+
+struct Snapshots(Mutex<Vec<Vec<InboxItem>>>);
+impl InboxListener for Arc<Snapshots> {
+    fn on_inbox_changed(&self, items: Vec<InboxItem>) {
+        self.0.lock().expect("snapshots").push(items);
+    }
+}
+
+/// Server state for one inbox: an encrypted direct whisp (d-mls), a legacy
+/// plaintext photo (d-legacy), and a group whisp (d-group).
+struct Server {
+    server: MockServer,
+    media: Arc<Mutex<Vec<u8>>>,
+    authorization: Arc<Mutex<Value>>,
+}
+
+fn server() -> Server {
+    let media = Arc::new(Mutex::new(Vec::new()));
+    let authorization = Arc::new(Mutex::new(json!({
+        "kind": "mls", "messageId": MESSAGE, "conversationId": CONVERSATION, "groupId": null
+    })));
+    let server = {
+        let media = Arc::clone(&media);
+        let authorization = Arc::clone(&authorization);
+        MockServer::start(move |request| match request.path.as_str() {
+            "/api/trpc/messages.inbox" => Response::trpc(
+                json!([
+                    {"deliveryId": "d-legacy", "messageId": LEGACY_MESSAGE, "senderId": "u3",
+                     "groupId": null, "fileUrl": "/media/legacy", "mimeType": "image/jpeg",
+                     "thumbhash": null, "createdAt": "2024-01-01T00:00:00.000Z"},
+                    {"deliveryId": "d-mls", "messageId": MESSAGE, "senderId": "u2",
+                     "groupId": null, "fileUrl": "/media/mls", "mimeType": ENCRYPTED_MIME,
+                     "thumbhash": null, "createdAt": "2024-02-29T12:34:56.789Z",
+                     "conversationId": CONVERSATION},
+                    {"deliveryId": "d-group", "messageId": "m-group", "senderId": "u2",
+                     "groupId": "g1", "fileUrl": "/media/group", "mimeType": ENCRYPTED_MIME,
+                     "thumbhash": null, "createdAt": "2024-03-01T00:00:00.000Z"}
+                ]),
+                Some(json!({"values": {
+                    "0.createdAt": ["Date"], "1.createdAt": ["Date"], "2.createdAt": ["Date"],
+                    "0.groupId": ["undefined"], "1.groupId": ["undefined"],
+                    "0.thumbhash": ["undefined"], "1.thumbhash": ["undefined"], "2.thumbhash": ["undefined"]
+                }})),
+            ),
+            "/api/trpc/friends.list" => Response::trpc(
+                json!([{"id": "u2", "name": "bea", "image": null, "streak": 0, "shouldShowStreak": false}]),
+                None,
+            ),
+            "/api/trpc/mls.register"
+            | "/api/trpc/messages.markRead"
+            | "/api/trpc/messages.cleanupIfAllRead" => Response::trpc(json!({"ok": true}), None),
+            "/api/trpc/mls.delivery" => {
+                if request.input()["deliveryId"] == "d-legacy" {
+                    Response::trpc(json!({"kind": "legacy"}), None)
+                } else {
+                    Response::trpc(authorization.lock().expect("authorization").clone(), None)
+                }
+            }
+            "/media/legacy" => Response::bytes(200, b"legacy jpeg"),
+            "/media/mls" => Response::bytes(200, &media.lock().expect("media")),
+            _ => Response::json(404, &Value::Null),
+        })
+    };
+    Server {
+        server,
+        media,
+        authorization,
+    }
+}
+
+/// A core whose inbox rows point their media at the mock server.
+async fn signed_in_core(server: &Server, root: &std::path::Path) -> (Arc<WhispCore>, MemoryStore) {
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let core = core_at(&server.server, root, &store);
+    core.refresh_inbox().await.expect("refresh");
+    let base = server.server.base_url.clone();
+    for delivery in core.deliveries.lock().expect("deliveries").values_mut() {
+        delivery.file_url = format!("{base}{}", delivery.file_url);
+    }
+    (core, store)
+}
+
+/// Stores an authenticated descriptor for MESSAGE in the conversation record,
+/// as `whisp_mls` sync would after authenticating the sender's application.
+async fn store_descriptor(core: &WhispCore, key: &str, sender: &str) -> Device {
+    let session = core.active_session().await.expect("session");
+    let device = core
+        .device(&session, DeviceAccess::CreateIfMissing)
+        .await
+        .expect("device");
+    let record = json!({
+        "current": {
+            "snapshot": "",
+            "cursor": 1,
+            "members": [{"deviceId": device.device_id, "userId": "user-1", "signatureKey": "k"}],
+            "descriptors": {MESSAGE: {
+                "version": 1, "messageId": MESSAGE, "senderId": sender, "groupId": null,
+                "key": key, "mimeType": "image/jpeg"
+            }}
+        },
+        "pending": null
+    });
+    let sealed =
+        whisp_mls::seal_local(record.to_string(), device.storage_key.clone()).expect("seal record");
+    fs::write(
+        device
+            .root
+            .join(format!("conversations/{CONVERSATION}.age")),
+        whisp_mls::encode_base64(sealed),
+    )
+    .expect("write record");
+    device
+}
+
+fn ciphertext_for(root: &std::path::Path, plaintext: &[u8]) -> (Vec<u8>, String) {
+    let input = root.join("plain.jpg");
+    let output = root.join("cipher.age");
+    fs::write(&input, plaintext).expect("plaintext");
+    let key = whisp_mls::encrypt_attachment_sync(
+        input.to_string_lossy().into_owned(),
+        output.to_string_lossy().into_owned(),
+    )
+    .expect("encrypt");
+    let bytes = fs::read(&output).expect("ciphertext");
+    fs::remove_file(input).expect("cleanup");
+    fs::remove_file(output).expect("cleanup");
+    (bytes, key)
+}
+
+fn paths(server: &MockServer, path: &str) -> Vec<Value> {
+    server
+        .requests()
+        .into_iter()
+        .filter(|r| r.path == path)
+        .map(|r| r.input())
+        .collect()
+}
+
+#[tokio::test]
+async fn refresh_inbox_lists_direct_whisps_newest_first() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let core = core_at(&server.server, root.path(), &store);
+    let snapshots = Arc::new(Snapshots(Mutex::new(Vec::new())));
+    let _subscription = core.subscribe_inbox(Box::new(Arc::clone(&snapshots)));
+    let items = core.refresh_inbox().await.expect("refresh");
+    assert_eq!(
+        items,
+        [
+            InboxItem {
+                delivery_id: "d-mls".into(),
+                message_id: MESSAGE.into(),
+                sender_id: "u2".into(),
+                sender_name: Some("bea".into()),
+                received_at: crate::timestamp::system_time(1_709_210_096_789),
+                // No identity or descriptor on this device yet.
+                media_kind: None,
+            },
+            InboxItem {
+                delivery_id: "d-legacy".into(),
+                message_id: LEGACY_MESSAGE.into(),
+                sender_id: "u3".into(),
+                sender_name: None,
+                received_at: crate::timestamp::system_time(1_704_067_200_000),
+                media_kind: Some(MediaKind::Photo),
+            },
+        ]
+    );
+    assert_eq!(snapshots.0.lock().expect("snapshots").last(), Some(&items));
+}
+
+#[tokio::test]
+async fn refresh_inbox_verifies_media_kinds_from_local_descriptors() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    store_descriptor(&core, "AGE-SECRET-KEY-UNUSED", "u2").await;
+    let items = core.refresh_inbox().await.expect("refresh");
+    assert_eq!(items[0].media_kind, Some(MediaKind::Photo));
+}
+
+#[tokio::test]
+async fn an_encrypted_whisp_decrypts_and_is_read_only_after_acknowledgment() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    let (ciphertext, key) = ciphertext_for(root.path(), b"secret jpeg");
+    *server.media.lock().expect("media") = ciphertext;
+    let device = store_descriptor(&core, &key, "u2").await;
+
+    let opened = core.open_whisp("d-mls".into()).await.expect("open");
+    assert_eq!(opened.media_kind, MediaKind::Photo);
+    assert_eq!(opened.sender_id, "u2");
+    assert!(opened.plaintext_path.ends_with(".jpg"));
+    assert!(
+        opened
+            .plaintext_path
+            .starts_with(&*root.path().join("cache/whisp-plaintext").to_string_lossy())
+    );
+    assert_eq!(
+        fs::read(&opened.plaintext_path).expect("plaintext"),
+        b"secret jpeg"
+    );
+    assert_eq!(
+        paths(&server.server, "/api/trpc/mls.delivery"),
+        [json!({"deviceId": device.device_id, "deliveryId": "d-mls"})]
+    );
+    assert!(paths(&server.server, "/api/trpc/messages.markRead").is_empty());
+    assert_eq!(
+        fs::read_dir(root.path().join("cache/whisp-ciphertext"))
+            .expect("list")
+            .count(),
+        0,
+        "ciphertext removed after decryption"
+    );
+    // A crash sweep must not delete what the viewer shows.
+    core.purge_plaintext().expect("purge");
+    assert!(std::path::Path::new(&opened.plaintext_path).exists());
+
+    core.acknowledge_viewed("d-mls".into())
+        .await
+        .expect("acknowledge");
+    core.acknowledge_viewed("d-mls".into())
+        .await
+        .expect("idempotent");
+    assert_eq!(
+        paths(&server.server, "/api/trpc/messages.markRead"),
+        [json!({"deliveryId": "d-mls"})]
+    );
+    let config = core.mls_config(&core.active_session().await.expect("session"), &device);
+    assert!(
+        whisp_mls::read_native_descriptor(config, CONVERSATION.into(), MESSAGE.into())
+            .await
+            .expect("descriptor lookup")
+            .is_none(),
+        "consumed media key is retired"
+    );
+    assert!(
+        core.inbox
+            .latest()
+            .expect("snapshot")
+            .iter()
+            .all(|item| item.delivery_id != "d-mls")
+    );
+
+    core.release_whisp("d-mls".into()).await.expect("release");
+    core.release_whisp("d-mls".into())
+        .await
+        .expect("idempotent");
+    assert!(!std::path::Path::new(&opened.plaintext_path).exists());
+    assert_eq!(
+        paths(&server.server, "/api/trpc/messages.cleanupIfAllRead"),
+        [json!({"messageId": MESSAGE})]
+    );
+}
+
+#[tokio::test]
+async fn releasing_without_acknowledgment_keeps_the_whisp_unread() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    let opened = core
+        .open_whisp("d-legacy".into())
+        .await
+        .expect("open legacy");
+    assert_eq!(
+        fs::read(&opened.plaintext_path).expect("plaintext"),
+        b"legacy jpeg"
+    );
+    core.release_whisp("d-legacy".into())
+        .await
+        .expect("release");
+    assert!(!std::path::Path::new(&opened.plaintext_path).exists());
+    assert!(paths(&server.server, "/api/trpc/messages.markRead").is_empty());
+    assert!(paths(&server.server, "/api/trpc/messages.cleanupIfAllRead").is_empty());
+}
+
+#[tokio::test]
+async fn mismatched_deliveries_and_descriptors_fail_closed() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    let (ciphertext, key) = ciphertext_for(root.path(), b"secret jpeg");
+    *server.media.lock().expect("media") = ciphertext;
+    // The descriptor claims a different sender than the delivery.
+    store_descriptor(&core, &key, "u3").await;
+    assert!(matches!(
+        core.open_whisp("d-mls".into()).await,
+        Err(CoreError::ProtocolFailure { .. })
+    ));
+    // The server authorizes a different message.
+    *server.authorization.lock().expect("authorization") = json!({"kind": "mls", "messageId": LEGACY_MESSAGE, "conversationId": CONVERSATION, "groupId": null});
+    assert!(matches!(
+        core.open_whisp("d-mls".into()).await,
+        Err(CoreError::ProtocolFailure { .. })
+    ));
+    // An encrypted whisp without MLS delivery keys is never opened as legacy.
+    *server.authorization.lock().expect("authorization") = json!({"kind": "legacy"});
+    assert!(matches!(
+        core.open_whisp("d-mls".into()).await,
+        Err(CoreError::ProtocolFailure { .. })
+    ));
+    assert!(paths(&server.server, "/api/trpc/messages.markRead").is_empty());
+    let plaintext = root.path().join("cache/whisp-plaintext");
+    assert_eq!(fs::read_dir(plaintext).map(|d| d.count()).unwrap_or(0), 0);
+    assert!(matches!(
+        core.open_whisp("unknown".into()).await,
+        Err(CoreError::NotFound { .. })
+    ));
+}
+
+fn plaintext_files(root: &std::path::Path) -> usize {
+    fs::read_dir(root.join("cache/whisp-plaintext"))
+        .map(|d| d.count())
+        .unwrap_or(0)
+}
+
+#[tokio::test]
+async fn an_inbox_fetched_before_sign_out_is_never_published_after_it() {
+    let slot: Arc<Mutex<Option<Arc<WhispCore>>>> = Arc::new(Mutex::new(None));
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let server = {
+        let slot = Arc::clone(&slot);
+        let store = store.clone();
+        MockServer::start(move |request| {
+            if request.path == "/api/trpc/messages.inbox" {
+                // Sign-out completes while the inbox request is in flight.
+                store.values.lock().expect("values").clear();
+                if let Some(core) = slot.lock().expect("slot").as_ref() {
+                    core.signed_out();
+                }
+            }
+            match request.path.as_str() {
+                "/api/trpc/messages.inbox" => Response::trpc(
+                    json!([{"deliveryId": "d-legacy", "messageId": LEGACY_MESSAGE, "senderId": "u3",
+                            "groupId": null, "fileUrl": "/media/legacy", "mimeType": "image/jpeg",
+                            "createdAt": "2024-01-01T00:00:00.000Z"}]),
+                    Some(json!({"values": {"0.createdAt": ["Date"]}})),
+                ),
+                "/api/trpc/friends.list" => Response::trpc(json!([]), None),
+                _ => Response::json(404, &Value::Null),
+            }
+        })
+    };
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = core_at(&server, root.path(), &store);
+    *slot.lock().expect("slot") = Some(Arc::clone(&core));
+    core.inbox.publish(Vec::new());
+    assert!(matches!(
+        core.refresh_inbox().await,
+        Err(CoreError::AccountChanged { .. })
+    ));
+    assert_eq!(core.inbox.latest(), Some(Vec::new()));
+    assert!(core.deliveries.lock().expect("deliveries").is_empty());
+    slot.lock().expect("slot").take();
+}
+
+#[tokio::test]
+async fn opened_plaintext_does_not_outlive_its_account() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, store) = signed_in_core(&server, root.path()).await;
+    let opened = core.open_whisp("d-legacy".into()).await.expect("open");
+    assert!(std::path::Path::new(&opened.plaintext_path).exists());
+
+    // Another account's session replaces this one: the cached whisp is not served.
+    let mut other = crate::session::tests::session("better-auth.session_token", None);
+    other.account.id = "user-2".into();
+    store.values.lock().expect("values").insert(
+        crate::secure_store::keys::SESSION.into(),
+        serde_json::to_vec(&other).expect("encode"),
+    );
+    let reopened = core.open_whisp("d-legacy".into()).await.expect("reopen");
+    assert_ne!(reopened.plaintext_path, opened.plaintext_path);
+    assert!(!std::path::Path::new(&opened.plaintext_path).exists());
+
+    // Sign-out removes every opened plaintext.
+    core.sign_out().await.expect("sign out");
+    assert!(!std::path::Path::new(&reopened.plaintext_path).exists());
+    assert!(core.opened.lock().expect("opened").is_empty());
+    assert_eq!(
+        core.open_whisp("d-legacy".into()).await,
+        Err(CoreError::NotSignedIn)
+    );
+}
+
+#[tokio::test]
+async fn concurrent_opens_share_one_plaintext() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    let (first, second) = tokio::join!(
+        core.open_whisp("d-legacy".into()),
+        core.open_whisp("d-legacy".into())
+    );
+    let (first, second) = (first.expect("first"), second.expect("second"));
+    assert_eq!(first, second);
+    assert_eq!(plaintext_files(root.path()), 1);
+    core.release_whisp("d-legacy".into())
+        .await
+        .expect("release");
+    assert_eq!(plaintext_files(root.path()), 0);
+}
+
+#[tokio::test]
+async fn release_waits_for_an_in_flight_acknowledgment_before_cleanup() {
+    let server = MockServer::start(|request| match request.path.as_str() {
+        "/api/trpc/messages.inbox" => Response::trpc(
+            json!([{"deliveryId": "d-legacy", "messageId": LEGACY_MESSAGE, "senderId": "u3",
+                    "groupId": null, "fileUrl": "/media/legacy", "mimeType": "image/jpeg",
+                    "createdAt": "2024-01-01T00:00:00.000Z"}]),
+            Some(json!({"values": {"0.createdAt": ["Date"]}})),
+        ),
+        "/api/trpc/friends.list" => Response::trpc(json!([]), None),
+        "/api/trpc/mls.delivery" => Response::trpc(json!({"kind": "legacy"}), None),
+        "/api/trpc/messages.markRead" => {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            Response::trpc(json!({"ok": true}), None)
+        }
+        "/api/trpc/mls.register" | "/api/trpc/messages.cleanupIfAllRead" => {
+            Response::trpc(json!({"ok": true}), None)
+        }
+        "/media/legacy" => Response::bytes(200, b"legacy jpeg"),
+        _ => Response::json(404, &Value::Null),
+    });
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let core = core_at(&server, root.path(), &store);
+    core.refresh_inbox().await.expect("refresh");
+    for delivery in core.deliveries.lock().expect("deliveries").values_mut() {
+        delivery.file_url = format!("{}{}", server.base_url, delivery.file_url);
+    }
+    core.open_whisp("d-legacy".into()).await.expect("open");
+    let (acknowledged, released) =
+        tokio::join!(core.acknowledge_viewed("d-legacy".into()), async {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            core.release_whisp("d-legacy".into()).await
+        });
+    acknowledged.expect("acknowledge");
+    released.expect("release");
+    assert_eq!(
+        paths(&server, "/api/trpc/messages.cleanupIfAllRead"),
+        [json!({"messageId": LEGACY_MESSAGE})]
+    );
+}

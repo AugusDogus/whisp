@@ -1,0 +1,38 @@
+// Android library wrapping whisp-core. Run packages/whisp-core/scripts/build-android.sh
+// first: it produces src/main/jniLibs/<abi>/libwhisp_core.so and the generated
+// Kotlin API in src/main/kotlin (package whisp.chat.core).
+//
+// The including build supplies plugin versions: declare `com.android.library`
+// (and, before AGP 9, `org.jetbrains.kotlin.android`) with `apply false` in its
+// root build.gradle.kts.
+plugins {
+    id("com.android.library")
+}
+
+// AGP 9+ compiles Kotlin itself and registers the `kotlin` extension. Older AGP,
+// or AGP 9 with android.builtInKotlin=false, needs the Kotlin Android plugin.
+if (extensions.findByName("kotlin") == null) {
+    apply(plugin = "org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "whisp.chat.core"
+    compileSdk = 36
+
+    defaultConfig {
+        minSdk = 29
+        consumerProguardFiles("consumer-rules.pro")
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // UniFFI's generated Kotlin loads libwhisp_core.so through JNA and
+    // implements `suspend` functions with kotlinx.coroutines.
+    implementation("net.java.dev.jna:jna:5.17.0@aar")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
+}

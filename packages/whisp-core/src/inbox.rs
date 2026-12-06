@@ -1,0 +1,631 @@
+//! Received whisps: inbox listing, opening (decrypt to a private file), and
+//! view acknowledgment. Ported from `apps/expo/src/utils/mls-media.ts`:
+//! opening always reauthorizes the delivery with the server, checks message,
+//! sender and group IDs against the authenticated descriptor, and marks the
+//! delivery read only when native acknowledges a successful display.
+use crate::{
+    CoreError, MediaKind, WhispCore,
+    client::blocking,
+    device::{self, Device, DeviceAccess},
+    friends::FriendRow,
+    session::ActiveSession,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs,
+    path::PathBuf,
+    sync::Arc,
+    time::SystemTime,
+};
+
+/// `Message.mimeType` of MLS-encrypted whisps.
+const ENCRYPTED_MIME: &str = "application/vnd.whisp.mls.v1";
+
+/// One unread delivery addressed to this account.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct InboxItem {
+    /// Pass to `open_whisp`, `acknowledge_viewed`, `release_whisp`.
+    pub delivery_id: String,
+    pub message_id: String,
+    pub sender_id: String,
+    /// Sender display name when the sender is a known friend.
+    pub sender_name: Option<String>,
+    pub received_at: SystemTime,
+    /// Known once the authenticated descriptor is available locally; `None`
+    /// means the type is not verified yet (render a generic tile).
+    pub media_kind: Option<MediaKind>,
+}
+
+/// A decrypted whisp ready for display.
+///
+/// `plaintext_path` is a private temporary file owned by Rust. Display it, call
+/// `acknowledge_viewed` after the image rendered or the video became ready, then
+/// call `release_whisp` when the viewer closes or the app backgrounds.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OpenedWhisp {
+    pub delivery_id: String,
+    pub message_id: String,
+    pub sender_id: String,
+    pub media_kind: MediaKind,
+    /// Absolute path inside `CoreConfig::cache_dir`. `.jpg` for photos, `.mp4` for videos.
+    pub plaintext_path: String,
+}
+
+/// A `messages.inbox` row (superjson `createdAt` decoded to Unix ms).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Delivery {
+    delivery_id: String,
+    message_id: String,
+    sender_id: String,
+    group_id: Option<String>,
+    file_url: String,
+    mime_type: Option<String>,
+    created_at: i64,
+    /// Direct MLS session locator, present for encrypted direct whisps.
+    conversation_id: Option<String>,
+}
+
+/// `mls.delivery`: fresh authorization for this device to open a delivery.
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum Authorization {
+    Legacy,
+    #[serde(rename_all = "camelCase")]
+    Mls {
+        message_id: String,
+        conversation_id: String,
+        group_id: Option<String>,
+    },
+}
+
+/// The authenticated MLS media descriptor (`whisp_mls` conversation records).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Descriptor {
+    message_id: String,
+    sender_id: String,
+    group_id: Option<String>,
+    key: String,
+    mime_type: String,
+}
+
+/// A whisp handed to a viewer. `purge_plaintext` never deletes `plaintext`.
+#[derive(Clone)]
+pub(crate) struct OpenedRecord {
+    pub plaintext: PathBuf,
+    whisp: OpenedWhisp,
+    device: Device,
+    /// `Some` for MLS whisps: the descriptor to retire after acknowledgment.
+    conversation_id: Option<String>,
+    /// Locked for the whole `messages.markRead` exchange, so `release_whisp`
+    /// waits for an in-flight acknowledgment before deciding on cleanup
+    /// (Expo's `dispose` awaits the receipt the same way).
+    view: Arc<tokio::sync::Mutex<ViewState>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ViewState {
+    Unacknowledged,
+    Acknowledged,
+}
+
+impl WhispCore {
+    pub(crate) async fn refresh_inbox_impl(&self) -> Result<Vec<InboxItem>, CoreError> {
+        let epoch = self.account_epoch();
+        let session = self.active_session().await?;
+        let (deliveries, friends) = tokio::join!(
+            self.api
+                .query::<Vec<Delivery>>(&session.cookie, "messages.inbox", None),
+            self.api
+                .query::<Vec<FriendRow>>(&session.cookie, "friends.list", None),
+        );
+        let deliveries = self.authorized(&session, deliveries).await?;
+        let names: HashMap<String, String> = self
+            .authorized(&session, friends)
+            .await?
+            .into_iter()
+            .map(|row| {
+                let friend = crate::Friend::from(row);
+                (friend.id, friend.name)
+            })
+            .collect();
+        // Group whisps arrive in a later phase; this inbox lists direct whisps.
+        let mut deliveries: Vec<Delivery> = deliveries
+            .into_iter()
+            .filter(|d| d.group_id.is_none())
+            .collect();
+        deliveries.sort_by_key(|d| std::cmp::Reverse(d.created_at));
+        let kinds = self.verified_kinds(&session, &deliveries).await;
+        let items: Vec<InboxItem> = deliveries
+            .iter()
+            .map(|d| InboxItem {
+                delivery_id: d.delivery_id.clone(),
+                message_id: d.message_id.clone(),
+                sender_id: d.sender_id.clone(),
+                sender_name: names.get(&d.sender_id).cloned(),
+                received_at: crate::timestamp::system_time(d.created_at),
+                media_kind: match d.mime_type.as_deref() {
+                    Some(ENCRYPTED_MIME) => kinds.get(&d.message_id).copied(),
+                    other => media_kind(other),
+                },
+            })
+            .collect();
+        self.in_account(epoch, "inbox refresh", || {
+            *self.deliveries.lock().map_err(|_| poisoned())? = deliveries
+                .into_iter()
+                .map(|d| (d.delivery_id.clone(), d))
+                .collect();
+            self.inbox.publish(items.clone());
+            Ok(())
+        })?;
+        Ok(items)
+    }
+
+    /// Media kinds from authenticated local descriptors, syncing each direct
+    /// conversation at most once (`readWhispMediaKind`). Display metadata only:
+    /// any failure leaves the kind unverified (`None`) rather than failing the
+    /// inbox, and opening always reauthorizes.
+    async fn verified_kinds(
+        &self,
+        session: &ActiveSession,
+        deliveries: &[Delivery],
+    ) -> HashMap<String, MediaKind> {
+        let mut wanted: BTreeMap<&str, Vec<&Delivery>> = BTreeMap::new();
+        for delivery in deliveries {
+            if delivery.mime_type.as_deref() == Some(ENCRYPTED_MIME)
+                && let Some(conversation) = &delivery.conversation_id
+            {
+                wanted.entry(conversation).or_default().push(delivery);
+            }
+        }
+        let mut kinds = HashMap::new();
+        if wanted.is_empty() {
+            return kinds;
+        }
+        let Ok(device) = self.device(session, DeviceAccess::Existing).await else {
+            return kinds;
+        };
+        let Ok(lease) = device::lease(&device.root).await else {
+            return kinds;
+        };
+        let config = self.mls_config(session, &device);
+        for (conversation, messages) in wanted {
+            let mut synced: Option<BTreeMap<String, Value>> = None;
+            for delivery in messages {
+                let mut descriptor = whisp_mls::read_native_descriptor(
+                    config.clone(),
+                    conversation.into(),
+                    delivery.message_id.clone(),
+                )
+                .await
+                .ok()
+                .flatten()
+                .and_then(|text| serde_json::from_str::<Descriptor>(&text).ok());
+                if descriptor.is_none() {
+                    if synced.is_none() {
+                        synced = whisp_mls::sync_native_conversation(
+                            config.clone(),
+                            conversation.into(),
+                        )
+                        .await
+                        .ok()
+                        .and_then(|text| serde_json::from_str::<Option<_>>(&text).ok())
+                        .flatten();
+                    }
+                    descriptor = synced
+                        .as_ref()
+                        .and_then(|all| all.get(&delivery.message_id))
+                        .and_then(|value| serde_json::from_value(value.clone()).ok());
+                }
+                if let Some(descriptor) = descriptor
+                    && descriptor.message_id == delivery.message_id
+                    && descriptor.sender_id == delivery.sender_id
+                    && descriptor.group_id.is_none()
+                    && let Some(kind) = media_kind(Some(&descriptor.mime_type))
+                {
+                    kinds.insert(delivery.message_id.clone(), kind);
+                }
+            }
+        }
+        drop(lease);
+        kinds
+    }
+
+    pub(crate) async fn open_whisp_impl(
+        &self,
+        delivery_id: String,
+    ) -> Result<OpenedWhisp, CoreError> {
+        let epoch = self.account_epoch();
+        let session = self.active_session().await?;
+        let stale = {
+            let mut opened = self.opened.lock().map_err(|_| poisoned())?;
+            match opened.get(&delivery_id) {
+                Some(open) if open.device.user_id == session.account.id => {
+                    return Ok(open.whisp.clone());
+                }
+                // Opened under another account: never hand out its plaintext.
+                Some(_) => opened.remove(&delivery_id),
+                None => None,
+            }
+        };
+        if let Some(stale) = stale {
+            remove_plaintext(&stale.plaintext).await?;
+        }
+        let delivery = match self.cached_delivery(&delivery_id)? {
+            Some(delivery) => delivery,
+            None => {
+                self.refresh_inbox_impl().await?;
+                self.cached_delivery(&delivery_id)?
+                    .ok_or_else(|| CoreError::NotFound {
+                        what: "This whisp".into(),
+                    })?
+            }
+        };
+        let device = self.device(&session, DeviceAccess::CreateIfMissing).await?;
+        self.register_device(&session, &device).await?;
+        // Authorization is required even when the descriptor is already local.
+        let authorization = self
+            .api
+            .query::<Authorization>(
+                &session.cookie,
+                "mls.delivery",
+                Some(json!({"deviceId": device.device_id, "deliveryId": delivery.delivery_id})),
+            )
+            .await;
+        let authorization = self.authorized(&session, authorization).await?;
+        let plaintext_dir = self.config.plaintext_dir();
+        let directory = plaintext_dir.clone();
+        blocking(move || {
+            fs::create_dir_all(&directory)
+                .map_err(|e| CoreError::storage("plaintext directory creation", e))
+        })
+        .await?;
+        let (kind, conversation_id, plaintext) = match authorization {
+            Authorization::Legacy => {
+                if delivery.mime_type.as_deref() == Some(ENCRYPTED_MIME) {
+                    return Err(mismatch(
+                        "this encrypted whisp is missing its delivery keys. It has not been marked read",
+                    ));
+                }
+                let kind = media_kind(delivery.mime_type.as_deref())
+                    .ok_or_else(|| mismatch("this whisp's media type is not supported"))?;
+                let plaintext = plaintext_dir.join(plaintext_name(kind));
+                self.api.download(&delivery.file_url, &plaintext).await?;
+                (kind, None, plaintext)
+            }
+            Authorization::Mls {
+                message_id,
+                conversation_id,
+                group_id,
+            } => {
+                if message_id != delivery.message_id {
+                    return Err(mismatch(
+                        "the encrypted whisp does not match this delivery. It remains unread",
+                    ));
+                }
+                let descriptor = self
+                    .descriptor(&session, &device, &conversation_id, &message_id)
+                    .await?
+                    .ok_or_else(|| mismatch("this whisp has no valid media key on this device. Open it on an original recipient device, or ask the sender to resend it. It remains unread"))?;
+                if descriptor.message_id != delivery.message_id
+                    || descriptor.sender_id != delivery.sender_id
+                    || descriptor.group_id != group_id
+                    || descriptor.group_id != delivery.group_id
+                {
+                    return Err(mismatch(
+                        "the encrypted whisp does not match this delivery. It remains unread",
+                    ));
+                }
+                let kind = media_kind(Some(&descriptor.mime_type))
+                    .ok_or_else(|| mismatch("this whisp's media type is not supported"))?;
+                let plaintext = plaintext_dir.join(plaintext_name(kind));
+                self.decrypt(&delivery.file_url, &descriptor.key, &plaintext)
+                    .await?;
+                (kind, Some(conversation_id), plaintext)
+            }
+        };
+        // Media work ran without the device lease: never display it after an
+        // account switch or identity reset.
+        if let Err(error) = self.ensure_device_current(&device, "opening a whisp").await {
+            remove_plaintext(&plaintext).await?;
+            return Err(error);
+        }
+        let whisp = OpenedWhisp {
+            delivery_id: delivery.delivery_id.clone(),
+            message_id: delivery.message_id,
+            sender_id: delivery.sender_id,
+            media_kind: kind,
+            plaintext_path: plaintext.to_string_lossy().into_owned(),
+        };
+        let record = OpenedRecord {
+            plaintext: plaintext.clone(),
+            whisp: whisp.clone(),
+            device,
+            conversation_id,
+            view: Arc::new(tokio::sync::Mutex::new(ViewState::Unacknowledged)),
+        };
+        let inserted = self.in_account(epoch, "opening a whisp", || {
+            let mut opened = self.opened.lock().map_err(|_| poisoned())?;
+            Ok(match opened.entry(delivery.delivery_id) {
+                // A concurrent open of the same delivery won: keep one plaintext.
+                std::collections::hash_map::Entry::Occupied(existing) => {
+                    Some(existing.get().whisp.clone())
+                }
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    slot.insert(record);
+                    None
+                }
+            })
+        });
+        match inserted {
+            Ok(None) => Ok(whisp),
+            Ok(Some(existing)) => {
+                remove_plaintext(&plaintext).await?;
+                Ok(existing)
+            }
+            Err(error) => {
+                remove_plaintext(&plaintext).await?;
+                Err(error)
+            }
+        }
+    }
+
+    pub(crate) async fn acknowledge_viewed_impl(
+        &self,
+        delivery_id: String,
+    ) -> Result<(), CoreError> {
+        let record = self
+            .opened
+            .lock()
+            .map_err(|_| poisoned())?
+            .get(&delivery_id)
+            .cloned()
+            .ok_or_else(|| CoreError::NotFound {
+                what: "This opened whisp".into(),
+            })?;
+        let mut view = record.view.lock().await;
+        if *view == ViewState::Acknowledged {
+            return Ok(());
+        }
+        self.ensure_device_current(&record.device, "acknowledging a whisp")
+            .await?;
+        let session = self.active_session().await?;
+        let marked = self
+            .api
+            .mutate::<Value>(
+                &session.cookie,
+                "messages.markRead",
+                json!({"deliveryId": delivery_id}),
+            )
+            .await;
+        self.authorized(&session, marked).await?;
+        *view = ViewState::Acknowledged;
+        drop(view);
+        self.deliveries
+            .lock()
+            .map_err(|_| poisoned())?
+            .remove(&delivery_id);
+        if let Some(items) = self.inbox.latest() {
+            self.inbox.publish(
+                items
+                    .into_iter()
+                    .filter(|item| item.delivery_id != delivery_id)
+                    .collect(),
+            );
+        }
+        // Retire the consumed media key (README: consumed descriptors are retired locally).
+        if let Some(conversation) = record.conversation_id {
+            let lease = device::lease(&record.device.root).await?;
+            let forgotten = whisp_mls::forget_native_descriptor(
+                self.mls_config(&session, &record.device),
+                conversation,
+                record.whisp.message_id.clone(),
+            )
+            .await;
+            drop(lease);
+            self.authorized(&session, forgotten.map_err(CoreError::from))
+                .await?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn release_whisp_impl(&self, delivery_id: String) -> Result<(), CoreError> {
+        let Some(record) = self
+            .opened
+            .lock()
+            .map_err(|_| poisoned())?
+            .remove(&delivery_id)
+        else {
+            return Ok(());
+        };
+        remove_plaintext(&record.plaintext).await?;
+        // An acknowledgment still in flight decides whether the whisp was read.
+        if *record.view.lock().await == ViewState::Unacknowledged {
+            return Ok(());
+        }
+        let session = self.active_session().await?;
+        if session.account.id != record.device.user_id {
+            return Err(CoreError::AccountChanged {
+                operation: "whisp cleanup".into(),
+            });
+        }
+        let cleaned = self
+            .api
+            .mutate::<Value>(
+                &session.cookie,
+                "messages.cleanupIfAllRead",
+                json!({"messageId": record.whisp.message_id}),
+            )
+            .await;
+        self.authorized(&session, cleaned).await?;
+        Ok(())
+    }
+
+    fn cached_delivery(&self, delivery_id: &str) -> Result<Option<Delivery>, CoreError> {
+        Ok(self
+            .deliveries
+            .lock()
+            .map_err(|_| poisoned())?
+            .get(delivery_id)
+            .cloned())
+    }
+
+    pub(crate) fn mls_config(&self, session: &ActiveSession, device: &Device) -> String {
+        device.mls_config(
+            &session.cookie,
+            self.api.base_url(),
+            self.config.allow_cleartext,
+        )
+    }
+
+    /// Authenticated descriptor under the device lease: local first, then one
+    /// conversation sync (`readConversationDescriptor`).
+    async fn descriptor(
+        &self,
+        session: &ActiveSession,
+        device: &Device,
+        conversation_id: &str,
+        message_id: &str,
+    ) -> Result<Option<Descriptor>, CoreError> {
+        let config = self.mls_config(session, device);
+        let lease = device::lease(&device.root).await?;
+        let result: Result<Option<Value>, CoreError> = async {
+            if let Some(text) = whisp_mls::read_native_descriptor(
+                config.clone(),
+                conversation_id.into(),
+                message_id.into(),
+            )
+            .await?
+            {
+                return Ok(Some(
+                    serde_json::from_str(&text).map_err(|_| descriptor_invalid())?,
+                ));
+            }
+            let synced =
+                whisp_mls::sync_native_conversation(config, conversation_id.into()).await?;
+            let mut all: Option<BTreeMap<String, Value>> =
+                serde_json::from_str(&synced).map_err(|_| descriptor_invalid())?;
+            Ok(all.as_mut().and_then(|all| all.remove(message_id)))
+        }
+        .await;
+        drop(lease);
+        let value = self.authorized(session, result).await?;
+        value
+            .map(|value| serde_json::from_value(value).map_err(|_| descriptor_invalid()))
+            .transpose()
+    }
+
+    /// Downloads ciphertext into the cache and decrypts it to `plaintext`.
+    /// The ciphertext is always removed; plaintext only exists on success.
+    async fn decrypt(
+        &self,
+        url: &str,
+        key: &str,
+        plaintext: &std::path::Path,
+    ) -> Result<(), CoreError> {
+        let ciphertext_dir = self.config.ciphertext_dir();
+        let directory = ciphertext_dir.clone();
+        blocking(move || {
+            fs::create_dir_all(&directory)
+                .map_err(|e| CoreError::storage("ciphertext directory creation", e))
+        })
+        .await?;
+        let ciphertext = ciphertext_dir.join(format!("{}.age", whisp_mls::new_id()));
+        self.api.download(url, &ciphertext).await?;
+        let decrypted = whisp_mls::decrypt_attachment(
+            ciphertext.to_string_lossy().into_owned(),
+            plaintext.to_string_lossy().into_owned(),
+            key.to_owned(),
+        )
+        .await;
+        let removed = blocking(move || match fs::remove_file(&ciphertext) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                Err(CoreError::storage("ciphertext removal", error))
+            }
+            _ => Ok(()),
+        })
+        .await;
+        decrypted?;
+        removed
+    }
+}
+
+fn media_kind(mime_type: Option<&str>) -> Option<MediaKind> {
+    let mime = mime_type?;
+    if mime.starts_with("image/") {
+        Some(MediaKind::Photo)
+    } else if mime.starts_with("video/") {
+        Some(MediaKind::Video)
+    } else {
+        None
+    }
+}
+
+fn plaintext_name(kind: MediaKind) -> String {
+    let extension = match kind {
+        MediaKind::Photo => "jpg",
+        MediaKind::Video => "mp4",
+    };
+    format!("{}.{extension}", whisp_mls::new_id())
+}
+
+async fn remove_plaintext(path: &std::path::Path) -> Result<(), CoreError> {
+    let path = path.to_path_buf();
+    blocking(move || match fs::remove_file(&path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(CoreError::storage("plaintext removal", error))
+        }
+        _ => Ok(()),
+    })
+    .await
+}
+
+fn mismatch(reason: &str) -> CoreError {
+    CoreError::ProtocolFailure {
+        operation: "Opening this whisp".into(),
+        reason: reason.into(),
+    }
+}
+
+fn descriptor_invalid() -> CoreError {
+    CoreError::ProtocolFailure {
+        operation: "Opening this whisp".into(),
+        reason: "the media key record is invalid. It remains unread".into(),
+    }
+}
+
+fn poisoned() -> CoreError {
+    CoreError::storage("inbox state", "the in-memory inbox state is poisoned")
+}
+
+#[cfg(test)]
+impl OpenedRecord {
+    /// A record that only pins `plaintext` (for purge tests).
+    pub(crate) fn pinned(plaintext: PathBuf) -> Self {
+        Self {
+            whisp: OpenedWhisp {
+                delivery_id: "delivery".into(),
+                message_id: "message".into(),
+                sender_id: "sender".into(),
+                media_kind: MediaKind::Photo,
+                plaintext_path: plaintext.to_string_lossy().into_owned(),
+            },
+            plaintext,
+            device: Device {
+                user_id: "user".into(),
+                device_id: "device".into(),
+                root: PathBuf::from("/nonexistent"),
+                storage_key: String::new(),
+            },
+            conversation_id: None,
+            view: Arc::new(tokio::sync::Mutex::new(ViewState::Unacknowledged)),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "inbox_tests.rs"]
+mod tests;

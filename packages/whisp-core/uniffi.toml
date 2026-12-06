@@ -1,0 +1,12 @@
+[bindings.kotlin]
+package_name = "whisp.chat.core"
+cdylib_name = "whisp_core"
+
+[bindings.swift]
+module_name = "WhispCore"
+ffi_module_name = "WhispCoreFFI"
+# scripts/build-apple.sh writes the XCFramework module map itself.
+generate_module_map = false
+# apple/Sources/WhispCore/CoreError+Description.swift maps LocalizedError to the
+# Rust Display text instead of UniFFI's debug reflection.
+omit_localized_error_conformance = true

@@ -1,0 +1,643 @@
+# whisp-core contract
+
+`packages/whisp-core` is the Rust core shared by the native iOS app (`apps/ios`)
+and Android app (`apps/android`). It is exposed through UniFFI 0.31 (proc-macros,
+library-mode bindgen) as the Swift module `WhispCore` and the Kotlin package
+`whisp.chat.core`. This document is the contract both apps build against.
+
+## Ownership
+
+| Rust (`whisp-core`) | Native (Swift / Kotlin) |
+| --- | --- |
+| Better Auth session (cookie jar, persisted through `SecureStore`) | OAuth web session (`ASWebAuthenticationSession` / Custom Tabs) |
+| tRPC + superjson API client, domain models | UI, navigation, view models |
+| MLS (OpenMLS via `whisp_mls`), attachment crypto (age) | Camera capture, image/video compression |
+| Send journal: durable jobs, checkpoints, retries, expiry | OS scheduling: `BGProcessingTask` + background `URLSession` / WorkManager |
+| Upload authorization, multipart body file, delivery confirmation | Executing the HTTP upload of a prepared body file |
+| Inbox, delivery authorization, decryption to a private temp file | Displaying the file, calling acknowledge/release at the right moments |
+| What is secret and under which key | Keychain / Keystore implementation of `SecureStore` |
+
+`whisp-core` depends by path on `packages/react-native-whisp-mls/rust` (crate
+`whisp_mls`) and reuses its send-job commands, conversation sync, attachment
+crypto, and device lease. `whisp_mls` was not modified (no visibility changes).
+
+## Building the bindings
+
+Prerequisites: Rust 1.91+ with targets `aarch64-apple-ios`, `aarch64-apple-ios-sim`,
+`x86_64-apple-ios`, `aarch64-linux-android`, `x86_64-linux-android`,
+`armv7-linux-androideabi`; Xcode 26.3 at `/Applications/Xcode-26.3.0.app`;
+Android SDK with NDK 27.1.12297006; `cargo install cargo-ndk --version 4.1.2 --locked`.
+
+```sh
+# iOS: static libs (device + arm64/x86_64 simulator), Swift bindings, XCFramework
+packages/whisp-core/scripts/build-apple.sh
+
+# Android: arm64-v8a, x86_64, armeabi-v7a .so files and Kotlin bindings
+packages/whisp-core/scripts/build-android.sh
+
+# Rust checks
+cargo test --locked --manifest-path packages/whisp-core/Cargo.toml
+cargo clippy --locked --manifest-path packages/whisp-core/Cargo.toml --all-targets --all-features -- -D warnings
+```
+
+`build-apple.sh` uses `DEVELOPER_DIR=/Applications/Xcode-26.3.0.app/Contents/Developer`
+unless `DEVELOPER_DIR` is already set; it never changes `xcode-select`.
+`build-android.sh` honors `ANDROID_HOME` / `ANDROID_NDK_HOME`. Both build the
+`release` profile and use `--locked`. Rerun the matching script after any change
+to `packages/whisp-core/src` or `whisp_mls`.
+
+Outputs (all gitignored):
+
+| Path | Contents |
+| --- | --- |
+| `packages/whisp-core/apple/WhispCoreFFI.xcframework` | `libwhisp_core.a` for `ios-arm64` and `ios-arm64_x86_64-simulator`, header + module map `WhispCoreFFI` |
+| `packages/whisp-core/apple/Sources/WhispCore/WhispCore.swift` | Generated Swift API |
+| `packages/whisp-core/android/src/main/jniLibs/<abi>/libwhisp_core.so` | Native library per ABI |
+| `packages/whisp-core/android/src/main/kotlin/whisp/chat/core/whisp_core.kt` | Generated Kotlin API |
+
+Committed: `apple/Package.swift`, the hand-written
+`apple/Sources/WhispCore/CoreError+Description.swift`, `android/build.gradle.kts`,
+`android/consumer-rules.pro`, `uniffi.toml`, the scripts, and `Cargo.lock`.
+
+### Consuming from iOS
+
+`packages/whisp-core/apple` is a local Swift package (tools 6.0, iOS 26) with
+product `WhispCore`. In `apps/ios/project.yml`:
+
+```yaml
+packages:
+  WhispCore:
+    path: ../../packages/whisp-core/apple
+targets:
+  Whisp:
+    dependencies:
+      - package: WhispCore
+        product: WhispCore
+```
+
+Then `import WhispCore`. The XCFramework is static, so nothing is embedded. All
+generated records, enums, and errors are `Sendable`; `WhispCore` and
+`Subscription` are `@unchecked Sendable` classes. Callback protocols
+(`SecureStore`, `*Listener`) inherit `AnyObject, Sendable`, so implementations
+are `final class`es with immutable or lock-protected state.
+
+### Consuming from Android
+
+`packages/whisp-core/android` is an Android library module (namespace
+`whisp.chat.core`, compileSdk 36, minSdk 29, Java 17). It applies
+`com.android.library` without a version, so the including build must declare
+the plugin in its root `build.gradle.kts` with `apply false`. With AGP 9+
+(built-in Kotlin) nothing else is needed; with older AGP also declare
+`org.jetbrains.kotlin.android` with `apply false`, and the module applies it.
+
+```kotlin
+// apps/android/settings.gradle.kts
+include(":whisp-core")
+project(":whisp-core").projectDir = file("../../packages/whisp-core/android")
+
+// apps/android/app/build.gradle.kts
+dependencies { implementation(project(":whisp-core")) }
+```
+
+The module brings `net.java.dev.jna:jna:5.17.0@aar` and
+`kotlinx-coroutines-core:1.10.2`, plus consumer R8 rules that keep JNA and
+`whisp.chat.core`.
+
+## Lifecycle
+
+1. **Construct once per process**, before any UI or worker needs it: iOS in the
+   app delegate (`application(_:didFinishLaunchingWithOptions:)`, also hit by
+   background launches); Android in `Application.onCreate` inside the
+   `AppContainer`. Share the instance with every view model and worker.
+   The constructor validates the config and performs **no** file, network, or
+   secure-storage I/O, so it is safe during iOS prewarming and before first unlock.
+2. **Foreground start** (first scene activation / first `Activity.onStart`):
+   1. `purgePlaintext()` deletes decrypted leftovers from a crash.
+   2. `restoreSession()` reads the stored session and publishes `SignedIn` /
+      `SignedOut`. On `ProtectedDataUnavailable`, wait for protected data
+      (`UIApplication.protectedDataDidBecomeAvailableNotification`) and retry.
+   3. If signed in: `prepareDevice()`, then `outbox()` and schedule a worker
+      for every job in `Sending`, then `refreshInbox()`.
+3. **Every foreground activation**: `prepareDevice()` (coalesced; keeps keys
+   topped up), `refreshInbox()`.
+4. **Background workers** use the same instance and call only the worker entry
+   points below. They need no prior `restoreSession()`: worker calls load the
+   session themselves and fail with `ProtectedDataUnavailable` while locked.
+5. **Sign out**: `signOut()`. Rust asks the server to revoke the session
+   (`POST /api/auth/sign-out`, best effort so it works offline), deletes the
+   stored session, publishes `SignedOut`, and publishes empty outbox/inbox
+   snapshots. Queued jobs stay on disk and resume if the same account signs in again.
+
+There is no `close()` requirement for the core itself; it lives for the process.
+
+## Threading and async semantics
+
+- Rust `async fn` becomes Swift `async throws` and Kotlin `suspend` (throwing
+  `CoreException`). They run on Rust's tokio runtime; call them from any actor,
+  thread, or dispatcher. Blocking work (secure storage, files, MLS) runs on
+  Rust's blocking pool, never on the caller's thread.
+- Synchronous methods (`sessionState`, `subscribe*`, `recordTransferResult`,
+  `purgePlaintext`) are cheap and safe from the main thread. `recordTransferResult`
+  and `purgePlaintext` touch the file system briefly.
+- All methods are thread-safe and may run concurrently. Private MLS state is
+  serialized inside Rust by `whisp_mls`'s cross-process device lease; media work
+  (compression, transfers, decryption) never holds it.
+- Cancelling a Swift `Task` or Kotlin coroutine drops the Rust future at its next
+  await point. Every send step is checkpointed before it returns, so cancellation
+  never corrupts the journal; the job resumes on the next `advanceSend`.
+- Listener callbacks arrive on Rust-owned threads, never the main thread. Hop to
+  `@MainActor` / `Dispatchers.Main` (or into a `StateFlow`) before touching UI.
+- `SecureStore` methods are called synchronously from Rust's blocking pool.
+
+## API
+
+`WhispCore(config:secureStore:)` / `WhispCore(config, secureStore)` throws
+`CoreError.InvalidInput` for a bad config.
+
+### Configuration
+
+```rust
+CoreConfig {
+    api_base_url: String,          // per-build origin; never hard-code production
+    app_data_dir: String,          // absolute, private, backup-excluded, persistent
+    cache_dir: String,             // absolute, private; must differ from app_data_dir
+    platform: Platform,            // Ios | Android
+    app_version: String,
+    device_name: String,           // shown in the account's device list
+    auth_callback_scheme: String,  // "whisp" (must be a server trusted origin)
+    transport_security: TransportSecurity, // RequireHttps | AllowCleartextForDevelopment
+}
+```
+
+`app_data_dir` holds send jobs, MLS state, and transfer receipts. On iOS keep it
+at the default `completeUntilFirstUserAuthentication` protection (not
+`.complete`): background `URLSession` must read upload bodies while locked. On
+Android use `filesDir/whisp` with backups disabled.
+
+### Methods
+
+| Rust | Swift | Kotlin | Status |
+| --- | --- | --- | --- |
+| `session_state() -> SessionState` | `sessionState()` | `sessionState()` | real |
+| `subscribe_session(listener) -> Subscription` | `subscribeSession(listener:)` | `subscribeSession(listener)` | real |
+| `subscribe_outbox(listener) -> Subscription` | `subscribeOutbox(listener:)` | `subscribeOutbox(listener)` | real |
+| `subscribe_inbox(listener) -> Subscription` | `subscribeInbox(listener:)` | `subscribeInbox(listener)` | real |
+| `async restore_session() -> SessionState` | `restoreSession()` | `restoreSession()` | real |
+| `async begin_sign_in(AuthProvider) -> SignInRequest` | `beginSignIn(provider:)` | `beginSignIn(provider)` | real |
+| `async complete_sign_in(callback_url) -> Account` | `completeSignIn(callbackUrl:)` | `completeSignIn(callbackUrl)` | real |
+| `async current_account() -> Account` | `currentAccount()` | `currentAccount()` | real |
+| `async sign_out()` | `signOut()` | `signOut()` | real |
+| `async prepare_device() -> DeviceInfo` | `prepareDevice()` | `prepareDevice()` | real |
+| `async friends() -> Vec<Friend>` | `friends()` | `friends()` | real |
+| `async enqueue_send(SendRequest) -> String` | `enqueueSend(request:)` | `enqueueSend(request)` | real |
+| `async outbox() -> Vec<OutboxItem>` | `outbox()` | `outbox()` | real |
+| `async retry_send(job_id)` | `retrySend(jobId:)` | `retrySend(jobId)` | real |
+| `async dismiss_send(job_id)` | `dismissSend(jobId:)` | `dismissSend(jobId)` | real |
+| `async advance_send(job_id) -> SendStep` | `advanceSend(jobId:)` | `advanceSend(jobId)` | real |
+| `async report_send_interruption(job_id, SendInterruption) -> SendStep` | `reportSendInterruption(jobId:reason:)` | `reportSendInterruption(jobId, reason)` | real |
+| `record_transfer_result(tag, TransferOutcome)` | `recordTransferResult(transferTag:outcome:)` | `recordTransferResult(transferTag, outcome)` | real |
+| `async refresh_inbox() -> Vec<InboxItem>` | `refreshInbox()` | `refreshInbox()` | real |
+| `async open_whisp(delivery_id) -> OpenedWhisp` | `openWhisp(deliveryId:)` | `openWhisp(deliveryId)` | real |
+| `async acknowledge_viewed(delivery_id)` | `acknowledgeViewed(deliveryId:)` | `acknowledgeViewed(deliveryId)` | real |
+| `async release_whisp(delivery_id)` | `releaseWhisp(deliveryId:)` | `releaseWhisp(deliveryId)` | real |
+| `purge_plaintext()` | `purgePlaintext()` | `purgePlaintext()` | real |
+| `core_version() -> String` (free function) | `coreVersion()` | `coreVersion()` | real |
+
+Every method is implemented; none returns `NotImplemented` any more (the case
+stays in `CoreError` so the bindings do not change).
+
+### Types
+
+- `SessionState`: `Unknown` (before `restoreSession`) | `SignedOut` | `SignedIn(account)`.
+- `Account { id, name, imageUrl?, discordUsername? }`.
+- `AuthProvider`: `Discord`.
+- `SignInRequest { authorizeUrl, callbackScheme }`.
+- `DeviceInfo { deviceId }`.
+- `Friend { id, name, imageUrl?, streak: UInt32 }`.
+- `MediaKind`: `Photo` | `Video`.
+- `SendRequest { sourcePath, mediaKind, recipientIds }` (1 to 100 friend IDs, absolute path).
+- `OutboxItem { jobId, mediaKind, recipientIds, createdAt: Date/Instant, status }`.
+- `OutboxStatus`: `Sending(lastError?)` | `Blocked(reason)` | `Sent` | `Failed(reason)`.
+- `SendStep`: `Compress(mediaKind, sourcePath, outputPath)` | `Upload(transfer)` |
+  `AwaitDeliveryConfirmation` | `Continue` | `RetryLater(reason)` | `Blocked(reason)` |
+  `Sent` | `Failed(reason)`.
+- `UploadTransfer { tag, jobId, method ("PUT"), url, headers: [HttpHeader], bodyPath }`.
+- `TransferOutcome`: `Completed(httpStatus)` | `TransportError`.
+- `SendInterruption`: `Compression` | `Transfer` | `Storage`.
+- `InboxItem { deliveryId, messageId, senderId, senderName?, receivedAt, mediaKind? }`.
+- `OpenedWhisp { deliveryId, messageId, senderId, mediaKind, plaintextPath }`.
+
+Timestamps are `Date` (Swift) and `java.time.Instant` (Kotlin). IDs are strings.
+Swift enum cases are lowerCamelCase (`.signedIn(account:)`, `.photo`); Kotlin
+plain enums are SCREAMING_CASE (`MediaKind.PHOTO`) and enums with data are
+sealed classes (`SessionState.SignedIn(account)`, `SendStep.Continue`).
+
+## Errors
+
+Every throwing call throws `CoreError` (Swift) / `CoreException` (Kotlin).
+Switch on the case; never parse text.
+
+| Case | Meaning | Typical handling |
+| --- | --- | --- |
+| `NotSignedIn` | No stored session | Show sign-in; workers stop |
+| `Unauthorized` | Server rejected the session; Rust already cleared it and published `SignedOut` (a 401 for a session that was replaced meanwhile is `AccountChanged` instead) | Show sign-in; outbox preserved |
+| `Network(reason)` | No usable response | Offer retry; workers reschedule |
+| `Server(operation, status, reason)` | Non-2xx other than 401 | Show `reason`; retry later |
+| `SignInFailed(reason)` | OAuth callback unusable (provider error, missing cookie) | Restart sign-in |
+| `ProtocolFailure(operation, reason)` | Malformed or unauthenticated data, MLS failure | Show message; report |
+| `Storage(operation, reason)` | File system / secure storage failure; data on disk kept | Show message; check free space |
+| `ProtectedDataUnavailable` | Keychain/Keystore locked | Retry after unlock; workers reschedule |
+| `AccountChanged(operation)` | Account, session, or device changed mid-operation; the stale result was dropped, not published | Retry on the current account |
+| `InvalidInput(field, requirement)` | Caller bug or bad config, rejected before side effects | Fix the call |
+| `NotFound(what)` | Job, delivery, or opened whisp is gone | Refresh the list |
+| `NotImplemented(operation)` | No longer returned (kept for binding stability) | Treat like `ProtocolFailure` |
+
+Swift error cases keep UniFFI's UpperCamelCase (`CoreError.NotSignedIn`,
+`.Network(reason:)`). `error.localizedDescription` and `"\(error)"` return the
+Rust `Display` text (via `CoreError+Description.swift`), which is
+user-presentable and never contains cookies, keys, signed URLs, or raw server
+bodies. Kotlin: `e.toString()` returns that text; `e.message` lists the fields
+(`operation=..., reason=...`) and suits logs.
+
+`SecureStore` implementations throw `SecureStoreError.Locked` /
+`SecureStoreException.Locked()` for a locked device and `Failure(reason)` for
+anything else. Rust maps them to `ProtectedDataUnavailable` and `Storage`.
+
+## Observation
+
+`subscribeSession` delivers the current state synchronously before it returns,
+then every distinct change. `subscribeOutbox` / `subscribeInbox` replay the last
+snapshot if Rust has one, then deliver full snapshots whenever contents change;
+`outbox()` and `refreshInbox()` load and publish snapshots. Every send call
+(`enqueueSend`, `advanceSend`, `reportSendInterruption`, `retrySend`,
+`dismissSend`) publishes a fresh outbox snapshot (oldest first);
+`acknowledgeViewed` removes the item from the inbox snapshot. Sign-out, a
+server-rejected session, and switching accounts publish empty snapshots. The `Subscription`
+stays active until `cancel()`, or until its last reference is released (Swift
+`deinit`, Kotlin `close()`). Keep it in the view model.
+
+Swift (`AsyncStream` bridge):
+
+```swift
+import WhispCore
+
+private final class SessionForwarder: SessionListener {
+  let continuation: AsyncStream<SessionState>.Continuation
+  init(_ continuation: AsyncStream<SessionState>.Continuation) { self.continuation = continuation }
+  func onSessionChanged(state: SessionState) { continuation.yield(state) }
+}
+
+extension WhispCore {
+  func sessionStates() -> AsyncStream<SessionState> {
+    AsyncStream { continuation in
+      let subscription = subscribeSession(listener: SessionForwarder(continuation))
+      continuation.onTermination = { _ in subscription.cancel() }
+    }
+  }
+}
+
+@Observable @MainActor
+final class RootModel {
+  var session: SessionState = .unknown
+  func observe(_ core: WhispCore) async {
+    for await state in core.sessionStates() { session = state }
+  }
+}
+```
+
+Kotlin (`callbackFlow` into `StateFlow`):
+
+```kotlin
+fun WhispCore.sessionStates(): Flow<SessionState> = callbackFlow {
+    val subscription = subscribeSession(object : SessionListener {
+        override fun onSessionChanged(state: SessionState) { trySend(state) }
+    })
+    awaitClose { subscription.close() }
+}
+
+class RootViewModel(core: WhispCore) : ViewModel() {
+    val session: StateFlow<SessionState> = core.sessionStates()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, SessionState.Unknown)
+}
+```
+
+## Secure storage
+
+Native implements `SecureStore { get(key) -> bytes?, set(key, bytes), delete(key) }`.
+Rust owns the keys (currently `whisp.core.session.v1` for the session; MLS
+storage keys follow) and their contents. Requirements: device-only, never backed
+up, never synced; iOS `kSecClassGenericPassword` with
+`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (throw `Locked` on
+`errSecInteractionNotAllowed`, which then only happens before the first unlock
+after boot). Background sends (BGProcessingTask, background URLSession
+relaunches) usually run while the phone is locked and must be able to read the
+session and MLS storage key to confirm delivery; Android values encrypted with an Android
+Keystore AES-GCM key and stored in private app storage with backups disabled.
+`delete` of a missing key succeeds; `set` replaces atomically.
+
+```swift
+final class KeychainStore: SecureStore {
+  private let service = "whisp.core"
+  func get(key: String) throws -> Data? { /* SecItemCopyMatching; nil on errSecItemNotFound;
+    throw SecureStoreError.Locked on errSecInteractionNotAllowed */ }
+  func set(key: String, value: Data) throws { /* SecItemUpdate, else SecItemAdd */ }
+  func delete(key: String) throws { /* SecItemDelete; ignore errSecItemNotFound */ }
+}
+```
+
+```kotlin
+class KeystoreStore(context: Context) : SecureStore {
+    override fun get(key: String): ByteArray? = TODO("decrypt with the Keystore key")
+    override fun set(key: String, value: ByteArray) = TODO("encrypt and write atomically")
+    override fun delete(key: String) = TODO("remove; missing is fine")
+}
+```
+
+## Sign-in (Better Auth expo flow)
+
+Mirrors `@better-auth/expo` 1.6 as used by the Expo app
+(`apps/expo/src/utils/auth.ts`, `packages/auth/src/expo-oauth-proxy.ts`):
+
+1. `beginSignIn(.discord)`: Rust POSTs `/api/auth/sign-in/social`
+   (`{provider: "discord", callbackURL: "<scheme>://auth/callback"}` with headers
+   `expo-origin: <scheme>://`, `x-skip-oauth-proxy: true`,
+   `x-whisp-auth-client: 1.6`), keeps any Better Auth `Set-Cookie` (OAuth state)
+   in memory, and returns `authorizeUrl` =
+   `<base>/api/auth/expo-authorization-proxy?authorizationURL=<provider url>[&oauthState=...]`.
+   Better Auth accepts any path under a trusted custom scheme (`whisp://`,
+   `whisp-preview://`); only the scheme matters to the native web session.
+2. Native opens `authorizeUrl` in `ASWebAuthenticationSession`
+   (`callbackURLScheme: callbackScheme`, `prefersEphemeralWebBrowserSession = false`)
+   or a Custom Tab with an intent filter for `callbackScheme`.
+3. The server redirects to `<scheme>://...?cookie=<Set-Cookie header>`. Native
+   passes that URL to `completeSignIn(callbackUrl:)`. Rust merges the cookie
+   into its jar (same rules as the Expo client's `getSetCookie`: `Max-Age <= 0`
+   or a past `Expires` deletes, values are percent-decoded), fetches
+   `/api/auth/get-session`, persists the session through `SecureStore`,
+   publishes `SignedIn`, and returns the `Account`. A callback with `error=`, a
+   foreign scheme, no `cookie`, or a session the server does not recognize
+   fails with `SignInFailed` and stores nothing.
+4. User cancellation is native-only: just don't call `completeSignIn`.
+
+`completeSignIn` is one-shot: it only succeeds for the sign-in most recently
+started by `beginSignIn` in this process, within 10 minutes, and any callback
+(usable or not) consumes it. A callback without a pending sign-in fails with
+`SignInFailed`. Native must forward a callback URL only while its own web auth
+session is pending (iOS: the URL `ASWebAuthenticationSession` returns; Android:
+a `<callbackScheme>://` intent received while the Custom Tab sign-in it
+launched is outstanding). Never forward arbitrary deep links: a crafted
+`whisp://...?cookie=` link must not be able to sign the user into another
+account.
+
+```swift
+// @Environment(\.webAuthenticationSession) private var webAuthenticationSession
+let request = try await core.beginSignIn(provider: .discord)
+guard let url = URL(string: request.authorizeUrl) else { return }
+let callback = try await webAuthenticationSession.authenticate(
+  using: url, callbackURLScheme: request.callbackScheme, preferredBrowserSession: .shared)
+let account = try await core.completeSignIn(callbackUrl: callback.absoluteString)
+```
+
+```kotlin
+val request = core.beginSignIn(AuthProvider.DISCORD)
+CustomTabsIntent.Builder().build().launchUrl(activity, request.authorizeUrl.toUri())
+// In the activity receiving the <callbackScheme>:// intent, only while the
+// sign-in launched above is still pending (otherwise ignore the intent):
+val account = core.completeSignIn(intent.data.toString())
+```
+
+## Sending
+
+Foreground:
+
+```swift
+let jobId = try await core.enqueueSend(request: SendRequest(
+  sourcePath: captureURL.path, mediaKind: .photo, recipientIds: selectedFriendIds))
+SendScheduler.shared.schedule(jobId: jobId) // BGProcessingTask + immediate foreground run
+```
+
+```kotlin
+val jobId = core.enqueueSend(SendRequest(capture.absolutePath, MediaKind.PHOTO, selectedIds))
+SendWorker.enqueue(context, jobId) // unique WorkManager work "whisp-send-$jobId"
+```
+
+`enqueueSend` copies and fsyncs the capture before returning; native may delete
+its file afterwards. The job then lives in `app_data_dir` until `dismissSend`.
+
+### Worker loop
+
+Native workers call `advanceSend(jobId)` repeatedly and act on each step.
+Rust persists a checkpoint before returning each step.
+
+| Step | Native action |
+| --- | --- |
+| `Compress(mediaKind, sourcePath, outputPath)` | Compress (photo: oriented JPEG max 1280 px, quality 0.82, metadata stripped; video: 720p MP4, metadata stripped) into `outputPath + ".partial"`, fsync, rename to `outputPath`, then `advanceSend`. On failure `reportSendInterruption(.compression)` and act on its step. |
+| `Upload(transfer)` | Start `transfer` (below). When it ends, `recordTransferResult(transfer.tag, outcome)`, then `advanceSend`. |
+| `AwaitDeliveryConfirmation` | Sleep 250 ms, 500 ms, 1 s calling `advanceSend` between; after that, return to OS scheduling (retry). |
+| `Continue` | Call `advanceSend` immediately. |
+| `RetryLater(reason)` | Stop; reschedule with OS backoff. |
+| `Blocked(reason)` | Stop; wait for the user to `retrySend`. |
+| `Sent` / `Failed(reason)` | Stop. Outbox shows the result; UI calls `dismissSend`. |
+
+Errors from worker calls: `ProtectedDataUnavailable` and `Network` mean
+reschedule; `NotSignedIn` / `Unauthorized` mean stop until sign-in; `NotFound`
+means the job is gone (stop); anything else means
+`reportSendInterruption(jobId, .storage)` and stop.
+
+Server failures inside a send step do not throw: `whisp_mls` records them and
+`advanceSend` returns `RetryLater` (connection loss, 408/409/425/429/5xx),
+`Blocked` (401/403/412, missing keys; call `retrySend` after the user acts, for
+example after signing in again), or `Failed` (400/404/410/413/422, or 24 h
+expiry). `advanceSend` first applies a recorded transfer receipt: a 2xx
+`Completed` moves the job to delivery confirmation; anything else returns
+`RetryLater` and the next run reauthorizes and re-uploads. `Upload` steps are
+returned again (same tag and body file) while a transfer is unconfirmed, so
+native must skip a transfer whose tag is already in flight.
+
+Transfers: send `transfer.method` (`PUT`) to `transfer.url` with exactly
+`transfer.headers` and the file at `transfer.bodyPath` as the body. Do not follow
+redirects; do not log the URL. Rust decides success from the status code.
+
+- iOS: `URLSession(configuration: .background(withIdentifier: "whisp.chat.send.transfer"))`,
+  `uploadTask(with:fromFile:)`, `taskDescription = transfer.tag`. Before starting,
+  skip if a task with that description already exists. In
+  `urlSession(_:task:didCompleteWithError:)`, read the tag from
+  `task.taskDescription` and call
+  `core.recordTransferResult(transferTag: tag, outcome: error == nil ? .completed(httpStatus: status) : .transportError)`;
+  it needs no Keychain access, so it works while locked. Then schedule a run.
+- Android: inside a foreground `CoroutineWorker` (type `dataSync`), stream the
+  file with `HttpURLConnection` and fixed-length streaming mode, then record the
+  result and continue the loop.
+
+```kotlin
+class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val core = (applicationContext as WhispApplication).container.core
+        val jobId = inputData.getString("jobId") ?: return Result.failure()
+        return try {
+            run(core, jobId)
+        } catch (e: CoreException.ProtectedDataUnavailable) {
+            Result.retry()
+        } catch (e: CoreException.Network) {
+            Result.retry()
+        } catch (e: CoreException.NotSignedIn) {
+            Result.success()
+        }
+    }
+
+    private suspend fun run(core: WhispCore, jobId: String): Result {
+        var confirmations = 0
+        while (true) {
+            when (val step = core.advanceSend(jobId)) {
+                is SendStep.Compress -> try {
+                    compress(step.mediaKind, step.sourcePath, step.outputPath)
+                } catch (e: IOException) {
+                    return outcome(core.reportSendInterruption(jobId, SendInterruption.COMPRESSION))
+                }
+                is SendStep.Upload -> core.recordTransferResult(step.transfer.tag, upload(step.transfer))
+                SendStep.AwaitDeliveryConfirmation -> {
+                    if (confirmations == 3) return Result.retry()
+                    delay(250L shl confirmations++)
+                }
+                SendStep.Continue -> Unit
+                else -> return outcome(step)
+            }
+        }
+    }
+
+    private fun outcome(step: SendStep) =
+        if (step is SendStep.RetryLater) Result.retry() else Result.success()
+}
+```
+
+```swift
+func run(jobId: String, core: WhispCore) async throws -> Bool { // true = finished
+  var confirmations = 0
+  while true {
+    switch try await core.advanceSend(jobId: jobId) {
+    case let .compress(mediaKind, sourcePath, outputPath):
+      do { try await Compressor.compress(mediaKind, from: sourcePath, to: outputPath) }
+      catch { _ = try await core.reportSendInterruption(jobId: jobId, reason: .compression); return false }
+    case let .upload(transfer):
+      try TransferQueue.shared.start(transfer)  // background URLSession; resumes later
+      return false
+    case .awaitDeliveryConfirmation:
+      guard confirmations < 3 else { return false }
+      try await Task.sleep(for: .milliseconds(250 << confirmations)); confirmations += 1
+    case .continue: continue
+    case .retryLater, .blocked: return false
+    case .sent, .failed: return true
+    }
+  }
+}
+```
+
+iOS scheduling mirrors the Expo native sender
+(`packages/react-native-whisp-mls/ios/WhispSendManager.swift`): a
+`BGProcessingTaskRequest` (`whisp.chat.send`, requires network) as a safety net,
+an immediate run inside `beginBackgroundTask` when enqueued in the foreground,
+and a short foreground retry for `RetryLater` / pending confirmation. Android
+mirrors `WhispSendWorker.kt`: unique work per job, network constraint,
+exponential backoff, `REPLACE` on explicit user retry.
+
+## Receiving
+
+```swift
+let items = try await core.refreshInbox()            // also published to subscribers
+let opened = try await core.openWhisp(deliveryId: item.deliveryId)
+// display URL(fileURLWithPath: opened.plaintextPath)
+try await core.acknowledgeViewed(deliveryId: opened.deliveryId) // after first frame / ready to play
+try await core.releaseWhisp(deliveryId: opened.deliveryId)      // on close or background
+```
+
+```kotlin
+val opened = core.openWhisp(item.deliveryId)
+// display File(opened.plaintextPath) with Coil / ExoPlayer
+core.acknowledgeViewed(opened.deliveryId)
+core.releaseWhisp(opened.deliveryId)
+```
+
+`openWhisp` reauthorizes the delivery with the server, downloads and decrypts the
+ciphertext into `cache_dir/whisp-plaintext`, and does not mark anything read.
+`acknowledgeViewed` marks it read and retires its key; call it once, only after
+successful display. `releaseWhisp` deletes the plaintext and lets the server
+clean up; it is idempotent and must run when the viewer closes or the app
+backgrounds. `purgePlaintext` at launch removes anything a crash left behind.
+
+## Implementation
+
+All methods are implemented and covered by `cargo test` against a local mock
+HTTP server (`src/test_server.rs`). Summary of behavior native code can rely on:
+
+- **Session** (`whisp.core.session.v1`, JSON v1): the Better Auth cookie jar
+  (name to `{value, expiresAtMs}`) plus the cached `Account`. Every request
+  builds its `Cookie` header from the jar of the account it runs for; nothing is
+  shared between accounts. A tRPC/auth 401 (or `get-session` returning `null` in
+  `currentAccount`) deletes the record if it still holds the same session token,
+  publishes `SignedOut`, and throws `Unauthorized`; if another session was stored
+  meanwhile it is kept and the call throws `AccountChanged`. Every session write
+  and delete is serialized and conditional on the record the operation read, so a
+  slow `currentAccount` never re-signs-in a signed-out user and a slow `signOut`
+  never deletes a session completed meanwhile. Results that finish after an
+  account change (inbox, outbox snapshots, opened whisps) are dropped instead of
+  published. Media download failures (including 401 from the CDN) are
+  `Server(operation: "media download")`, never `Unauthorized`.
+- **tRPC client**: `GET <base>/api/trpc/<path>?input={"json":...}` (no `input`
+  for input-less queries), `POST` with `{"json":...}`, results at
+  `result.data`, decoded as superjson (`meta.values`: `Date` to timestamps,
+  `undefined` to absent). Header `x-trpc-source: native-ios` / `native-android`.
+  `Server.reason` shows the server's message only for short 403/404/409/412
+  messages; other statuses use a generic sentence (no raw bodies).
+- **Device** (`prepareDevice`, serialized): per-account root
+  `app_data_dir/accounts/<base64url(user id)>/mls/` with `device.json`,
+  `identity.age`, `packages/`, `conversations/`, `sends/` exactly as `whisp_mls`
+  expects; the age storage key lives in `SecureStore` as
+  `whisp.core.mls.v1.<base64url(user id)>`. A missing key with an existing
+  identity is a `Storage` error (never silently replaced). `mls.register`
+  (`name` = `device_name`, at most 100 UTF-16 units) runs once per process and
+  account; KeyPackages are topped up to 32 when fewer than 16 are unclaimed
+  (`mls.inventory`), private halves written before `mls.publish`; unretained
+  private KeyPackages older than one hour are deleted.
+- **Sending**: `whisp_mls` send jobs with config
+  `{root, userId, deviceId, storageKey, cookie, baseUrl, uploadthingVersion: "7.7.4", allowInsecureHttp}`.
+  `enqueueSend` requires an existing source file (`InvalidInput` otherwise) and
+  creates the identity if needed; it is local (no network). Upload bodies are
+  `<job dir>/multipart` (boundary `whisp-<job id>`, part `file`, filename
+  `<job id>.age`, `application/octet-stream`), written atomically and reused
+  while intact; headers `Content-Type: multipart/form-data; boundary=...` and
+  `x-uploadthing-version: 7.7.4`. Transfer tags are `<device id>.<job id>`.
+  `dismissSend` of a missing job succeeds; `retrySend` of a missing job throws
+  `NotFound`.
+- **Inbox**: `refreshInbox` lists unread **direct** whisps (group deliveries are
+  left for the groups phase), newest first, with `senderName` from
+  `friends.list`. `mediaKind` comes from the MIME type for legacy plaintext
+  whisps and from the authenticated local descriptor for encrypted ones (one
+  conversation sync if missing); `nil` means not verified yet.
+- **Opening**: `openWhisp` registers the device if needed, always reauthorizes
+  with `mls.delivery`, requires matching message, sender, and group IDs
+  between delivery and descriptor, downloads ciphertext (no cookies, https
+  only unless `AllowCleartextForDevelopment`) into `cache_dir/whisp-ciphertext`,
+  decrypts to `cache_dir/whisp-plaintext/<uuid>.jpg|mp4`, deletes the
+  ciphertext, and rechecks account and device before returning. Calling it again
+  (or concurrently) for an open delivery returns the same file. Opened plaintext
+  belongs to its account: sign-out or an account switch deletes it, and a whisp
+  opened by another account is never returned. Legacy (pre-MLS) plaintext
+  whisps are downloaded directly; an encrypted whisp authorized as legacy is
+  refused. `acknowledgeViewed` (idempotent) calls `messages.markRead`, then
+  retires the descriptor. `releaseWhisp` (idempotent) deletes the plaintext,
+  waits for an acknowledgment still in flight, and, only if acknowledged, calls
+  `messages.cleanupIfAllRead`. A delivery that was
+  never acknowledged stays unread on the server.
+
+Not covered by automated tests: a full two-device MLS round trip through these
+APIs (descriptor publication via a real conversation sync). The `whisp_mls`
+test suite covers that protocol; whisp-core tests seed the authenticated
+descriptor record directly.
+
+## Changing the contract
+
+The generated bindings are the API. Adding a method, a record field, or an enum
+case changes generated code and can break native call sites (Kotlin data class
+constructors and exhaustive `when`, Swift memberwise inits and exhaustive
+`switch`). Coordinate such changes with both apps, rerun both build scripts,
+and update this document in the same change.
