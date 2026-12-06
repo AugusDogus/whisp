@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import whisp.chat.core.CoreConfig
+import whisp.chat.core.LegacyImporter
 import whisp.chat.core.Platform
 import whisp.chat.core.TransportSecurity
 import whisp.chat.core.WhispCore
@@ -29,6 +30,8 @@ import whisp.chat.feature.camera.CaptureStore
 import whisp.chat.feature.send.SendNotices
 import whisp.chat.feature.send.SendScheduler
 import whisp.chat.feature.send.SentJobJanitor
+import whisp.chat.migration.ExpoInstall
+import whisp.chat.migration.LegacyMigration
 import java.io.File
 
 /**
@@ -61,7 +64,16 @@ class AppContainer(context: Context) {
 
     val push = PushRegistrar(core, FirebasePushEnvironment(appContext, preferences))
 
-    val bootstrapper = SessionBootstrapper(core, sendScheduler, applicationScope, registerPush = { push.register() })
+    /** Imports the shipping Expo app's data before the session is first restored. */
+    val legacyMigration = LegacyMigration(LegacyImporter(core), ExpoInstall(appContext))
+
+    val bootstrapper = SessionBootstrapper(
+        core,
+        sendScheduler,
+        applicationScope,
+        registerPush = { push.register() },
+        beforeRestore = { legacyMigration.run() },
+    )
 
     /** Send toasts (partial delivery, paused, failed) for the camera and friends screens. */
     val sendNotices = SendNotices(core)

@@ -39,6 +39,8 @@ class SessionBootstrapper(
     private val scope: CoroutineScope,
     /** Push registration, which only runs once notifications are permitted. */
     private val registerPush: suspend () -> Unit = {},
+    /** Runs before the first restore: the Expo data import. Must not throw. */
+    private val beforeRestore: suspend () -> Unit = {},
 ) {
     private val mutex = Mutex()
     private val _startup = MutableStateFlow<StartupState>(StartupState.Starting)
@@ -71,6 +73,7 @@ class SessionBootstrapper(
 
     private suspend fun run() {
         if (_startup.value !is StartupState.Ready) {
+            beforeRestore()
             try {
                 withContext(Dispatchers.IO) { core.purgePlaintext() }
             } catch (e: CoreException) {
