@@ -408,6 +408,8 @@ function androidTrust(serial?: string) {
     if (rooted) restoreAdbd(adb);
   }
   if (failure !== undefined) fail(failure);
+  // Restarting adbd (root and unroot) drops every `adb reverse` forward.
+  if (rooted) androidReverse(serial);
   info(
     "The emulator now trusts the native-dev upload host (/data/misc/user/0/cacerts-added). Restart the app if it was running.",
   );
@@ -424,10 +426,16 @@ function restoreAdbd(adb: (args: string[], what: string) => string) {
   }
 }
 
-function androidReverse() {
+function androidReverse(serial?: string) {
   for (const port of [ports.api, ports.ingest, ports.files]) {
     const result = Bun.spawnSync(
-      ["adb", "reverse", `tcp:${port}`, `tcp:${port}`],
+      [
+        "adb",
+        ...(serial ? ["-s", serial] : []),
+        "reverse",
+        `tcp:${port}`,
+        `tcp:${port}`,
+      ],
       { stdout: "inherit", stderr: "inherit" },
     );
     if (result.exitCode !== 0)
