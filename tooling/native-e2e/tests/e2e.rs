@@ -1,0 +1,136 @@
+//! Two-account, cross-device end-to-end tests through the real Rust core and
+//! the local server stack. Skipped (with a message) when the stack is down.
+use serde_json::json;
+use whisp_core::{MediaKind, SendStep};
+use whisp_native_e2e::{Device, Stack, photo_bytes, wait_for_whisp};
+
+async fn open_and_check(device: &Device, delivery_id: &str, expected: &[u8]) {
+    let opened = device
+        .core
+        .open_whisp(delivery_id.to_owned())
+        .await
+        .unwrap_or_else(|error| panic!("{}: open_whisp failed: {error:?}", device.user.name));
+    assert_eq!(opened.media_kind, MediaKind::Photo);
+    let plaintext = std::fs::read(&opened.plaintext_path).expect("read plaintext");
+    assert!(
+        plaintext == expected,
+        "decrypted bytes differ from the original capture"
+    );
+    device
+        .core
+        .acknowledge_viewed(delivery_id.to_owned())
+        .await
+        .expect("acknowledge_viewed");
+    device
+        .core
+        .release_whisp(delivery_id.to_owned())
+        .await
+        .expect("release_whisp");
+    assert!(
+        !std::path::Path::new(&opened.plaintext_path).exists(),
+        "release_whisp deletes the plaintext"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn photo_round_trip_between_two_accounts() {
+    let Some(stack) = Stack::connect().await else {
+        return;
+    };
+    let users = stack.seed(&["alice", "bob"]);
+    let (alice_user, bob_user) = (&users[0], &users[1]);
+    let alice = Device::sign_in(&stack, alice_user, "alice phone").await;
+    let bob = Device::sign_in(&stack, bob_user, "bob phone").await;
+
+    stack.befriend(alice_user, bob_user).await;
+    let friends = alice.core.friends().await.expect("friends");
+    assert!(
+        friends.iter().any(|friend| friend.id == bob_user.id),
+        "bob is alice's friend"
+    );
+
+    let photo = photo_bytes();
+    let job = alice.enqueue_photo(&photo, &[bob_user]).await;
+    assert_eq!(alice.drive_send(&stack, &job).await, SendStep::Sent);
+
+    let item = wait_for_whisp(&bob, alice_user, &[]).await;
+    assert_eq!(item.sender_name.as_deref(), Some(alice_user.name.as_str()));
+    open_and_check(&bob, &item.delivery_id, &photo).await;
+
+    let inbox = bob.core.refresh_inbox().await.expect("refresh_inbox");
+    assert!(inbox.is_empty(), "inbox is empty after viewing: {inbox:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn second_device_registered_later_receives_new_whisps() {
+    let Some(stack) = Stack::connect().await else {
+        return;
+    };
+    let users = stack.seed(&["alice", "bob"]);
+    let (alice_user, bob_user) = (&users[0], &users[1]);
+    let alice = Device::sign_in(&stack, alice_user, "alice phone").await;
+    let bob_phone = Device::sign_in(&stack, bob_user, "bob phone").await;
+    stack.befriend(alice_user, bob_user).await;
+
+    // A first whisp establishes the conversation with bob's only device.
+    let first = photo_bytes();
+    let job = alice.enqueue_photo(&first, &[bob_user]).await;
+    assert_eq!(alice.drive_send(&stack, &job).await, SendStep::Sent);
+    let first_item = wait_for_whisp(&bob_phone, alice_user, &[]).await;
+    open_and_check(&bob_phone, &first_item.delivery_id, &first).await;
+
+    // Bob signs in on a tablet later, with a separate session.
+    let bob_again = stack.seed_exact(std::slice::from_ref(&bob_user.name));
+    assert_eq!(bob_again[0].id, bob_user.id);
+    let bob_tablet = Device::sign_in(&stack, &bob_again[0], "bob tablet").await;
+
+    let second = photo_bytes();
+    let job = alice.enqueue_photo(&second, &[bob_user]).await;
+    assert_eq!(alice.drive_send(&stack, &job).await, SendStep::Sent);
+    let second_item = wait_for_whisp(
+        &bob_tablet,
+        alice_user,
+        std::slice::from_ref(&first_item.message_id),
+    )
+    .await;
+    open_and_check(&bob_tablet, &second_item.delivery_id, &second).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sends_to_a_user_who_blocked_the_sender_are_refused() {
+    let Some(stack) = Stack::connect().await else {
+        return;
+    };
+    let users = stack.seed(&["alice", "bob"]);
+    let (alice_user, bob_user) = (&users[0], &users[1]);
+    let alice = Device::sign_in(&stack, alice_user, "alice phone").await;
+    let bob = Device::sign_in(&stack, bob_user, "bob phone").await;
+    stack.befriend(alice_user, bob_user).await;
+
+    stack
+        .trpc(
+            bob_user,
+            "safety.block",
+            true,
+            json!({ "userId": alice_user.id }),
+        )
+        .await;
+    let friends = alice.core.friends().await.expect("friends");
+    assert!(
+        friends.iter().all(|friend| friend.id != bob_user.id),
+        "the block removed the friendship"
+    );
+
+    let job = alice.enqueue_photo(&photo_bytes(), &[bob_user]).await;
+    let step = alice.drive_send(&stack, &job).await;
+    assert!(
+        matches!(step, SendStep::Blocked { .. } | SendStep::Failed { .. }),
+        "a send to a user who blocked the sender must be refused, got {step:?}"
+    );
+
+    let inbox = bob.core.refresh_inbox().await.expect("refresh_inbox");
+    assert!(
+        inbox.iter().all(|item| item.sender_id != alice_user.id),
+        "nothing from alice reached bob"
+    );
+}
