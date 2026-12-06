@@ -22,6 +22,8 @@ import androidx.compose.ui.platform.LocalContext
 fun WhispTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
+    /** Freezes ambient motion; screenshot tests pass true. Defaults to the system setting. */
+    reduceMotion: Boolean = systemReduceMotion(),
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -31,11 +33,13 @@ fun WhispTheme(
         darkTheme -> WhispDarkColors
         else -> WhispLightColors
     }
-    MaterialExpressiveTheme(
-        colorScheme = colorScheme,
-        motionScheme = MotionScheme.expressive(),
-        content = content,
-    )
+    ProvideWhispLocals(reduceMotion) {
+        MaterialExpressiveTheme(
+            colorScheme = colorScheme,
+            motionScheme = MotionScheme.expressive(),
+            content = content,
+        )
+    }
 }
 
 /** whisp's ember, the iOS app's accent (AccentColor, light appearance). */

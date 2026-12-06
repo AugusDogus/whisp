@@ -30,12 +30,14 @@ fun GroupAvatar(
     members: List<GroupMemberAvatar>,
     modifier: Modifier = Modifier,
     size: Dp = 48.dp,
+    /** False inside an [EmberAvatar], which clips (and turns) the clover itself. */
+    clipped: Boolean = true,
 ) {
     val shown = members.take(3)
     Box(
         modifier = modifier
             .size(size)
-            .clip(MaterialShapes.Clover4Leaf.toShape())
+            .then(if (clipped) Modifier.clip(MaterialShapes.Clover4Leaf.toShape()) else Modifier)
             .background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
     ) {
@@ -56,7 +58,7 @@ fun GroupAvatar(
             shown.forEachIndexed { index, member ->
                 val (x, y) = offsets[index]
                 Avatar(
-                    // Unknown members (not your friends) fall back to Avatar's "?".
+                    // Unknown members (not your friends) get Avatar's person glyph.
                     name = member.name.orEmpty(),
                     id = member.userId,
                     imageUrl = member.imageUrl,
@@ -68,5 +70,29 @@ fun GroupAvatar(
                 )
             }
         }
+    }
+}
+
+/** A group's clover in an [EmberAvatar]: it turns and glows while whisps wait. */
+@Composable
+fun GroupEmberAvatar(
+    name: String,
+    members: List<GroupMemberAvatar>,
+    ring: AvatarRing,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    showCount: Boolean = false,
+    settle: Float = 0f,
+) {
+    EmberAvatar(
+        ring = ring,
+        size = size,
+        modifier = modifier,
+        showCount = showCount,
+        restShape = MaterialShapes.Clover4Leaf,
+        unreadShape = MaterialShapes.Clover4Leaf,
+        settle = settle,
+    ) {
+        GroupAvatar(name, members, size = size, clipped = false)
     }
 }

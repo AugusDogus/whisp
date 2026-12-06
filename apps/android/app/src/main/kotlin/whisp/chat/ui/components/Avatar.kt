@@ -3,10 +3,12 @@ package whisp.chat.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialShapes
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,13 +19,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
 import coil3.compose.AsyncImage
 import kotlin.math.absoluteValue
 
 /**
- * A friend's picture, or their initial on a tonal container picked from their id so
- * each friend keeps the same color. Decorative: callers describe the person in text.
+ * A person's picture, or their initial on a tonal container picked from their id so
+ * each friend keeps the same color. Someone whose name is unknown (a group member
+ * who is not your friend) gets a person glyph on a neutral tone, never "?".
+ * Decorative: callers describe the person in text.
  */
 @Composable
 fun Avatar(
@@ -32,9 +36,14 @@ fun Avatar(
     imageUrl: String?,
     modifier: Modifier = Modifier,
     size: Dp = 48.dp,
-    shape: Shape = MaterialShapes.Cookie9Sided.toShape(),
+    shape: Shape = CircleShape,
 ) {
-    val (container, content) = avatarColors(id)
+    val initial = name.trim().firstOrNull()?.uppercase()
+    val (container, content) = if (initial == null) {
+        MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        avatarColors(id)
+    }
     Box(
         modifier = modifier
             .size(size)
@@ -42,12 +51,19 @@ fun Avatar(
             .background(container),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = name.trim().firstOrNull()?.uppercase() ?: "?",
-            color = content,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = (size.value * 0.4f).sp,
-        )
+        if (initial == null) {
+            Icon(Icons.Rounded.Person, contentDescription = null, tint = content, modifier = Modifier.size(size * 0.6f))
+        } else {
+            // Avatars never grow with font scale: the initial is part of the picture.
+            val fontSize = with(LocalDensity.current) { (size * 0.4f).toSp() }
+            Text(
+                text = initial,
+                color = content,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = fontSize,
+                lineHeight = fontSize,
+            )
+        }
         if (imageUrl != null) {
             AsyncImage(
                 model = imageUrl,

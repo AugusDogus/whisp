@@ -123,7 +123,7 @@ class ScreenshotTest {
     val compose = createComposeRule()
 
     private fun capture(name: String, dark: Boolean = false, content: @Composable () -> Unit) {
-        compose.setContent { WhispTheme(darkTheme = dark, dynamicColor = false, content = content) }
+        compose.setContent { WhispTheme(darkTheme = dark, dynamicColor = false, reduceMotion = true, content = content) }
         compose.onRoot().captureRoboImage("src/test/screenshots/$name.png", ScreenshotOptions.compare)
     }
 
