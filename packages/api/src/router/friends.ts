@@ -131,12 +131,6 @@ export const friendsRouter = {
       r.userIdA === me ? r.userIdB : r.userIdA,
     );
 
-    // Feature flag: Allow sending messages to yourself for testing
-    const allowSelfMessages = process.env.ALLOW_SELF_MESSAGES === "true";
-    if (allowSelfMessages) {
-      friendIds.push(me);
-    }
-
     if (friendIds.length === 0) return [];
 
     const now = new Date();
