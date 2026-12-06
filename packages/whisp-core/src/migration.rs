@@ -382,13 +382,18 @@ fn verify_and_retire(
         let name = account_name(&account.user_id);
         match &account.result {
             LegacyAccountResult::Imported { device_id, .. } => {
-                let key = store
-                    .get(paths.storage_key_name.clone())?
-                    .and_then(|bytes| String::from_utf8(bytes).ok());
-                let opens = key.is_some_and(|key| {
-                    manifest_device_id(&paths.root).ok().flatten().as_ref() == Some(device_id)
-                        && open_identity(&paths.root, &key).is_ok()
-                });
+                let opens = match manifest_device_id(&paths.root) {
+                    // `reset_encryption` or `delete_account` replaced or removed
+                    // the imported device since: the user gave up that identity
+                    // on purpose, so its Expo copy is retired like an imported one.
+                    Ok(None) => true,
+                    Ok(Some(current)) if &current != device_id => true,
+                    Ok(Some(_)) => store
+                        .get(paths.storage_key_name.clone())?
+                        .and_then(|bytes| String::from_utf8(bytes).ok())
+                        .is_some_and(|key| open_identity(&paths.root, &key).is_ok()),
+                    Err(_) => false,
+                };
                 if !opens {
                     return Ok(LegacyImportOutcome::Failed {
                         reason: LegacyImportFailure::VerificationFailed {

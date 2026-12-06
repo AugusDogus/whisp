@@ -716,6 +716,53 @@ fn verification_fails_without_deleting_when_the_native_copy_no_longer_opens() {
 }
 
 #[test]
+fn a_device_reset_or_wiped_after_the_import_still_retires_the_expo_copy() {
+    // `reset_encryption` in the import launch: a new device and key replace
+    // the imported ones. `delete_account`: the account directory and key are gone.
+    for wipe in [false, true] {
+        let mut fixture = Fixture::new();
+        let expo = fixture.expo_account(USER, true);
+        imported(fixture.run(LAUNCH_A));
+        let paths = AccountPaths::new(&fixture.config.app_data_dir, USER);
+        let account_dir = paths.root.parent().expect("parent").to_path_buf();
+        fs::remove_dir_all(&paths.root).expect("remove native root");
+        let mut values = fixture.store.values.lock().expect("values");
+        values.remove(&paths.storage_key_name);
+        if wipe {
+            fs::remove_dir_all(&account_dir).expect("remove account dir");
+        } else {
+            let key = generate_storage_key();
+            values.insert(paths.storage_key_name.clone(), key.clone().into_bytes());
+            let device_id = new_id();
+            let client = MlsClient::new(device_id.clone()).expect("client");
+            fs::create_dir_all(&paths.root).expect("new native root");
+            write_private_file(
+                paths.root.join("identity.age").to_string_lossy().into_owned(),
+                encode_base64(client.export_state(key).expect("export")),
+            )
+            .expect("identity");
+            write_private_file(
+                paths.root.join("device.json").to_string_lossy().into_owned(),
+                json!({"deviceId": device_id}).to_string(),
+            )
+            .expect("manifest");
+        }
+        drop(values);
+
+        assert!(
+            matches!(
+                fixture.run(LAUNCH_B),
+                LegacyImportOutcome::Verified { ref retain_secure_keys, .. }
+                    if retain_secure_keys.is_empty()
+            ),
+            "wipe: {wipe}"
+        );
+        assert!(!expo.dir.exists(), "wipe: {wipe}");
+        assert!(!fixture.documents().join("mls-v1").exists(), "wipe: {wipe}");
+    }
+}
+
+#[test]
 fn plaintext_left_by_the_expo_viewer_is_deleted_immediately() {
     let fixture = Fixture::new();
     let plaintext = PathBuf::from(&fixture.install.cache_dir).join("whisp-decrypted");

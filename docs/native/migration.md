@@ -176,10 +176,13 @@ marker `finished` with no report and returns `NothingToImport`.
 
 ### A later launch: verify, then retire
 
-For every account the report lists as `Imported`, the native manifest must
-still name the imported device and the identity must open with the key read
-back from the native `SecureStore`. If any fails, nothing is deleted and the
-outcome is `Failed(VerificationFailed(userId))`.
+For every account the report lists as `Imported` whose native manifest still
+names the imported device, the identity must open with the key read back from
+the native `SecureStore`. If any fails (or the manifest is unreadable), nothing
+is deleted and the outcome is `Failed(VerificationFailed(userId))`. A native
+root that is gone or names a different device means the user reset encryption
+or deleted the account since the import; that account's Expo copy is retired
+too, since the user gave up that identity on purpose.
 
 Otherwise whisp-core deletes `mls-v1/<account>/` and its `.lock` for imported
 accounts (and `mls-v1/` once empty), `whisp-encrypted/`, `whisp-decrypted/`,
