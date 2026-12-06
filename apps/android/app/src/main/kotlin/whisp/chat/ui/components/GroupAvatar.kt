@@ -56,7 +56,8 @@ fun GroupAvatar(
             shown.forEachIndexed { index, member ->
                 val (x, y) = offsets[index]
                 Avatar(
-                    name = name,
+                    // Unknown members (not your friends) fall back to Avatar's "?".
+                    name = member.name.orEmpty(),
                     id = member.userId,
                     imageUrl = member.imageUrl,
                     size = if (shown.size == 1) size * 0.7f else small,
