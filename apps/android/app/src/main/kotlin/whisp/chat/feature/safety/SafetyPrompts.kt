@@ -15,9 +15,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +34,11 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -67,6 +76,43 @@ fun SafetyPrompts(viewModel: UserSafetyViewModel, onMessage: suspend (SafetyMess
             onDismiss = viewModel::dismiss,
         )
         null -> Unit
+    }
+}
+
+/**
+ * A "More options" button with Report and Block for [user], like Expo's
+ * `SafetyMenu` on viewer, friend request, search result, and group member rows.
+ * The prompts open through [viewModel]; the screen hosts [SafetyPrompts].
+ */
+@Composable
+fun SafetyMenuButton(user: SafetyUser, viewModel: UserSafetyViewModel, modifier: Modifier = Modifier, tint: Color = Color.Unspecified) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier) {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                Icons.Rounded.MoreVert,
+                contentDescription = stringResource(R.string.safety_more_options, user.name),
+                tint = if (tint == Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else tint,
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.report_action)) },
+                leadingIcon = { Icon(Icons.Rounded.Flag, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    viewModel.requestReport(user)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.safety_block), color = MaterialTheme.colorScheme.error) },
+                leadingIcon = { Icon(Icons.Rounded.Block, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                onClick = {
+                    expanded = false
+                    viewModel.requestBlock(user)
+                },
+            )
+        }
     }
 }
 

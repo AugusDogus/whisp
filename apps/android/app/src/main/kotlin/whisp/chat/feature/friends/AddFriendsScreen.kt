@@ -3,6 +3,7 @@ package whisp.chat.feature.friends
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -58,6 +59,11 @@ import whisp.chat.core.FriendRequest
 import whisp.chat.core.Relationship
 import whisp.chat.core.UserSearchResult
 import whisp.chat.data.message
+import whisp.chat.feature.safety.SafetyMenuButton
+import whisp.chat.feature.safety.SafetyMessage
+import whisp.chat.feature.safety.SafetyPrompts
+import whisp.chat.feature.safety.SafetyUser
+import whisp.chat.feature.safety.UserSafetyViewModel
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.ErrorPane
 import whisp.chat.ui.components.StatusPane
@@ -70,13 +76,23 @@ data class AddFriendsActions(
     val onAdd: (UserSearchResult) -> Unit = {},
     val onAccept: (FriendRequest) -> Unit = {},
     val onDecline: (FriendRequest) -> Unit = {},
+    /** Report and block for a listed person (Expo `SafetyMenu`). */
+    val safetyMenu: @Composable (SafetyUser) -> Unit = {},
 )
 
 @Composable
-fun AddFriendsRoute(viewModel: AddFriendsViewModel, onBack: () -> Unit) {
+fun AddFriendsRoute(viewModel: AddFriendsViewModel, safety: UserSafetyViewModel, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
+    SafetyPrompts(safety) { message ->
+        snackbar.showSnackbar(
+            when (message) {
+                is SafetyMessage.Blocked -> resources.getString(R.string.safety_blocked, message.name)
+                SafetyMessage.Reported -> resources.getString(R.string.report_sent)
+            },
+        )
+    }
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { message ->
             snackbar.showSnackbar(
@@ -98,6 +114,7 @@ fun AddFriendsRoute(viewModel: AddFriendsViewModel, onBack: () -> Unit) {
             onAdd = viewModel::sendRequest,
             onAccept = viewModel::accept,
             onDecline = viewModel::decline,
+            safetyMenu = { user -> SafetyMenuButton(user, safety) },
         ),
     )
 }
@@ -177,7 +194,14 @@ fun AddFriendsScreen(state: AddFriendsUiState, snackbarHostState: SnackbarHostSt
                         }
                     }
                     itemsIndexed(search.users, key = { _, user -> "user-${user.id}" }) { index, user ->
-                        ResultRow(user, index, search.users.size, busy = user.id in state.busyIds, onAdd = { actions.onAdd(user) })
+                        ResultRow(
+                            user,
+                            index,
+                            search.users.size,
+                            busy = user.id in state.busyIds,
+                            onAdd = { actions.onAdd(user) },
+                            menu = { actions.safetyMenu(SafetyUser(user.id, user.name)) },
+                        )
                     }
                 }
             }
@@ -191,6 +215,7 @@ fun AddFriendsScreen(state: AddFriendsUiState, snackbarHostState: SnackbarHostSt
                         busy = request.requestId in state.busyIds,
                         onAccept = { actions.onAccept(request) },
                         onDecline = { actions.onDecline(request) },
+                        menu = { actions.safetyMenu(SafetyUser(request.fromUserId, request.fromName)) },
                         modifier = Modifier.animateItem(),
                     )
                 }
@@ -209,12 +234,20 @@ fun AddFriendsScreen(state: AddFriendsUiState, snackbarHostState: SnackbarHostSt
 }
 
 @Composable
-private fun ResultRow(user: UserSearchResult, index: Int, count: Int, busy: Boolean, onAdd: () -> Unit) {
+private fun ResultRow(
+    user: UserSearchResult,
+    index: Int,
+    count: Int,
+    busy: Boolean,
+    onAdd: () -> Unit,
+    menu: @Composable () -> Unit,
+) {
     SegmentedListItem(
         shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
         leadingContent = { Avatar(user.name, user.id, user.imageUrl, size = 44.dp, shape = CircleShape) },
         trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
             when (user.relationship) {
                 Relationship.NONE -> Button(onClick = onAdd, enabled = !busy, shapes = ButtonDefaults.shapes()) {
                     Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -229,6 +262,8 @@ private fun ResultRow(user: UserSearchResult, index: Int, count: Int, busy: Bool
                     Text(stringResource(R.string.add_friends_friends), modifier = Modifier.padding(start = 8.dp))
                 }
             }
+            menu()
+            }
         },
     ) { Text(user.name, style = MaterialTheme.typography.titleMedium) }
 }
@@ -241,6 +276,7 @@ private fun RequestRow(
     busy: Boolean,
     onAccept: () -> Unit,
     onDecline: () -> Unit,
+    menu: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     SegmentedListItem(
@@ -249,6 +285,7 @@ private fun RequestRow(
         leadingContent = { Avatar(request.fromName, request.fromUserId, null, size = 44.dp, shape = CircleShape) },
         supportingContent = { Text(stringResource(R.string.add_friends_wants)) },
         trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
             // Connected icon buttons: accept leads, decline trails.
             ButtonGroup(
                 overflowIndicator = {},
@@ -276,6 +313,8 @@ private fun RequestRow(
                     },
                     menuContent = {},
                 )
+            }
+            menu()
             }
         },
         modifier = modifier,

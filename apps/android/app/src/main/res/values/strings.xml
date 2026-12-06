@@ -61,6 +61,9 @@
     <string name="review_discard">Discard photo</string>
     <string name="review_discard_video">Discard video</string>
     <string name="review_send_to">Send to</string>
+    <string name="review_save">Save to device</string>
+    <string name="review_saved">Saved to your photos</string>
+    <string name="review_save_failed">This couldn\'t be saved to your photos. It\'s still here to send.</string>
     <string name="send_title">Send to</string>
     <string name="send_no_friends_title">No friends yet</string>
     <string name="send_no_friends_body">Add friends on whisp and they\'ll show up here.</string>
@@ -262,6 +265,7 @@
     <string name="safety_blocked">Blocked %1$s</string>
     <string name="safety_unblock">Unblock</string>
     <string name="safety_unblocked">Unblocked %1$s</string>
+    <string name="safety_more_options">More options for %1$s</string>
     <string name="report_action">Report</string>
     <string name="report_title">Report %1$s</string>
     <string name="report_body">Reports are reviewed by the whisp team. Your report doesn\'t tell them who sent it.</string>
@@ -310,7 +314,7 @@
     <string name="account_management">Account management</string>
     <string name="account_delete">Delete account</string>
     <string name="account_delete_title">Delete your whisp account?</string>
-    <string name="account_delete_body">This permanently deletes your account, friends, groups, and every whisp you haven\'t opened. It can\'t be undone. Type DELETE to confirm.</string>
+    <string name="account_delete_body">This removes your account, whisps, groups you created, friendships, and reports involving you. Cloud files are queued for deletion. It can\'t be undone.\n\nA confirmed serious-abuse decision may keep a protected account identifier until its suspension ends. Contact augie@luebbers.email to appeal or object to retention.\n\nYour Discord account stays active. Type DELETE to confirm.</string>
     <string name="account_delete_confirm_word">DELETE</string>
     <string name="account_deleting">Deleting</string>
 

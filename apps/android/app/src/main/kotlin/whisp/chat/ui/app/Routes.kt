@@ -20,8 +20,9 @@ sealed interface Route : NavKey {
     @Serializable
     data class Viewer(val items: List<ViewerItem>) : Route
 
+    /** [autoOpenUnread]: start the viewer on the group's unread whisps once loaded (Expo `autoOpenUnread`). */
     @Serializable
-    data class Group(val groupId: String, val name: String) : Route
+    data class Group(val groupId: String, val name: String, val autoOpenUnread: Boolean = false) : Route
 
     @Serializable
     data class GroupSettings(val groupId: String) : Route

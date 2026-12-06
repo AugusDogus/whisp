@@ -40,6 +40,12 @@ fun interface CaptionBurner {
     suspend fun burn(media: CapturedMedia, captions: Captions, output: File)
 }
 
+/** Saves a copy of a capture to the device's photo library (Expo's Save button). */
+fun interface MediaGallery {
+    /** Throws [IOException] when the copy could not be written. */
+    suspend fun save(file: File, kind: MediaKind)
+}
+
 sealed interface CaptureStage {
     data object Viewfinder : CaptureStage
 
@@ -58,6 +64,10 @@ sealed interface CameraMessage {
     data object CaptureFailed : CameraMessage
 
     data object CaptionFailed : CameraMessage
+
+    data object Saved : CameraMessage
+
+    data object SaveFailed : CameraMessage
 }
 
 class CameraViewModel(
@@ -68,6 +78,7 @@ class CameraViewModel(
     val target: StateFlow<SendTarget?> = MutableStateFlow(null),
     private val clearTarget: () -> Unit = {},
     private val captionBurner: CaptionBurner = CaptionBurner { _, _, _ -> throw IOException("No caption renderer") },
+    private val gallery: MediaGallery = MediaGallery { _, _ -> throw IOException("No photo library") },
 ) : ViewModel() {
     private val _stage = MutableStateFlow<CaptureStage>(CaptureStage.Viewfinder)
     val stage: StateFlow<CaptureStage> = _stage.asStateFlow()
@@ -125,6 +136,26 @@ class CameraViewModel(
 
     /** The review viewport's width / height: captions are burned within what it shows. */
     fun setCaptionViewport(aspect: Float) = updateCaptions { it.copy(viewportAspect = aspect) }
+
+    /** Saves the capture, captions burned in, to the photo library; review continues. */
+    fun save() {
+        val review = _stage.value as? CaptureStage.Review ?: return
+        val media = review.media
+        val captions = review.captions.finishEditing()
+        viewModelScope.launch {
+            val copy = if (captions.isEmpty) null else captures.newFile(media.kind)
+            val saved = try {
+                if (copy != null) captionBurner.burn(media, captions, copy)
+                gallery.save(copy ?: media.file, media.kind)
+                true
+            } catch (e: IOException) {
+                false
+            } finally {
+                copy?.let(captures::delete)
+            }
+            _messages.trySend(if (saved) CameraMessage.Saved else CameraMessage.SaveFailed)
+        }
+    }
 
     fun loadFriends() {
         updatePicker { it.copy(friends = FriendsState.Loading) }

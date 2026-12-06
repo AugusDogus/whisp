@@ -76,6 +76,11 @@ import whisp.chat.core.MediaKind
 import whisp.chat.core.OpenedWhisp
 import whisp.chat.data.UiError
 import whisp.chat.data.message
+import whisp.chat.feature.safety.SafetyMenuButton
+import whisp.chat.feature.safety.SafetyMessage
+import whisp.chat.feature.safety.SafetyPrompts
+import whisp.chat.feature.safety.SafetyUser
+import whisp.chat.feature.safety.UserSafetyViewModel
 import whisp.chat.media.WhispPlayer
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.ErrorPane
@@ -89,8 +94,10 @@ import java.io.File
 data class ViewerItem(val deliveryId: String, val senderId: String, val senderName: String?)
 
 @Composable
-fun ViewerRoute(viewModel: ViewerViewModel, items: List<ViewerItem>, onClosed: () -> Unit) {
+fun ViewerRoute(viewModel: ViewerViewModel, items: List<ViewerItem>, safety: UserSafetyViewModel, onClosed: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // Blocking the sender drops their whisps, so the viewer closes (Expo `onBlocked`).
+    SafetyPrompts(safety) { message -> if (message is SafetyMessage.Blocked) viewModel.close() }
     LightSystemBarIcons()
     // Recents takes its snapshot before ON_STOP closes the viewer below.
     SecureWindow()
@@ -107,6 +114,11 @@ fun ViewerRoute(viewModel: ViewerViewModel, items: List<ViewerItem>, onClosed: (
         onClose = viewModel::close,
         onRetry = viewModel::retry,
         screenTransition = LocalNavAnimatedContentScope.current.transition,
+        safetyMenu = { index ->
+            items.getOrNull(index)?.let { item ->
+                SafetyMenuButton(SafetyUser(item.senderId, item.senderName ?: unknown), safety, tint = Color.White)
+            }
+        },
     )
 }
 
@@ -123,6 +135,8 @@ fun ViewerScreen(
     onRetry: () -> Unit,
     /** The navigation transition bringing this screen in, if any. */
     screenTransition: Transition<*>? = null,
+    /** Report and block for the sender of the whisp at this index (Expo `SafetyMenu`). */
+    safetyMenu: @Composable (index: Int) -> Unit = {},
     image: @Composable (File, String, onDisplayed: () -> Unit) -> Unit = { file, description, displayed ->
         DisplayedImage(file, description, displayed)
     },
@@ -241,6 +255,16 @@ fun ViewerScreen(
                     .size(48.dp),
             ) {
                 Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.viewer_close))
+            }
+            if (position != null) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .safeDrawingPadding()
+                        .padding(top = 20.dp, end = 68.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.38f)),
+                ) { safetyMenu(position.index) }
             }
             if (state is ViewerUiState.Failed && position?.isLast == false) {
                 TextButton(

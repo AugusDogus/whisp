@@ -79,6 +79,11 @@ import whisp.chat.core.MediaKind
 import whisp.chat.data.UiError
 import whisp.chat.data.message
 import whisp.chat.feature.friends.SearchField
+import whisp.chat.feature.safety.SafetyMenuButton
+import whisp.chat.feature.safety.SafetyMessage
+import whisp.chat.feature.safety.SafetyPrompts
+import whisp.chat.feature.safety.SafetyUser
+import whisp.chat.feature.safety.UserSafetyViewModel
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.ConfirmDialog
 import whisp.chat.ui.components.EncryptionRow
@@ -95,15 +100,25 @@ fun GroupRoute(
     viewModel: GroupViewModel,
     initialName: String,
     myId: String,
+    autoOpenUnread: Boolean,
     onBack: () -> Unit,
-    onOpen: (SenderWhisps) -> Unit,
+    /** Opens the viewer on these senders' unread whisps, in order. */
+    onOpen: (List<SenderWhisps>) -> Unit,
     onSend: () -> Unit,
     onSettings: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // groupInbox has no listener: reload after the viewer acknowledged something.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
-    GroupScreen(state, initialName, myId, onBack, viewModel::refresh, onOpen, onSend, onSettings)
+    // Opened from a group row with unread whisps: show them right away, once.
+    var autoOpened by rememberSaveable { mutableStateOf(!autoOpenUnread) }
+    LaunchedEffect(state, autoOpened) {
+        if (autoOpened || state.refreshing || state.details !is Load.Loaded) return@LaunchedEffect
+        autoOpened = true
+        val senders = state.bySender
+        if (senders.isNotEmpty()) onOpen(senders)
+    }
+    GroupScreen(state, initialName, myId, onBack, viewModel::refresh, { sender -> onOpen(listOf(sender)) }, onSend, onSettings)
 }
 
 @Composable
@@ -256,10 +271,20 @@ fun GroupSettingsRoute(
     onBack: () -> Unit,
     onAddMembers: () -> Unit,
     onLeft: () -> Unit,
+    safety: UserSafetyViewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
+    SafetyPrompts(safety) { message ->
+        when (message) {
+            is SafetyMessage.Blocked -> {
+                viewModel.load()
+                snackbar.showSnackbar(resources.getString(R.string.safety_blocked, message.name))
+            }
+            SafetyMessage.Reported -> snackbar.showSnackbar(resources.getString(R.string.report_sent))
+        }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { message ->
@@ -270,7 +295,18 @@ fun GroupSettingsRoute(
             }
         }
     }
-    GroupSettingsScreen(state, myId, snackbar, onBack, viewModel::setName, viewModel::rename, onAddMembers, viewModel::leave, viewModel::load)
+    GroupSettingsScreen(
+        state,
+        myId,
+        snackbar,
+        onBack,
+        viewModel::setName,
+        viewModel::rename,
+        onAddMembers,
+        viewModel::leave,
+        viewModel::load,
+        safetyMenu = { user -> SafetyMenuButton(user, safety) },
+    )
 }
 
 @Composable
@@ -284,6 +320,8 @@ fun GroupSettingsScreen(
     onAddMembers: () -> Unit,
     onLeave: () -> Unit,
     onRetry: () -> Unit,
+    /** Report and block for another member (Expo `SafetyMenu`). */
+    safetyMenu: @Composable (SafetyUser) -> Unit = {},
 ) {
     var confirmLeave by rememberSaveable { mutableStateOf(false) }
     Scaffold(
@@ -353,6 +391,11 @@ fun GroupSettingsScreen(
                                 { Text(stringResource(R.string.group_created_by)) }
                             } else {
                                 null
+                            },
+                            trailingContent = if (member.id == myId) {
+                                null
+                            } else {
+                                { safetyMenu(SafetyUser(member.id, member.name)) }
                             },
                         ) { Text(if (member.id == myId) "${member.name} (${stringResource(R.string.group_you)})" else member.name) }
                     }

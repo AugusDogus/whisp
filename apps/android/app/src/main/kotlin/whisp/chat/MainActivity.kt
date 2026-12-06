@@ -2,10 +2,12 @@ package whisp.chat
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import whisp.chat.core.parseNotification
+import whisp.chat.feature.camera.VolumeShutter
 import whisp.chat.push.WhispNotifications
 import whisp.chat.ui.app.WhispApp
 import whisp.chat.ui.theme.WhispTheme
@@ -25,6 +27,11 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         handleAuthCallback(intent)
     }
+
+    /** Volume keys take a photo while the viewfinder is on screen. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = VolumeShutter.onKeyEvent(event) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = VolumeShutter.onKeyEvent(event) || super.onKeyUp(keyCode, event)
 
     override fun onStart() {
         super.onStart()

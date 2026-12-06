@@ -1,5 +1,6 @@
 package whisp.chat.feature.camera
 
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -38,7 +39,8 @@ class CameraViewModelTest {
         onGroups = { emptyList() }
     }
     private val scheduled = mutableListOf<Pair<String, SendStart>>()
-    private val captures by lazy { CaptureStore(folder.newFolder("captures")) }
+    private val captureDir by lazy { folder.newFolder("captures") }
+    private val captures by lazy { CaptureStore(captureDir) }
     private val target = MutableStateFlow<SendTarget?>(null)
 
     private fun viewModel() = CameraViewModel(
@@ -266,5 +268,55 @@ class CameraViewModelTest {
         advanceUntilIdle()
 
         assertNull(target.value)
+    }
+
+    @Test
+    fun `saving keeps the capture for review and saves captions burned in`() = runTest(main.dispatcher) {
+        val saved = mutableListOf<Pair<String, MediaKind>>()
+        val vm = CameraViewModel(
+            core = core,
+            captures = captures,
+            sends = { _, _ -> },
+            captionBurner = { _, _, output -> output.writeText("burned") },
+            gallery = { file, kind -> saved += file.readText() to kind },
+        )
+        val messages = mutableListOf<CameraMessage>()
+        val collecting = launch { vm.messages.collect { messages += it } }
+        val photo = vm.capturePhoto()
+        advanceUntilIdle()
+
+        vm.save()
+        advanceUntilIdle()
+        vm.addCaption(0.5f)
+        vm.setCaptionText(1, "hi")
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(listOf("jpeg" to MediaKind.PHOTO, "burned" to MediaKind.PHOTO), saved)
+        assertTrue("still reviewing", photo.exists())
+        assertEquals(listOf(CameraMessage.Saved, CameraMessage.Saved), messages)
+        assertEquals("burned copies are removed", listOf(photo.name), captureDir.list()?.toList())
+        collecting.cancel()
+    }
+
+    @Test
+    fun `a failed save says so and keeps the capture`() = runTest(main.dispatcher) {
+        val vm = CameraViewModel(
+            core = core,
+            captures = captures,
+            sends = { _, _ -> },
+            gallery = { _, _ -> throw java.io.IOException("full") },
+        )
+        val messages = mutableListOf<CameraMessage>()
+        val collecting = launch { vm.messages.collect { messages += it } }
+        val photo = vm.capturePhoto()
+        advanceUntilIdle()
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(listOf(CameraMessage.SaveFailed), messages)
+        assertTrue(photo.exists())
+        collecting.cancel()
     }
 }

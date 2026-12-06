@@ -6,10 +6,12 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.MirrorMode
 import androidx.camera.core.Preview
+import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.camera.core.SurfaceRequest
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
@@ -32,6 +34,12 @@ import java.io.File
 import kotlin.coroutines.resume
 
 enum class Lens { Back, Front }
+
+/** Highest zoom ratio offered, whatever the lens supports beyond it (as on iOS). */
+const val MAX_ZOOM = 10f
+
+/** [requested] clamped to the lens range [min]..[max], and to [MAX_ZOOM]. */
+fun zoomRatio(requested: Float, min: Float, max: Float): Float = requested.coerceIn(min, maxOf(min, minOf(max, MAX_ZOOM)))
 
 enum class FlashMode(val cameraX: Int) {
     Off(ImageCapture.FLASH_MODE_OFF),
@@ -133,6 +141,26 @@ class CameraController(private val context: Context) {
             camera = null
             _surfaceRequest.value = null
         }
+    }
+
+    /**
+     * Focuses and meters at ([x], [y]) in the preview surface's coordinates
+     * (Expo `useCameraFocus`), then returns to continuous autofocus.
+     */
+    fun focus(x: Float, y: Float) {
+        val camera = camera ?: return
+        val resolution = _surfaceRequest.value?.resolution ?: return
+        val point = SurfaceOrientedMeteringPointFactory(resolution.width.toFloat(), resolution.height.toFloat())
+            .createPoint(x, y)
+        camera.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
+    }
+
+    /** Multiplies the zoom ratio by [scale], within what the lens offers and [MAX_ZOOM]. */
+    fun zoomBy(scale: Float) {
+        val camera = camera ?: return
+        val state = camera.cameraInfo.zoomState.value ?: return
+        val ratio = zoomRatio(state.zoomRatio * scale, state.minZoomRatio, state.maxZoomRatio)
+        camera.cameraControl.setZoomRatio(ratio)
     }
 
     fun setFlash(mode: FlashMode) {

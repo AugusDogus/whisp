@@ -84,6 +84,7 @@ import whisp.chat.feature.friends.FriendsViewModel
 import whisp.chat.feature.safety.UserSafetyViewModel
 import whisp.chat.feature.send.SendTarget
 import whisp.chat.media.MediaCaptionBurner
+import whisp.chat.media.MediaStoreGallery
 import androidx.lifecycle.ViewModel
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -217,12 +218,15 @@ private fun SignedInNavigation(container: AppContainer, account: Account) {
                             target = navigator.cameraTarget,
                             clearTarget = navigator::clearCameraTarget,
                             captionBurner = MediaCaptionBurner(context.applicationContext),
+                            gallery = MediaStoreGallery(context.applicationContext),
                         )
                     },
                     account = account,
                     sendNotices = container.sendNotices.notices,
                     onOpenFriends = { navigator.push(Route.Camera, Route.Friends) },
                     onOpenProfile = { navigator.push(Route.Camera, Route.Profile) },
+                    initialLens = container.preferences.cameraLens,
+                    onLensChange = { lens -> container.preferences.cameraLens = lens },
                 )
             }
             entry<Route.Friends> {
@@ -236,7 +240,9 @@ private fun SignedInNavigation(container: AppContainer, account: Account) {
                         onOpenWhisps = { items -> navigator.push(Route.Friends, Route.Viewer(items)) },
                         onSendTo = { friend -> navigator.openCamera(SendTarget.Friend(friend.id, friend.name)) },
                         onSendToGroup = { group -> navigator.openCamera(SendTarget.Group(group.id, group.name)) },
-                        onOpenGroup = { group -> navigator.push(Route.Friends, Route.Group(group.id, group.name)) },
+                        onOpenGroup = { group ->
+                            navigator.push(Route.Friends, Route.Group(group.id, group.name, autoOpenUnread = group.unreadCount > 0u))
+                        },
                         onGroupSettings = { group -> navigator.push(Route.Friends, Route.GroupSettings(group.id)) },
                         onAddFriends = { navigator.push(Route.Friends, Route.AddFriends) },
                         onNewGroup = { navigator.push(Route.Friends, Route.CreateGroup) },
@@ -247,6 +253,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account) {
             entry<Route.AddFriends> {
                 AddFriendsRoute(
                     viewModel = viewModel { AddFriendsViewModel(container.core) },
+                    safety = viewModel { UserSafetyViewModel(container.core) },
                     onBack = { navigator.pop(Route.AddFriends) },
                 )
             }
@@ -256,8 +263,9 @@ private fun SignedInNavigation(container: AppContainer, account: Account) {
                     initialName = route.name,
                     myId = account.id,
                     onBack = { navigator.pop(route) },
-                    onOpen = { sender ->
-                        val items = sender.items.map { ViewerItem(it.deliveryId, it.senderId, sender.name) }
+                    autoOpenUnread = route.autoOpenUnread,
+                    onOpen = { senders ->
+                        val items = senders.flatMap { sender -> sender.items.map { ViewerItem(it.deliveryId, it.senderId, sender.name) } }
                         navigator.push(route, Route.Viewer(items))
                     },
                     onSend = { navigator.openCamera(SendTarget.Group(route.groupId, route.name)) },
@@ -271,6 +279,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account) {
                     onBack = { navigator.pop(route) },
                     onAddMembers = { navigator.push(route, Route.GroupAddMembers(route.groupId)) },
                     onLeft = navigator::leaveGroupScreens,
+                    safety = viewModel { UserSafetyViewModel(container.core) },
                 )
             }
             entry<Route.GroupAddMembers> { route ->
@@ -347,6 +356,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account) {
                         ViewerViewModel(container.core, route.items.map { it.deliveryId }, container.applicationScope)
                     },
                     items = route.items,
+                    safety = viewModel { UserSafetyViewModel(container.core) },
                     onClosed = { navigator.pop(route) },
                 )
             }

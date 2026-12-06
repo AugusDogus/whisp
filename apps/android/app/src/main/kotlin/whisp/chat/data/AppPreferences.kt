@@ -6,6 +6,7 @@ import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import whisp.chat.feature.camera.Lens
 import java.util.UUID
 
 /**
@@ -40,9 +41,17 @@ class AppPreferences(context: Context) {
         get() = prefs.getString(KEY_EXPO_TOKEN, null)
         set(value) = prefs.edit { if (value == null) remove(KEY_EXPO_TOKEN) else putString(KEY_EXPO_TOKEN, value) }
 
+    /** The camera last used (Expo `camera.preferredPosition`). */
+    var cameraLens: Lens
+        get() = if (prefs.getString(KEY_LENS, null) == LENS_FRONT) Lens.Front else Lens.Back
+        set(value) = prefs.edit { putString(KEY_LENS, if (value == Lens.Front) LENS_FRONT else LENS_BACK) }
+
     private companion object {
         const val KEY_ONBOARDING = "onboarding.complete"
         const val KEY_INSTALLATION = "push.installation-id"
         const val KEY_EXPO_TOKEN = "push.expo-token"
+        const val KEY_LENS = "camera.lens"
+        const val LENS_FRONT = "front"
+        const val LENS_BACK = "back"
     }
 }

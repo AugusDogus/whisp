@@ -1,5 +1,9 @@
 package whisp.chat.feature.camera
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.camera.viewfinder.compose.MutableCoordinateTransformer
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -40,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FlashAuto
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
@@ -71,6 +76,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -127,6 +133,7 @@ data class CameraActions(
     val onOpenProfile: () -> Unit = {},
     val onClearTarget: () -> Unit = {},
     val onDiscard: () -> Unit = {},
+    val onSave: () -> Unit = {},
     val captions: CaptionActions = CaptionActions(),
     /** The review viewport's width / height, which crops the media. */
     val onCaptionViewport: (Float) -> Unit = {},
@@ -153,6 +160,9 @@ fun CameraRoute(
     sendNotices: Flow<SendNotice>,
     onOpenFriends: () -> Unit,
     onOpenProfile: () -> Unit,
+    /** The camera last used, and where to remember a switch. */
+    initialLens: Lens = Lens.Back,
+    onLensChange: (Lens) -> Unit = {},
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -175,7 +185,7 @@ fun CameraRoute(
     val controller = remember { CameraController(context.applicationContext) }
     val availability by controller.availability.collectAsStateWithLifecycle()
     val surfaceRequest by controller.surfaceRequest.collectAsStateWithLifecycle()
-    var lens by rememberSaveable { mutableStateOf(Lens.Back) }
+    var lens by rememberSaveable { mutableStateOf(initialLens) }
     var flash by rememberSaveable { mutableStateOf(FlashMode.Off) }
     var shutter by remember { mutableStateOf<ShutterState>(ShutterState.Idle) }
     var recordingJob by remember { mutableStateOf<Job?>(null) }
@@ -214,6 +224,21 @@ fun CameraRoute(
         return
     }
 
+    val takePhoto = {
+        if (shutter == ShutterState.Idle) {
+            shutter = ShutterState.Capturing
+            scope.launch {
+                val file = viewModel.newCaptureFile(MediaKind.PHOTO)
+                if (controller.capture(file)) viewModel.onCaptured(file, MediaKind.PHOTO) else viewModel.onCaptureFailed(file)
+                shutter = ShutterState.Idle
+            }
+        }
+    }
+    val currentTakePhoto by rememberUpdatedState(takePhoto)
+    if (stage is CaptureStage.Viewfinder && availability == CameraAvailability.Ready) {
+        LaunchedEffect(Unit) { VolumeShutter.listen { currentTakePhoto() } }
+    }
+
     LightSystemBarIcons()
     CameraScreen(
         stage = stage,
@@ -226,16 +251,7 @@ fun CameraRoute(
         shutter = shutter,
         snackbarHostState = snackbar,
         actions = CameraActions(
-            onTap = {
-                if (shutter == ShutterState.Idle) {
-                    shutter = ShutterState.Capturing
-                    scope.launch {
-                        val file = viewModel.newCaptureFile(MediaKind.PHOTO)
-                        if (controller.capture(file)) viewModel.onCaptured(file, MediaKind.PHOTO) else viewModel.onCaptureFailed(file)
-                        shutter = ShutterState.Idle
-                    }
-                }
-            },
+            onTap = takePhoto,
             onHoldStart = {
                 if (shutter == ShutterState.Idle) {
                     shutter = ShutterState.Recording(0f)
@@ -269,12 +285,18 @@ fun CameraRoute(
                     }
                 }
             },
-            onFlipLens = { if (recordingJob == null) lens = if (lens == Lens.Back) Lens.Front else Lens.Back },
+            onFlipLens = {
+                if (recordingJob == null) {
+                    lens = if (lens == Lens.Back) Lens.Front else Lens.Back
+                    onLensChange(lens)
+                }
+            },
             onCycleFlash = { flash = flash.next() },
             onOpenFriends = onOpenFriends,
             onOpenProfile = onOpenProfile,
             onClearTarget = viewModel::forgetTarget,
             onDiscard = viewModel::discard,
+            onSave = viewModel::save,
             captions = CaptionActions(
                 onAdd = viewModel::addCaption,
                 onEdit = viewModel::editCaption,
@@ -293,7 +315,31 @@ fun CameraRoute(
         ),
         viewfinder = {
             surfaceRequest?.let { request ->
-                CameraXViewfinder(surfaceRequest = request, modifier = Modifier.fillMaxSize())
+                val transformer = remember { MutableCoordinateTransformer() }
+                CameraXViewfinder(
+                    surfaceRequest = request,
+                    coordinateTransformer = transformer,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // Expo: tap to focus, double-tap to switch cameras, pinch to zoom.
+                        .pointerInput(controller) {
+                            detectTapGestures(
+                                onTap = { offset ->
+                                    val point = with(transformer) { offset.transform() }
+                                    controller.focus(point.x, point.y)
+                                },
+                                onDoubleTap = {
+                                    if (recordingJob == null) {
+                                        lens = if (lens == Lens.Back) Lens.Front else Lens.Back
+                                        onLensChange(lens)
+                                    }
+                                },
+                            )
+                        }
+                        .pointerInput(controller) {
+                            detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) controller.zoomBy(zoom) }
+                        },
+                )
             }
         },
     )
@@ -309,6 +355,8 @@ private fun cameraMessageText(): (CameraMessage) -> String {
             is CameraMessage.QueuedToGroup -> resources.getString(R.string.send_queued_group, message.name)
             CameraMessage.CaptureFailed -> resources.getString(R.string.camera_capture_failed)
             CameraMessage.CaptionFailed -> resources.getString(R.string.caption_failed)
+            CameraMessage.Saved -> resources.getString(R.string.review_saved)
+            CameraMessage.SaveFailed -> resources.getString(R.string.review_save_failed)
         }
     }
 }
@@ -358,6 +406,7 @@ fun CameraScreen(
                         hasCaption = !stage.captions.isEmpty,
                         editingCaption = editingCaption,
                         onDiscard = actions.onDiscard,
+                        onSave = actions.onSave,
                         onCaption = { if (editingCaption) actions.captions.onDone() else actions.captions.onAdd(null) },
                         onSendTo = {
                             actions.captions.onDone()
@@ -650,6 +699,7 @@ private fun BoxScope.ReviewControls(
     hasCaption: Boolean,
     editingCaption: Boolean,
     onDiscard: () -> Unit,
+    onSave: () -> Unit,
     onCaption: () -> Unit,
     onSendTo: () -> Unit,
 ) {
@@ -679,6 +729,9 @@ private fun BoxScope.ReviewControls(
                     MediaKind.VIDEO -> R.string.review_discard_video
                 }
                 Icon(Icons.Rounded.Close, contentDescription = stringResource(discard))
+            }
+            IconButton(onClick = onSave) {
+                Icon(Icons.Rounded.Download, contentDescription = stringResource(R.string.review_save))
             }
             IconButton(
                 onClick = onCaption,
