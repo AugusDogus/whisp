@@ -26,6 +26,20 @@ val firebaseConfigured = file("google-services.json").exists()
 if (firebaseConfigured) apply(plugin = "com.google.gms.google-services")
 val easProjectId = providers.gradleProperty("whisp.easProjectId").orNull?.trim().orEmpty()
 
+// Crash reporting (Sentry) and analytics (PostHog). No defaults: pass them as
+// Gradle properties (e.g. in ~/.gradle/gradle.properties). Unset leaves the SDK off.
+fun buildConfigString(property: String): String {
+    val value = providers.gradleProperty(property).orNull?.trim().orEmpty()
+    require(value.none { it == '"' || it == '\\' || it.isISOControl() }) {
+        "$property must not contain quotes, backslashes or control characters."
+    }
+    return "\"$value\""
+}
+val sentryDsn = buildConfigString("whisp.sentryDsn")
+val posthogApiKey = buildConfigString("whisp.posthogApiKey")
+val posthogHost = buildConfigString("whisp.posthogHost")
+val posthogSessionReplay = providers.gradleProperty("whisp.posthogSessionReplay").orNull?.trim() == "true"
+
 val debugApiBaseUrl = apiOrigin("whisp.debug.apiBaseUrl", allowCleartext = true)
     ?: "http://10.0.2.2:3000"
 val releaseApiBaseUrl = apiOrigin("whisp.release.apiBaseUrl", allowCleartext = false)
@@ -95,6 +109,10 @@ android {
         val authScheme = "whisp"
         buildConfigField("String", "AUTH_CALLBACK_SCHEME", "\"$authScheme\"")
         buildConfigField("String", "EAS_PROJECT_ID", "\"$easProjectId\"")
+        buildConfigField("String", "SENTRY_DSN", sentryDsn)
+        buildConfigField("String", "POSTHOG_API_KEY", posthogApiKey)
+        buildConfigField("String", "POSTHOG_HOST", posthogHost)
+        buildConfigField("boolean", "POSTHOG_SESSION_REPLAY", posthogSessionReplay.toString())
         manifestPlaceholders["authCallbackScheme"] = authScheme
     }
 
@@ -159,6 +177,37 @@ kotlin {
     }
 }
 
+// sentry-android initializes itself at process start from manifest metadata and
+// throws when no DSN is there. Turn that off: Observability.start initializes it
+// from BuildConfig, and only when a DSN is configured.
+abstract class SentryManualInitManifest : DefaultTask() {
+    @get:OutputFile
+    abstract val manifest: RegularFileProperty
+
+    @TaskAction
+    fun write() {
+        manifest.get().asFile.writeText(
+            """
+            <?xml version="1.0" encoding="utf-8"?>
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                <application>
+                    <meta-data android:name="io.sentry.auto-init" android:value="false" />
+                </application>
+            </manifest>
+            """.trimIndent() + "\n",
+        )
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val task = tasks.register<SentryManualInitManifest>("${variant.name}SentryManualInitManifest") {
+            manifest.set(layout.buildDirectory.file("generated/sentry/${variant.name}/AndroidManifest.xml"))
+        }
+        variant.sources.manifests.addGeneratedManifestFile(task, SentryManualInitManifest::manifest)
+    }
+}
+
 // A release build without an explicit backend would ship an app that cannot start.
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     val missing = releaseApiBaseUrl == null
@@ -213,6 +262,9 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.core)
+
+    implementation(libs.sentry.android)
+    implementation(libs.posthog.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
