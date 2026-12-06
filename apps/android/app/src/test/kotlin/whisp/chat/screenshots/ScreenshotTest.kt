@@ -20,6 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import whisp.chat.core.Account
+import whisp.chat.core.ConversationEncryption
 import whisp.chat.core.FailureReason
 import whisp.chat.core.Friend
 import whisp.chat.core.InboxItem
@@ -39,6 +40,7 @@ import whisp.chat.feature.camera.FakeViewfinder
 import whisp.chat.feature.camera.FlashMode
 import whisp.chat.feature.camera.Lens
 import whisp.chat.feature.camera.Caption
+import whisp.chat.feature.camera.Captions
 import whisp.chat.feature.camera.CapturedMedia
 import whisp.chat.feature.camera.ShutterState
 import whisp.chat.feature.friends.FriendsActions
@@ -183,7 +185,7 @@ class ScreenshotTest {
         CameraScreen(
             stage = CaptureStage.Review(
                 PreviewMedia,
-                Caption("first try at the bouldering gym", 0.7f),
+                Captions(listOf(Caption(1, "first try at the bouldering gym", 0.7f), Caption(2, "day 12", 0.18f))),
                 RecipientPicker(FriendsState.Loaded(Friends, Groups)),
             ),
             account = Account,
@@ -238,6 +240,38 @@ class ScreenshotTest {
         FriendsScreen(FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now)
     }
 
+    /** Partial delivery and paused sends: "needs update" and "Send paused · Tap to retry" rows. */
+    @Test
+    fun friendsDelivery() = capture("friends_delivery") {
+        FriendsScreen(
+            FriendsUiState(
+                friends = listOf(
+                    Friend(
+                        "u3", "Sam", null, 0u,
+                        activity = FriendActivity.SendFailed(MediaKind.PHOTO, FailureReason.RECIPIENT_UPDATE_REQUIRED),
+                    ),
+                    Friend("u7", "Casey", null, 4u, activity = FriendActivity.Sending(MediaKind.PHOTO, PendingSendState.BLOCKED)),
+                    Friend("u1", "Avery", null, 12u, activity = FriendActivity.Sent(MediaKind.PHOTO, Now.minusSeconds(60), opened = false)),
+                ),
+                outbox = listOf(
+                    OutboxItem("j3", MediaKind.PHOTO, listOf("u7"), Now, OutboxStatus.Blocked("offline", FailureReason.OFFLINE)),
+                ),
+                loading = false,
+            ),
+            Account, SnackbarHostState(), FriendsActions(), now = Now,
+        )
+    }
+
+    @Test
+    fun sendSheetNeedsUpdate() = capture("send_sheet_needs_update") {
+        SendSheet(
+            RecipientPicker(
+                FriendsState.Loaded(Friends.filter { it.id in setOf("u6", "u1", "u2") }.sortedBy { it.id != "u6" }),
+                selectedIds = listOf("u1"),
+            ),
+        )
+    }
+
     @Test
     fun friendsEmpty() = capture("friends_empty") {
         FriendsScreen(FriendsUiState(loading = false), Account, SnackbarHostState(), FriendsActions(), now = Now)
@@ -288,6 +322,19 @@ class ScreenshotTest {
     }
 
     @Test
+    fun viewerAlreadyViewed() = capture("viewer_already_viewed") {
+        ViewerScreen(
+            ViewerUiState.Failed(UiError.Failure(FailureReason.ALREADY_VIEWED), ViewerPosition(0, 1)),
+            senderFor = { "Avery" },
+            onDrawn = {},
+            onDisplayed = {},
+            onNext = {},
+            onClose = {},
+            onRetry = {},
+        )
+    }
+
+    @Test
     fun addFriends() = capture("add_friends") {
         AddFriendsScreen(
             AddFriendsUiState(
@@ -327,7 +374,11 @@ class ScreenshotTest {
     @Test
     fun groupSettings() = capture("group_settings") {
         GroupSettingsScreen(
-            GroupSettingsUiState(details = Load.Loaded(GroupDetailsSample), name = "climbing crew"),
+            GroupSettingsUiState(
+                details = Load.Loaded(GroupDetailsSample),
+                name = "climbing crew",
+                encryption = ConversationEncryption.Downgraded(listOf("u2")),
+            ),
             myId = "me",
             snackbarHostState = SnackbarHostState(),
             onBack = {}, onNameChange = {}, onRename = {}, onAddMembers = {}, onLeave = {}, onRetry = {},
@@ -359,7 +410,7 @@ class ScreenshotTest {
                             avatarDecorationUrl = null,
                             guildTag = GuildTag("WSP", null),
                             nameplateUrl = null,
-                            badges = listOf("Active Developer", "HypeSquad Balance"),
+                            badges = listOf("Active Developer", "HypeSquad Balance", "Early Nitro Supporter", "Verified Bot"),
                             lastSyncedAt = Now,
                         ),
                         needsRefresh = false,
@@ -491,7 +542,11 @@ class ScreenshotTest {
                 "u5", "Morgan", null, 0u,
                 activity = FriendActivity.Received(MediaKind.PHOTO, Now.minusSeconds(90_000), unread = false),
             ),
-            Friend("u6", "Quinn", null, 0u),
+            Friend(
+                "u7", "Casey", null, 0u,
+                activity = FriendActivity.Sending(MediaKind.PHOTO, PendingSendState.BLOCKED),
+            ),
+            Friend("u6", "Quinn", null, 0u, encryptionReady = false),
         )
         val Groups = listOf(
             GroupSummary(
