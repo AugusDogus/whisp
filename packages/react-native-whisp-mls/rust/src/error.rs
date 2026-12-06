@@ -19,6 +19,8 @@ pub enum MlsError {
         operation: String,
         status: u16,
         recovery: String,
+        /// Stable server reason for the app's wording, when one was given.
+        reason: Option<String>,
     },
     // Do not include library Debug output: it can contain sensitive protocol data.
     #[error("MLS {operation} failed. {recovery}")]

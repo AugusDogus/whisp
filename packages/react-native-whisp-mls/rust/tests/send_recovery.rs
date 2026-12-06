@@ -250,5 +250,6 @@ fn a_send_with_no_ready_friend_fails_without_uploading() {
     assert!(!h.f.dir().join("ciphertext.age").exists());
     let listed = jobs(&h);
     assert_eq!(listed[0]["status"], "failed");
+    assert_eq!(listed[0]["reason"], "recipient_update_required");
     assert_eq!(listed[0]["delivered"], serde_json::json!([]));
 }

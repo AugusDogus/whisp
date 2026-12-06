@@ -30,15 +30,23 @@ struct Input {
 enum Phase {
     Compress,
     Encrypt,
-    Publish { descriptor: Descriptor },
+    Publish {
+        descriptor: Descriptor,
+    },
     // No transfer has been handed to a platform worker yet. Retried transfers
     // use Authorize, whose status check reconciles ambiguous upload outcomes.
     AuthorizeFresh,
     Authorize,
-    Upload { url: String },
+    Upload {
+        url: String,
+    },
     Confirm,
     Sent,
-    Failed { message: String },
+    Failed {
+        message: String,
+        #[serde(default)]
+        reason: SendReason,
+    },
 }
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -267,6 +275,7 @@ pub fn advance_send_job(config: String, id: String) -> Result<SendStep, MlsError
     {
         job.phase = Phase::Failed {
             message: EXPIRED.into(),
+            reason: SendReason::Expired,
         };
         job.failure = None;
         save(&c, &job)?;
@@ -299,6 +308,7 @@ fn record_failure(
     if failure.disposition == SendDisposition::Terminal {
         job.phase = Phase::Failed {
             message: failure.message.clone(),
+            reason: failure.reason,
         };
         job.failure = None;
         save(c, job)?;
@@ -321,7 +331,7 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
             cleanup(&dir)?;
             return Ok(SendStep::Sent);
         }
-        Phase::Failed { message } => {
+        Phase::Failed { message, .. } => {
             cleanup(&dir)?;
             return Ok(SendStep::Failed {
                 message: message.clone(),
@@ -388,6 +398,7 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
                 // Nobody can receive it, so there is nothing to upload.
                 job.phase = Phase::Failed {
                     message: UNREACHABLE.into(),
+                    reason: SendReason::RecipientUpdateRequired,
                 };
                 save(c, job)?;
                 cleanup(&dir)?;
@@ -416,7 +427,12 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
             let status: DeliveryStatus = api.call("uploadStatus", false, json!({"draftId":id}))?;
             match status {
                 DeliveryStatus::Sent => job.phase = Phase::Sent,
-                DeliveryStatus::Failed { message } => job.phase = Phase::Failed { message },
+                DeliveryStatus::Failed { message } => {
+                    job.phase = Phase::Failed {
+                        message,
+                        reason: SendReason::Unknown,
+                    }
+                }
                 DeliveryStatus::Pending if expired => {
                     return record_failure(
                         c,
@@ -425,6 +441,7 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
                             disposition: SendDisposition::Terminal,
                             message: "This queued upload expired. Capture and send it again."
                                 .into(),
+                            reason: SendReason::Expired,
                         },
                     );
                 }
@@ -527,9 +544,9 @@ pub fn send_job_statuses(config: String) -> Result<Vec<SendJobStatus>, MlsError>
         } else {
             Vec::new()
         };
-        let (status, error) = match job.phase {
-            Phase::Sent => (SendStatus::Sent, None),
-            Phase::Failed { message } => (SendStatus::Failed, Some(message)),
+        let (status, error, reason) = match job.phase {
+            Phase::Sent => (SendStatus::Sent, None, None),
+            Phase::Failed { message, reason } => (SendStatus::Failed, Some(message), Some(reason)),
             _ => match job.failure {
                 Some(failure) => (
                     if failure.disposition == SendDisposition::Blocked {
@@ -538,8 +555,9 @@ pub fn send_job_statuses(config: String) -> Result<Vec<SendJobStatus>, MlsError>
                         SendStatus::Uploading
                     },
                     Some(failure.message),
+                    Some(failure.reason),
                 ),
-                None => (SendStatus::Uploading, None),
+                None => (SendStatus::Uploading, None, None),
             },
         };
         jobs.push(SendJobStatus {
@@ -550,6 +568,7 @@ pub fn send_job_statuses(config: String) -> Result<Vec<SendJobStatus>, MlsError>
             group_id: job.group_id,
             status,
             error,
+            reason,
             created_at: job.created_at,
         });
     }
