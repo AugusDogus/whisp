@@ -290,3 +290,79 @@ async fn group_sends_journal_the_group_and_publish_through_its_conversation() {
         Err(CoreError::InvalidInput { field, .. }) if field == "source_path"
     ));
 }
+
+/// A minimal MP4: `moov/mvhd` (version 0) with timescale 1000, 2.5 s.
+fn tiny_mp4() -> Vec<u8> {
+    let mut mvhd = vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    mvhd.extend_from_slice(&1_000u32.to_be_bytes());
+    mvhd.extend_from_slice(&2_500u32.to_be_bytes());
+    let boxed = |kind: &[u8], payload: &[u8]| {
+        let mut out = u32::try_from(payload.len() + 8)
+            .expect("size")
+            .to_be_bytes()
+            .to_vec();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(payload);
+        out
+    };
+    boxed(b"moov", &boxed(b"mvhd", &mvhd))
+}
+
+#[tokio::test]
+async fn opening_and_acknowledging_a_group_whisp_updates_the_group_unread_count() {
+    let base = Arc::new(Mutex::new(String::new()));
+    let server = {
+        let base = Arc::clone(&base);
+        MockServer::start(move |request| match request.path.as_str() {
+            "/api/trpc/groups.list" => Response::trpc(
+                json!([{"id": "g1", "name": "climbers", "memberCount": 2, "memberAvatars": [],
+                        "lastMessageAt": null, "lastSentByMe": false, "unreadCount": 1}]),
+                None,
+            ),
+            "/api/trpc/groups.get" => Response::trpc(details(), None),
+            "/api/trpc/groups.inbox" => Response::trpc(
+                json!([{"deliveryId": "gd1", "messageId": "gm1", "senderId": "u2",
+                        "fileUrl": format!("{}/media/video", base.lock().expect("base")),
+                        "mimeType": "video/mp4", "createdAt": "2024-03-01T00:00:00.000Z"}]),
+                Some(json!({"values": {"0.createdAt": ["Date"]}})),
+            ),
+            "/api/trpc/mls.register"
+            | "/api/trpc/messages.markRead"
+            | "/api/trpc/messages.cleanupIfAllRead" => Response::trpc(json!({"ok": true}), None),
+            "/api/trpc/mls.delivery" => Response::trpc(json!({"kind": "legacy"}), None),
+            "/media/video" => Response::bytes(200, &tiny_mp4()),
+            _ => Response::json(404, &Value::Null),
+        })
+    };
+    *base.lock().expect("base") = server.base_url.clone();
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = core(&server, root.path());
+    core.groups().await.expect("groups");
+    assert_eq!(core.inbox_counts().group_unread, 1);
+    let items = core.group_inbox("g1".into()).await.expect("inbox");
+
+    let opened = core
+        .open_whisp(items[0].delivery_id.clone())
+        .await
+        .expect("open");
+    assert_eq!(opened.group_id.as_deref(), Some("g1"));
+    assert_eq!(opened.media_kind, MediaKind::Video);
+    assert_eq!(opened.duration_ms, Some(2_500));
+    assert!(opened.plaintext_path.ends_with(".mp4"));
+
+    core.acknowledge_viewed(opened.delivery_id.clone())
+        .await
+        .expect("acknowledge");
+    assert_eq!(core.groups.latest().expect("groups")[0].unread_count, 0);
+    assert_eq!(core.inbox_counts().group_unread, 0);
+    // A group inbox fetched before the acknowledgment never lists it again.
+    assert!(
+        core.group_inbox("g1".into())
+            .await
+            .expect("inbox")
+            .is_empty()
+    );
+    core.release_whisp(opened.delivery_id)
+        .await
+        .expect("release");
+}
