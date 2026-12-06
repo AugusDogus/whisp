@@ -52,7 +52,7 @@ enum MigrationNotice: Hashable, Sendable {
     switch self {
     case .signInAgain: "whisp was updated. Sign in again to continue."
     case .olderWhispsLocked:
-      "Whisps sent to you before the update can't be opened on this iPhone. New whisps work as usual."
+      "Whisps sent to you before the update can't be opened on this device. New whisps work as usual."
     case .restartToFinish: "whisp couldn't finish updating. Free up some space and restart whisp. Your data is safe."
     }
   }
