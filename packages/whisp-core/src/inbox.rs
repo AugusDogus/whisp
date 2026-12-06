@@ -370,6 +370,17 @@ impl WhispCore {
                 (kind, Some(conversation_id), plaintext)
             }
         };
+        // Display metadata only: a failed lookup never fails the open.
+        let duration_ms = match kind {
+            MediaKind::Video => {
+                let path = plaintext.clone();
+                blocking(move || Ok(crate::media::mp4_duration_ms(&path)))
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            MediaKind::Photo => None,
+        };
         // Media work ran without the device lease: never display it after an
         // account switch or identity reset.
         if let Err(error) = self.ensure_device_current(&device, "opening a whisp").await {
@@ -383,13 +394,7 @@ impl WhispCore {
             media_kind: kind,
             plaintext_path: plaintext.to_string_lossy().into_owned(),
             group_id: delivery.group_id,
-            duration_ms: match kind {
-                MediaKind::Video => {
-                    let path = plaintext.clone();
-                    blocking(move || Ok(crate::media::mp4_duration_ms(&path))).await?
-                }
-                MediaKind::Photo => None,
-            },
+            duration_ms,
         };
         let record = OpenedRecord {
             plaintext: plaintext.clone(),
