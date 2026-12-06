@@ -366,3 +366,32 @@ async fn opening_and_acknowledging_a_group_whisp_updates_the_group_unread_count(
         .await
         .expect("release");
 }
+
+#[tokio::test]
+async fn a_groups_fetch_finishing_after_sign_out_is_not_published() {
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let wait = Mutex::new(wait);
+    let server = MockServer::start_concurrent(move |request| match request.path.as_str() {
+        "/api/trpc/groups.list" => {
+            let _ = wait.lock().expect("wait").recv();
+            let (json, meta) = groups_payload();
+            Response::trpc(json, Some(meta))
+        }
+        _ => Response::json(200, &json!({})),
+    });
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = core(&server, root.path());
+    let fetch = {
+        let core = Arc::clone(&core);
+        tokio::spawn(async move { core.groups().await })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    core.sign_out().await.expect("sign out");
+    release.send(()).expect("release");
+    assert!(matches!(
+        fetch.await.expect("join"),
+        Err(CoreError::AccountChanged { .. })
+    ));
+    assert_eq!(core.groups.latest(), None);
+    assert_eq!(core.inbox_counts(), crate::InboxCounts::default());
+}
