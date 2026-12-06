@@ -8,15 +8,16 @@ The server always goes first, because native clients depend on server
 procedures that older APIs do not have:
 
 1. **Database.** Merging to `main` makes Vercel apply committed Drizzle
-   migrations before the production build (below). For a manual run, use
-   `bun db:migrate` with production credentials in the shell of the machine
-   running it, never in the repository.
+   migrations before the production build (below), including
+   `0010_mls_ciphersuites` and `0011_mls_operation_created_at` for the
+   post-quantum MLS release. For a manual run, use `bun db:migrate` with
+   production credentials in the shell of the machine running it, never in the
+   repository.
 2. **API and website.** The Vercel production deployment of `apps/nextjs`.
-   Confirm it is live (`/api/health`, `/api/health/db`) before releasing apps.
-3. **Native apps.** Archive and upload the iOS build to TestFlight and the
-   Android bundle to the Play internal track, then promote. Build numbers must
-   exceed every number already in App Store Connect and Play, including the
-   Expo app's. Step-by-step instructions, credentials, and the post-quantum
+   Confirm it is live (`/api/health`, `/api/health/db`, and `mls.capabilities`
+   answering with both ciphersuites) before releasing apps.
+3. **Native apps.** Run the release workflow (see "Mobile releases" below).
+   Step-by-step instructions, secrets, push credentials, and the post-quantum
    rollback rules are in [Releasing the native apps](native/release.md) and
    [post-quantum MLS](native/pq-mls.md).
 
@@ -187,25 +188,37 @@ to distinguish a missing database from a failed cleanup request.
 
 ### Mobile releases
 
-Bump `version` in `apps/expo/app.config.ts`, merge to `main`, then run
-`gh workflow run release.yml` (or **Actions → Release → Run workflow**). It runs
-`apps/expo/.eas/workflows/production.yml` on EAS:
+Bump `MARKETING_VERSION` in `apps/ios/Config/Version.xcconfig` and `versionName`
+in `apps/android/app/build.gradle.kts` to the same version, merge to `main`
+after the server changes are live, then run `gh workflow run release.yml` (or
+**Actions → Release → Run workflow**; `-f platforms=ios` or `android` for one
+platform). It builds each app once, stores the `.ipa` and `.aab` as run
+artifacts, then uploads those files:
 
-- When the native fingerprint changed, it makes new store builds. iOS goes to
-  TestFlight. Android is released on the Play beta (open testing) track.
-- Otherwise it publishes the JavaScript to the `production` update branch, which
-  installed builds download on their next launch.
+- iOS goes to App Store Connect and shows up in TestFlight after processing.
+- Android is released on the Play beta (open testing) track.
 
-Android submission uses the `whisp-play-publisher@whispchat-fcm` service
-account, whose key is saved in EAS as whisp.chat's Expo Submit key. In Play
-Console it can release whisp to testing tracks only; grant **Release to
-production** before the app ships on the production track.
+The build number is `BUILD_NUMBER_OFFSET` plus the run number, for both stores,
+and each build job first checks it is above every number the store already has
+(including the Expo app's EAS builds). There is no JavaScript update channel
+any more: every change ships as a store build.
 
-If a build succeeds but its submission fails, do not start a new release run.
-A new run finds that build by fingerprint, skips submission, and publishes an
-update that no store build can receive, while still reporting success. After
-fixing the submission problem, open the original run on EAS and re-run its
-failed jobs, which reuses the successful build.
+Android uploads use the `whisp-play-publisher@whispchat-fcm` service account,
+whose JSON key is the `PLAY_SERVICE_ACCOUNT_JSON` secret of the GitHub `release`
+environment. In Play Console it can release whisp to testing tracks only;
+grant **Release to production** before the app ships on the production track.
+The other release secrets (App Store Connect API key, iOS distribution
+certificate and profile, Android upload key, `google-services.json`, Sentry and
+PostHog keys) live in the same environment; see
+[the secrets list](native/release.md#environment-and-secrets).
+
+If a build succeeds but its upload fails, do not start a new release run. A new
+run builds new binaries under a new build number. After fixing the upload
+problem, open the original run and re-run only its failed upload job, which
+uploads the artifact that run already built. A re-run that finds an earlier
+attempt already got the build into the store logs that and uploads nothing.
+Re-running a build job of a run that already stored its artifact fails on
+purpose.
 
 ### Discord profile storage
 

@@ -1,9 +1,21 @@
 name: Release
 
-# Run from main after the version in apps/expo/app.config.ts is bumped:
-#   gh workflow run release.yml
+# Builds the native apps once, keeps the .ipa and .aab as run artifacts, then
+# uploads those exact files: iOS to TestFlight, Android to the Play beta track.
+# Run from main after bumping the version (docs/native/release.md):
+#   gh workflow run release.yml                       # both platforms
+#   gh workflow run release.yml -f platforms=ios      # one platform
+# If an upload fails, fix the cause and re-run only the failed upload job of the
+# same run. Never start a new run for it: a new run builds new binaries under a
+# new build number.
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: Platforms to build and upload
+        type: choice
+        options: [both, ios, android]
+        default: both
 
 concurrency:
   group: release
@@ -11,27 +23,406 @@ concurrency:
 
 permissions:
   contents: read
+  # Lets a build job see whether an earlier attempt of this run already built.
+  actions: read
+
+env:
+  FORCE_COLOR: 3
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.96.1"
+  CARGO_NDK_VERSION: "4.1.2"
+  NDK_VERSION: "27.1.12297006"
+  XCODE_VERSION: "26.3"
+  RUBY_VERSION: "3.4"
+  # Build number = BUILD_NUMBER_OFFSET + this workflow's run number, for both
+  # stores. The offset puts native builds above every number the Expo app used
+  # on EAS; the store checks below fail the run before building if it does not.
+  BUILD_NUMBER_OFFSET: "1000"
+  # Same origin as apps/ios/Config/Release.xcconfig.
+  WHISP_RELEASE_API_BASE_URL: https://whisp.chat
+  BUNDLE_GEMFILE: ${{ github.workspace }}/tooling/ci/release/Gemfile
 
 jobs:
-  mobile:
+  prepare:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build_number: ${{ steps.version.outputs.build_number }}
+      eas_project_id: ${{ steps.version.outputs.eas_project_id }}
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
-      - name: Setup
-        uses: ./tooling/github/setup
+      - name: Release version and build number
+        id: version
+        run: |
+          outputs="$(tooling/ci/release-version.sh)"
+          echo "$outputs" | tee -a "$GITHUB_OUTPUT"
+          version="$(sed -n 's/^version=//p' <<<"$outputs")"
+          build_number="$(sed -n 's/^build_number=//p' <<<"$outputs")"
+          echo "### whisp $version ($build_number)" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Setup EAS
-        uses: expo/expo-github-action@v8
+  ios-build:
+    needs: prepare
+    if: inputs.platforms != 'android'
+    runs-on: macos-26
+    timeout-minutes: 90
+    environment: release
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+      ARTIFACT: whisp-ios-${{ needs.prepare.outputs.version }}-${{ needs.prepare.outputs.build_number }}
+    steps:
+      - name: Refuse to build twice in one run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: &build-once |
+          count="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT" --jq .total_count)"
+          if [[ "$count" != 0 ]]; then
+            echo "::error::An earlier attempt of this run already built $ARTIFACT. Nothing was built again. Re-run only the failed upload job, which uploads that artifact, or start a new release run for a new build number."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
         with:
-          eas-version: 24.7.0
-          token: ${{ secrets.EXPO_TOKEN }}
-          packager: npm
+          persist-credentials: false
 
-      - name: Build, submit, or update
-        working-directory: apps/expo
-        run: eas workflow:run .eas/workflows/production.yml --non-interactive --wait
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+
+      - name: Export DEVELOPER_DIR
+        run: echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+
+      - name: Set up Ruby and fastlane
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ env.RUBY_VERSION }}
+          bundler-cache: true
+
+      - name: Check the build number against App Store Connect
+        working-directory: tooling/ci/release
+        env:
+          WHISP_BUILD_NUMBER: ${{ env.BUILD_NUMBER }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+        run: bundle exec fastlane ios check
+
+      - name: Check build settings
+        env:
+          WHISP_SENTRY_DSN: ${{ secrets.WHISP_SENTRY_DSN }}
+          WHISP_POSTHOG_API_KEY: ${{ secrets.WHISP_POSTHOG_API_KEY }}
+        run: &observability-check |
+          for name in WHISP_SENTRY_DSN WHISP_POSTHOG_API_KEY; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::$name is not set in the release environment. Nothing was built. Add it (docs/native/release.md, \"Secrets\"); release builds ship with crash reporting and analytics on."
+              exit 1
+            fi
+          done
+
+      - name: Set up Rust
+        uses: ./tooling/ci/setup-rust
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+          workspaces: packages/whisp-core -> target
+
+      - name: Install XcodeGen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+
+      - name: Build whisp-core for iOS
+        run: packages/whisp-core/scripts/build-apple.sh
+
+      - name: Generate the Xcode project
+        working-directory: apps/ios
+        run: xcodegen generate
+
+      - name: Install the distribution certificate and profile
+        id: signing
+        env:
+          CERTIFICATE_P12: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          PROFILE: ${{ secrets.IOS_APP_STORE_PROFILE_BASE64 }}
+        run: tooling/ci/release/ios-signing.sh install
+
+      - name: Archive
+        working-directory: apps/ios
+        env:
+          WHISP_SENTRY_DSN: ${{ secrets.WHISP_SENTRY_DSN }}
+          WHISP_POSTHOG_API_KEY: ${{ secrets.WHISP_POSTHOG_API_KEY }}
+          WHISP_POSTHOG_HOST: ${{ vars.WHISP_POSTHOG_HOST }}
+          TEAM_ID: ${{ steps.signing.outputs.team_id }}
+          PROFILE_NAME: ${{ steps.signing.outputs.profile_name }}
+        run: |
+          xcodebuild archive \
+            -project Whisp.xcodeproj \
+            -scheme Whisp \
+            -configuration Release \
+            -destination generic/platform=iOS \
+            -archivePath "$RUNNER_TEMP/Whisp.xcarchive" \
+            -packageAuthorizationProvider netrc \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
+            WHISP_SENTRY_DSN="$WHISP_SENTRY_DSN" \
+            WHISP_POSTHOG_API_KEY="$WHISP_POSTHOG_API_KEY" \
+            WHISP_POSTHOG_HOST="$WHISP_POSTHOG_HOST"
+
+      - name: Export the .ipa
+        env:
+          TEAM_ID: ${{ steps.signing.outputs.team_id }}
+          PROFILE_NAME: ${{ steps.signing.outputs.profile_name }}
+        run: tooling/ci/release/ios-signing.sh export "$RUNNER_TEMP/Whisp.xcarchive" "$RUNNER_TEMP/export"
+
+      - name: Verify the .ipa
+        run: tooling/ci/release/ios-signing.sh verify "$RUNNER_TEMP/export/Whisp.ipa"
+
+      - name: Collect the artifact
+        run: |
+          mkdir -p "$RUNNER_TEMP/artifact"
+          mv "$RUNNER_TEMP/export/Whisp.ipa" "$RUNNER_TEMP/artifact/Whisp.ipa"
+          ditto -c -k --keepParent "$RUNNER_TEMP/Whisp.xcarchive/dSYMs" "$RUNNER_TEMP/artifact/dSYMs.zip"
+
+      - name: Store the .ipa
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: ${{ runner.temp }}/artifact/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Remove the signing keychain
+        if: always()
+        continue-on-error: true
+        run: tooling/ci/release/ios-signing.sh cleanup
+
+  ios-upload:
+    needs: [prepare, ios-build]
+    runs-on: macos-26
+    timeout-minutes: 45
+    environment: release
+    env:
+      ARTIFACT: whisp-ios-${{ needs.prepare.outputs.version }}-${{ needs.prepare.outputs.build_number }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+
+      - name: Set up Ruby and fastlane
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ env.RUBY_VERSION }}
+          bundler-cache: true
+
+      - name: Download the .ipa built by this run
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: ${{ runner.temp }}/artifact
+
+      - name: Upload to TestFlight
+        working-directory: tooling/ci/release
+        env:
+          WHISP_VERSION: ${{ needs.prepare.outputs.version }}
+          WHISP_BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+          WHISP_RUN_ATTEMPT: ${{ github.run_attempt }}
+          WHISP_IPA_PATH: ${{ runner.temp }}/artifact/Whisp.ipa
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+        run: bundle exec fastlane ios upload
+
+  android-build:
+    needs: prepare
+    if: inputs.platforms != 'ios'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    environment: release
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+      ARTIFACT: whisp-android-${{ needs.prepare.outputs.version }}-${{ needs.prepare.outputs.build_number }}
+    steps:
+      - name: Refuse to build twice in one run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: *build-once
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Ruby and fastlane
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ env.RUBY_VERSION }}
+          bundler-cache: true
+
+      - name: Check the version code against Play
+        working-directory: tooling/ci/release
+        env:
+          WHISP_BUILD_NUMBER: ${{ env.BUILD_NUMBER }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: bundle exec fastlane android check
+
+      - name: Check build settings
+        env:
+          WHISP_SENTRY_DSN: ${{ secrets.WHISP_SENTRY_DSN }}
+          WHISP_POSTHOG_API_KEY: ${{ secrets.WHISP_POSTHOG_API_KEY }}
+        run: *observability-check
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: >-
+            platform-tools
+            platforms;android-37.2
+            build-tools;37.0.0
+            ndk;${{ env.NDK_VERSION }}
+
+      - name: Export ANDROID_NDK_HOME
+        run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Set up Rust
+        uses: ./tooling/ci/setup-rust
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android,armv7-linux-androideabi
+          workspaces: packages/whisp-core -> target
+
+      - name: Install cargo-ndk
+        run: |
+          if [[ "$(cargo ndk --version 2>/dev/null)" != "cargo-ndk $CARGO_NDK_VERSION" ]]; then
+            cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked --force
+          fi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          # A release build must not reuse or leave state for other workflows.
+          cache-read-only: true
+
+      - name: Build whisp-core for Android
+        run: packages/whisp-core/scripts/build-android.sh
+
+      - name: Install the upload key and Firebase config
+        env:
+          UPLOAD_KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
+        run: |
+          for name in UPLOAD_KEYSTORE GOOGLE_SERVICES_JSON; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::The release environment is missing the secret behind $name (docs/native/release.md, \"Secrets\"). Nothing was built."
+              exit 1
+            fi
+          done
+          printf '%s' "$UPLOAD_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/upload.jks"
+          printf '%s' "$GOOGLE_SERVICES_JSON" > apps/android/app/google-services.json
+          jq -e --arg package whisp.chat '.client[].client_info.android_client_info.package_name | select(. == $package)' \
+            apps/android/app/google-services.json > /dev/null || {
+            echo "::error::ANDROID_GOOGLE_SERVICES_JSON has no client for whisp.chat. Nothing was built. Download google-services.json for the whisp.chat Android app from the Firebase console."
+            exit 1
+          }
+
+      - name: Bundle
+        working-directory: apps/android
+        env:
+          EAS_PROJECT_ID: ${{ needs.prepare.outputs.eas_project_id }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          SENTRY_DSN: ${{ secrets.WHISP_SENTRY_DSN }}
+          POSTHOG_API_KEY: ${{ secrets.WHISP_POSTHOG_API_KEY }}
+          POSTHOG_HOST: ${{ vars.WHISP_POSTHOG_HOST }}
+        run: |
+          ./gradlew --stacktrace :app:bundleRelease \
+            -Pwhisp.versionCode="$BUILD_NUMBER" \
+            -Pwhisp.release.apiBaseUrl="$WHISP_RELEASE_API_BASE_URL" \
+            -Pwhisp.easProjectId="$EAS_PROJECT_ID" \
+            -Pwhisp.release.storeFile="$RUNNER_TEMP/upload.jks" \
+            -Pwhisp.release.storePassword="$STORE_PASSWORD" \
+            -Pwhisp.release.keyAlias="$KEY_ALIAS" \
+            -Pwhisp.release.keyPassword="$KEY_PASSWORD" \
+            -Pwhisp.sentryDsn="$SENTRY_DSN" \
+            -Pwhisp.posthogApiKey="$POSTHOG_API_KEY" \
+            -Pwhisp.posthogHost="$POSTHOG_HOST"
+
+      - name: Verify the bundle signature
+        run: |
+          jarsigner -verify apps/android/app/build/outputs/bundle/release/app-release.aab > "$RUNNER_TEMP/jarsigner.txt"
+          grep -q "jar verified" "$RUNNER_TEMP/jarsigner.txt" || {
+            cat "$RUNNER_TEMP/jarsigner.txt"
+            echo "::error::app-release.aab is not signed with the upload key. Nothing was stored or uploaded."
+            exit 1
+          }
+
+      - name: Collect the artifact
+        run: |
+          mkdir -p "$RUNNER_TEMP/artifact"
+          mv apps/android/app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/artifact/whisp.aab"
+          mv apps/android/app/build/outputs/mapping/release/mapping.txt "$RUNNER_TEMP/artifact/mapping.txt"
+
+      - name: Store the .aab
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: ${{ runner.temp }}/artifact/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Remove the upload key and Firebase config
+        if: always()
+        continue-on-error: true
+        run: rm -f "$RUNNER_TEMP/upload.jks" apps/android/app/google-services.json
+
+  android-upload:
+    needs: [prepare, android-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release
+    env:
+      ARTIFACT: whisp-android-${{ needs.prepare.outputs.version }}-${{ needs.prepare.outputs.build_number }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Ruby and fastlane
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ env.RUBY_VERSION }}
+          bundler-cache: true
+
+      - name: Download the .aab built by this run
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: ${{ runner.temp }}/artifact
+
+      - name: Release on the Play beta track
+        working-directory: tooling/ci/release
+        env:
+          WHISP_VERSION: ${{ needs.prepare.outputs.version }}
+          WHISP_BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+          WHISP_RUN_ATTEMPT: ${{ github.run_attempt }}
+          WHISP_AAB_PATH: ${{ runner.temp }}/artifact/whisp.aab
+          WHISP_MAPPING_PATH: ${{ runner.temp }}/artifact/mapping.txt
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: bundle exec fastlane android upload
