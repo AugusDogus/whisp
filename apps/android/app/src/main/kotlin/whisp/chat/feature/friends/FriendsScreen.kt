@@ -75,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -87,6 +88,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import whisp.chat.R
 import whisp.chat.core.Account
+import whisp.chat.core.FailureReason
 import whisp.chat.core.Friend
 import whisp.chat.core.FriendActivity
 import whisp.chat.core.GroupSummary
@@ -94,6 +96,7 @@ import whisp.chat.core.MediaKind
 import whisp.chat.core.OutboxItem
 import whisp.chat.core.OutboxStatus
 import whisp.chat.core.PendingSendState
+import whisp.chat.data.FailureCopy
 import whisp.chat.data.UiError
 import whisp.chat.data.message
 import whisp.chat.ui.components.Avatar
@@ -308,6 +311,7 @@ private fun FriendsList(state: FriendsUiState, actions: FriendsActions, now: Ins
                 AttentionRow(
                     item = item,
                     recipients = recipientsLabel(item, state),
+                    names = if (item.groupId == null) FailureCopy.knownNames(item.recipientIds, state::nameOf) else emptyList(),
                     index = index,
                     count = attention.size,
                     onRetry = { actions.onRetrySend(item.jobId) },
@@ -522,7 +526,9 @@ fun ActivityLine(activity: FriendActivity?, now: Instant) {
         )
         is FriendActivity.SendFailed -> StatusRow(
             leading = { Icon(Icons.Rounded.ErrorOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp)) },
-            text = stringResource(R.string.activity_failed),
+            text = stringResource(
+                if (activity.failure == FailureReason.RECIPIENT_UPDATE_REQUIRED) R.string.activity_failed_needs_update else R.string.activity_failed,
+            ),
             color = MaterialTheme.colorScheme.error,
             bold = true,
         )
@@ -637,6 +643,8 @@ private fun GroupRow(
 private fun AttentionRow(
     item: OutboxItem,
     recipients: String,
+    /** Every recipient's name, for "needs update" copy; empty when any is unknown. */
+    names: List<String>,
     index: Int,
     count: Int,
     onRetry: () -> Unit,
@@ -656,7 +664,16 @@ private fun AttentionRow(
             )
         },
         supportingContent = {
-            Text(stringResource(if (canRetry) R.string.outbox_blocked else R.string.outbox_failed))
+            val failure = when (status) {
+                is OutboxStatus.Blocked -> status.failure
+                is OutboxStatus.Failed -> status.failure
+                else -> null
+            }
+            val resources = LocalResources.current
+            Text(
+                failure?.let { FailureCopy.send(resources, it, paused = canRetry, names = names) }
+                    ?: stringResource(if (canRetry) R.string.outbox_blocked else R.string.outbox_failed),
+            )
         },
         trailingContent = {
             ButtonGroup(

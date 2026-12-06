@@ -8,6 +8,27 @@
     <string name="error_gone">This is no longer available.</string>
     <string name="action_try_again">Try again</string>
 
+    <!-- Failures with a stable reason (FailureCopy, like Expo's failure-copy.ts) -->
+    <string name="failure_offline">No connection. whisp will send it when you\'re back online.</string>
+    <string name="failure_signed_out">Sign in again to finish sending this whisp.</string>
+    <string name="failure_sharing_restricted">You can\'t send whisps right now. Check Profile for details.</string>
+    <string name="failure_device_unavailable">whisp is still setting up on this phone. Reopen whisp, then try again.</string>
+    <string name="failure_recipients_changed">Someone you picked can\'t get whisps from you right now. Try sending it again.</string>
+    <string name="failure_expired">This whisp expired before it could send. Take it again.</string>
+    <string name="failure_already_viewed">You already opened this whisp.</string>
+    <string name="failure_rejected">This whisp couldn\'t be uploaded. Take it again.</string>
+    <string name="failure_server_unavailable">whisp is having trouble right now. It will keep trying.</string>
+    <string name="failure_compression">This photo or video couldn\'t be prepared. Take it again.</string>
+    <string name="failure_storage">Your phone is low on storage. Free up some space, then try again.</string>
+    <string name="failure_send_paused">This whisp is paused. Tap retry on your friend to try again.</string>
+    <string name="failure_send_failed">This whisp couldn\'t be sent. Try sending it again.</string>
+    <string name="failure_open">This whisp couldn\'t be opened. Close it and try again. It stays unread.</string>
+    <string name="failure_needs_update_someone">Someone you picked needs to update whisp first.</string>
+    <plurals name="failure_needs_update">
+        <item quantity="one">%1$s needs to update whisp before they can get whisps.</item>
+        <item quantity="other">%1$s need to update whisp before they can get whisps.</item>
+    </plurals>
+
     <!-- Startup -->
     <string name="startup_loading">Opening whisp</string>
     <string name="startup_failed_title">whisp couldn\'t start</string>
@@ -157,6 +178,7 @@
     <string name="activity_sending">Sending</string>
     <string name="activity_paused">Send paused</string>
     <string name="activity_failed">Couldn\'t send</string>
+    <string name="activity_failed_needs_update">Couldn\'t send · Needs update</string>
     <string name="activity_sent">Sent</string>
     <string name="activity_opened">Opened</string>
     <string name="activity_received">Received</string>

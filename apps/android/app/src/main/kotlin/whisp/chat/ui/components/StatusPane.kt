@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import whisp.chat.R
+import whisp.chat.core.FailureReason
 import whisp.chat.data.UiError
 import whisp.chat.data.message
 
@@ -94,11 +95,12 @@ fun ErrorPane(
     error: UiError,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    body: String = error.message(),
 ) {
     StatusPane(
         icon = error.icon(),
         title = title,
-        body = error.message(),
+        body = body,
         actionLabel = if (error.retryable) stringResource(R.string.action_try_again) else null,
         onAction = onRetry,
         modifier = modifier,
@@ -111,5 +113,6 @@ fun UiError.icon(): ImageVector = when (this) {
     UiError.DeviceLocked -> Icons.Rounded.Lock
     UiError.SignedOut -> Icons.AutoMirrored.Rounded.Logout
     UiError.Gone -> Icons.Rounded.SearchOff
+    is UiError.Failure -> if (reason == FailureReason.OFFLINE) Icons.Rounded.CloudOff else Icons.Rounded.ErrorOutline
     is UiError.Problem -> Icons.Rounded.ErrorOutline
 }

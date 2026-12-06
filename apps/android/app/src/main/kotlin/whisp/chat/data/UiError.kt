@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalResources
 import whisp.chat.R
 import whisp.chat.core.CoreException
+import whisp.chat.core.FailureReason
 
 /**
  * What a screen tells the user about a failed core call. Built from [CoreException]
@@ -22,6 +23,9 @@ sealed interface UiError {
 
     data object Gone : UiError
 
+    /** The server refused with a stable reason; worded by [FailureCopy], never [CoreException] text. */
+    data class Failure(val reason: FailureReason) : UiError
+
     /** Anything else: [detail] is the core's user-presentable Display text. */
     data class Problem(val detail: String) : UiError
 
@@ -30,15 +34,26 @@ sealed interface UiError {
         get() = when (this) {
             Offline, DeviceLocked, is Problem -> true
             NotAvailableYet, SignedOut, Gone -> false
+            is Failure -> reason in RETRYABLE
         }
 
     companion object {
+        private val RETRYABLE = setOf(
+            FailureReason.OFFLINE,
+            FailureReason.SERVER_UNAVAILABLE,
+            FailureReason.DEVICE_UNAVAILABLE,
+            FailureReason.RECIPIENTS_CHANGED,
+            FailureReason.STORAGE,
+        )
+
         fun from(error: Throwable): UiError = when (error) {
             is CoreException.NotImplemented -> NotAvailableYet
             is CoreException.Network -> Offline
             is CoreException.NotSignedIn, is CoreException.Unauthorized -> SignedOut
             is CoreException.ProtectedDataUnavailable -> DeviceLocked
             is CoreException.NotFound -> Gone
+            is CoreException.Server -> error.failure?.takeIf { it != FailureReason.UNKNOWN }?.let(::Failure)
+                ?: Problem(error.toString())
             // CoreException.toString() is the Rust Display text: safe to show.
             is CoreException -> Problem(error.toString())
             else -> Problem(error.message ?: error.javaClass.simpleName)
@@ -52,6 +67,8 @@ fun UiError.message(resources: Resources): String = when (this) {
     UiError.SignedOut -> resources.getString(R.string.error_signed_out)
     UiError.DeviceLocked -> resources.getString(R.string.error_locked)
     UiError.Gone -> resources.getString(R.string.error_gone)
+    // from() never builds Failure(UNKNOWN), the one reason without copy.
+    is UiError.Failure -> FailureCopy.reason(resources, reason) ?: resources.getString(R.string.failure_send_failed)
     is UiError.Problem -> detail
 }
 

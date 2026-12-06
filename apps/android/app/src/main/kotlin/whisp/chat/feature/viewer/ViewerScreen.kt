@@ -75,6 +75,7 @@ import whisp.chat.R
 import whisp.chat.core.MediaKind
 import whisp.chat.core.OpenedWhisp
 import whisp.chat.data.UiError
+import whisp.chat.data.message
 import whisp.chat.media.WhispPlayer
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.ErrorPane
@@ -202,6 +203,12 @@ fun ViewerScreen(
                             error = current.error,
                             onRetry = onRetry,
                             modifier = Modifier.align(Alignment.Center),
+                            // Core text is diagnostic (logged by the view model), like Expo's FailureCopy.open.
+                            body = if (current.error is UiError.Problem) {
+                                stringResource(R.string.failure_open)
+                            } else {
+                                current.error.message()
+                            },
                         )
                     }
                 }
