@@ -21,7 +21,6 @@
         "UPSTASH_REDIS_REST_TOKEN",
         "PORT",
         "ALLOW_SELF_MESSAGES",
-        "ENABLE_BACKGROUND_UPLOAD_TEST_PAGE",
         "CRON_SECRET"
       ],
       "passThroughEnv": [
