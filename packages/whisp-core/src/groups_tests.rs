@@ -72,6 +72,38 @@ fn server() -> MockServer {
     })
 }
 
+/// One group inbox snapshot as `(delivery ID, sender name)` pairs.
+type Snapshot = Vec<(String, Option<String>)>;
+
+#[derive(Default)]
+struct GroupInboxRecorder(Mutex<Vec<Snapshot>>);
+
+impl GroupInboxListener for Arc<GroupInboxRecorder> {
+    fn on_group_inbox_changed(&self, items: Vec<InboxItem>) {
+        self.0.lock().expect("recorder").push(
+            items
+                .into_iter()
+                .map(|item| (item.delivery_id, item.sender_name))
+                .collect(),
+        );
+    }
+}
+
+impl GroupInboxRecorder {
+    fn last(&self) -> Option<Snapshot> {
+        self.0.lock().expect("recorder").last().cloned()
+    }
+}
+
+fn seen(pairs: &[(&str, Option<&str>)]) -> Option<Snapshot> {
+    Some(
+        pairs
+            .iter()
+            .map(|(id, name)| ((*id).to_owned(), name.map(str::to_owned)))
+            .collect(),
+    )
+}
+
 fn core(server: &MockServer, root: &std::path::Path) -> Arc<WhispCore> {
     let store = MemoryStore::default();
     sign_in(&store);
@@ -347,7 +379,12 @@ async fn opening_and_acknowledging_a_group_whisp_updates_the_group_unread_count(
     let core = core(&server, root.path());
     core.groups().await.expect("groups");
     assert_eq!(core.inbox_counts().group_unread, 1);
+    let recorder = Arc::new(GroupInboxRecorder::default());
+    let _subscription = core
+        .subscribe_group_inbox("g1".into(), Box::new(Arc::clone(&recorder)))
+        .expect("subscribe");
     let items = core.group_inbox("g1".into()).await.expect("inbox");
+    assert_eq!(recorder.last(), seen(&[("gd1", Some("bea"))]));
 
     let opened = core
         .open_whisp(items[0].delivery_id.clone())
@@ -363,6 +400,7 @@ async fn opening_and_acknowledging_a_group_whisp_updates_the_group_unread_count(
         .expect("acknowledge");
     assert_eq!(core.groups.latest().expect("groups")[0].unread_count, 0);
     assert_eq!(core.inbox_counts().group_unread, 0);
+    assert_eq!(recorder.last(), seen(&[]));
     // A group inbox fetched before the acknowledgment never lists it again.
     assert!(
         core.group_inbox("g1".into())
@@ -500,4 +538,73 @@ async fn member_avatars_carry_names_from_the_server_friends_or_your_account() {
         .map(|avatar| avatar.name.as_deref())
         .collect();
     assert_eq!(names, [Some("augie"), Some("bea"), Some("gil"), None]);
+}
+
+#[tokio::test]
+async fn group_inbox_listeners_follow_inbox_refreshes_blocks_and_leaving() {
+    let unread = Arc::new(Mutex::new(json!([])));
+    let server = {
+        let unread = Arc::clone(&unread);
+        MockServer::start(move |request| match request.path.as_str() {
+            "/api/trpc/groups.get" => Response::trpc(details(), None),
+            "/api/trpc/groups.inbox" => Response::trpc(
+                json!([{"deliveryId": "gd1", "messageId": "gm1", "senderId": "u2",
+                        "fileUrl": "/media/1", "mimeType": "image/jpeg",
+                        "createdAt": "2024-03-01T00:00:00.000Z"}]),
+                Some(json!({"values": {"0.createdAt": ["Date"]}})),
+            ),
+            "/api/trpc/messages.inbox" => {
+                Response::trpc(unread.lock().expect("unread").clone(), None)
+            }
+            "/api/trpc/friends.list" => Response::trpc(json!([]), None),
+            "/api/trpc/groups.leave" => Response::trpc(json!({"ok": true}), None),
+            _ => Response::json(404, &Value::Null),
+        })
+    };
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = core(&server, root.path());
+    let recorder = Arc::new(GroupInboxRecorder::default());
+    let _subscription = core
+        .subscribe_group_inbox("g1".into(), Box::new(Arc::clone(&recorder)))
+        .expect("subscribe");
+    assert_eq!(recorder.last(), None, "nothing to replay before a load");
+    core.group_inbox("g1".into()).await.expect("inbox");
+    assert_eq!(recorder.last(), seen(&[("gd1", Some("bea"))]));
+
+    // A push refreshes the inbox: gd1 was read elsewhere, two new whisps
+    // arrived in g1 (one from a member the group details named), one in g2.
+    *unread.lock().expect("unread") = json!([
+        {"deliveryId": "gd3", "messageId": "gm3", "senderId": "u2", "groupId": "g1",
+         "fileUrl": "/media/3", "mimeType": "image/jpeg", "createdAt": 1_709_500_000_000_i64},
+        {"deliveryId": "gd4", "messageId": "gm4", "senderId": "u8", "groupId": "g1",
+         "fileUrl": "/media/4", "mimeType": "image/jpeg", "createdAt": 1_709_600_000_000_i64},
+        {"deliveryId": "other", "messageId": "om", "senderId": "u2", "groupId": "g2",
+         "fileUrl": "/media/5", "mimeType": "image/jpeg", "createdAt": 1_709_700_000_000_i64}
+    ]);
+    core.refresh_inbox().await.expect("refresh");
+    assert_eq!(
+        recorder.last(),
+        seen(&[("gd4", None), ("gd3", Some("bea"))]),
+        "newest first, with member names from the last group load"
+    );
+
+    let epoch = core.account_epoch();
+    core.in_account(epoch, "block", || core.forget_user("u8"))
+        .expect("block");
+    assert_eq!(recorder.last(), seen(&[("gd3", Some("bea"))]));
+
+    core.leave_group("g1".into()).await.expect("leave");
+    assert_eq!(recorder.last(), seen(&[]));
+}
+
+#[test]
+fn subscribing_to_a_group_inbox_needs_a_group_id() {
+    let server = MockServer::start(|_| Response::json(404, &Value::Null));
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = core(&server, root.path());
+    let recorder = Arc::new(GroupInboxRecorder::default());
+    assert!(matches!(
+        core.subscribe_group_inbox(String::new(), Box::new(recorder)),
+        Err(CoreError::InvalidInput { .. })
+    ));
 }

@@ -24,6 +24,15 @@ pub trait InboxListener: Send + Sync {
     fn on_inbox_changed(&self, items: Vec<InboxItem>);
 }
 
+/// Receives one group's unread whisps (newest first) whenever they change:
+/// after `group_inbox`, after `refresh_inbox` (pushes and foreground
+/// refreshes), when a whisp is acknowledged, a sender is blocked, or you
+/// leave the group.
+#[uniffi::export(callback_interface)]
+pub trait GroupInboxListener: Send + Sync {
+    fn on_group_inbox_changed(&self, items: Vec<InboxItem>);
+}
+
 /// Receives the friends list (server order) whenever friends, the inbox, or
 /// the outbox change, because each `Friend` row combines all three.
 #[uniffi::export(callback_interface)]
@@ -157,6 +166,7 @@ impl<V: Clone + PartialEq + Send + 'static, L: ?Sized + Send + Sync + 'static> C
 pub(crate) type SessionChannel = Channel<SessionState, dyn SessionListener>;
 pub(crate) type OutboxChannel = Channel<Vec<OutboxItem>, dyn OutboxListener>;
 pub(crate) type InboxChannel = Channel<Vec<InboxItem>, dyn InboxListener>;
+pub(crate) type GroupInboxChannel = Channel<Vec<InboxItem>, dyn GroupInboxListener>;
 
 pub(crate) type FriendsChannel = Channel<Vec<Friend>, dyn FriendsListener>;
 pub(crate) type FriendRequestsChannel = Channel<Vec<FriendRequest>, dyn FriendRequestsListener>;
@@ -189,6 +199,10 @@ pub(crate) fn outbox_channel() -> Arc<OutboxChannel> {
 
 pub(crate) fn inbox_channel() -> Arc<InboxChannel> {
     Channel::new(None, |l, v| l.on_inbox_changed(v))
+}
+
+pub(crate) fn group_inbox_channel() -> Arc<GroupInboxChannel> {
+    Channel::new(None, |l, v| l.on_group_inbox_changed(v))
 }
 
 #[cfg(test)]

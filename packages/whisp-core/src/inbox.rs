@@ -187,11 +187,15 @@ impl WhispCore {
                         && !forgets.hides_sender(&item.sender_id)
                 })
                 .collect();
-            *self.deliveries.lock().map_err(|_| poisoned())? = deliveries
+            let deliveries: Vec<Delivery> = deliveries
                 .into_iter()
                 .filter(|d| {
                     !acknowledged.contains(&d.delivery_id) && !forgets.hides_sender(&d.sender_id)
                 })
+                .collect();
+            self.publish_group_inboxes(&deliveries, &names)?;
+            *self.deliveries.lock().map_err(|_| poisoned())? = deliveries
+                .into_iter()
                 .map(|d| (d.delivery_id.clone(), d))
                 .collect();
             self.inbox.publish(items.clone());
@@ -483,6 +487,7 @@ impl WhispCore {
             }
             if let Some(group) = &record.whisp.group_id {
                 self.decrement_group_unread(group);
+                self.update_group_inbox(group, |item| item.delivery_id != delivery_id)?;
             }
             drop(acknowledged);
             self.publish_views();

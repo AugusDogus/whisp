@@ -173,6 +173,7 @@ impl WhispCore {
         if let Ok(mut deliveries) = self.deliveries.lock() {
             deliveries.retain(|_, delivery| delivery.sender_id != user_id);
         }
+        self.forget_group_sender(user_id)?;
         if let Some(requests) = self.friend_requests.latest() {
             self.friend_requests.publish(
                 requests

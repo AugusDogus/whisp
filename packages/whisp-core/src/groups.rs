@@ -4,9 +4,10 @@
 //! the group's MLS conversation and members, so sending and opening reuse the
 //! direct-whisp journal and `open_whisp`.
 use crate::{
-    CoreError, GroupsListener, InboxItem, MediaKind, Subscription, WhispCore,
+    CoreError, GroupInboxListener, GroupsListener, InboxItem, MediaKind, Subscription, WhispCore,
     friends::{OkResponse, require_id},
     inbox::Delivery,
+    listeners::{self, GroupInboxChannel},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -62,6 +63,23 @@ pub struct GroupSendRequest {
     pub source_path: String,
     pub media_kind: MediaKind,
     pub group_id: String,
+}
+
+/// One group's unread whisps for `subscribe_group_inbox`, with the member
+/// names of its last `group_inbox` load so inbox refreshes keep naming
+/// senders who are not your friends.
+pub(crate) struct GroupInbox {
+    channel: Arc<GroupInboxChannel>,
+    names: HashMap<String, String>,
+}
+
+impl GroupInbox {
+    fn new() -> Self {
+        Self {
+            channel: listeners::group_inbox_channel(),
+            names: HashMap::new(),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -183,6 +201,28 @@ impl WhispCore {
         self.groups.subscribe(Arc::from(listener))
     }
 
+    /// Delivers `group_id`'s unread whisps (newest first) once they are known,
+    /// then every change: `group_inbox` loads, `refresh_inbox` (pushes,
+    /// foreground), acknowledgments, blocks, and leaving the group (empty).
+    /// Call `group_inbox` once when the screen opens to load sender names.
+    pub fn subscribe_group_inbox(
+        &self,
+        group_id: String,
+        listener: Box<dyn GroupInboxListener>,
+    ) -> Result<Arc<Subscription>, CoreError> {
+        require_id("group_id", &group_id)?;
+        let channel = Arc::clone(
+            &self
+                .group_inboxes
+                .lock()
+                .map_err(|_| poisoned())?
+                .entry(group_id)
+                .or_insert_with(GroupInbox::new)
+                .channel,
+        );
+        Ok(channel.subscribe(Arc::from(listener)))
+    }
+
     /// One group with its members. `NotFound` when it does not exist or you
     /// are not a member.
     pub async fn group(&self, group_id: String) -> Result<GroupDetails, CoreError> {
@@ -258,6 +298,7 @@ impl WhispCore {
         self.group_mutation("groups.leave", json!({"groupId": group_id}))
             .await?;
         self.in_account(epoch, "leaving a group", || {
+            self.update_group_inbox(&group_id, |_| false)?;
             if let Some(groups) = self.groups.latest() {
                 self.groups
                     .publish(groups.into_iter().filter(|g| g.id != group_id).collect());
@@ -329,7 +370,7 @@ impl WhispCore {
                 .deliveries
                 .lock()
                 .map_err(|_| crate::friends::poisoned())?;
-            Ok(deliveries
+            let items: Vec<InboxItem> = deliveries
                 .into_iter()
                 .filter(|d| {
                     !acknowledged.contains(&d.delivery_id) && !forgets.hides_sender(&d.sender_id)
@@ -339,7 +380,17 @@ impl WhispCore {
                     cache.insert(d.delivery_id.clone(), d);
                     item
                 })
-                .collect())
+                .collect();
+            drop(cache);
+            let channel = {
+                let mut inboxes = self.group_inboxes.lock().map_err(|_| poisoned())?;
+                let inbox = inboxes.entry(group_id).or_insert_with(GroupInbox::new);
+                inbox.names = names;
+                Arc::clone(&inbox.channel)
+            };
+            channel.publish(items.clone());
+            drop(acknowledged);
+            Ok(items)
         })
     }
 
@@ -369,6 +420,93 @@ impl WhispCore {
         self.authorized(&session, result).await.map(drop)
     }
 
+    /// Republishes `group_id`'s inbox (if loaded) keeping the items `keep`
+    /// accepts. Run under `in_account`.
+    pub(crate) fn update_group_inbox(
+        &self,
+        group_id: &str,
+        keep: impl Fn(&InboxItem) -> bool,
+    ) -> Result<(), CoreError> {
+        let channel = self
+            .group_inboxes
+            .lock()
+            .map_err(|_| poisoned())?
+            .get(group_id)
+            .map(|inbox| Arc::clone(&inbox.channel));
+        if let Some(channel) = channel
+            && let Some(items) = channel.latest()
+        {
+            channel.publish(items.into_iter().filter(|item| keep(item)).collect());
+        }
+        Ok(())
+    }
+
+    /// Drops `user_id`'s whisps from every loaded group inbox (after a block).
+    pub(crate) fn forget_group_sender(&self, user_id: &str) -> Result<(), CoreError> {
+        let ids: Vec<String> = self
+            .group_inboxes
+            .lock()
+            .map_err(|_| poisoned())?
+            .keys()
+            .cloned()
+            .collect();
+        for id in ids {
+            self.update_group_inbox(&id, |item| item.sender_id != user_id)?;
+        }
+        Ok(())
+    }
+
+    /// Publishes every subscribed group's unread whisps from a full
+    /// `messages.inbox` refresh (already filtered and sorted newest first).
+    /// Senders are named from the group's last load, else from `friends`.
+    pub(crate) fn publish_group_inboxes(
+        &self,
+        deliveries: &[Delivery],
+        friends: &HashMap<String, String>,
+    ) -> Result<(), CoreError> {
+        let updates: Vec<(Arc<GroupInboxChannel>, Vec<InboxItem>)> = self
+            .group_inboxes
+            .lock()
+            .map_err(|_| poisoned())?
+            .iter()
+            .map(|(group_id, inbox)| {
+                let items = deliveries
+                    .iter()
+                    .filter(|d| d.group_id.as_deref() == Some(group_id.as_str()))
+                    .map(|d| {
+                        let name = inbox.names.get(&d.sender_id).or(friends.get(&d.sender_id));
+                        d.item(name.cloned(), None)
+                    })
+                    .collect();
+                (Arc::clone(&inbox.channel), items)
+            })
+            .collect();
+        for (channel, items) in updates {
+            channel.publish(items);
+        }
+        Ok(())
+    }
+
+    /// Empties loaded group inboxes and forgets member names (account reset).
+    /// Subscriptions stay attached for the next account.
+    pub(crate) fn reset_group_inboxes(&self) {
+        let channels: Vec<Arc<GroupInboxChannel>> = match self.group_inboxes.lock() {
+            Ok(mut inboxes) => inboxes
+                .values_mut()
+                .map(|inbox| {
+                    inbox.names.clear();
+                    Arc::clone(&inbox.channel)
+                })
+                .collect(),
+            Err(_) => return,
+        };
+        for channel in channels {
+            if channel.latest().is_some() {
+                channel.publish(Vec::new());
+            }
+        }
+    }
+
     /// One fewer unread whisp in `group_id` after an acknowledgment.
     pub(crate) fn decrement_group_unread(&self, group_id: &str) {
         if let Some(groups) = self.groups.latest() {
@@ -393,6 +531,10 @@ fn group_name(name: &str) -> Result<String, CoreError> {
         return Err(CoreError::input("name", "must be 1 to 64 characters"));
     }
     Ok(name.to_owned())
+}
+
+fn poisoned() -> CoreError {
+    CoreError::storage("group inboxes", "the in-memory group inboxes are poisoned")
 }
 
 fn group_not_found() -> CoreError {

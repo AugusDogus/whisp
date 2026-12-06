@@ -34,8 +34,8 @@ pub use inbox::{InboxItem, OpenedWhisp};
 mod listeners;
 mod media;
 pub use listeners::{
-    FriendRequestsListener, FriendsListener, GroupsListener, InboxCountsListener, InboxListener,
-    OutboxListener, SessionListener, Subscription,
+    FriendRequestsListener, FriendsListener, GroupInboxListener, GroupsListener,
+    InboxCountsListener, InboxListener, OutboxListener, SessionListener, Subscription,
 };
 mod notifications;
 pub use notifications::{

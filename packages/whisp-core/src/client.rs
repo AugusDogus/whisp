@@ -46,6 +46,8 @@ pub struct WhispCore {
     pub(crate) friends: Arc<FriendsChannel>,
     pub(crate) friend_requests: Arc<FriendRequestsChannel>,
     pub(crate) groups: Arc<GroupsChannel>,
+    /// Per-group unread whisps for `subscribe_group_inbox`, by group ID.
+    pub(crate) group_inboxes: Mutex<HashMap<String, crate::groups::GroupInbox>>,
     pub(crate) counts: Arc<CountsChannel>,
     /// The last `friends.list` rows; friend rows are derived from them plus
     /// the inbox and outbox snapshots (`views`).
@@ -109,6 +111,7 @@ impl WhispCore {
             friends: listeners::friends_channel(),
             friend_requests: listeners::friend_requests_channel(),
             groups: listeners::groups_channel(),
+            group_inboxes: Mutex::new(HashMap::new()),
             counts: listeners::counts_channel(),
             friend_rows: Mutex::new(None),
             opened: Mutex::new(HashMap::new()),
@@ -406,6 +409,7 @@ impl WhispCore {
             if self.inbox.latest().is_some() {
                 self.inbox.publish(Vec::new());
             }
+            self.reset_group_inboxes();
             self.reset_views();
             self.opened
                 .lock()
