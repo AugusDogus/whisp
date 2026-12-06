@@ -81,6 +81,7 @@ import whisp.chat.data.message
 import whisp.chat.feature.friends.SearchField
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.ConfirmDialog
+import whisp.chat.ui.components.EncryptionRow
 import whisp.chat.ui.components.ErrorPane
 import whisp.chat.ui.components.StatusPane
 import whisp.chat.ui.components.relativeToNow
@@ -354,6 +355,16 @@ fun GroupSettingsScreen(
                                 null
                             },
                         ) { Text(if (member.id == myId) "${member.name} (${stringResource(R.string.group_you)})" else member.name) }
+                    }
+                    state.encryption?.let { encryption ->
+                        item(key = "encryption") {
+                            EncryptionRow(
+                                encryption = encryption,
+                                nameOf = { id -> group.members.firstOrNull { it.id == id }?.name },
+                                myId = myId,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
                     }
                     item(key = "leave") {
                         Button(

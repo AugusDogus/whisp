@@ -9,6 +9,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import whisp.chat.core.ConversationEncryption
+import whisp.chat.core.ConversationTarget
+import whisp.chat.core.CoreException
 import whisp.chat.core.FailureReason
 import whisp.chat.core.Friend
 import whisp.chat.core.FriendRequest
@@ -129,6 +132,18 @@ class FriendsViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf("j2" to SendStart.Retry), scheduled)
+    }
+
+    @Test
+    fun `the friend menu learns the conversation's protection, or nothing when it can't`() = runTest(main.dispatcher) {
+        core.onConversationEncryption = { target ->
+            if (target == ConversationTarget.Direct("a")) ConversationEncryption.PostQuantum else throw CoreException.Network("offline")
+        }
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        assertEquals(ConversationEncryption.PostQuantum, vm.encryptionWith("a"))
+        assertNull(vm.encryptionWith("b"))
     }
 
     @Test

@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import whisp.chat.core.ConversationEncryption
+import whisp.chat.core.ConversationTarget
 import whisp.chat.core.Friend
 import whisp.chat.core.GroupSummary
 import whisp.chat.core.InboxItem
@@ -128,6 +130,13 @@ class FriendsViewModel(
     }
 
     fun dismissSend(jobId: String) = act { core.dismissSend(jobId) }
+
+    /**
+     * How the direct conversation with [friendId] is protected, for the friend menu;
+     * null when it can't be told (offline, or a server without post-quantum support).
+     */
+    suspend fun encryptionWith(friendId: String): ConversationEncryption? =
+        (CoreOutcome.of { core.conversationEncryption(ConversationTarget.Direct(friendId)) } as? CoreOutcome.Success)?.value
 
     /** Retries every paused direct whisp to [friendId] (Expo's "Send paused · Tap to retry"). */
     fun retryFriend(friendId: String) = act {

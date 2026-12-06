@@ -109,6 +109,15 @@
     <string name="viewer_failed">Couldn\'t open this whisp</string>
     <string name="viewer_photo_from">Photo from %1$s</string>
 
+    <!-- Conversation encryption (whisp-core conversationEncryption) -->
+    <string name="encryption_post_quantum">Post-quantum encrypted</string>
+    <string name="encryption_post_quantum_body">End-to-end encrypted, with protection against future quantum computers.</string>
+    <string name="encryption_classical">End-to-end encrypted</string>
+    <string name="encryption_classical_body">Post-quantum protection turns on once everyone here updates whisp.</string>
+    <string name="encryption_downgraded">Post-quantum protection is off</string>
+    <string name="encryption_downgraded_body">Turned off by an older whisp on a device belonging to %1$s. Whisps here stay end-to-end encrypted.</string>
+    <string name="encryption_you">you</string>
+
     <!-- Common -->
     <string name="action_cancel">Cancel</string>
     <string name="action_clear">Clear</string>

@@ -3,6 +3,8 @@ package whisp.chat.testing
 import whisp.chat.core.Account
 import whisp.chat.core.AuthProvider
 import whisp.chat.core.BlockedUser
+import whisp.chat.core.ConversationEncryption
+import whisp.chat.core.ConversationTarget
 import whisp.chat.core.CoreException
 import whisp.chat.core.DeviceInfo
 import whisp.chat.core.DiscordProfile
@@ -12,6 +14,7 @@ import whisp.chat.core.FriendRequest
 import whisp.chat.core.FriendRequestsListener
 import whisp.chat.core.FriendsListener
 import whisp.chat.core.GroupDetails
+import whisp.chat.core.GroupInboxListener
 import whisp.chat.core.GroupSendRequest
 import whisp.chat.core.GroupSummary
 import whisp.chat.core.GroupsListener
@@ -69,6 +72,7 @@ open class FakeCore : WhispCoreInterface {
     var onRenameGroup: suspend (String, String) -> Unit = { _, _ -> notImplemented("rename_group") }
     var onLeaveGroup: suspend (String) -> Unit = { notImplemented("leave_group") }
     var onGroupInbox: suspend (String) -> List<InboxItem> = { notImplemented("group_inbox") }
+    var onConversationEncryption: suspend (ConversationTarget) -> ConversationEncryption = { notImplemented("conversation_encryption") }
     var onEnqueueSend: suspend (SendRequest) -> String = { notImplemented("enqueue_send") }
     var onEnqueueGroupSend: suspend (GroupSendRequest) -> String = { notImplemented("enqueue_group_send") }
     var onSafetyStatus: suspend () -> SafetyStatus = { notImplemented("safety_status") }
@@ -111,6 +115,7 @@ open class FakeCore : WhispCoreInterface {
     val friendsListeners = mutableListOf<FriendsListener>()
     val requestListeners = mutableListOf<FriendRequestsListener>()
     val groupsListeners = mutableListOf<GroupsListener>()
+    val groupInboxListeners = mutableMapOf<String, MutableList<GroupInboxListener>>()
     val countsListeners = mutableListOf<InboxCountsListener>()
 
     fun publishFriends(friends: List<Friend>) = friendsListeners.forEach { it.onFriendsChanged(friends) }
@@ -263,6 +268,14 @@ open class FakeCore : WhispCoreInterface {
     }
 
     override suspend fun groupInbox(groupId: String): List<InboxItem> = onGroupInbox(groupId)
+
+    override fun subscribeGroupInbox(groupId: String, listener: GroupInboxListener): Subscription {
+        groupInboxListeners.getOrPut(groupId) { mutableListOf() } += listener
+        return subscription()
+    }
+
+    override suspend fun conversationEncryption(target: ConversationTarget): ConversationEncryption =
+        onConversationEncryption(target)
 
     override suspend fun enqueueGroupSend(request: GroupSendRequest): String = onEnqueueGroupSend(request)
 

@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -46,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.clickable
 import whisp.chat.R
 import whisp.chat.core.Account
+import whisp.chat.core.ConversationEncryption
 import whisp.chat.core.Friend
 import whisp.chat.core.GroupSummary
 import whisp.chat.data.message
@@ -58,6 +60,7 @@ import whisp.chat.feature.send.SendNotice
 import whisp.chat.feature.viewer.ViewerItem
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.ConfirmDialog
+import whisp.chat.ui.components.EncryptionRow
 import whisp.chat.ui.components.GroupAvatar
 
 /** Where the friends list can take the user. */
@@ -149,6 +152,10 @@ fun FriendsRoute(
     when (val current = sheet) {
         is FriendsSheet.FriendMenu -> FriendMenu(
             friend = current.friend,
+            encryption = produceState<ConversationEncryption?>(null, current.friend.id) {
+                value = viewModel.encryptionWith(current.friend.id)
+            }.value,
+            myId = account.id,
             onDismiss = { sheet = null },
             onSend = {
                 sheet = null
@@ -216,6 +223,9 @@ fun FriendsRoute(
 @Composable
 private fun FriendMenu(
     friend: Friend,
+    /** Null while loading or unknown: nothing is shown. */
+    encryption: ConversationEncryption?,
+    myId: String,
     onDismiss: () -> Unit,
     onSend: () -> Unit,
     onDiscord: (() -> Unit)?,
@@ -235,6 +245,7 @@ private fun FriendMenu(
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
+            encryption?.let { EncryptionRow(it, nameOf = { id -> friend.name.takeIf { id == friend.id } }, myId = myId) }
             HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             val sendLabel = if (friend.unreadCount > 0u) R.string.friends_view_whisps else R.string.friends_send_whisp
             SheetAction(Icons.Rounded.PhotoCamera, stringResource(sendLabel), onSend)

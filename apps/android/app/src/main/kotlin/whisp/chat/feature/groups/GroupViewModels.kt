@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import whisp.chat.core.ConversationEncryption
+import whisp.chat.core.ConversationTarget
 import whisp.chat.core.Friend
 import whisp.chat.core.GroupDetails
 import whisp.chat.core.GroupMember
@@ -105,6 +107,8 @@ data class GroupSettingsUiState(
     val name: String = "",
     val saving: Boolean = false,
     val leaving: Boolean = false,
+    /** The group conversation's protection; null until known (or on servers without it). */
+    val encryption: ConversationEncryption? = null,
 ) {
     val canRename: Boolean
         get() {
@@ -126,6 +130,10 @@ class GroupSettingsViewModel(private val core: WhispCoreInterface, private val g
     }
 
     fun load() {
+        viewModelScope.launch {
+            val encryption = CoreOutcome.of { core.conversationEncryption(ConversationTarget.Group(groupId)) }
+            if (encryption is CoreOutcome.Success) _state.update { it.copy(encryption = encryption.value) }
+        }
         viewModelScope.launch {
             when (val outcome = CoreOutcome.of { core.group(groupId) }) {
                 is CoreOutcome.Success -> _state.update { current ->

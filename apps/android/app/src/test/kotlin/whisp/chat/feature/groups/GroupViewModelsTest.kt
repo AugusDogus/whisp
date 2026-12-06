@@ -8,6 +8,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import whisp.chat.core.ConversationEncryption
+import whisp.chat.core.ConversationTarget
 import whisp.chat.core.Friend
 import whisp.chat.core.GroupDetails
 import whisp.chat.core.GroupMember
@@ -45,6 +47,18 @@ class GroupViewModelsTest {
         assertEquals(listOf("u1", "u2"), senders.map { it.senderId })
         assertEquals(listOf("a1", "a2"), senders.first().items.map { it.deliveryId })
         assertEquals("Avery", senders.first().name)
+    }
+
+    @Test
+    fun `group settings show how the conversation is protected`() = runTest(main.dispatcher) {
+        core.onConversationEncryption = { target ->
+            assertEquals(ConversationTarget.Group("g1"), target)
+            ConversationEncryption.Downgraded(listOf("u2"))
+        }
+        val vm = GroupSettingsViewModel(core, "g1")
+        advanceUntilIdle()
+
+        assertEquals(ConversationEncryption.Downgraded(listOf("u2")), vm.state.value.encryption)
     }
 
     @Test
