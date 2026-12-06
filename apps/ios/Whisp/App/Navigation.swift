@@ -22,6 +22,11 @@ struct Person: Identifiable, Hashable, Sendable {
     self.isUnknown = isUnknown
   }
 
+  /// "Maya" for "Maya Chen".
+  var firstName: String {
+    name.split(separator: " ").first.map(String.init) ?? name
+  }
+
   init(_ friend: Friend) {
     self.init(id: friend.id, name: friend.name, imageURL: friend.imageUrl.flatMap(URL.init(string:)))
   }

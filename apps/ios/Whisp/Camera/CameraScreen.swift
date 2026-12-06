@@ -25,6 +25,26 @@ struct CameraScreen: View {
   @State private var isPreparing = false
   /// Zoom when the current pinch began.
   @State private var pinchBase: CGFloat?
+  /// The zoom stops show while pinching and for a moment after.
+  @State private var showsZoom = false
+  @State private var zoomTouches = 0
+  /// A discarded photo burning away over the returning viewfinder.
+  @State private var burningPhoto: BurningPhoto?
+  /// A discarded video shrinking away before its file is deleted.
+  @State private var videoLeaving = false
+  @State private var discards = 0
+  @State private var savedCapture: Capture.ID?
+  @State private var saves = 0
+  /// The white edge vignette that confirms a photo was taken.
+  @State private var shutterFlash = false
+  /// Where the controls end with the tab bar showing. Review and recording
+  /// hide the bar; the controls keep this line so send lands where the
+  /// shutter was.
+  @State private var shutterLine: CGFloat?
+  @State private var controlsBottom: CGFloat = 0
+  /// Recording haptics: every 10 s, and once in the last 3 s.
+  @State private var recordingTicks = 0
+  @State private var recordingWarnings = 0
 
   private var camera: CameraModel { model.camera }
 
@@ -36,13 +56,27 @@ struct CameraScreen: View {
   var body: some View {
     ZStack {
       viewfinder
+      if let burningPhoto {
+        Burning(style: .photo, duration: 0.36, onFinish: { self.burningPhoto = nil }) {
+          Color.clear.overlay { Image(uiImage: burningPhoto.image).resizable().scaledToFill() }.clipped()
+        }
+        .ignoresSafeArea()
+        .id(burningPhoto.id)
+      }
       if frontFlash {
         Color.white.ignoresSafeArea().transition(.opacity)
+      }
+      if shutterFlash {
+        RadialGradient(colors: [.clear, .white.opacity(0.25)], center: .center, startRadius: 120, endRadius: 520)
+          .ignoresSafeArea()
+          .allowsHitTesting(false)
+          .transition(.opacity)
       }
       controls
     }
     .background(.black)
     .environment(\.colorScheme, .dark)
+    .toolbarColorScheme(.dark, for: .tabBar)
     .toolbarVisibility(camera.capture == nil && !camera.isRecording ? .automatic : .hidden, for: .tabBar)
     .overlay(alignment: .top) { ToastView(toast: $toast) }
     .sheet(item: $picking) { capture in
@@ -64,8 +98,24 @@ struct CameraScreen: View {
         camera.clearRecordingProblem()
       }
     }
-    .sensoryFeedback(.impact(weight: .medium), trigger: camera.shutterCount)
+    .onChange(of: camera.shutterCount) { _, _ in
+      guard !camera.isRecording, !reduceMotion else { return }
+      shutterFlash = true
+      withAnimation(.easeOut(duration: 0.12)) { shutterFlash = false }
+    }
+    .task(id: camera.recordingStarted) { await tickWhileRecording() }
+    .sensoryFeedback(.impact(weight: .medium), trigger: camera.shutterCount) { _, _ in !camera.isRecording }
     .sensoryFeedback(.start, trigger: camera.isRecording) { _, recording in recording }
+    .sensoryFeedback(.stop, trigger: camera.isRecording) { was, recording in was && !recording }
+    .sensoryFeedback(.impact(weight: .light, intensity: 0.5), trigger: recordingTicks)
+    .sensoryFeedback(.warning, trigger: recordingWarnings)
+    .sensoryFeedback(.impact(weight: .light), trigger: discards)
+    .sensoryFeedback(.success, trigger: saves)
+    .sensoryFeedback(.selection, trigger: zoomTouches)
+    .sensoryFeedback(.levelChange, trigger: Int(camera.zoom)) { _, _ in pinchBase != nil }
+    .sensoryFeedback(.impact(weight: .light, intensity: 0.5), trigger: model.unreadCount) { old, new in
+      new > old && cameraShouldRun
+    }
     .problemAlert($problem)
   }
 
@@ -76,7 +126,10 @@ struct CameraScreen: View {
     Color.black
       .overlay {
         if let capture = camera.capture {
-          media(capture).transition(.opacity)
+          media(capture)
+            .scaleEffect(videoLeaving ? 0.96 : 1)
+            .opacity(videoLeaving ? 0 : 1)
+            .transition(.opacity)
         } else {
           switch camera.source {
           case .live(let engine):
@@ -118,9 +171,22 @@ struct CameraScreen: View {
       .onChanged { value in
         let base = pinchBase ?? camera.zoom
         pinchBase = base
+        showsZoom = true
         camera.setZoom(base * value.magnification)
       }
-      .onEnded { _ in pinchBase = nil }
+      .onEnded { _ in
+        pinchBase = nil
+        hideZoomSoon()
+      }
+  }
+
+  private func hideZoomSoon() {
+    let touches = zoomTouches
+    Task {
+      do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+      guard pinchBase == nil, zoomTouches == touches else { return }
+      withAnimation(.glass(reduceMotion: reduceMotion)) { showsZoom = false }
+    }
   }
 
   @ViewBuilder
@@ -149,14 +215,19 @@ struct CameraScreen: View {
       Spacer()
       bottomBar
     }
-    .padding(.horizontal, 20)
-    .padding(.bottom, 12)
+    .padding(.horizontal, 16)
+    .padding(.bottom, 12 + max(0, controlsBottom - (shutterLine ?? controlsBottom)))
+    .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { bottom in
+      controlsBottom = bottom
+      if camera.capture == nil, !camera.isRecording { shutterLine = bottom }
+    }
     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     .animation(.glass(reduceMotion: reduceMotion), value: camera.capture?.id)
     .animation(.glass(reduceMotion: reduceMotion), value: camera.isRecording)
     .animation(.glass(reduceMotion: reduceMotion), value: editingCaption)
     .animation(.glass(reduceMotion: reduceMotion), value: model.unreadCount)
     .animation(.glass(reduceMotion: reduceMotion), value: router.target)
+    .animation(.glass(reduceMotion: reduceMotion), value: showsZoom)
   }
 
   private var topBar: some View {
@@ -164,13 +235,13 @@ struct CameraScreen: View {
       HStack(alignment: .top) {
         if camera.capture != nil {
           GlassIconButton(systemImage: "xmark", label: camera.capture?.kind == .video ? "Discard video" : "Discard photo") {
-            withAnimation(.glass(reduceMotion: reduceMotion)) { camera.discard() }
+            discard()
           }
           .glassEffectID("leading", in: glass)
         } else if camera.isRecording, let started = camera.recordingStarted {
           RecordingTimer(started: started).glassEffectID("leading", in: glass)
         } else if model.unreadCount > 0 {
-          inboxPill.glassEffectID("leading", in: glass)
+          hearthPill.glassEffectID("leading", in: glass)
         }
         Spacer()
         if camera.capture != nil, editingCaption == nil {
@@ -180,10 +251,13 @@ struct CameraScreen: View {
               captions.append(caption)
               editingCaption = caption.id
             }
-            GlassIconButton(systemImage: "square.and.arrow.down", label: "Save to Photos") {
+            GlassIconButton(
+              systemImage: savedCapture == camera.capture?.id ? "checkmark" : "square.and.arrow.down",
+              label: savedCapture == camera.capture?.id ? "Saved to Photos" : "Save to Photos"
+            ) {
               Task { await save() }
             }
-            .disabled(isPreparing)
+            .disabled(isPreparing || savedCapture == camera.capture?.id)
           }
           .transition(.opacity)
         } else if camera.capture == nil, camera.status == .running, !camera.isRecording {
@@ -206,23 +280,51 @@ struct CameraScreen: View {
     .padding(.top, 8)
   }
 
-  private var inboxPill: some View {
-    Button {
-      router.tab = .friends
+  /// Up to three people with unread direct whisps, newest first; when only
+  /// groups have new whisps, those groups.
+  private var unreadFaces: [Person] {
+    var seen = Set<String>()
+    let senders = model.inbox.filter { $0.groupId == nil }.sorted { $0.receivedAt > $1.receivedAt }
+      .filter { seen.insert($0.senderId).inserted }
+      .map { model.person(for: $0.senderId) }
+    if !senders.isEmpty { return Array(senders.prefix(3)) }
+    return model.groups.filter { $0.unreadCount > 0 }.prefix(3).map { Person(id: $0.id, name: $0.name, imageURL: nil) }
+  }
+
+  private var hasDirectUnread: Bool { model.inbox.contains { $0.groupId == nil } }
+
+  /// The camera's hearth: faces of who's waiting. Opens every unread direct
+  /// whisp, oldest first; with only group whisps waiting, opens Friends.
+  private var hearthPill: some View {
+    let faces = unreadFaces
+    let names = RecipientSummary.list(faces.map(\.firstName))
+    return Button {
+      if hasDirectUnread {
+        model.openAllDirectWhisps(source: "camera-hearth")
+      } else {
+        router.tab = .friends
+      }
     } label: {
       HStack(spacing: 8) {
-        Circle().fill(Theme.ember).frame(width: 10, height: 10)
-        Text(model.unreadCount == 1 ? "1 new whisp" : "\(model.unreadCount) new whisps")
-          .font(.subheadline.weight(.semibold))
+        FacePile(people: faces, size: 24, showsRings: true)
+        Text("\(model.unreadCount) new")
+          .font(.system(.subheadline, design: .rounded, weight: .semibold))
+          .monospacedDigit()
+          .contentTransition(.numericText(value: Double(model.unreadCount)))
       }
       .foregroundStyle(.white)
-      .padding(.horizontal, 16)
+      .padding(.leading, 8)
+      .padding(.trailing, 16)
       .frame(minHeight: 44)
       .contentShape(.capsule)
     }
     .buttonStyle(.plain)
     .glassEffect(.regular.interactive(), in: .capsule)
-    .accessibilityHint("Opens your friends list")
+    // Outside the glass: a transition source inside glass hides its content.
+    .viewerSource("camera-hearth")
+    .accessibilityLabel(
+      model.unreadCount == 1 ? "1 new whisp from \(names)" : "\(model.unreadCount) new whisps from \(names)")
+    .accessibilityHint(hasDirectUnread ? "Opens the whisps. Each can be viewed once." : "Opens your friends list")
   }
 
   @ViewBuilder
@@ -232,7 +334,8 @@ struct CameraScreen: View {
       ProblemCard(
         problem: Problem(
           kind: .failure, title: "Camera access is off",
-          message: "Allow camera access in Settings to take photos and videos for your friends.")
+          message: "Allow camera access in Settings to take photos and videos for your friends."),
+        systemImage: "camera.fill"
       ) {
         Button("Open Settings") {
           if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
@@ -243,7 +346,8 @@ struct CameraScreen: View {
       ProblemCard(
         problem: Problem(
           kind: .failure, title: "No camera available",
-          message: "This device doesn't have a camera whisp can use."))
+          message: "This device doesn't have a camera whisp can use."),
+        systemImage: "camera")
     case .failed(let problem):
       ProblemCard(problem: problem) {
         Button("Try Again") { Task { await camera.start() } }
@@ -257,12 +361,16 @@ struct CameraScreen: View {
   private var bottomBar: some View {
     GlassEffectContainer(spacing: 24) {
       VStack(spacing: 16) {
-        if camera.capture == nil, !camera.isRecording, let target = router.target {
+        if editingCaption == nil, !camera.isRecording, let target = router.target {
           targetChip(target)
         }
-        HStack {
+        if showsZoom, camera.capture == nil {
+          zoomStops.transition(.scale(scale: 0.8).combined(with: .opacity))
+        }
+        // The send capsule is centered where the shutter was, so the thumb
+        // doesn't move between snap and send.
+        ZStack {
           if camera.capture != nil {
-            Spacer()
             if editingCaption != nil {
               Button("Done") {
                 captions.removeAll(where: \.isEmpty)
@@ -275,13 +383,51 @@ struct CameraScreen: View {
               sendButton.glassEffectID("primary", in: glass)
             }
           } else {
-            ShutterButton(camera: camera, reduceMotion: reduceMotion) { await shoot() } onProblem: { problem = $0 }
-              .glassEffectID("primary", in: glass)
-              .disabled(camera.status != .running)
+            ShutterButton(camera: camera, reduceMotion: reduceMotion, isAddressed: router.target != nil) {
+              await shoot()
+            } onProblem: {
+              problem = $0
+            }
+            .glassEffectID("primary", in: glass)
+            .disabled(camera.status != .running)
           }
         }
+        .frame(maxWidth: .infinity, minHeight: ShutterButton.size)
       }
     }
+  }
+
+  /// 1x and 2x (the camera has no ultra wide lens here), the live value on
+  /// the active stop while pinching between them.
+  private var zoomStops: some View {
+    HStack(spacing: 4) {
+      ForEach([CGFloat(1), 2], id: \.self) { stop in
+        let active = stop == 1 ? camera.zoom < 2 : camera.zoom >= 2
+        Button {
+          zoomTouches += 1
+          withAnimation(.snappy(duration: 0.25)) { camera.setZoom(stop) }
+          hideZoomSoon()
+        } label: {
+          Text(active ? Self.zoomLabel(camera.zoom) : Self.zoomLabel(stop))
+            .font(.system(.footnote, design: .rounded, weight: .bold))
+            .monospacedDigit()
+            .foregroundStyle(active ? Theme.flare : .white)
+            .frame(width: 44, height: 36)
+            .background(active ? .black.opacity(0.35) : .clear, in: .circle)
+            .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(Int(stop)) times zoom")
+        .accessibilityAddTraits(active ? .isSelected : [])
+      }
+    }
+    .padding(4)
+    .glassEffect(.regular, in: .capsule)
+  }
+
+  private static func zoomLabel(_ zoom: CGFloat) -> String {
+    let rounded = (zoom * 10).rounded() / 10
+    return rounded == rounded.rounded() ? "\(Int(rounded))×" : String(format: "%.1f×", rounded)
   }
 
   private func targetChip(_ target: SendTarget) -> some View {
@@ -289,13 +435,18 @@ struct CameraScreen: View {
       router.target = nil
     } label: {
       HStack(spacing: 8) {
-        Image(systemName: target.isGroup ? "person.3.fill" : "paperplane.fill")
-        Text("To \(model.summary(of: target))").lineLimit(1)
-        Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+        if case .group = target {
+          Image(systemName: "person.3.fill").font(.caption)
+        } else {
+          FacePile(people: model.people(in: target).prefix(3).map { $0 }, size: 22)
+        }
+        Text("To \(model.shortSummary(of: target))").lineLimit(1)
+        Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.7))
       }
       .font(.subheadline.weight(.semibold))
       .foregroundStyle(.white)
-      .padding(.horizontal, 14)
+      .padding(.leading, 8)
+      .padding(.trailing, 14)
       .frame(minHeight: 38)
       .contentShape(.capsule)
     }
@@ -318,23 +469,24 @@ struct CameraScreen: View {
         if isPreparing {
           ProgressView().tint(.white)
         } else {
-          Text(sendTitle)
           Image(systemName: "paperplane.fill")
+            .symbolEffect(.bounce.up, options: .nonRepeating, value: camera.capture?.id)
+          Text(sendTitle).lineLimit(1)
         }
       }
-      .font(.headline)
-      .padding(.horizontal, 10)
-      .padding(.vertical, 8)
+      .font(.headline.bold())
+      .foregroundStyle(.white)
+      .frame(maxWidth: .infinity, minHeight: 56)
+      .contentShape(.capsule)
     }
-    .buttonStyle(.glassProminent)
-    .buttonBorderShape(.capsule)
-    .controlSize(.large)
-    .tint(Theme.ember)
+    .buttonStyle(.plain)
+    .glassEffect(.regular.tint(Theme.emberCTA).interactive(), in: .capsule)
     .disabled(isPreparing)
+    .accessibilityLabel(sendTitle)
   }
 
   private var sendTitle: String {
-    router.target.map { "Send to \(model.summary(of: $0))" } ?? "Send to"
+    router.target.map { "Send to \(model.shortSummary(of: $0))" } ?? "Send to"
   }
 
   // MARK: Actions
@@ -389,6 +541,40 @@ struct CameraScreen: View {
     }
   }
 
+  /// Burns a photo away (the viewfinder returns beneath it) or shrinks a
+  /// video away, then deletes the capture.
+  private func discard() {
+    guard let capture = camera.capture, burningPhoto == nil, !videoLeaving else { return }
+    discards += 1
+    switch capture.media {
+    case .photo(let image):
+      burningPhoto = BurningPhoto(image: image)
+      withAnimation(.glass(reduceMotion: reduceMotion)) { camera.discard() }
+    case .video:
+      withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.3)) {
+        videoLeaving = true
+      } completion: {
+        withAnimation(.glass(reduceMotion: reduceMotion)) { camera.discard() }
+        videoLeaving = false
+      }
+    }
+  }
+
+  /// A light tick every 10 s while recording, and a warning 3 s before the end.
+  private func tickWhileRecording() async {
+    guard let started = camera.recordingStarted else { return }
+    let limit = CaptureEngine.maxRecordingDuration.seconds
+    var second = 0
+    while !Task.isCancelled {
+      second += 1
+      do { try await Task.sleep(until: .now + .seconds(started.timeIntervalSinceNow + Double(second))) } catch {
+        return
+      }
+      if second % 10 == 0, Double(second) < limit { recordingTicks += 1 }
+      if Double(second) == limit - 3 { recordingWarnings += 1 }
+    }
+  }
+
   private func save() async {
     guard let capture = camera.capture else { return }
     isPreparing = true
@@ -397,6 +583,8 @@ struct CameraScreen: View {
       let rendered = try await CaptionRenderer.render(capture, captions: captions, canvas: canvas)
       defer { if rendered.fileURL != capture.fileURL { CaptureStore.remove(rendered.fileURL) } }
       try await PhotoLibrary.save(rendered)
+      saves += 1
+      withAnimation(Motion.pop(reduceMotion)) { savedCapture = capture.id }
       showToast(Toast(text: "Saved to Photos", systemImage: "checkmark.circle.fill"))
     } catch {
       problem = Problem(error)
@@ -418,6 +606,8 @@ extension SendTarget {
 private struct ShutterButton: View {
   let camera: CameraModel
   let reduceMotion: Bool
+  /// A recipient is armed: the ring turns slowly in ember.
+  var isAddressed = false
   let takePhoto: () async -> Void
   let onProblem: (Problem) -> Void
 
@@ -427,23 +617,40 @@ private struct ShutterButton: View {
   @State private var zoomBase: CGFloat = 1
 
   private static let holdDelay: Duration = .milliseconds(200)
-  private static let size: CGFloat = 84
+  static let size: CGFloat = 84
 
   var body: some View {
     ZStack {
       if let started = camera.recordingStarted {
-        TimelineView(.animation) { context in
-          let progress = context.date.timeIntervalSince(started) / CaptureEngine.maxRecordingDuration.seconds
+        // The fuse: ember turning to red as the clip nears its limit.
+        TimelineView(.animation(minimumInterval: 1 / 30)) { context in
+          let progress = min(1, context.date.timeIntervalSince(started) / CaptureEngine.maxRecordingDuration.seconds)
           Circle()
-            .trim(from: 0, to: min(1, progress))
-            .stroke(.red, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+            .trim(from: 0, to: progress)
+            .stroke(Theme.ember.mix(with: .red, by: progress), style: StrokeStyle(lineWidth: 6, lineCap: .round))
             .rotationEffect(.degrees(-90))
         }
         .padding(3)
-        Circle().fill(.red).padding(camera.isRecording ? 26 : 9)
+      } else if isAddressed {
+        AmbientClock { t in
+          Circle()
+            .strokeBorder(
+              AngularGradient(
+                colors: [Theme.ember, Theme.flare, .white, Theme.ember], center: .center,
+                angle: .radians(t / 8 * 2 * .pi)),
+              lineWidth: 5)
+        }
+        .padding(9)
+        .shadow(color: Theme.ember.opacity(0.5), radius: 8)
       } else {
         Circle().strokeBorder(.white, lineWidth: 5).padding(9)
       }
+      // Morphs from a disc into a rounded stop square while recording.
+      RoundedRectangle(cornerRadius: camera.isRecording ? 8 : 33, style: .continuous)
+        .fill(.red)
+        .frame(width: camera.isRecording ? 26 : 66, height: camera.isRecording ? 26 : 66)
+        .opacity(camera.recordingStarted == nil ? 0 : 1)
+        .animation(reduceMotion ? nil : .bouncy(duration: 0.35), value: camera.isRecording)
     }
     .frame(width: Self.size, height: Self.size)
     .scaleEffect(pressStart != nil && !reduceMotion ? (camera.isRecording ? 1.15 : 0.92) : 1)
@@ -533,8 +740,21 @@ private struct RecordingTimer: View {
   }
 }
 
+/// A discarded photo, held while it burns away.
+private struct BurningPhoto: Identifiable {
+  let id = UUID()
+  let image: UIImage
+}
+
 /// "Maya", "Maya and Theo", "Maya and 3 others".
 enum RecipientSummary {
+  /// Every name: "maya", "maya and theo", "maya, theo and dave".
+  static func list(_ names: [String]) -> String {
+    guard let last = names.last else { return "" }
+    guard names.count > 1 else { return last }
+    return "\(names.dropLast().joined(separator: ", ")) and \(last)"
+  }
+
   static func text(_ names: [String]) -> String {
     switch names.count {
     case 0: ""

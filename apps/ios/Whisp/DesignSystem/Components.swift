@@ -23,7 +23,7 @@ struct GlassIconButton: View {
     Button(action: action) {
       Image(systemName: systemImage)
         .font(.system(size: size * 0.4, weight: .semibold))
-        .contentTransition(.symbolEffect(.replace))
+        .contentTransition(.symbolEffect(.replace.magic(fallback: .replace)))
         .frame(width: size - 16, height: size - 16)
     }
     .buttonStyle(.glass)

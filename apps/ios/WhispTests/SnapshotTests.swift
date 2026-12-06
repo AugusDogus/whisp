@@ -91,8 +91,20 @@ import WhispCore
     try await render("camera") { MainTabView().previewEnvironment(.signedIn) }
   }
 
+  /// The camera first, then a capture: the review keeps the shutter's line.
   @Test func cameraReview() async throws {
-    try await render("camera-review") { MainTabView().previewEnvironment(.reviewing) }
+    try await render("camera-review", settle: .seconds(1.5)) {
+      let model = PreviewEnvironment.signedIn.makeModel()
+      presentCaptureSoon(model)
+      return MainTabView().environment(model).environment(model.router)
+    }
+  }
+
+  private func presentCaptureSoon(_ model: AppModel) {
+    Task {
+      try await Task.sleep(for: .milliseconds(500))
+      model.camera.present(PreviewData.capture)
+    }
   }
 
   @Test func cameraReplyTarget() async throws {
@@ -100,6 +112,42 @@ import WhispCore
       let model = PreviewEnvironment.signedIn.makeModel()
       model.router.target = .group("g-climb")
       return MainTabView().environment(model).environment(model.router)
+    }
+  }
+
+  /// Recording: the stop square inside the ember-to-red fuse ring.
+  @Test func cameraRecording() async throws {
+    let model = PreviewEnvironment.signedIn.makeModel()
+    await model.camera.start()
+    try await model.camera.startRecording()
+    defer { Task { await model.camera.stopRecording() } }
+    try await render("camera-recording", settle: .seconds(3)) {
+      MainTabView().environment(model).environment(model.router)
+    }
+  }
+
+  /// Review with a reply target: the send capsule names who gets it.
+  @Test func reviewTarget() async throws {
+    try await render("review-target", settle: .seconds(1.5)) {
+      let model = PreviewEnvironment.signedIn.makeModel()
+      model.router.target = .friends(["u-maya", "u-theo"])
+      presentCaptureSoon(model)
+      return MainTabView().environment(model).environment(model.router)
+    }
+  }
+
+  /// A photo part way through burning away.
+  @Test func burnFrame() async throws {
+    let capture = PreviewData.capture
+    try await render("burn-frame") {
+      ZStack {
+        Color.black
+        Color.clear
+          .overlay { Image(uiImage: capture.displayImage).resizable().scaledToFill() }
+          .clipped()
+          .modifier(BurnDissolve(progress: 0.45))
+      }
+      .ignoresSafeArea()
     }
   }
 

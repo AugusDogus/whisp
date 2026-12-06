@@ -427,6 +427,23 @@ final class AppModel {
     groups.first { $0.id == groupId }?.name ?? "a group"
   }
 
+  /// The people a target names (group members are not listed).
+  func people(in target: SendTarget) -> [Person] {
+    switch target {
+    case .friends(let ids): ids.map { person(for: $0) }
+    case .group: []
+    }
+  }
+
+  /// First names for compact labels: "Maya", "Maya and Theo", "Maya and 2
+  /// others", or the group's name.
+  func shortSummary(of target: SendTarget) -> String {
+    switch target {
+    case .friends(let ids): RecipientSummary.text(ids.map { person(for: $0).firstName })
+    case .group(let id): groupName(for: id)
+    }
+  }
+
   /// "Maya", "Climbing crew", "Maya and 2 others".
   func summary(of target: SendTarget) -> String {
     switch target {
