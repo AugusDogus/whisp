@@ -459,3 +459,73 @@ async fn release_waits_for_an_in_flight_acknowledgment_before_cleanup() {
         [json!({"messageId": LEGACY_MESSAGE})]
     );
 }
+
+#[tokio::test]
+async fn a_refresh_started_before_acknowledgment_does_not_republish_the_viewed_whisp() {
+    // Closed after the first inbox fetch: later fetches wait until reopened.
+    let gate = Arc::new((Mutex::new(true), std::sync::Condvar::new()));
+    let fetches = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let server = {
+        let gate = Arc::clone(&gate);
+        let fetches = Arc::clone(&fetches);
+        MockServer::start_concurrent(move |request| match request.path.as_str() {
+            "/api/trpc/messages.inbox" => {
+                fetches.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let (open, changed) = &*gate;
+                let mut open = open.lock().expect("gate");
+                while !*open {
+                    open = changed.wait(open).expect("gate");
+                }
+                drop(open);
+                Response::trpc(
+                    json!([{"deliveryId": "d-legacy", "messageId": LEGACY_MESSAGE, "senderId": "u3",
+                            "groupId": null, "fileUrl": "/media/legacy", "mimeType": "image/jpeg",
+                            "createdAt": "2024-01-01T00:00:00.000Z"}]),
+                    Some(json!({"values": {"0.createdAt": ["Date"]}})),
+                )
+            }
+            "/api/trpc/friends.list" => Response::trpc(json!([]), None),
+            "/api/trpc/mls.delivery" => Response::trpc(json!({"kind": "legacy"}), None),
+            "/api/trpc/mls.register" | "/api/trpc/messages.markRead" => {
+                Response::trpc(json!({"ok": true}), None)
+            }
+            "/media/legacy" => Response::bytes(200, b"legacy jpeg"),
+            _ => Response::json(404, &Value::Null),
+        })
+    };
+    let set_gate = |value: bool| {
+        let (open, changed) = &*gate;
+        *open.lock().expect("gate") = value;
+        changed.notify_all();
+    };
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let core = core_at(&server, root.path(), &store);
+    core.refresh_inbox().await.expect("refresh");
+    for delivery in core.deliveries.lock().expect("deliveries").values_mut() {
+        delivery.file_url = format!("{}{}", server.base_url, delivery.file_url);
+    }
+    core.open_whisp("d-legacy".into()).await.expect("open");
+
+    // A refresh fetches the inbox (still listing d-legacy) before the
+    // acknowledgment, and publishes after it.
+    set_gate(false);
+    let stale = tokio::spawn({
+        let core = Arc::clone(&core);
+        async move { core.refresh_inbox().await }
+    });
+    while fetches.load(std::sync::atomic::Ordering::SeqCst) < 2 {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    core.acknowledge_viewed("d-legacy".into())
+        .await
+        .expect("acknowledge");
+    assert_eq!(core.inbox.latest(), Some(Vec::new()));
+    set_gate(true);
+    let items = stale.await.expect("join").expect("stale refresh");
+
+    assert!(items.is_empty(), "{items:?}");
+    assert_eq!(core.inbox.latest(), Some(Vec::new()));
+    assert!(core.cached_delivery("d-legacy").expect("cache").is_none());
+}

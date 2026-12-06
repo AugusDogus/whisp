@@ -103,6 +103,21 @@ pub(crate) struct MockServer {
 
 impl MockServer {
     pub(crate) fn start(handler: impl Fn(&Request) -> Response + Send + Sync + 'static) -> Self {
+        Self::spawn(handler, false)
+    }
+
+    /// Like `start`, but each connection runs on its own thread, so a handler
+    /// may block (to hold a response in flight) while other requests proceed.
+    pub(crate) fn start_concurrent(
+        handler: impl Fn(&Request) -> Response + Send + Sync + 'static,
+    ) -> Self {
+        Self::spawn(handler, true)
+    }
+
+    fn spawn(
+        handler: impl Fn(&Request) -> Response + Send + Sync + 'static,
+        concurrent: bool,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock server");
         listener.set_nonblocking(true).expect("nonblocking");
         let base_url = format!("http://{}", listener.local_addr().expect("address"));
@@ -118,28 +133,13 @@ impl MockServer {
                         thread::sleep(Duration::from_millis(1));
                         continue;
                     };
-                    socket.set_nonblocking(false).expect("blocking socket");
-                    socket
-                        .set_read_timeout(Some(Duration::from_secs(5)))
-                        .expect("timeout");
-                    let Some(request) = read_request(&socket) else {
-                        continue;
-                    };
-                    let response = handler(&request);
-                    requests.lock().expect("requests").push(request);
-                    let mut socket = socket;
-                    let mut head = format!(
-                        "HTTP/1.1 {} Mock\r\nContent-Length: {}\r\nConnection: close\r\n",
-                        response.status,
-                        response.body.len()
-                    );
-                    for (name, value) in &response.headers {
-                        head.push_str(&format!("{name}: {value}\r\n"));
+                    let handler = Arc::clone(&handler);
+                    let requests = Arc::clone(&requests);
+                    if concurrent {
+                        thread::spawn(move || serve(socket, &*handler, &requests));
+                    } else {
+                        serve(socket, &*handler, &requests);
                     }
-                    head.push_str("\r\n");
-                    let _ = socket.write_all(head.as_bytes());
-                    let _ = socket.write_all(&response.body);
-                    let _ = socket.flush();
                 }
             })
         };
@@ -171,6 +171,32 @@ impl Drop for MockServer {
             let _ = worker.join();
         }
     }
+}
+
+/// Answers one request on `socket` and records it.
+fn serve(socket: std::net::TcpStream, handler: &Handler, requests: &Mutex<Vec<Request>>) {
+    socket.set_nonblocking(false).expect("blocking socket");
+    socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("timeout");
+    let Some(request) = read_request(&socket) else {
+        return;
+    };
+    let response = handler(&request);
+    requests.lock().expect("requests").push(request);
+    let mut socket = socket;
+    let mut head = format!(
+        "HTTP/1.1 {} Mock\r\nContent-Length: {}\r\nConnection: close\r\n",
+        response.status,
+        response.body.len()
+    );
+    for (name, value) in &response.headers {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    head.push_str("\r\n");
+    let _ = socket.write_all(head.as_bytes());
+    let _ = socket.write_all(&response.body);
+    let _ = socket.flush();
 }
 
 fn read_request(socket: &std::net::TcpStream) -> Option<Request> {

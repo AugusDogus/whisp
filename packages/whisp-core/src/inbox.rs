@@ -154,14 +154,20 @@ impl WhispCore {
             })
             .collect();
         self.in_account(epoch, "inbox refresh", || {
+            // Held until published: an acknowledgment cannot slip in between.
+            let acknowledged = self.acknowledged.lock().map_err(|_| poisoned())?;
+            let items: Vec<InboxItem> = items
+                .into_iter()
+                .filter(|item| !acknowledged.contains(&item.delivery_id))
+                .collect();
             *self.deliveries.lock().map_err(|_| poisoned())? = deliveries
                 .into_iter()
+                .filter(|d| !acknowledged.contains(&d.delivery_id))
                 .map(|d| (d.delivery_id.clone(), d))
                 .collect();
             self.inbox.publish(items.clone());
-            Ok(())
-        })?;
-        Ok(items)
+            Ok(items)
+        })
     }
 
     /// Media kinds from authenticated local descriptors, syncing each direct
@@ -404,17 +410,22 @@ impl WhispCore {
         self.authorized(&session, marked).await?;
         *view = ViewState::Acknowledged;
         drop(view);
-        self.deliveries
-            .lock()
-            .map_err(|_| poisoned())?
-            .remove(&delivery_id);
-        if let Some(items) = self.inbox.latest() {
-            self.inbox.publish(
-                items
-                    .into_iter()
-                    .filter(|item| item.delivery_id != delivery_id)
-                    .collect(),
-            );
+        {
+            // A refresh already in flight filters it out when it publishes.
+            let mut acknowledged = self.acknowledged.lock().map_err(|_| poisoned())?;
+            acknowledged.insert(delivery_id.clone());
+            self.deliveries
+                .lock()
+                .map_err(|_| poisoned())?
+                .remove(&delivery_id);
+            if let Some(items) = self.inbox.latest() {
+                self.inbox.publish(
+                    items
+                        .into_iter()
+                        .filter(|item| item.delivery_id != delivery_id)
+                        .collect(),
+                );
+            }
         }
         // Retire the consumed media key (README: consumed descriptors are retired locally).
         if let Some(conversation) = record.conversation_id {

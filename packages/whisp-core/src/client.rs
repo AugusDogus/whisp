@@ -47,6 +47,10 @@ pub struct WhispCore {
     pub(crate) registered: Mutex<HashSet<(String, String)>>,
     /// The last `messages.inbox` rows by delivery ID, for `open_whisp`.
     pub(crate) deliveries: Mutex<HashMap<String, Delivery>>,
+    /// Deliveries acknowledged in this account epoch. Lock it before
+    /// `deliveries`; `refresh_inbox` filters these out while holding it, so a
+    /// refresh fetched before `acknowledge_viewed` never republishes them.
+    pub(crate) acknowledged: Mutex<HashSet<String>>,
     /// Serializes `prepare_device` runs.
     pub(crate) maintenance: tokio::sync::Mutex<()>,
     /// Incremented by every `reset_account_state`. Operations capture it when
@@ -86,6 +90,7 @@ impl WhispCore {
             pending_sign_in: Mutex::new(None),
             registered: Mutex::new(HashSet::new()),
             deliveries: Mutex::new(HashMap::new()),
+            acknowledged: Mutex::new(HashSet::new()),
             maintenance: tokio::sync::Mutex::new(()),
             account_epoch: Mutex::new(0),
             session_write: tokio::sync::Mutex::new(()),
@@ -346,6 +351,9 @@ impl WhispCore {
             *epoch += 1;
             if let Ok(mut registered) = self.registered.lock() {
                 registered.clear();
+            }
+            if let Ok(mut acknowledged) = self.acknowledged.lock() {
+                acknowledged.clear();
             }
             if let Ok(mut deliveries) = self.deliveries.lock() {
                 deliveries.clear();
