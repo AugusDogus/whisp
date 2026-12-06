@@ -14,11 +14,5 @@
     "typescript/no-non-null-assertion": "error",
     "typescript/consistent-type-imports": "warn"
   },
-  "ignorePatterns": [
-    "**/dist/**",
-    "**/.next/**",
-    "**/.expo/**",
-    "apps/expo/uniwind-types.d.ts",
-    "**/node_modules/**"
-  ]
+  "ignorePatterns": ["**/dist/**", "**/.next/**", "**/node_modules/**"]
 }

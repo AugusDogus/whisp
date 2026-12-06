@@ -2,7 +2,11 @@
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
   "printWidth": 80,
   "sortPackageJson": false,
-  "ignorePatterns": ["**/*.hbs", "apps/expo/uniwind-types.d.ts"],
+  "ignorePatterns": [
+    "**/*.hbs",
+    "apps/ios/**/*.xcassets/**",
+    "apps/ios/**/*.icon/**"
+  ],
   "sortImports": {
     "newlinesBetween": true,
     "customGroups": [
@@ -13,10 +17,6 @@
       {
         "groupName": "next",
         "elementNamePattern": ["next", "next/**"]
-      },
-      {
-        "groupName": "expo",
-        "elementNamePattern": ["expo", "expo-*", "expo/**"]
       },
       {
         "groupName": "acme",
@@ -31,7 +31,6 @@
       "type-import",
       "react",
       "next",
-      "expo",
       ["value-builtin", "value-external"],
       { "newlinesBetween": true },
       "acme",

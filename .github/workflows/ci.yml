@@ -73,6 +73,3 @@ jobs:
             echo "Schema changes need a migration. Run bun db:generate and commit packages/db/drizzle."
             exit 1
           fi
-
-      - name: Expo tests
-        run: bun --filter @acme/expo test

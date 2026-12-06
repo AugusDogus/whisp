@@ -22,12 +22,10 @@
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "lint:ws": "bun x sherif@latest",
-    "postinstall": "bun lint:ws && node packages/react-native-whisp-mls/scripts/eas-build.mjs",
+    "postinstall": "bun lint:ws",
     "typecheck": "turbo run typecheck",
     "check": "turbo run typecheck && oxlint --fix && oxfmt --write",
-    "ui-add": "turbo run ui-add",
-    "android": "expo run:android",
-    "ios": "expo run:ios"
+    "ui-add": "turbo run ui-add"
   },
   "devDependencies": {
     "@turbo/gen": "^2.8.11",
@@ -51,7 +49,7 @@
       "dotenv-cli": "^10.0.0",
       "tailwindcss": "^3.4.17",
       "typescript": "~5.9.2",
-      "zod": "^4.6.7"
+      "zod": "^4.3.6"
     },
     "catalogs": {
       "react19": {
@@ -67,16 +65,5 @@
   },
   "trustedDependencies": [
     "core-js-pure"
-  ],
-  "patchedDependencies": {
-    "react-native-vision-camera@4.7.3": "patches/react-native-vision-camera@4.7.3.patch",
-    "expo-image@3.0.10": "patches/expo-image@3.0.10.patch",
-    "expo-dev-launcher@6.0.18": "patches/expo-dev-launcher@6.0.18.patch"
-  },
-  "sherif": {
-    "ignoreDependency": [
-      "better-auth",
-      "@better-auth/expo"
-    ]
-  }
+  ]
 }
