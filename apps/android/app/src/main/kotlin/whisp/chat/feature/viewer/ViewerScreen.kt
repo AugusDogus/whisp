@@ -63,7 +63,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.compose.ContentFrame
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import coil3.compose.AsyncImage
@@ -76,6 +75,7 @@ import whisp.chat.R
 import whisp.chat.core.MediaKind
 import whisp.chat.core.OpenedWhisp
 import whisp.chat.data.UiError
+import whisp.chat.media.WhispPlayer
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.ErrorPane
 import whisp.chat.ui.components.LightSystemBarIcons
@@ -331,7 +331,7 @@ private fun DisplayedImage(file: File, description: String, onDisplayed: () -> U
 private fun DisplayedVideo(file: File, description: String, onDisplayed: () -> Unit, onProgress: (Float) -> Unit) {
     val context = LocalContext.current
     val player = remember(file) {
-        ExoPlayer.Builder(context).build().apply {
+        WhispPlayer.create(context).apply {
             repeatMode = Player.REPEAT_MODE_ONE
             setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
             prepare()
