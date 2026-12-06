@@ -49,6 +49,8 @@ final class AppModel {
   @ObservationIgnored var onActive: (@MainActor () -> Void)?
   /// Called with the unread total whenever counts change (app icon badge).
   @ObservationIgnored var onCountsChanged: (@MainActor (Int) -> Void)?
+  /// Runs once before the session is first restored: the Expo data import.
+  @ObservationIgnored var beforeRestore: (@MainActor () async -> Void)?
 
   init(
     core: any WhispCoreProtocol, sends: any SendScheduling, camera: CameraModel, directories: AppDirectories?,
@@ -85,6 +87,7 @@ final class AppModel {
       }
     }
     CaptureStore.purge()
+    await beforeRestore?()
     purgePlaintext()
     await restoreSession()
     #if DEBUG

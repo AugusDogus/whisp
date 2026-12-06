@@ -49,6 +49,8 @@ enum Launch {
         expoProjectId: settings.easProjectID, environment: settings.apnsEnvironment,
         appId: bundle.bundleIdentifier ?? "whisp.chat"))
     push.model = model
+    let migration = LegacyMigration(importer: LegacyImporter(core: core))
+    model.beforeRestore = { await migration.run() }
     model.onActive = { [weak push] in push?.refreshRegistration() }
     model.onCountsChanged = { [weak push] count in push?.updateBadge(count) }
     return .ready(AppRuntime(model: model, scheduler: scheduler, push: push))
