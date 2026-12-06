@@ -164,6 +164,25 @@ class ScreenTest {
     }
 
     @Test
+    fun `screen names match the iOS Screen`() {
+        // apps/ios/Whisp/Observability/Screen.swift, in its order.
+        val ios = listOf(
+            "Splash", "Login", "Onboarding", "Camera", "Media", "Viewer", "Friends", "AddFriends", "FriendProfile",
+            "Group", "GroupSettings", "GroupAddMembers", "CreateGroup", "Profile", "Account", "Notifications",
+            "Devices", "EncryptionRecovery", "BlockedAccounts", "Outbox",
+        )
+        assertEquals(ios, Screen.entries.map { it.routeName })
+    }
+
+    @Test
+    fun `a friend's profile sheet over the friends list is its own screen`() {
+        assertEquals(Screen.FRIEND_PROFILE, Screen.of(onboarded = true, top = Route.Friends, friendProfileOpen = true))
+        assertEquals(Screen.FRIENDS, Screen.of(onboarded = true, top = Route.Friends, friendProfileOpen = false))
+        // Only the friends list hosts that sheet.
+        assertEquals(Screen.PROFILE, Screen.of(onboarded = true, top = Route.Profile, friendProfileOpen = true))
+    }
+
+    @Test
     fun `only camera, media and viewer screens pause replay`() {
         assertEquals(setOf(Screen.CAMERA, Screen.MEDIA, Screen.VIEWER), Screen.entries.filter { it.showsMedia }.toSet())
     }

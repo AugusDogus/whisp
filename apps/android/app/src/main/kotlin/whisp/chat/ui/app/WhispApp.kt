@@ -206,7 +206,11 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
     val backStack = rememberNavBackStack(Route.Camera)
     val navigator = remember(backStack) { Navigator(backStack, graph.cameraTarget) }
     var reviewingCapture by remember { mutableStateOf(false) }
-    TrackScreen(Screen.of(onboarded = true, top = backStack.lastOrNull(), hasCapture = reviewingCapture))
+    var friendProfileOpen by remember { mutableStateOf(false) }
+    val top = backStack.lastOrNull()
+    TrackScreen(
+        Screen.of(onboarded = true, top = top, hasCapture = reviewingCapture, friendProfileOpen = friendProfileOpen && top == Route.Friends),
+    )
     val context = LocalContext.current
     // A tapped notification: refresh what it affects, then open what is still there.
     val notification by container.notificationTargets.collectAsStateWithLifecycle()
@@ -267,6 +271,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     ),
                     migrationNotices = notices,
                     onDismissNotice = container.migrationNotices::dismiss,
+                    onFriendProfileChange = { friendProfileOpen = it },
                 )
             }
             entry<Route.AddFriends> {

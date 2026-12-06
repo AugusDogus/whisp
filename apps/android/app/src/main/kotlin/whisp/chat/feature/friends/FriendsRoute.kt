@@ -24,6 +24,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -99,12 +100,18 @@ fun FriendsRoute(
     /** What the Expo import has to say to this account ([MigrationNotice.signedIn]). */
     migrationNotices: List<MigrationNotice> = emptyList(),
     onDismissNotice: (MigrationNotice) -> Unit = {},
+    /** Whether a friend's menu (the FriendProfile screen for analytics) is open. */
+    onFriendProfileChange: (Boolean) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
     val context = LocalContext.current
     var sheet by remember { mutableStateOf<FriendsSheet?>(null) }
+    val friendProfileOpen = sheet is FriendsSheet.FriendMenu
+    LaunchedEffect(friendProfileOpen) { onFriendProfileChange(friendProfileOpen) }
+    // Leaving the friends list (to the viewer, camera) with the sheet open.
+    DisposableEffect(Unit) { onDispose { onFriendProfileChange(false) } }
     val openWhisps = { friend: Friend ->
         val items = state.unreadFrom(friend.id).map { ViewerItem(it.deliveryId, it.senderId, it.senderName ?: friend.name) }
         if (items.isNotEmpty()) navigation.onOpenWhisps(items) else navigation.onSendTo(friend)

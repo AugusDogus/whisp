@@ -18,6 +18,9 @@ enum class Screen(val routeName: String) {
     VIEWER("Viewer"),
     FRIENDS("Friends"),
     ADD_FRIENDS("AddFriends"),
+
+    /** A friend's profile sheet (Android: the long-press friend menu on the friends list). */
+    FRIEND_PROFILE("FriendProfile"),
     GROUP("Group"),
     GROUP_SETTINGS("GroupSettings"),
     GROUP_ADD_MEMBERS("GroupAddMembers"),
@@ -28,6 +31,9 @@ enum class Screen(val routeName: String) {
     DEVICES("Devices"),
     ENCRYPTION_RECOVERY("EncryptionRecovery"),
     BLOCKED_ACCOUNTS("BlockedAccounts"),
+
+    /** The iOS outbox list under Profile. Android shows sends on the friends list and never reports it. */
+    OUTBOX("Outbox"),
     ;
 
     /**
@@ -45,11 +51,11 @@ enum class Screen(val routeName: String) {
         }
 
         /** The signed-in screen: onboarding, or the top of the back stack. */
-        fun of(onboarded: Boolean, top: NavKey?, hasCapture: Boolean = false): Screen {
+        fun of(onboarded: Boolean, top: NavKey?, hasCapture: Boolean = false, friendProfileOpen: Boolean = false): Screen {
             if (!onboarded) return ONBOARDING
             return when (top) {
                 null, Route.Camera -> if (hasCapture) MEDIA else CAMERA
-                Route.Friends -> FRIENDS
+                Route.Friends -> if (friendProfileOpen) FRIEND_PROFILE else FRIENDS
                 Route.AddFriends -> ADD_FRIENDS
                 is Route.Viewer -> VIEWER
                 is Route.Group -> GROUP
