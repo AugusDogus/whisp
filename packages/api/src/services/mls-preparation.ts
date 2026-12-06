@@ -24,6 +24,10 @@ import {
   type MlsSuiteDevice,
   type MlsSuiteSelection,
 } from "./mls-ciphersuite";
+import {
+  MLS_ONE_TIME_CLAIMS_PER_DAY,
+  recentOneTimeClaims,
+} from "./mls-operation";
 
 type Conversation = typeof MlsConversation.$inferSelect;
 
@@ -325,29 +329,50 @@ async function conversationReadiness(
   ];
   // Each joining device spends one KeyPackage per conversation, so a device
   // shared by several new conversations (for example, the sender's other
-  // phone) is counted down. A last-resort key never runs out. Keys are
-  // counted per suite: a PQ conversation can only claim PQ keys.
-  const keys = new Map<string, number>();
+  // phone) is counted down. Keys are counted per suite: a PQ conversation can
+  // only claim PQ keys. `begin` hands out at most MLS_ONE_TIME_CLAIMS_PER_DAY
+  // one-time keys of a device to one user per day (across suites) and then
+  // only its last-resort key, which never runs out.
+  const oneTime = new Map<string, number>();
+  const lastResort = new Set<string>();
   const slot = (deviceId: string, ciphersuite: MlsCiphersuiteCode) =>
     `${deviceId}:${ciphersuite}`;
-  if (needKeys.length)
-    for (const row of await tx
-      .select({
-        deviceId: MlsKeyPackage.deviceId,
-        ciphersuite: MlsKeyPackage.ciphersuite,
-        lastResort: MlsKeyPackage.lastResort,
-      })
-      .from(MlsKeyPackage)
-      .where(
-        and(
-          inArray(MlsKeyPackage.deviceId, needKeys),
-          isNull(MlsKeyPackage.operationId),
-          gt(MlsKeyPackage.expiresAt, new Date()),
+  const budget = new Map<string, number>();
+  if (needKeys.length) {
+    const [rows, claims] = await Promise.all([
+      tx
+        .select({
+          deviceId: MlsKeyPackage.deviceId,
+          ciphersuite: MlsKeyPackage.ciphersuite,
+          lastResort: MlsKeyPackage.lastResort,
+        })
+        .from(MlsKeyPackage)
+        .where(
+          and(
+            inArray(MlsKeyPackage.deviceId, needKeys),
+            isNull(MlsKeyPackage.operationId),
+            gt(MlsKeyPackage.expiresAt, new Date()),
+          ),
         ),
-      )) {
+      recentOneTimeClaims(tx, me, needKeys),
+    ]);
+    for (const row of rows) {
       const key = slot(row.deviceId, row.ciphersuite);
-      keys.set(key, row.lastResort ? Infinity : (keys.get(key) ?? 0) + 1);
+      if (row.lastResort) lastResort.add(key);
+      else oneTime.set(key, (oneTime.get(key) ?? 0) + 1);
     }
+    for (const deviceId of needKeys)
+      budget.set(
+        deviceId,
+        Math.max(0, MLS_ONE_TIME_CLAIMS_PER_DAY - (claims.get(deviceId) ?? 0)),
+      );
+  }
+  /** One-time keys `begin` would still hand this user for the slot. */
+  const claimable = (deviceId: string, ciphersuite: MlsCiphersuiteCode) =>
+    Math.min(
+      oneTime.get(slot(deviceId, ciphersuite)) ?? 0,
+      budget.get(deviceId) ?? 0,
+    );
   return input.conversationIds.map((id) => {
     const conversation = conversations.find((c) => c.id === id);
     if (!conversation)
@@ -363,12 +388,16 @@ async function conversationReadiness(
       ) &&
       newcomers.every(
         (device) =>
-          (keys.get(slot(device.id, conversation.ciphersuite)) ?? 0) > 0,
+          lastResort.has(slot(device.id, conversation.ciphersuite)) ||
+          claimable(device.id, conversation.ciphersuite) > 0,
       );
     if (ready)
       for (const device of newcomers) {
+        // Like `begin`, spend a one-time key first, then the last-resort key.
+        if (claimable(device.id, conversation.ciphersuite) === 0) continue;
         const key = slot(device.id, conversation.ciphersuite);
-        keys.set(key, (keys.get(key) ?? 0) - 1);
+        oneTime.set(key, (oneTime.get(key) ?? 0) - 1);
+        budget.set(device.id, (budget.get(device.id) ?? 0) - 1);
       }
     return { id, recipientId, ready };
   });

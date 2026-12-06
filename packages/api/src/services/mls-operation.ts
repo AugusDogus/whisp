@@ -36,7 +36,7 @@ const DAY_MS = 86_400_000;
 export const MLS_ONE_TIME_CLAIMS_PER_DAY = 8;
 
 /** One-time keys `userId` claimed from each device in the last day. */
-async function recentOneTimeClaims(
+export async function recentOneTimeClaims(
   tx: MlsDatabase,
   userId: string,
   deviceIds: string[],

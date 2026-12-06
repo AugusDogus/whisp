@@ -111,4 +111,28 @@ export function registerKeyClaimTests() {
       await receiver.inventory({ deviceId: recipientDevice }),
     ).toHaveLength(20 - MLS_ONE_TIME_CLAIMS_PER_DAY);
   });
+
+  test("over the quota, prepare reports a device without a last-resort key as not ready", async () => {
+    await receiver.publish({
+      deviceId: recipientDevice,
+      packages: Array.from({ length: 16 }, key),
+    });
+    await claimRepeatedly(MLS_ONE_TIME_CLAIMS_PER_DAY);
+
+    const { conversations } = await prepare();
+
+    expect(conversations).toMatchObject([{ recipientId: "bob", ready: false }]);
+  });
+
+  test("under the quota, prepare counts only the remaining one-time claims", async () => {
+    await receiver.publish({
+      deviceId: recipientDevice,
+      packages: Array.from({ length: 16 }, key),
+    });
+    await claimRepeatedly(MLS_ONE_TIME_CLAIMS_PER_DAY - 1);
+
+    const { conversations } = await prepare();
+
+    expect(conversations).toMatchObject([{ recipientId: "bob", ready: true }]);
+  });
 }
