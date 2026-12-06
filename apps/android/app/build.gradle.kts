@@ -21,10 +21,12 @@ fun apiOrigin(property: String, allowCleartext: Boolean): String? {
 
 // Push needs Firebase (google-services.json, from the Firebase console for this
 // package) and the EAS project the server's Expo push credentials belong to.
-// Without either, the app builds and runs with push turned off.
+// Without either, debug builds run with push turned off; release builds fail
+// (see preReleaseBuild) unless -Pwhisp.release.allowNoPush=true says that is intended.
 val firebaseConfigured = file("google-services.json").exists()
 if (firebaseConfigured) apply(plugin = "com.google.gms.google-services")
 val easProjectId = providers.gradleProperty("whisp.easProjectId").orNull?.trim().orEmpty()
+val allowReleaseWithoutPush = providers.gradleProperty("whisp.release.allowNoPush").orNull?.trim() == "true"
 
 // Crash reporting (Sentry) and analytics (PostHog). No defaults: pass them as
 // Gradle properties (e.g. in ~/.gradle/gradle.properties). Unset leaves the SDK off.
@@ -208,13 +210,24 @@ androidComponents {
     }
 }
 
-// A release build without an explicit backend would ship an app that cannot start.
+// A release build without an explicit backend would ship an app that cannot start,
+// and one without push would silently drop notifications for every upgraded user.
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     val missing = releaseApiBaseUrl == null
+    val missingPush = buildList {
+        if (!firebaseConfigured) add("app/google-services.json (the Firebase config for whisp.chat)")
+        if (easProjectId.isEmpty()) add("-Pwhisp.easProjectId=<EAS project uuid>")
+    }.takeUnless { allowReleaseWithoutPush }.orEmpty()
     doFirst {
         check(!missing) {
             "Release builds need -Pwhisp.release.apiBaseUrl=https://<backend origin>. " +
                 "Nothing was built; pass the origin of the backend this build should talk to."
+        }
+        check(missingPush.isEmpty()) {
+            "Release builds need push configured, but ${missingPush.joinToString(" and ")} " +
+                "${if (missingPush.size == 1) "is" else "are"} missing. Nothing was built; add " +
+                "${if (missingPush.size == 1) "it" else "them"} (see docs/native/release.md), or pass " +
+                "-Pwhisp.release.allowNoPush=true for an internal build that ships without notifications."
         }
     }
 }
