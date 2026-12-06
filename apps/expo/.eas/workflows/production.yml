@@ -30,8 +30,6 @@ jobs:
       fingerprint_hash: ${{ needs.fingerprint.outputs.ios_fingerprint_hash }}
       wait_for_in_progress: true
 
-  # Upload this build in Play Console until a Play service account key is
-  # saved in EAS, then add an android_submit job.
   android_build:
     needs: [android_existing]
     if: ${{ !needs.android_existing.outputs.build_id }}
@@ -54,6 +52,15 @@ jobs:
     params:
       platform: ios
       build_id: ${{ needs.ios_build.outputs.build_id }}
+      profile: production
+
+  # Lands as a draft on the beta (open testing) track. Roll it out in Play Console.
+  android_submit:
+    needs: [android_build]
+    type: submit
+    params:
+      platform: android
+      build_id: ${{ needs.android_build.outputs.build_id }}
       profile: production
 
   android_update:
