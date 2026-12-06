@@ -16,7 +16,9 @@ settings:
     SWIFT_STRICT_CONCURRENCY: complete
     SWIFT_UPCOMING_FEATURE_EXISTENTIAL_ANY: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
-    TARGETED_DEVICE_FAMILY: "1"
+    # iPhone and iPad: the App Store version (Expo, supportsTablet) supports both,
+    # and an update may not drop a device family.
+    TARGETED_DEVICE_FAMILY: "1,2"
     CODE_SIGN_STYLE: Automatic
 packages:
   WhispCore:
@@ -80,6 +82,8 @@ targets:
           UIImageName: LaunchIcon
           UIImageRespectsSafeAreaInsets: false
         UIStatusBarStyle: UIStatusBarStyleDefault
+        # Portrait-only on iPad too, so it opts out of iPad multitasking.
+        UIRequiresFullScreen: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         WhispAPIBaseURL: $(WHISP_API_BASE_URL)
         WhispAllowsCleartextHTTP: $(WHISP_ALLOW_CLEARTEXT_HTTP)

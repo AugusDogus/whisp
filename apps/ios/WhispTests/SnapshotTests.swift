@@ -22,7 +22,7 @@ import WhispCore
     }
   }
 
-  static let size = CGSize(width: 402, height: 874)  // iPhone 17 Pro points
+  static let phoneSize = CGSize(width: 402, height: 874)  // iPhone 17 Pro points
 
   @Test func signIn() async throws {
     try await render("sign-in") { SignInView().previewEnvironment(.signedOut) }
@@ -312,7 +312,10 @@ import WhispCore
   ) async throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let window = UIWindow(windowScene: scene)
-    window.frame = CGRect(origin: .zero, size: Self.size)
+    // On an iPad host, render at its full screen (whisp runs full screen there)
+    // into Snapshots/iPad, so iPad layouts can be reviewed beside the iPhone ones.
+    let isPad = scene.traitCollection.userInterfaceIdiom == .pad
+    window.frame = CGRect(origin: .zero, size: isPad ? scene.screen.bounds.size : Self.phoneSize)
     window.overrideUserInterfaceStyle = style
     // A bare hosting controller reports `.background`; screens here are on screen.
     window.rootViewController = UIHostingController(rootView: content().environment(\.scenePhase, .active))
@@ -332,7 +335,7 @@ import WhispCore
     #expect(data.count > 20_000, "\(name) rendered almost nothing")
 
     let directory = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-      .appending(path: "Snapshots", directoryHint: .isDirectory)
+      .appending(path: isPad ? "Snapshots/iPad" : "Snapshots", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     try data.write(to: directory.appending(path: "\(name).png"))
   }
