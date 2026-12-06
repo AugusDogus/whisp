@@ -59,6 +59,11 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         SUPPORTS_MACCATALYST: NO
         CODE_SIGN_ENTITLEMENTS: Whisp/Whisp.entitlements
+        # The release workflow passes WHISP_PROFILE_NAME (with CODE_SIGN_STYLE=Manual)
+        # so only the app uses the distribution profile; a command-line
+        # PROVISIONING_PROFILE_SPECIFIER would also reach SwiftPM resource bundles
+        # (PostHog), which reject profiles. Empty for automatic signing.
+        PROVISIONING_PROFILE_SPECIFIER: $(WHISP_PROFILE_NAME)
     info:
       path: Whisp/Info.plist
       properties:
