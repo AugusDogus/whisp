@@ -105,9 +105,12 @@ Expo app pays no extra queries.
 
 Draining is bounded: `begin` gives one user at most 8 one-time KeyPackages of
 one device per day (`MLS_ONE_TIME_CLAIMS_PER_DAY` in
-`services/mls-operation.ts`, counted over that user's operations of the last
-day), then only that device's last-resort key, so a peer that keeps beginning
-and abandoning operations cannot exhaust another device's one-time keys.
+`services/mls-operation.ts`, counted over that user's operations created in
+the last day), then only that device's last-resort key, so a peer that keeps
+beginning and abandoning operations cannot exhaust another device's one-time
+keys. Operations are counted by `mls_operation.createdAt` (migration
+`0011_mls_operation_created_at`), which cancelling an operation never rewrites,
+so a cancelled operation's claims stay in the quota.
 
 `beginSend`/`begin` return the conversation suite in the operation, and only
 claim KeyPackages of that suite. Native clients create the group with that
@@ -202,6 +205,14 @@ fires for every writer regardless of suite. Old deployed servers that insert
 conversations or KeyPackages during rollout get classical defaults, which
 matches what old clients create.
 
+Migration `0011_mls_operation_created_at.sql` (additive) adds
+`mls_operation.createdAt integer NOT NULL DEFAULT 0`, which the daily one-time
+claim quota counts by (see "Conversation suite selection"). It backfills live
+operations as `expiresAt - 600` (the 600 s operation lifetime) and leaves
+already cancelled ones (`expiresAt` 0) at 0. Rows an older deployed server
+inserts during rollout get 0, so they are not counted: the quota undercounts
+briefly, never blocks a legitimate claim.
+
 API (all additive; old clients send and read nothing new):
 
 - `mls.capabilities` (new query): `{ ciphersuites: number[] }`.
@@ -260,8 +271,8 @@ soon as every device in them has published PQ KeyPackages. See
 
 ## Migration
 
-1. Deploy the migration and server (selection is inert until a device
-   publishes a PQ KeyPackage).
+1. Deploy the migrations (0010, then 0011) and server (selection is inert
+   until a device publishes a PQ KeyPackage).
 2. Ship native clients that publish both suites. Pairs and groups whose devices
    are all native upgrade on their next send.
 3. Expo devices keep their conversations classical. When the Expo state
@@ -299,6 +310,11 @@ in PQ groups. Native-to-native sends pause until the PQ API is back.
    Claimed packages are left alone: they belong to operations and Welcomes.
    Native clients top up both suites again on their first `prepareDevice`
    after the PQ API is back.
+
+Migration 0011 stays as well. A pre-0011 API inserts operations with
+`createdAt` 0 and counts claims by `expiresAt` (which cancelling rewrites), so
+operations begun during the rollback never count toward the daily quota after
+rolling forward; the quota is fully back in force a day later.
 
 The migration follows `main`'s `0009_mls_last_resort_keys` (also on
 `mls_key_package`); both are additive `ALTER TABLE ADD` and commute. A pre-PQ
@@ -348,7 +364,9 @@ API (`bun test` in `packages/api`):
   key leaves the other's, and a PQ conversation claims only the PQ key;
   readiness counts only keys of the conversation's suite.
 - Migration: 0010 applies after 0003 to 0009 on existing rows, defaults them to
-  classical, and keeps the epoch trigger working.
+  classical, and keeps the epoch trigger working; 0011 backfills live
+  operations' `createdAt`, leaves cancelled ones at 0, and accepts inserts
+  without the column.
 
 whisp-core (`cargo test` in `packages/whisp-core`):
 
