@@ -34,20 +34,10 @@ import java.io.IOException
 /** A photo or video waiting in [CaptureStore] for review. */
 data class CapturedMedia(val file: File, val kind: MediaKind)
 
-/**
- * A Snapchat-style caption band. [position] is the band's vertical center as a
- * fraction of the visible height (0 top, 1 bottom). [viewportAspect] is the
- * review screen's width / height, which crops the media: the burned caption is
- * laid out within that visible part. Null (not laid out yet) uses the whole frame.
- */
-data class Caption(val text: String, val position: Float = 0.62f, val viewportAspect: Float? = null) {
-    val isBlank: Boolean get() = text.isBlank()
-}
-
-/** Burns a caption into a copy of the media (Canvas for photos, a Media3 overlay for videos). */
+/** Burns captions into a copy of the media (Canvas for photos, a Media3 overlay for videos). */
 fun interface CaptionBurner {
-    /** Writes [media] with [caption] drawn in to [output]. Throws [IOException] on failure. */
-    suspend fun burn(media: CapturedMedia, caption: Caption, output: File)
+    /** Writes [media] with [captions] drawn in to [output]. Throws [IOException] on failure. */
+    suspend fun burn(media: CapturedMedia, captions: Captions, output: File)
 }
 
 sealed interface CaptureStage {
@@ -55,7 +45,7 @@ sealed interface CaptureStage {
 
     data class Review(
         val media: CapturedMedia,
-        val caption: Caption = Caption(""),
+        val captions: Captions = Captions(),
         val picker: RecipientPicker = RecipientPicker(),
     ) : CaptureStage
 }
@@ -122,7 +112,19 @@ class CameraViewModel(
 
     fun forgetTarget() = clearTarget()
 
-    fun setCaption(caption: Caption) = updateReview { it.copy(caption = caption.copy(text = caption.text.take(MAX_CAPTION))) }
+    /** Starts a caption at [position] (fraction of the visible height), or a free spot. */
+    fun addCaption(position: Float? = null) = updateCaptions { it.add(position) }
+
+    fun editCaption(id: Int) = updateCaptions { it.edit(id) }
+
+    fun setCaptionText(id: Int, text: String) = updateCaptions { it.setText(id, text) }
+
+    fun moveCaption(id: Int, position: Float) = updateCaptions { it.move(id, position) }
+
+    fun finishCaption() = updateCaptions { it.finishEditing() }
+
+    /** The review viewport's width / height: captions are burned within what it shows. */
+    fun setCaptionViewport(aspect: Float) = updateCaptions { it.copy(viewportAspect = aspect) }
 
     fun loadFriends() {
         updatePicker { it.copy(friends = FriendsState.Loading) }
@@ -202,12 +204,13 @@ class CameraViewModel(
     private suspend fun enqueue() {
         val review = _stage.value as? CaptureStage.Review ?: return
         val media = review.media
-        val source = if (review.caption.isBlank) {
+        val captions = review.captions.finishEditing()
+        val source = if (captions.isEmpty) {
             media.file
         } else {
             val burned = captures.newFile(media.kind)
             try {
-                captionBurner.burn(media, review.caption, burned)
+                captionBurner.burn(media, captions, burned)
                 burned
             } catch (e: IOException) {
                 captures.delete(burned)
@@ -249,10 +252,9 @@ class CameraViewModel(
         _stage.update { stage -> if (stage is CaptureStage.Review) transform(stage) else stage }
     }
 
+    private fun updateCaptions(transform: (Captions) -> Captions) =
+        updateReview { it.copy(captions = transform(it.captions)) }
+
     private fun updatePicker(transform: (RecipientPicker) -> RecipientPicker) =
         updateReview { it.copy(picker = transform(it.picker)) }
-
-    private companion object {
-        const val MAX_CAPTION = 120
-    }
 }

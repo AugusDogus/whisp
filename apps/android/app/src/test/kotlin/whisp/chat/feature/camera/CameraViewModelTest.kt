@@ -101,7 +101,36 @@ class CameraViewModelTest {
     }
 
     @Test
-    fun `a failed enqueue keeps the photo and the selection`()= runTest(main.dispatcher) {
+    fun `every caption is burned in, including the one still being typed, and blank ones are not`() = runTest(main.dispatcher) {
+        var burned: Captions? = null
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
+        core.onEnqueueSend = { "job-1" }
+        val vm = CameraViewModel(
+            core = core,
+            captures = captures,
+            sends = { id, start -> scheduled += id to start },
+            captionBurner = { _, captions, output -> burned = captions; output.writeText("burned") },
+        )
+        vm.capturePhoto()
+        advanceUntilIdle()
+
+        vm.addCaption(0.2f)
+        vm.setCaptionText(1, "top")
+        vm.addCaption(0.5f)
+        vm.addCaption(0.8f)
+        vm.setCaptionText(3, "bottom")
+        vm.setCaptionViewport(0.5f)
+        vm.toggle("a")
+        vm.send()
+        advanceUntilIdle()
+
+        assertEquals(listOf(Caption(1, "top", 0.2f), Caption(3, "bottom", 0.8f)), burned?.items)
+        assertEquals(0.5f, burned?.viewportAspect)
+        assertEquals(listOf("job-1" to SendStart.New), scheduled)
+    }
+
+    @Test
+    fun `a failed enqueue keeps the photo and the selection`() = runTest(main.dispatcher) {
         core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
         val vm = viewModel()
         val photo = vm.capturePhoto()

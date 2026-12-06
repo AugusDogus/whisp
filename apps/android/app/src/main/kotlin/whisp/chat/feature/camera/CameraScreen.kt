@@ -127,7 +127,9 @@ data class CameraActions(
     val onOpenProfile: () -> Unit = {},
     val onClearTarget: () -> Unit = {},
     val onDiscard: () -> Unit = {},
-    val onCaptionChange: (Caption) -> Unit = {},
+    val captions: CaptionActions = CaptionActions(),
+    /** The review viewport's width / height, which crops the media. */
+    val onCaptionViewport: (Float) -> Unit = {},
     val onQueryChange: (String) -> Unit = {},
     val onToggleFriend: (String) -> Unit = {},
     val onToggleGroup: (String) -> Unit = {},
@@ -194,7 +196,10 @@ fun CameraRoute(
     LaunchedEffect(sendNotices) {
         sendNotices.collect { snackbar.showSnackbar(it.message(resources)) }
     }
-    BackHandler(enabled = stage is CaptureStage.Review) { viewModel.discard() }
+    BackHandler(enabled = stage is CaptureStage.Review) {
+        val review = stage as? CaptureStage.Review
+        if (review?.captions?.editingId != null) viewModel.finishCaption() else viewModel.discard()
+    }
 
     if (!granted) {
         CameraPermissionScreen(
@@ -270,7 +275,14 @@ fun CameraRoute(
             onOpenProfile = onOpenProfile,
             onClearTarget = viewModel::forgetTarget,
             onDiscard = viewModel::discard,
-            onCaptionChange = viewModel::setCaption,
+            captions = CaptionActions(
+                onAdd = viewModel::addCaption,
+                onEdit = viewModel::editCaption,
+                onText = viewModel::setCaptionText,
+                onMove = viewModel::moveCaption,
+                onDone = viewModel::finishCaption,
+            ),
+            onCaptionViewport = viewModel::setCaptionViewport,
             onQueryChange = viewModel::setQuery,
             onToggleFriend = viewModel::toggle,
             onToggleGroup = viewModel::toggleGroup,
@@ -317,7 +329,6 @@ fun CameraScreen(
     reviewMedia: @Composable (CapturedMedia) -> Unit = { media -> ReviewMedia(media) },
 ) {
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
-    var editingCaption by rememberSaveable { mutableStateOf(false) }
     val motion = MaterialTheme.motionScheme
     Box(
         modifier = Modifier
@@ -333,24 +344,23 @@ fun CameraScreen(
                 if (reviewing && stage is CaptureStage.Review) {
                     reviewMedia(stage.media)
                     ScrimEdges()
+                    val aspect = maxWidth / maxHeight
+                    LaunchedEffect(aspect) { actions.onCaptionViewport(aspect) }
                     CaptionOverlay(
-                        caption = stage.caption,
-                        viewportAspect = maxWidth / maxHeight,
-                        editing = editingCaption,
-                        onCaptionChange = actions.onCaptionChange,
-                        onEdit = { editingCaption = true },
-                        onDone = { editingCaption = false },
+                        captions = stage.captions,
+                        actions = actions.captions,
                         modifier = Modifier.imePadding(),
                     )
+                    val editingCaption = stage.captions.editingId != null
                     ReviewControls(
                         kind = stage.media.kind,
                         target = target,
-                        hasCaption = !stage.caption.isBlank,
+                        hasCaption = !stage.captions.isEmpty,
                         editingCaption = editingCaption,
                         onDiscard = actions.onDiscard,
-                        onCaption = { editingCaption = !editingCaption },
+                        onCaption = { if (editingCaption) actions.captions.onDone() else actions.captions.onAdd(null) },
                         onSendTo = {
-                            editingCaption = false
+                            actions.captions.onDone()
                             sheetOpen = true
                         },
                     )
@@ -404,10 +414,7 @@ fun CameraScreen(
             TermsDialog(terms = terms, onAccept = actions.onAcceptTerms, onDismiss = actions.onDismissTerms)
         }
     }
-    if (review == null) {
-        if (sheetOpen) sheetOpen = false
-        if (editingCaption) editingCaption = false
-    }
+    if (review == null && sheetOpen) sheetOpen = false
 }
 
 /** The capture under review: the photo, or the video looping with sound. */

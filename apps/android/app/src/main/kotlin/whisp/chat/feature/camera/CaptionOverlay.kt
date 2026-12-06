@@ -3,6 +3,7 @@ package whisp.chat.feature.camera
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
@@ -14,9 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -27,6 +30,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -43,89 +47,126 @@ import whisp.chat.R
 import whisp.chat.media.CaptionBand
 import kotlin.math.roundToInt
 
+/** What the caption editor can ask for; positions are fractions of the visible height. */
+data class CaptionActions(
+    val onAdd: (Float?) -> Unit = {},
+    val onEdit: (Int) -> Unit = {},
+    val onText: (Int, String) -> Unit = { _, _ -> },
+    val onMove: (Int, Float) -> Unit = { _, _ -> },
+    val onDone: () -> Unit = {},
+)
+
 /**
- * The caption band over the review, laid out with [CaptionBand]'s proportions so
- * the preview matches what is burned into the media. Tap to edit, drag to move.
+ * The captions over the review, like Expo's caption editor: tap the media to add
+ * a caption there (or to finish the one being typed), tap a caption to edit it,
+ * drag one to move it. Bands use [CaptionBand]'s proportions so the preview
+ * matches what is burned into the media.
  */
 @Composable
-fun CaptionOverlay(
-    caption: Caption,
-    /** The review viewport's width / height, recorded so the burn crops like it. */
-    viewportAspect: Float,
-    editing: Boolean,
-    onCaptionChange: (Caption) -> Unit,
-    onEdit: () -> Unit,
-    onDone: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (caption.isBlank && !editing) return
+fun CaptionOverlay(captions: Captions, actions: CaptionActions, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val density = LocalDensity.current
-        val widthPx = with(density) { maxWidth.toPx() }
-        val heightPx = with(density) { maxHeight.toPx() }
-        val textSize = with(density) { (widthPx * CaptionBand.TEXT_SIZE).toSp() }
-        val padding = with(density) { (widthPx * CaptionBand.TEXT_SIZE * CaptionBand.PADDING).toDp() }
-        val inset = with(density) { (widthPx * CaptionBand.INSET).toDp() }
-        var bandHeight by remember { mutableIntStateOf(0) }
-        val current by rememberUpdatedState(caption)
-        val center = CaptionBand.clampedCenter(caption.position, bandHeight.toFloat(), heightPx)
-        val drag = rememberDraggableState { delta ->
-            val next = ((current.position * heightPx) + delta) / heightPx
-            onCaptionChange(current.copy(position = next.coerceIn(0f, 1f), viewportAspect = viewportAspect))
-        }
-        val editLabel = stringResource(R.string.caption_edit)
-        val description = stringResource(R.string.caption_description, caption.text)
+        val widthPx = constraints.maxWidth.toFloat()
+        val heightPx = constraints.maxHeight.toFloat()
+        val editing by rememberUpdatedState(captions.editingId)
+        val current by rememberUpdatedState(actions)
         Box(
-            modifier = Modifier
-                .offset { IntOffset(0, (center - bandHeight / 2f).roundToInt()) }
-                .fillMaxWidth()
-                .onSizeChanged { bandHeight = it.height }
-                .background(Color.Black.copy(alpha = CaptionBand.BAND_ALPHA))
-                .draggable(drag, Orientation.Vertical, enabled = !editing)
-                .then(
-                    if (editing) {
-                        Modifier
-                    } else {
-                        Modifier
-                            .clickable(onClickLabel = editLabel, onClick = onEdit)
-                            .semantics {
-                                contentDescription = description
-                                onClick(editLabel) { onEdit(); true }
-                            }
-                    },
+            Modifier
+                .fillMaxSize()
+                .pointerInput(heightPx) {
+                    detectTapGestures { tap ->
+                        if (editing != null) current.onDone() else current.onAdd(tap.y / heightPx)
+                    }
+                },
+        )
+        captions.items.forEach { caption ->
+            key(caption.id) {
+                CaptionBandEditor(
+                    caption = caption,
+                    editing = caption.id == captions.editingId,
+                    othersEditing = captions.editingId != null && caption.id != captions.editingId,
+                    widthPx = widthPx,
+                    heightPx = heightPx,
+                    actions = actions,
                 )
-                .padding(horizontal = inset, vertical = padding),
-            contentAlignment = Alignment.Center,
-        ) {
-            val style = TextStyle(
-                color = Color.White,
-                fontSize = textSize,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-            )
-            if (editing) {
-                val focus = remember { FocusRequester() }
-                LaunchedEffect(Unit) { focus.requestFocus() }
-                BasicTextField(
-                    value = caption.text,
-                    onValueChange = {
-                        onCaptionChange(caption.copy(text = it.replace('\n', ' '), viewportAspect = viewportAspect))
-                    },
-                    textStyle = style,
-                    cursorBrush = SolidColor(Color.White),
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Done,
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { onDone() }),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focus)
-                        .semantics { contentDescription = editLabel },
-                )
-            } else {
-                androidx.compose.material3.Text(caption.text, style = style, modifier = Modifier.fillMaxWidth())
             }
+        }
+    }
+}
+
+@Composable
+private fun CaptionBandEditor(
+    caption: Caption,
+    editing: Boolean,
+    othersEditing: Boolean,
+    widthPx: Float,
+    heightPx: Float,
+    actions: CaptionActions,
+) {
+    val density = LocalDensity.current
+    val textSize = with(density) { (widthPx * CaptionBand.TEXT_SIZE).toSp() }
+    val padding = with(density) { (widthPx * CaptionBand.TEXT_SIZE * CaptionBand.PADDING).toDp() }
+    val inset = with(density) { (widthPx * CaptionBand.INSET).toDp() }
+    var bandHeight by remember { mutableIntStateOf(0) }
+    val current by rememberUpdatedState(caption)
+    val center = CaptionBand.clampedCenter(caption.position, bandHeight.toFloat(), heightPx)
+    val drag = rememberDraggableState { delta ->
+        // Stay where the band is drawn, so dragging back from an edge responds at once.
+        val half = bandHeight / 2f
+        val from = CaptionBand.clampedCenter(current.position, bandHeight.toFloat(), heightPx)
+        val next = (from + delta).coerceIn(half, (heightPx - half).coerceAtLeast(half))
+        actions.onMove(current.id, next / heightPx)
+    }
+    val editLabel = stringResource(R.string.caption_edit)
+    val description = stringResource(R.string.caption_description, caption.text)
+    val onTap = { if (othersEditing) actions.onDone() else actions.onEdit(caption.id) }
+    Box(
+        modifier = Modifier
+            .offset { IntOffset(0, (center - bandHeight / 2f).roundToInt()) }
+            .fillMaxWidth()
+            .onSizeChanged { bandHeight = it.height }
+            .background(Color.Black.copy(alpha = CaptionBand.BAND_ALPHA))
+            .draggable(drag, Orientation.Vertical, enabled = !editing && !othersEditing)
+            .then(
+                if (editing) {
+                    Modifier
+                } else {
+                    Modifier
+                        .clickable(onClickLabel = editLabel, onClick = onTap)
+                        .semantics {
+                            contentDescription = description
+                            onClick(editLabel) { onTap(); true }
+                        }
+                },
+            )
+            .padding(horizontal = inset, vertical = padding),
+        contentAlignment = Alignment.Center,
+    ) {
+        val style = TextStyle(
+            color = Color.White,
+            fontSize = textSize,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+        )
+        if (editing) {
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            BasicTextField(
+                value = caption.text,
+                onValueChange = { actions.onText(caption.id, it.replace('\n', ' ')) },
+                textStyle = style,
+                cursorBrush = SolidColor(Color.White),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { actions.onDone() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focus)
+                    .semantics { contentDescription = editLabel },
+            )
+        } else {
+            Text(caption.text, style = style, modifier = Modifier.fillMaxWidth())
         }
     }
 }

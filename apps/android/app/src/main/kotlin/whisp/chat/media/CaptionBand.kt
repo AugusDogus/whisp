@@ -83,9 +83,16 @@ object CaptionBand {
         canvas.withTranslation(visible.left + inset, top + textSize * PADDING) { layout.draw(this) }
     }
 
-    /** A transparent frame-sized bitmap with only the band, for video overlays. */
-    fun overlay(width: Int, height: Int, text: String, position: Float, viewportAspect: Float?): Bitmap =
+    /** One band to burn: its text and vertical center (see [draw]). */
+    data class Band(val text: String, val position: Float)
+
+    /** Draws every band, in order, as [draw] does. */
+    fun drawAll(canvas: Canvas, width: Int, height: Int, bands: List<Band>, viewportAspect: Float?) =
+        bands.forEach { draw(canvas, width, height, it.text, it.position, viewportAspect) }
+
+    /** A transparent frame-sized bitmap with only the bands, for video overlays. */
+    fun overlay(width: Int, height: Int, bands: List<Band>, viewportAspect: Float?): Bitmap =
         createBitmap(width, height).also { bitmap ->
-            draw(Canvas(bitmap), width, height, text, position, viewportAspect)
+            drawAll(Canvas(bitmap), width, height, bands, viewportAspect)
         }
 }

@@ -7,24 +7,25 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import whisp.chat.core.MediaKind
-import whisp.chat.feature.camera.Caption
 import whisp.chat.feature.camera.CaptionBurner
+import whisp.chat.feature.camera.Captions
 import whisp.chat.feature.camera.CapturedMedia
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 
 /**
- * Draws the caption into the media's pixels before the send is enqueued, as the
+ * Draws the captions into the media's pixels before the send is enqueued, as the
  * Expo caption editor does: Canvas for photos, a Media3 bitmap overlay for videos.
  * The send's Compress step then sizes and strips the result as usual.
  */
 class MediaCaptionBurner(private val context: Context) : CaptionBurner {
-    override suspend fun burn(media: CapturedMedia, caption: Caption, output: File) {
+    override suspend fun burn(media: CapturedMedia, captions: Captions, output: File) {
+        val bands = captions.burned.map { CaptionBand.Band(it.text.trim(), it.position) }
         try {
             when (media.kind) {
-                MediaKind.PHOTO -> withContext(Dispatchers.Default) { photo(media.file, caption, output) }
-                MediaKind.VIDEO -> video(media.file, caption, output)
+                MediaKind.PHOTO -> withContext(Dispatchers.Default) { photo(media.file, bands, captions.viewportAspect, output) }
+                MediaKind.VIDEO -> video(media.file, bands, captions.viewportAspect, output)
             }
         } catch (e: CancellationException) {
             throw e
@@ -35,18 +36,11 @@ class MediaCaptionBurner(private val context: Context) : CaptionBurner {
         }
     }
 
-    private fun photo(source: File, caption: Caption, output: File) {
+    private fun photo(source: File, bands: List<CaptionBand.Band>, viewportAspect: Float?, output: File) {
         val bitmap = PhotoDecoder.decodeUpright(source, maxEdge = PHOTO_EDGE)
         try {
             val canvasBitmap = if (bitmap.isMutable) bitmap else bitmap.copy(Bitmap.Config.ARGB_8888, true)
-            CaptionBand.draw(
-                Canvas(canvasBitmap),
-                canvasBitmap.width,
-                canvasBitmap.height,
-                caption.text.trim(),
-                caption.position,
-                caption.viewportAspect,
-            )
+            CaptionBand.drawAll(Canvas(canvasBitmap), canvasBitmap.width, canvasBitmap.height, bands, viewportAspect)
             FileOutputStream(output).use { stream ->
                 if (!canvasBitmap.compress(Bitmap.CompressFormat.JPEG, 95, stream)) throw IOException("JPEG encoding failed.")
             }
@@ -56,9 +50,9 @@ class MediaCaptionBurner(private val context: Context) : CaptionBurner {
         }
     }
 
-    private suspend fun video(source: File, caption: Caption, output: File) {
+    private suspend fun video(source: File, bands: List<CaptionBand.Band>, viewportAspect: Float?, output: File) {
         val size = withContext(Dispatchers.IO) { VideoTranscoder.outputSize(source) }
-        val overlay = CaptionBand.overlay(size.width, size.height, caption.text.trim(), caption.position, caption.viewportAspect)
+        val overlay = CaptionBand.overlay(size.width, size.height, bands, viewportAspect)
         try {
             VideoTranscoder.transcode(context, source, output, overlay)
         } finally {
