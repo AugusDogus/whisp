@@ -29,6 +29,7 @@ and the installed `expo-secure-store` 15.0.7, `@better-auth/expo` 1.6.33, and
 | `whisp_cookie`                      | `@better-auth/expo` (`storagePrefix: "whisp"`) | Cookie jar JSON `{"<name>": {"value": "...", "expires": "<ISO 8601>" \| null}}` (`getSetCookie`)                            |
 | `whisp_session_data`                | `@better-auth/expo`                            | The last `get-session` response: `{"session": {"expiresAt", ...}, "user": {"id", "name", "image", "discordUsername", ...}}` |
 | `whisp.mls.v1.<base64url(user id)>` | `mls-device.ts`                                | The age identity (`generateStorageKey()`) sealing that account's MLS state, stored `WHEN_UNLOCKED_THIS_DEVICE_ONLY`         |
+| `whisp_onboarding_complete`         | `app/onboarding.tsx`                           | `"true"` once onboarding finished; the splash screen skipped onboarding for a signed-in user only when it was set           |
 | `session_token`                     | `session-store.ts`                             | Unused by the shipping app; ignored                                                                                         |
 | camera preferences                  | `usePreferredCamera*`                          | Not carried over                                                                                                            |
 
@@ -175,7 +176,10 @@ with `KEEP` would otherwise keep the Expo periodic work forever).
    session that already exists is kept (`KeptNative`). Otherwise the report says
    `SignedOut`, `Expired`, or `Unreadable` and the user signs in again; a
    revoked session is handled later by the normal `401` path.
-6. If an account is `UnreadableKey`, or the session is `Unreadable` because
+6. Onboarding: `report.onboardingComplete` is `true` when the item
+   `whisp_onboarding_complete` reads `"true"` (absent or unreadable is
+   `false`; it is never retried).
+7. If an account is `UnreadableKey`, or the session is `Unreadable` because
    `whisp_cookie` or `whisp_session_data` could not be decrypted, and this
    is not the third such launch: keep the marker `pending` for those accounts
    and return `Imported(report)`, so the next launch reads secure storage
@@ -250,6 +254,23 @@ space resolves them.
 `LegacyMigration.outcome` (iOS property, Android `StateFlow`) holds the latest
 outcome. The apps only log it today; no screen shows it yet.
 
+### Onboarding
+
+The Expo app showed onboarding (permissions, then the skippable terms step)
+after every sign-in, and skipped it at launch for a signed-in user whose
+`whisp_onboarding_complete` item was `"true"`. `LegacyImportReport` carries
+that flag as `onboardingComplete` (Swift `Bool`, Kotlin `Boolean`, default
+`false` so older stored reports and existing initializers keep working).
+Apps should mark their own onboarding complete (iOS
+`AppPreferences.onboardingComplete`, Android `AppPreferences.completeOnboarding()`)
+when an `Imported` outcome's report has it set, before the first screen is
+chosen, so an upgraded user goes straight to the camera. The Expo item is then
+deleted with the other secure-store items at retirement; the flag survives in
+the report stored in the marker (`status()`, `Verified`, `Finished`). It is
+only reported when there is something to import: a signed-out Expo install
+with no accounts returns `NothingToImport`, and the Expo app would have shown
+onboarding after the next sign-in anyway.
+
 ## Crash safety
 
 Every step is idempotent and ordered so that a crash at any point leaves
@@ -296,7 +317,8 @@ Expo delegate already wrote are converted during the import.
   mid-copy, and before the rename, a wrong key, a missing key, accounts without
   identities, several accounts, chunked and torn jars, expired and unreadable
   sessions, an existing native session or device, receipts, a failed
-  verification, a locked Keychain, and an install without Expo data.
+  verification, a locked Keychain, an install without Expo data, and the
+  onboarding flag (set, absent, unreadable, and a stored report without it).
 - iOS (`WhispTests/MigrationTests.swift`): Keychain items written exactly like
   expo-secure-store's `set` (current, pre-13, and biometric services) are read
   and deleted; the real core imports an Expo session read from the Keychain and

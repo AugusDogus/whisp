@@ -14,6 +14,8 @@
 //! 2. The Better Auth cookie jar (`whisp_cookie`) and cached session
 //!    (`whisp_session_data`) become the native stored session.
 //! 3. iOS background-transfer receipts become native transfer receipts.
+//! 4. The Expo onboarding flag (`whisp_onboarding_complete`) is reported as
+//!    [`LegacyImportReport::onboarding_complete`].
 //!
 //! Nothing legacy is deleted on that launch. A later launch re-opens every
 //! imported identity from the native copy and only then deletes the legacy
@@ -39,6 +41,9 @@ use whisp_mls::{MlsClient, decode_base64, encode_base64};
 const COOKIE_KEY: &str = "whisp_cookie";
 /// expo-secure-store key of the cached `get-session` response.
 const SESSION_DATA_KEY: &str = "whisp_session_data";
+/// expo-secure-store key the Expo onboarding screen set to `"true"` when it
+/// finished (`SecureStore.setItemAsync`, not chunked).
+const ONBOARDING_KEY: &str = "whisp_onboarding_complete";
 /// `@better-auth/expo` 1.6 marks a value split across `<key>.0..N` chunks.
 const CHUNK_MARKER: &str = "\u{1}ba-chunks:";
 /// Expo MLS storage key names: `whisp.mls.v1.<base64url(user id)>`.
@@ -153,6 +158,13 @@ pub enum LegacySessionImport {
 pub struct LegacyImportReport {
     pub accounts: Vec<LegacyAccountImport>,
     pub session: LegacySessionImport,
+    /// The Expo app finished onboarding on this install
+    /// (`whisp_onboarding_complete` was `"true"`), so native can skip its own.
+    /// `false` when the item was absent or unreadable. Markers written before
+    /// this field existed read as `false`.
+    #[serde(default)]
+    #[uniffi(default = false)]
+    pub onboarding_complete: bool,
 }
 
 /// Where the import stands, read from the marker only (no secure storage).
@@ -405,6 +417,7 @@ fn import(
     let report = LegacyImportReport {
         accounts: imported,
         session,
+        onboarding_complete: matches!(items.raw(ONBOARDING_KEY), Item::Value(value) if value == "true"),
     };
     // An item native could not decrypt may be a transient Keystore failure:
     // read everything again on the next launch instead of losing the identity.

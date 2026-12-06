@@ -1033,3 +1033,47 @@ async fn the_exported_importer_runs_and_finishes() {
         LegacyImportOutcome::Imported { .. }
     ));
 }
+
+#[test]
+fn the_expo_onboarding_flag_is_carried_over_in_the_report() {
+    // Expo's onboarding screen writes `SecureStore.setItemAsync("whisp_onboarding_complete", "true")`.
+    let mut fixture = Fixture::new();
+    fixture.sign_in_expo(0);
+    fixture.set_item("whisp_onboarding_complete", "true");
+    let report = imported(fixture.run(LAUNCH_A));
+    assert!(report.onboarding_complete);
+    // The report the marker keeps for later launches says so too.
+    match fixture.run(LAUNCH_B) {
+        LegacyImportOutcome::Verified { report, .. } => assert!(report.onboarding_complete),
+        other => panic!("expected Verified, got {other:?}"),
+    }
+
+    // Signed in, but onboarding never finished (or the item is unreadable).
+    for unreadable_keys in [Vec::new(), vec!["whisp_onboarding_complete".to_owned()]] {
+        let mut fixture = Fixture::new();
+        fixture.sign_in_expo(0);
+        fixture.install.secure_items = LegacySecureItems::Read {
+            items: fixture.legacy_items.clone(),
+            unreadable_keys,
+        };
+        assert!(!imported(fixture.run(LAUNCH_A)).onboarding_complete);
+    }
+}
+
+#[test]
+fn a_report_stored_before_the_onboarding_flag_existed_still_reads() {
+    let fixture = Fixture::new();
+    fs::create_dir_all(&fixture.config.app_data_dir).expect("data dir");
+    fs::write(
+        marker_path(&fixture.config),
+        json!({"state": "finished", "report": {"accounts": [], "session": {"kind": "signedOut"}}})
+            .to_string(),
+    )
+    .expect("marker");
+    match fixture.run(LAUNCH_A) {
+        LegacyImportOutcome::Finished {
+            report: Some(report),
+        } => assert!(!report.onboarding_complete),
+        other => panic!("expected Finished, got {other:?}"),
+    }
+}

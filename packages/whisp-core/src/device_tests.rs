@@ -215,9 +215,7 @@ async fn a_failed_post_quantum_publication_never_leaves_the_device_classical_onl
                 Response::trpc(json!({"ok": true}), None)
             }
         }
-        "/api/trpc/mls.inventory" | "/api/trpc/mls.retainedKeys" => {
-            Response::trpc(json!([]), None)
-        }
+        "/api/trpc/mls.inventory" | "/api/trpc/mls.retainedKeys" => Response::trpc(json!([]), None),
         "/api/trpc/mls.capabilities" => Response::trpc(json!({"ciphersuites": [1, 79]}), None),
         "/api/trpc/mls.lastResortKey" => Response::trpc(Value::Null, None),
         _ => Response::json(404, &Value::Null),
