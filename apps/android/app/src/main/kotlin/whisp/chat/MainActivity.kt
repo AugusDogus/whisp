@@ -6,6 +6,7 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import whisp.chat.core.parseNotification
 import whisp.chat.feature.camera.VolumeShutter
 import whisp.chat.push.WhispNotifications
@@ -14,6 +15,8 @@ import whisp.chat.ui.theme.WhispTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The Expo splash on every version (Android 10 and 11 included), then Theme.Whisp.
+        installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         // A recreated activity still carries the original intent; it was handled then.
