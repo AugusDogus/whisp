@@ -394,7 +394,13 @@ final class AppModel {
       break
     }
     do {
-      try await core.refreshForNotification(target: target)
+      if case .whisp = target {
+        // Same request as refreshForNotification, but the result is applied
+        // here: the listener may deliver it only after the viewer would open.
+        inbox = try await core.refreshInbox().sorted { $0.receivedAt < $1.receivedAt }
+      } else {
+        try await core.refreshForNotification(target: target)
+      }
     } catch {
       Logger.app.notice("Refreshing for a notification failed: \(error.localizedDescription, privacy: .public)")
     }

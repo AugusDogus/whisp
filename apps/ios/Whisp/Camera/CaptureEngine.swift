@@ -184,13 +184,33 @@ actor CaptureEngine {
   /// Zoom factor clamped to what the active camera supports.
   func zoom(to factor: CGFloat) {
     guard let device = input?.device else { return }
-    let clamped = min(max(factor, device.minAvailableVideoZoomFactor), min(device.maxAvailableVideoZoomFactor, 10))
+    let clamped = min(max(factor, device.minAvailableVideoZoomFactor), min(device.maxAvailableVideoZoomFactor, CameraModel.maxZoom))
     do {
       try device.lockForConfiguration()
       device.videoZoomFactor = clamped
       device.unlockForConfiguration()
     } catch {
       Logger.camera.notice("Zoom unavailable: \(error.localizedDescription, privacy: .public)")
+    }
+  }
+
+  /// Focuses and meters at `point` (capture-device coordinates, 0...1), then
+  /// keeps adjusting there.
+  func focus(at point: CGPoint) {
+    guard let device = input?.device else { return }
+    do {
+      try device.lockForConfiguration()
+      if device.isFocusPointOfInterestSupported, device.isFocusModeSupported(.continuousAutoFocus) {
+        device.focusPointOfInterest = point
+        device.focusMode = .continuousAutoFocus
+      }
+      if device.isExposurePointOfInterestSupported, device.isExposureModeSupported(.continuousAutoExposure) {
+        device.exposurePointOfInterest = point
+        device.exposureMode = .continuousAutoExposure
+      }
+      device.unlockForConfiguration()
+    } catch {
+      Logger.camera.notice("Focus unavailable: \(error.localizedDescription, privacy: .public)")
     }
   }
 
@@ -242,6 +262,11 @@ actor CaptureEngine {
     }
     session.addInput(newInput)
     input = newInput
+    // Expo offered a manual night-mode toggle; the system boost decides instead.
+    if device.isLowLightBoostSupported, (try? device.lockForConfiguration()) != nil {
+      device.automaticallyEnablesLowLightBoostWhenAvailable = true
+      device.unlockForConfiguration()
+    }
   }
 }
 

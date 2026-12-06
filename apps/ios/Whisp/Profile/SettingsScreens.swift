@@ -43,7 +43,7 @@ struct AccountScreen: View {
       Button("Cancel", role: .cancel) {}
     } message: {
       Text(
-        "This removes your account, whisps, groups you created, friendships, and reports involving you. Cloud files are queued for deletion. This can't be undone.\n\nA confirmed serious-abuse decision may keep a protected account identifier until its suspension ends. Contact whisp support to appeal or object."
+        "This removes your account, whisps, groups you created, friendships, and reports involving you. Cloud files are queued for deletion. This can't be undone.\n\nA confirmed serious-abuse decision may keep a protected account identifier until its suspension ends. Contact augie@luebbers.email to appeal or object to retention."
       )
     }
     .problemAlert($problem)

@@ -43,15 +43,24 @@ final class CameraModel {
   @ObservationIgnored private var recordingDone: Task<Void, Never>?
   @ObservationIgnored private var pendingStart: PendingStart?
   @ObservationIgnored private var sampleStop: AsyncStream<Void>.Continuation?
+  /// Where the last used camera is remembered (Expo `camera.preferredPosition`).
+  @ObservationIgnored private let preferences: UserDefaults?
+  private static let positionKey = "whisp.camera.position"
 
   var isRecording: Bool { recordingStarted != nil }
 
-  init(source: Source) {
+  init(source: Source, preferences: UserDefaults? = nil) {
     self.source = source
+    self.preferences = preferences
+    if preferences?.string(forKey: Self.positionKey) == "front" { position = .front }
   }
 
   static func live() -> CameraModel {
-    CameraModel(source: .live(CaptureEngine()))
+    CameraModel(source: .live(CaptureEngine()), preferences: .standard)
+  }
+
+  private func remember(_ position: CameraPosition) {
+    preferences?.set(position == .front ? "front" : "back", forKey: Self.positionKey)
   }
 
   var engine: CaptureEngine? {
@@ -94,12 +103,14 @@ final class CameraModel {
     let next = position.flipped
     guard case .live(let engine) = source else {
       position = next
+      remember(next)
       return
     }
     guard !isRecording else { return }
     do {
       hasFlash = try await engine.switchTo(next)
       position = next
+      remember(next)
       zoom = 1
     } catch {
       Logger.camera.error("Switching cameras failed: \(error.localizedDescription, privacy: .public)")
@@ -215,13 +226,22 @@ final class CameraModel {
     }
   }
 
+  /// Highest zoom factor offered, whatever the camera supports beyond it.
+  nonisolated static let maxZoom: CGFloat = 10
+
   /// Sets the zoom factor (clamped by the camera).
   func setZoom(_ factor: CGFloat) {
-    zoom = max(1, factor)
+    zoom = min(max(1, factor), Self.maxZoom)
     if case .live(let engine) = source {
       let value = zoom
       Task { await engine.zoom(to: value) }
     }
+  }
+
+  /// Focuses and meters at `point` in capture-device coordinates.
+  func focus(at point: CGPoint) {
+    guard case .live(let engine) = source, status == .running, capture == nil else { return }
+    Task { await engine.focus(at: point) }
   }
 
   /// Drops the capture and deletes its file. Stops a recording in progress.

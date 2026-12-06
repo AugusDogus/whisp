@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import AVKit
 import SwiftUI
 import UIKit
 import WhispCore
@@ -22,6 +23,8 @@ struct CameraScreen: View {
   @State private var editingCaption: Caption.ID?
   @State private var canvas: CGSize = .zero
   @State private var isPreparing = false
+  /// Zoom when the current pinch began.
+  @State private var pinchBase: CGFloat?
 
   private var camera: CameraModel { model.camera }
 
@@ -78,7 +81,8 @@ struct CameraScreen: View {
           switch camera.source {
           case .live(let engine):
             switch camera.status {
-            case .idle, .starting, .running: CameraPreview(session: engine.session)
+            case .idle, .starting, .running:
+              CameraPreview(session: engine.session) { point in camera.focus(at: point) }
             case .denied, .unavailable, .failed: AmbientBackground()
             }
           case .sample:
@@ -99,6 +103,24 @@ struct CameraScreen: View {
         guard camera.capture == nil else { return }
         Task { await camera.flip() }
       }
+      .simultaneousGesture(pinchToZoom, isEnabled: camera.capture == nil)
+      // Volume buttons and Camera Control take a photo (Expo `useVolumeKeyShutter`).
+      // The photo output plays its own shutter sound.
+      .onCameraCaptureEvent(
+        isEnabled: cameraShouldRun && camera.capture == nil && !camera.isRecording, defaultSoundDisabled: true
+      ) { event in
+        if event.phase == .ended { Task { await shoot() } }
+      }
+  }
+
+  private var pinchToZoom: some Gesture {
+    MagnifyGesture()
+      .onChanged { value in
+        let base = pinchBase ?? camera.zoom
+        pinchBase = base
+        camera.setZoom(base * value.magnification)
+      }
+      .onEnded { _ in pinchBase = nil }
   }
 
   @ViewBuilder

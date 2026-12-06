@@ -278,6 +278,30 @@ import WhispCore
   }
 }
 
+@Suite @MainActor struct CameraPreferenceTests {
+  /// The last used camera comes back on the next launch (Expo `camera.preferredPosition`).
+  @Test func theLastUsedCameraIsRemembered() async throws {
+    let name = "whisp.tests.camera.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+
+    let first = CameraModel(source: .sample, preferences: defaults)
+    #expect(first.position == .back)
+    await first.flip()
+
+    #expect(CameraModel(source: .sample, preferences: defaults).position == .front)
+    #expect(CameraModel(source: .sample).position == .back, "no store, no memory")
+  }
+
+  @Test func zoomStaysWithinTheOfferedRange() {
+    let camera = CameraModel(source: .sample)
+    camera.setZoom(40)
+    #expect(camera.zoom == CameraModel.maxZoom)
+    camera.setZoom(0.2)
+    #expect(camera.zoom == 1)
+  }
+}
+
 @Suite @MainActor struct VideoCaptureTests {
   @Test func holdingTheShutterRecordsAVideoForReview() async throws {
     let camera = CameraModel(source: .sample)
