@@ -28,6 +28,14 @@ import WhispCore
     try await render("sign-in") { SignInView().previewEnvironment(.signedOut) }
   }
 
+  @Test func signInLargeText() async throws {
+    try await render("sign-in-ax5") {
+      let model = PreviewEnvironment.signedOut.makeModel()
+      model.seedForPreview(session: .signedOut, migrationNotices: [.signInAgain])
+      return SignInView().environment(model).environment(model.router).dynamicTypeSize(.accessibility5)
+    }
+  }
+
   @Test func developerSignIn() async throws {
     try await render("developer-sign-in", style: .dark, settle: .seconds(1.5)) {
       Color.black
