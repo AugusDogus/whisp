@@ -36,9 +36,16 @@
   },
   "workspaces": {
     "packages": [
-      "apps/*",
-      "packages/*",
-      "tooling/*"
+      "apps/nextjs",
+      "packages/api",
+      "packages/auth",
+      "packages/db",
+      "packages/ui",
+      "packages/validators",
+      "tooling/github",
+      "tooling/native-dev",
+      "tooling/tailwind",
+      "tooling/typescript"
     ],
     "catalog": {
       "@tanstack/react-query": "^5.87.1",
