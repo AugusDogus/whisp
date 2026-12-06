@@ -11,11 +11,7 @@ import { z } from "zod/v4";
 
 import { and, eq, isNull } from "@acme/db";
 import { db } from "@acme/db/client";
-import {
-  MlsDraft,
-  Message,
-  FileDeletion,
-} from "@acme/db/schema";
+import { MlsDraft, Message, FileDeletion } from "@acme/db/schema";
 
 import { FileDeletions } from "../services/file-deletions";
 import { validateDraft } from "../services/mls";
