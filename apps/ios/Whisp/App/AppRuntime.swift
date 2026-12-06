@@ -41,7 +41,7 @@ enum Launch {
     let preferences = AppPreferences.standard
     let scheduler = SendScheduler(core: core, receiptDirectory: directories.transferReceipts)
     let model = AppModel(
-      core: core, sends: scheduler, camera: .live(), directories: directories, preferences: preferences,
+      core: core, sends: scheduler, camera: Self.camera(), directories: directories, preferences: preferences,
       settings: settings)
     let push = PushCoordinator(
       core: core, preferences: preferences,
@@ -52,5 +52,15 @@ enum Launch {
     model.onActive = { [weak push] in push?.refreshRegistration() }
     model.onCountsChanged = { [weak push] count in push?.updateBadge(count) }
     return .ready(AppRuntime(model: model, scheduler: scheduler, push: push))
+  }
+
+  /// The Simulator has no camera; Debug Simulator builds use rendered sample
+  /// photos and videos so sends can be exercised against a local server.
+  @MainActor
+  private static func camera() -> CameraModel {
+    #if DEBUG && targetEnvironment(simulator)
+      if !CaptureEngine.hasCamera { return CameraModel(source: .sample) }
+    #endif
+    return .live()
   }
 }
