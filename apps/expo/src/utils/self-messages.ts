@@ -36,6 +36,7 @@ function friends(
       streakDayEndsAt: null,
       lastSentOpened: null,
       lastMimeType: null,
+      encryptionReady: true,
     },
     ...others,
   ];

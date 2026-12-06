@@ -220,8 +220,14 @@ export default function FriendsScreen() {
     defaultGroupId: mediaParams?.groupId,
     rasterizationPromise: mediaParams?.rasterizationPromise,
   });
+  // A reply can preselect a friend who cannot receive whisps until they update.
+  const needsUpdate = new Set(
+    rowsWithTimeRemaining.filter((r) => !r.encryptionReady).map((r) => r.id),
+  );
   const selectedFriends = new Set(
-    SelfMessages.recipients(selection, selfUserId, allowSelfMessages),
+    SelfMessages.recipients(selection, selfUserId, allowSelfMessages).filter(
+      (id) => !needsUpdate.has(id),
+    ),
   );
 
   /**

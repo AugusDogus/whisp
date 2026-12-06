@@ -85,10 +85,14 @@ function FriendRowItem({
   isSelected: boolean;
   onPress: () => void;
 }) {
+  // Friends on app versions without encryption cannot receive whisps yet.
+  const needsUpdate = !friend.encryptionReady;
   return (
     <Pressable
-      className="min-h-[68px] flex-row items-center justify-between px-4"
+      className={`min-h-[68px] flex-row items-center justify-between px-4${needsUpdate ? " opacity-50" : ""}`}
       onPress={onPress}
+      disabled={needsUpdate}
+      accessibilityState={{ disabled: needsUpdate, selected: isSelected }}
       android_ripple={{ color: "rgba(128,128,128,0.12)" }}
     >
       <View className="flex-row items-center gap-3 py-2">
@@ -98,17 +102,24 @@ function FriendRowItem({
           name={friend.name}
           size={44}
         />
-        <Text className="text-base">{friend.name}</Text>
+        <View>
+          <Text className="text-base">{friend.name}</Text>
+          {needsUpdate && (
+            <Text className="text-xs text-muted">Needs update</Text>
+          )}
+        </View>
       </View>
-      <View
-        className={
-          isSelected
-            ? "size-6 items-center justify-center rounded-full bg-accent"
-            : "border-separator size-6 rounded-full border-2"
-        }
-      >
-        {isSelected && <Ionicons name="checkmark" size={14} color="#fff" />}
-      </View>
+      {!needsUpdate && (
+        <View
+          className={
+            isSelected
+              ? "size-6 items-center justify-center rounded-full bg-accent"
+              : "border-separator size-6 rounded-full border-2"
+          }
+        >
+          {isSelected && <Ionicons name="checkmark" size={14} color="#fff" />}
+        </View>
+      )}
     </Pressable>
   );
 }

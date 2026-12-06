@@ -33,4 +33,6 @@ export interface FriendRow {
   lastMessageAt: Date | null;
   outboxState: OutboxState | null;
   outboxUpdatedAt: Date | null;
+  /** False for friends on app versions that cannot receive whisps yet. */
+  encryptionReady: boolean;
 }
