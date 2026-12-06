@@ -326,7 +326,8 @@ extension AppModel {
     let known = person(for: avatar.userId)
     return Person(
       id: avatar.userId, name: avatar.name ?? known.name,
-      imageURL: avatar.imageUrl.flatMap(URL.init(string:)) ?? known.imageURL)
+      imageURL: avatar.imageUrl.flatMap(URL.init(string:)) ?? known.imageURL,
+      isUnknown: avatar.name == nil && known.isUnknown)
   }
 }
 

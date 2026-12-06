@@ -11,11 +11,15 @@ struct Person: Identifiable, Hashable, Sendable {
   let id: String
   let name: String
   let imageURL: URL?
+  /// whisp knows no name for them (a group member who is not a friend); the
+  /// avatar shows a person glyph instead of initials.
+  let isUnknown: Bool
 
-  init(id: String, name: String, imageURL: URL?) {
+  init(id: String, name: String, imageURL: URL?, isUnknown: Bool = false) {
     self.id = id
     self.name = name
     self.imageURL = imageURL
+    self.isUnknown = isUnknown
   }
 
   init(_ friend: Friend) {
@@ -92,6 +96,9 @@ final class Router {
   var profilePath: [ProfileRoute] = []
   var friendsSheet: FriendsSheet?
   var viewer: ViewerRequest?
+  /// The avatar the viewer zooms out of (`viewerNamespace`), or nil for the
+  /// default cover (push notifications, sources that are gone).
+  var viewerSource: String?
   /// Preselected recipients for the next capture (reply from friends or a group).
   var target: SendTarget?
   /// A group screen about to open should start the viewer on its unread whisps.
@@ -104,8 +111,15 @@ final class Router {
     profilePath = []
     friendsSheet = nil
     viewer = nil
+    viewerSource = nil
     target = nil
     autoOpenGroup = nil
+  }
+
+  /// Opens `request`, zooming out of the avatar registered as `source`.
+  func view(_ request: ViewerRequest, from source: String?) {
+    viewerSource = source
+    viewer = request
   }
 
   /// Switches to the camera with `target` preselected.

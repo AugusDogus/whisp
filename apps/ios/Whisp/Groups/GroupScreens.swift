@@ -81,17 +81,17 @@ struct GroupScreen: View {
             } label: {
               HStack(spacing: 14) {
                 let sender = sender(of: item)
-                Avatar(name: sender.name, imageURL: sender.imageURL, size: 44, showsUnreadRing: true)
+                EmberRing(sender, diameter: 44, state: RingState(ring: .unread(item.mediaKind, count: 1)))
+                  .viewerSource("group-item-\(item.deliveryId)")
                 VStack(alignment: .leading, spacing: 2) {
-                  Text(sender.name).font(.body.weight(.semibold))
-                  Text("\(item.mediaKind == .video ? "New video" : "New whisp") · \(RelativeTime.short(item.receivedAt))")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                  Text(sender.name).font(.body.weight(.bold))
+                  HStack(spacing: 6) {
+                    StatusGlyph(status: .received(item.mediaKind, at: item.receivedAt, unread: true))
+                    FriendStatus.received(item.mediaKind, at: item.receivedAt, unread: true).line
+                  }
+                  .font(.subheadline)
                 }
                 Spacer()
-                Image(systemName: item.mediaKind == .video ? "video.fill" : "photo.fill")
-                  .foregroundStyle(item.mediaKind.tint)
-                  .accessibilityHidden(true)
               }
               .contentShape(.rect)
             }
@@ -120,12 +120,14 @@ struct GroupScreen: View {
 
   private func sender(of item: InboxItem) -> Person {
     if let member = details.value?.members.first(where: { $0.id == item.senderId }) { return Person(member) }
-    return Person(id: item.senderId, name: item.senderName ?? "Someone", imageURL: nil)
+    guard let name = item.senderName else { return Person(id: item.senderId, name: "Someone", imageURL: nil, isUnknown: true) }
+    return Person(id: item.senderId, name: name, imageURL: nil)
   }
 
   private func open(_ items: [InboxItem], from index: Int) {
     let entries = items[index...].map { ViewerEntry(item: $0, sender: sender(of: $0)) }
-    router.viewer = ViewerRequest(entries: Array(entries))
+    guard let request = ViewerRequest(entries: Array(entries)) else { return }
+    router.view(request, from: "group-item-\(items[index].deliveryId)")
   }
 
   private func load() async {

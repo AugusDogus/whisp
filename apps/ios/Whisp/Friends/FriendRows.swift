@@ -98,21 +98,17 @@ enum FriendStatus: Equatable {
   /// A paused send the friends list can retry in place.
   var isPaused: Bool { self == .sending(.blocked) }
 
+  var mediaKind: MediaKind? {
+    switch self {
+    case .sent(let kind, _, _), .received(let kind, _, _): kind
+    case .sending, .failed, .needsUpdate, .idle: nil
+    }
+  }
+
   var date: Date? {
     switch self {
     case .sent(_, let at, _), .received(_, let at, _): at
     case .sending, .failed, .needsUpdate, .idle: nil
-    }
-  }
-}
-
-extension MediaKind? {
-  /// Photo statuses use the ember accent, videos purple (Expo `mediaKindColor`).
-  var tint: Color {
-    switch self {
-    case .video?: Theme.video
-    case .photo?: Theme.ember
-    case nil: .secondary
     }
   }
 }

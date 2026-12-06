@@ -378,17 +378,25 @@ final class AppModel {
 
   // MARK: Viewing
 
-  /// Opens every unread direct whisp from `senderId`, oldest first.
-  func openWhisps(from senderId: String) {
+  /// Opens every unread direct whisp from `senderId`, oldest first, zooming
+  /// out of the avatar registered as `source` when there is one.
+  func openWhisps(from senderId: String, source: String? = nil) {
     let sender = person(for: senderId)
     let entries = inbox.filter { $0.senderId == senderId }.map { ViewerEntry(item: $0, sender: sender) }
-    if let request = ViewerRequest(entries: entries) { router.viewer = request }
+    if let request = ViewerRequest(entries: entries) { router.view(request, from: source) }
+  }
+
+  /// Opens every unread direct whisp from everyone, oldest first (the
+  /// camera's hearth pill).
+  func openAllDirectWhisps(source: String? = nil) {
+    let entries = inbox.filter { $0.groupId == nil }.map { ViewerEntry(item: $0, sender: person(for: $0.senderId)) }
+    if let request = ViewerRequest(entries: entries) { router.view(request, from: source) }
   }
 
   /// Tapping a friend: open their unread whisps, or reply with the camera.
-  func select(_ friend: Friend) {
+  func select(_ friend: Friend, source: String? = nil) {
     if inbox.contains(where: { $0.senderId == friend.id }) {
-      openWhisps(from: friend.id)
+      openWhisps(from: friend.id, source: source)
     } else {
       router.compose(to: .friends([friend.id]))
     }
@@ -399,7 +407,9 @@ final class AppModel {
       return Person(id: account.id, name: account.name, imageURL: account.imageUrl.flatMap(URL.init(string:)))
     }
     if let friend = friends.value?.first(where: { $0.id == userId }) { return Person(friend) }
-    let name = inbox.first { $0.senderId == userId }?.senderName ?? "Someone"
+    guard let name = inbox.first(where: { $0.senderId == userId })?.senderName else {
+      return Person(id: userId, name: "Someone", imageURL: nil, isUnknown: true)
+    }
     return Person(id: userId, name: name, imageURL: nil)
   }
 

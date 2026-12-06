@@ -1,0 +1,147 @@
+import SwiftUI
+import WhispCore
+
+/// Circular avatar: the photo, or initials over a lit mesh of a stable
+/// palette, or a person glyph for someone whisp has no name for.
+struct Avatar: View {
+  let name: String
+  let imageURL: URL?
+  var size: CGFloat = 44
+  /// No name is known (a group member who is not a friend): a person glyph.
+  var isUnknown = false
+
+  init(name: String, imageURL: URL?, size: CGFloat = 44, isUnknown: Bool = false) {
+    self.name = name
+    self.imageURL = imageURL
+    self.size = size
+    self.isUnknown = isUnknown
+  }
+
+  init(_ person: Person, size: CGFloat = 44) {
+    self.init(name: person.name, imageURL: person.imageURL, size: size, isUnknown: person.isUnknown)
+  }
+
+  var body: some View {
+    AsyncImage(url: imageURL) { phase in
+      if let image = phase.image {
+        image.resizable().scaledToFill()
+      } else if isUnknown {
+        unknown
+      } else {
+        initials
+      }
+    }
+    .frame(width: size, height: size)
+    .clipShape(.circle)
+    .accessibilityHidden(true)
+  }
+
+  private var initials: some View {
+    let letters = name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
+    let palette = Self.palettes[Self.stableIndex(name, count: Self.palettes.count)]
+    return Self.mesh(palette)
+      .overlay {
+        Text(letters.uppercased())
+          .font(.system(size: size * 0.38, weight: .semibold, design: .rounded))
+          .foregroundStyle(.white)
+          .shadow(color: .black.opacity(0.12), radius: 1, y: 1)
+          .minimumScaleFactor(0.5)
+      }
+  }
+
+  private var unknown: some View {
+    Self.mesh([Color(.systemGray3), Color(.systemGray)])
+      .overlay {
+        Image(systemName: "person.fill")
+          .font(.system(size: size * 0.46, weight: .medium))
+          .foregroundStyle(.white.opacity(0.92))
+          .offset(y: size * 0.04)
+      }
+  }
+
+  /// Two palette stops and a mid tone, lit from the top leading corner.
+  static func mesh(_ palette: [Color]) -> some View {
+    let a = palette[0]
+    let b = palette[1]
+    let mid = a.mix(with: b, by: 0.5)
+    let lit = a.mix(with: .white, by: 0.28)
+    return MeshGradient(
+      width: 3, height: 3,
+      points: [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [0.42, 0.46], [1, 0.5], [0, 1], [0.5, 1], [1, 1]],
+      colors: [lit, a, mid, a, mid, b, mid, b, b.mix(with: .black, by: 0.12)])
+  }
+
+  static let palettes: [[Color]] = [
+    [Color(red: 1.0, green: 0.55, blue: 0.35), Color(red: 0.86, green: 0.25, blue: 0.32)],
+    [Color(red: 0.45, green: 0.55, blue: 1.0), Color(red: 0.35, green: 0.28, blue: 0.85)],
+    [Color(red: 0.30, green: 0.80, blue: 0.70), Color(red: 0.12, green: 0.52, blue: 0.62)],
+    [Color(red: 0.98, green: 0.72, blue: 0.30), Color(red: 0.93, green: 0.45, blue: 0.20)],
+    [Color(red: 0.80, green: 0.50, blue: 0.95), Color(red: 0.52, green: 0.30, blue: 0.80)],
+    [Color(red: 0.95, green: 0.45, blue: 0.65), Color(red: 0.75, green: 0.25, blue: 0.50)],
+    [Color(red: 0.50, green: 0.78, blue: 0.40), Color(red: 0.25, green: 0.55, blue: 0.35)],
+  ]
+
+  /// Deterministic across launches (unlike `hashValue`).
+  static func stableIndex(_ text: String, count: Int) -> Int {
+    Int(text.unicodeScalars.reduce(UInt32(5381)) { ($0 &<< 5) &+ $0 &+ $1.value } % UInt32(count))
+  }
+}
+
+/// Two to four overlapping member avatars for a group.
+struct GroupAvatar: View {
+  let members: [Person]
+  var size: CGFloat = 44
+  /// Fills the gaps between faces, so they read as cut out of the row.
+  var surface: Color = Color(.secondarySystemGroupedBackground)
+
+  var body: some View {
+    let shown = Array(members.prefix(members.count > 4 ? 3 : 4))
+    let small = size * (shown.count <= 2 ? 0.68 : 0.54)
+    ZStack {
+      if shown.isEmpty {
+        Circle().fill(.quaternary)
+        Image(systemName: "person.3.fill")
+          .font(.system(size: size * 0.38))
+          .foregroundStyle(.secondary)
+      } else {
+        ForEach(Array(shown.enumerated()), id: \.element.id) { index, person in
+          Avatar(person, size: small)
+            .padding(1.5)
+            .background(surface, in: .circle)
+            .offset(Self.offset(index: index, count: shown.count, size: size, small: small))
+        }
+        if members.count > 4 {
+          Text("+\(members.count - 3)")
+            .font(.system(size: small * 0.36, weight: .bold, design: .rounded))
+            .monospacedDigit()
+            .frame(width: small, height: small)
+            .background(.thinMaterial, in: .circle)
+            .padding(1.5)
+            .background(surface, in: .circle)
+            .offset(Self.offset(index: 3, count: 4, size: size, small: small))
+        }
+      }
+    }
+    .frame(width: size, height: size)
+    .accessibilityHidden(true)
+  }
+
+  private static func offset(index: Int, count: Int, size: CGFloat, small: CGFloat) -> CGSize {
+    let d = (size - small) / 2
+    switch count {
+    case 1: return .zero
+    case 2: return index == 0 ? CGSize(width: -d, height: -d) : CGSize(width: d, height: d)
+    case 3: return [CGSize(width: 0, height: -d), CGSize(width: -d, height: d), CGSize(width: d, height: d)][index]
+    default:
+      return [CGSize(width: -d, height: -d), CGSize(width: d, height: -d), CGSize(width: -d, height: d), CGSize(width: d, height: d)][index]
+    }
+  }
+}
+
+#Preview("Avatars") {
+  HStack {
+    Avatar(name: "Maya Chen", imageURL: nil, size: 56)
+    Avatar(name: "Theo", imageURL: nil, size: 56)
+    Avatar(name: "", imageURL: nil, size: 56, isUnknown: true)
+  }
+}
