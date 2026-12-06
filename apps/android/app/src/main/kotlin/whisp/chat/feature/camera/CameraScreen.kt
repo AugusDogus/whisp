@@ -150,7 +150,6 @@ import whisp.chat.feature.send.TermsDialog
 import whisp.chat.feature.viewer.ViewerItem
 import whisp.chat.media.WhispPlayer
 import whisp.chat.ui.components.Avatar
-import whisp.chat.ui.components.LightSystemBarIcons
 import whisp.chat.ui.components.rememberWhispHaptics
 import whisp.chat.ui.app.LocalNavigationBarSpace
 import whisp.chat.ui.components.StatusPane
@@ -348,8 +347,6 @@ fun CameraRoute(
     if (stage is CaptureStage.Viewfinder && availability == CameraAvailability.Ready) {
         LaunchedEffect(Unit) { VolumeShutter.listen { currentTakePhoto() } }
     }
-
-    LightSystemBarIcons()
     Box(Modifier.fillMaxSize()) {
     CameraScreen(
         stage = stage,

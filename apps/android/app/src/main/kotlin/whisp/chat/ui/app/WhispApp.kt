@@ -106,6 +106,7 @@ import whisp.chat.feature.viewer.ViewerViewModel
 import whisp.chat.observability.Screen
 import whisp.chat.observability.TrackScreen
 import whisp.chat.ui.components.ErrorPane
+import whisp.chat.ui.components.SystemBarIcons
 
 @Composable
 fun WhispApp(container: AppContainer) {
@@ -247,6 +248,8 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
         navigator.topLevel == TopLevel.Camera -> if (cameraImmersive) ChromeMode.Hidden else ChromeMode.Floating
         else -> ChromeMode.Docked
     }
+    // Camera, review (inside the camera route) and the viewer sit on dark media.
+    SystemBarIcons(overMedia = top is Route.Camera || top is Route.Viewer)
     val motion = MaterialTheme.motionScheme
     val reduceMotion = LocalReduceMotion.current
     NavigationShell(

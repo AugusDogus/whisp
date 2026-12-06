@@ -1,29 +1,36 @@
 package whisp.chat.ui.components
 
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 /**
- * Light status and navigation bar icons while composed, whatever the theme, for
- * screens drawn full-bleed over dark content (camera, viewer). The previous
- * appearance comes back when the screen leaves.
+ * The one owner of the system bar icons in the signed-in graph: light icons while
+ * [overMedia] (camera, review and viewer draw full-bleed over dark media), the
+ * theme's otherwise. Screens never save and restore the appearance themselves:
+ * with stacked entries a later restore would put back a stale value.
  */
 @Composable
-fun LightSystemBarIcons() {
+fun SystemBarIcons(overMedia: Boolean) {
     val window = LocalActivity.current?.window ?: return
     val view = LocalView.current
-    DisposableEffect(window, view) {
+    val themeLight = !isSystemInDarkTheme()
+    val light = themeLight && !overMedia
+    SideEffect {
         val bars = WindowCompat.getInsetsController(window, view)
-        val lightStatus = bars.isAppearanceLightStatusBars
-        val lightNavigation = bars.isAppearanceLightNavigationBars
-        bars.isAppearanceLightStatusBars = false
-        bars.isAppearanceLightNavigationBars = false
+        bars.isAppearanceLightStatusBars = light
+        bars.isAppearanceLightNavigationBars = light
+    }
+    DisposableEffect(window, view, themeLight) {
         onDispose {
-            bars.isAppearanceLightStatusBars = lightStatus
-            bars.isAppearanceLightNavigationBars = lightNavigation
+            // Leaving the graph (sign-out): back to the theme's icons.
+            val bars = WindowCompat.getInsetsController(window, view)
+            bars.isAppearanceLightStatusBars = themeLight
+            bars.isAppearanceLightNavigationBars = themeLight
         }
     }
 }
