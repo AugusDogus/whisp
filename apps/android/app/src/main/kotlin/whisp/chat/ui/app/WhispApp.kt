@@ -83,6 +83,7 @@ fun WhispApp(container: AppContainer) {
                 viewModel(viewModelStoreOwner = rememberScopedViewModelStoreOwner(AppState.SignedOut)) {
                     SignInViewModel(container.core, container.authCallbacks)
                 },
+                developerSignIn = container.developerSignIn,
             )
             is AppState.SignedIn -> SignedInGraph(container, current.account)
         }

@@ -30,6 +30,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleAuthCallback(intent: Intent) {
+        appContainer.developerSignIn?.let { dev ->
+            dev.sessionToken(intent)?.let(dev::signIn)
+        }
         val data = intent.data ?: return
         appContainer.authCallbacks.offer(data.scheme, data.toString())
     }

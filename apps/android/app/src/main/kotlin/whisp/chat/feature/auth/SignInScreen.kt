@@ -75,7 +75,7 @@ import whisp.chat.ui.theme.DiscordBlurple
 import whisp.chat.ui.theme.WhispTheme
 
 @Composable
-fun SignInRoute(viewModel: SignInViewModel) {
+fun SignInRoute(viewModel: SignInViewModel, developerSignIn: DeveloperSignIn?) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     LaunchedEffect(viewModel) {
@@ -92,7 +92,12 @@ fun SignInRoute(viewModel: SignInViewModel) {
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onResumed() }
-    SignInScreen(state = state, onSignIn = viewModel::signIn, onCancel = viewModel::cancel)
+    SignInScreen(
+        state = state,
+        onSignIn = viewModel::signIn,
+        onCancel = viewModel::cancel,
+        developerEntry = developerSignIn?.let { dev -> { dev.Entry() } },
+    )
 }
 
 @Composable
@@ -102,6 +107,8 @@ fun SignInScreen(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
     animate: Boolean = true,
+    /** Debug builds on a local backend: the developer sign-in button. */
+    developerEntry: (@Composable () -> Unit)? = null,
 ) {
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(
@@ -156,6 +163,7 @@ fun SignInScreen(
             Spacer(Modifier.height(32.dp))
             ProblemCard(problem = (state as? SignInUiState.Idle)?.problem)
             SignInAction(state = state, onSignIn = onSignIn, onCancel = onCancel)
+            developerEntry?.invoke()
         }
     }
 }

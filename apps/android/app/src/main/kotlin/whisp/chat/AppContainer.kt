@@ -16,6 +16,8 @@ import whisp.chat.core.WhispCore
 import whisp.chat.data.AuthCallbacks
 import whisp.chat.data.KeystoreSecureStore
 import whisp.chat.data.SessionBootstrapper
+import whisp.chat.dev.developerSignIn
+import whisp.chat.feature.auth.DeveloperSignIn
 import whisp.chat.feature.camera.CaptureStore
 import whisp.chat.feature.send.SendScheduler
 import java.io.File
@@ -47,6 +49,9 @@ class AppContainer(context: Context) {
     val captures = CaptureStore(File(appContext.cacheDir, "captures"))
 
     val bootstrapper = SessionBootstrapper(core, sendScheduler, applicationScope)
+
+    /** Debug builds against a local backend only; always null in release builds. */
+    val developerSignIn: DeveloperSignIn? = developerSignIn(core, applicationScope, BuildConfig.API_BASE_URL)
 }
 
 private fun coreConfig(context: Context): CoreConfig {
