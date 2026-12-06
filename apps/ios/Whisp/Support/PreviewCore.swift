@@ -448,6 +448,14 @@
 
     func acknowledgeViewed(deliveryId: String) async throws {
       state.withLock { state in
+        if let item = state.inbox.first(where: { $0.deliveryId == deliveryId }),
+          let index = state.friends.firstIndex(where: { $0.id == item.senderId }), state.friends[index].unreadCount > 0
+        {
+          state.friends[index].unreadCount -= 1
+          if state.friends[index].unreadCount == 0, case .received(let kind, let at, true)? = state.friends[index].activity {
+            state.friends[index].activity = .received(mediaKind: kind, at: at, unread: false)
+          }
+        }
         state.inbox.removeAll { $0.deliveryId == deliveryId }
         for (groupId, items) in state.groupInbox where items.contains(where: { $0.deliveryId == deliveryId }) {
           state.groupInbox[groupId]?.removeAll { $0.deliveryId == deliveryId }
@@ -456,7 +464,7 @@
           }
         }
       }
-      publish(.inbox, .groups)
+      publish(.inbox, .groups, .friends)
       publishGroupInboxes()
     }
 
