@@ -139,7 +139,8 @@ class CameraViewModel(
             }
             updatePicker { picker ->
                 if (loaded !is FriendsState.Loaded) return@updatePicker picker.copy(friends = loaded)
-                val friendIds = loaded.friends.map { it.id }.toSet()
+                // A friend who needs to update whisp cannot be preselected (Expo's reply case).
+                val friendIds = loaded.friends.filter { it.encryptionReady }.map { it.id }.toSet()
                 val groupIds = loaded.groups.map { it.id }.toSet()
                 picker.copy(
                     friends = loaded,

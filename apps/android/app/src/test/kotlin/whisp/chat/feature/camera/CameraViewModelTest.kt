@@ -85,7 +85,23 @@ class CameraViewModelTest {
     }
 
     @Test
-    fun `a failed enqueue keeps the photo and the selection`() = runTest(main.dispatcher) {
+    fun `friends who need to update whisp cannot be picked, even when the camera was opened for them`() = runTest(main.dispatcher) {
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u, encryptionReady = false), Friend("r", "Riley", null, 0u)) }
+        target.value = SendTarget.Friend("a", "Avery")
+        val vm = viewModel()
+        vm.capturePhoto()
+        advanceUntilIdle()
+
+        assertEquals(emptyList<String>(), vm.review().picker.selectedIds)
+
+        vm.toggle("a")
+        vm.toggle("r")
+
+        assertEquals(listOf("r"), vm.review().picker.selectedIds)
+    }
+
+    @Test
+    fun `a failed enqueue keeps the photo and the selection`()= runTest(main.dispatcher) {
         core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
         val vm = viewModel()
         val photo = vm.capturePhoto()

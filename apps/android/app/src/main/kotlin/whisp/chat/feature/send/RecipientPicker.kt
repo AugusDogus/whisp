@@ -78,8 +78,15 @@ data class RecipientPicker(
     val busy: Boolean
         get() = send == SendStatus.Enqueueing || (send as? SendStatus.TermsRequired)?.saving == true
 
-    fun toggleFriend(friendId: String): RecipientPicker = copy(
-        selectedIds = if (friendId in selectedIds) selectedIds - friendId else selectedIds + friendId,
+    /** Friends who need to update whisp (Expo "Needs update") can be unpicked but not picked. */
+    fun toggleFriend(friendId: String): RecipientPicker {
+        val picked = friendId in selectedIds
+        val unready = loaded?.friends?.any { it.id == friendId && !it.encryptionReady } == true
+        return if (!picked && unready) this else toggled(friendId, picked)
+    }
+
+    private fun toggled(friendId: String, picked: Boolean): RecipientPicker = copy(
+        selectedIds = if (picked) selectedIds - friendId else selectedIds + friendId,
         selectedGroupId = null,
         send = settled(),
     )

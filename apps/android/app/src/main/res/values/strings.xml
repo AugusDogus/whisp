@@ -80,6 +80,7 @@
         <item quantity="other">%d day streak</item>
     </plurals>
     <string name="send_remove">Remove %1$s</string>
+    <string name="send_needs_update">Needs update</string>
     <string name="send_channel_name">Sending whisps</string>
     <string name="send_notification_title">Sending encrypted whisps</string>
 

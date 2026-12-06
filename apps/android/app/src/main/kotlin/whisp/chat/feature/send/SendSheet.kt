@@ -54,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -278,17 +279,33 @@ private fun FriendList(
             if (groups.isNotEmpty()) sectionHeader("friends", friendsTitle)
             itemsIndexed(friends, key = { _, friend -> friend.id }) { index, friend ->
                 val checked = friend.id in selectedIds
+                // Friends on app versions without encryption cannot get whisps yet.
+                val needsUpdate = !friend.encryptionReady
                 SegmentedListItem(
                     checked = checked,
                     onCheckedChange = { onToggle(friend.id) },
+                    enabled = !needsUpdate || checked,
                     shapes = ListItemDefaults.segmentedShapes(index = index, count = friends.size),
-                    leadingContent = { Avatar(name = friend.name, id = friend.id, imageUrl = friend.imageUrl) },
-                    supportingContent = if (friend.streak > 0u) {
-                        { Streak(friend.streak) }
-                    } else {
-                        null
+                    leadingContent = {
+                        Avatar(
+                            name = friend.name,
+                            id = friend.id,
+                            imageUrl = friend.imageUrl,
+                            modifier = if (needsUpdate) Modifier.alpha(0.5f) else Modifier,
+                        )
                     },
-                    trailingContent = { SelectionMark(checked) },
+                    supportingContent = when {
+                        needsUpdate -> {
+                            { Text(stringResource(R.string.send_needs_update)) }
+                        }
+                        friend.streak > 0u -> {
+                            { Streak(friend.streak) }
+                        }
+                        else -> null
+                    },
+                    trailingContent = if (needsUpdate && !checked) null else {
+                        { SelectionMark(checked) }
+                    },
                     modifier = Modifier.animateItem(),
                 ) {
                     Text(friend.name, style = MaterialTheme.typography.titleMedium)
