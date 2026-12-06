@@ -2,7 +2,6 @@ package whisp.chat
 
 import android.content.Context
 import android.os.Build
-import android.provider.Settings
 import android.util.Log
 import androidx.work.WorkManager
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -112,7 +111,7 @@ private fun coreConfig(context: Context): CoreConfig {
         cacheDir = cache.absolutePath,
         platform = Platform.ANDROID,
         appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-        deviceName = deviceName(context),
+        deviceName = deviceName(),
         authCallbackScheme = BuildConfig.AUTH_CALLBACK_SCHEME,
         transportSecurity = if (BuildConfig.ALLOW_CLEARTEXT_API) {
             TransportSecurity.ALLOW_CLEARTEXT_FOR_DEVELOPMENT
@@ -122,7 +121,11 @@ private fun coreConfig(context: Context): CoreConfig {
     )
 }
 
-private fun deviceName(context: Context): String =
-    Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
-        ?.takeIf { it.isNotBlank() }
-        ?: listOf(Build.MANUFACTURER, Build.MODEL).joinToString(" ").trim().ifEmpty { "Android" }
+/**
+ * The name this device registers under, shown on the account's device list. Only the
+ * hardware model, as the Expo app sent: never `Settings.Global.DEVICE_NAME`, the name
+ * the user gave the phone (often their own), which the server would store.
+ */
+internal fun deviceName(): String =
+    listOf(Build.MANUFACTURER, Build.MODEL).joinToString(" ") { it.orEmpty().trim() }.trim()
+        .ifEmpty { "Android device" }
