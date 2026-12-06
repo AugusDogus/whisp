@@ -49,6 +49,8 @@ interface BoundaryState {
   nativeConfigurations: (string | null)[];
   nativeJobs: SendJob[];
   acknowledgedJobs: string[];
+  retriedJobs: string[];
+  nativeRetry: (id: string) => Promise<void>;
   onAcknowledge: () => void;
   descriptors: Record<string, unknown>;
   syncDescriptors: () => Promise<string>;
@@ -70,6 +72,8 @@ export const state: BoundaryState = {
   nativeConfigurations: [],
   nativeJobs: [],
   acknowledgedJobs: [],
+  retriedJobs: [],
+  nativeRetry: async () => {},
   onAcknowledge: () => {},
   descriptors: {},
   syncDescriptors: async () => JSON.stringify(state.descriptors),
@@ -282,6 +286,10 @@ mock.module("react-native-whisp-mls", () => ({
       await state.nativeConfigure();
     },
     enqueue: (input: string) => state.nativeEnqueue(input),
+    retry: async (id: string) => {
+      state.retriedJobs.push(id);
+      await state.nativeRetry(id);
+    },
   },
   ReceivedMessage: {},
   initializeMls: () => {},
@@ -319,7 +327,7 @@ const { openWhisp, readWhispMediaKind, retryWhispMediaKind } =
 const { useInboxMediaKinds } = await import("~/hooks/useInboxMediaKinds");
 const { enqueueNativeSend, configureNativeSends } =
   await import("../../utils/native-send");
-const { reconcileNativeSends, uploadMedia } =
+const { reconcileNativeSends, uploadMedia, retryMedia } =
   await import("../../utils/media-upload");
 beforeEach(() => {
   files.clear();
@@ -335,6 +343,8 @@ beforeEach(() => {
   state.nativeConfigurations = [];
   state.nativeJobs = [];
   state.acknowledgedJobs = [];
+  state.retriedJobs = [];
+  state.nativeRetry = async () => {};
   state.onAcknowledge = () => {};
   notices.error.length = notices.info.length = notices.success.length = 0;
   state.descriptors = {};
@@ -439,6 +449,7 @@ export {
   configureNativeSends,
   reconcileNativeSends,
   uploadMedia,
+  retryMedia,
   descriptor,
   message,
   selfConversation,

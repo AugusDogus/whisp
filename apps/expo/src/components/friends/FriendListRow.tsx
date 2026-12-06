@@ -21,12 +21,14 @@ export function FriendListRow({
   colorScheme,
   onPress,
   onLongPress,
+  onRetry,
 }: {
   item: FriendRow;
   whispLogo: ImageSourcePropType;
   colorScheme: ColorSchemeName;
   onPress: () => void;
   onLongPress: () => void;
+  onRetry: () => void;
 }) {
   return (
     <Pressable
@@ -95,10 +97,20 @@ export function FriendListRow({
             </Text>
           </View>
         ) : item.outboxState === "blocked" ? (
-          <View className="mt-0.5 flex-row items-center gap-1.5">
+          <Pressable
+            className="mt-0.5 min-h-11 flex-row items-center gap-1.5"
+            accessibilityRole="button"
+            accessibilityLabel={`Retry sending whisp to ${item.name}`}
+            onPress={(event) => {
+              event.stopPropagation();
+              onRetry();
+            }}
+          >
             <Ionicons name="pause-circle-outline" size={14} color="#9ca3af" />
-            <Text className="text-xs text-muted">Send paused</Text>
-          </View>
+            <Text className="text-xs text-muted">
+              Send paused · Tap to retry
+            </Text>
+          </Pressable>
         ) : item.outboxState === "failed" ? (
           <View className="mt-0.5 flex-row items-center gap-1.5">
             <Ionicons name="alert-circle-outline" size={14} color="#ef4444" />

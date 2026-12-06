@@ -16,6 +16,7 @@ import {
   enqueueNativeSend,
   listNativeSends,
   acknowledgeNativeSend,
+  retryNativeSendsForRecipient,
 } from "./native-send";
 
 interface UploadMediaParams {
@@ -199,5 +200,26 @@ export async function uploadMedia(params: UploadMediaParams): Promise<void> {
           ? error.message
           : "The whisp could not be queued. Retry sending.",
     });
+  }
+}
+
+export async function retryMedia(
+  queryClient: QueryClient,
+  recipientId: string,
+) {
+  const cookie = authClient.getCookie();
+  try {
+    const jobs = await retryNativeSendsForRecipient(recipientId);
+    if (cookie !== authClient.getCookie()) return;
+    for (const job of jobs) {
+      observations.get(queryClient)?.delete(job.id);
+    }
+  } catch (error) {
+    if (cookie !== authClient.getCookie()) return;
+    toast.error(
+      error instanceof Error
+        ? error.message
+        : "The queued whisp could not be retried. Try again.",
+    );
   }
 }

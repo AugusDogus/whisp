@@ -10,6 +10,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import chat.whisp.mls.core.enqueueSendJob
 import chat.whisp.mls.core.listSendJobs
 import chat.whisp.mls.core.acknowledgeSendJob
+import chat.whisp.mls.core.retrySendJob
 
 class WhispSendModule : Module() {
   private val configurations = Mutex()
@@ -52,6 +53,13 @@ class WhispSendModule : Module() {
     } }
     AsyncFunction("resume") Coroutine { -> withContext(Dispatchers.IO) {
       WhispSendWorker.resume(requireNotNull(appContext.reactContext), restart = true)
+    } }
+    AsyncFunction("retry") Coroutine { id: String -> withContext(Dispatchers.IO) {
+      val context = requireNotNull(appContext.reactContext)
+      val config = checkNotNull(SendVault.get(context)) { "Sign in before retrying a whisp." }
+      retrySendJob(config, id)
+      WhispSendWorker.schedule(context, id, restart = true)
+      WhispSendEvents.changed()
     } }
   }
 }

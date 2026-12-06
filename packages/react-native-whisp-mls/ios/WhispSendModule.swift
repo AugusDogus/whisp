@@ -35,6 +35,12 @@ public final class WhispSendModule: Module {
       if let config = try SendVault.get() { try acknowledgeSendJob(config: config, id: id) }
     }.runOnQueue(operations)
     AsyncFunction("resume") { WhispSendManager.shared.resume(retryBlocked: true) }.runOnQueue(operations)
+    AsyncFunction("retry") { (id: String) in
+      guard let config = try SendVault.get() else { throw SendError.vault }
+      try retrySendJob(config: config, id: id)
+      WhispSendManager.shared.resume()
+      WhispSendEvents.notify()
+    }.runOnQueue(operations)
   }
   private func removeStatusObserver() {
     if let observer = statusObserver { NotificationCenter.default.removeObserver(observer) }
