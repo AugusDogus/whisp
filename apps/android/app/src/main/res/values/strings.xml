@@ -176,7 +176,8 @@
     <string name="friends_send_whisp">Send a whisp</string>
     <string name="friends_discord_profile">Open Discord profile</string>
     <string name="activity_sending">Sending</string>
-    <string name="activity_paused">Send paused</string>
+    <string name="activity_paused_retry">Send paused · Tap to retry</string>
+    <string name="friends_retry_send">Retry sending whisp to %1$s</string>
     <string name="activity_failed">Couldn\'t send</string>
     <string name="activity_failed_needs_update">Couldn\'t send · Needs update</string>
     <string name="activity_sent">Sent</string>

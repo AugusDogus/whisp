@@ -132,6 +132,29 @@ class FriendsViewModelTest {
     }
 
     @Test
+    fun `tapping a friend's paused send retries every paused direct send to them`() = runTest(main.dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+        val blocked = OutboxStatus.Blocked("offline", FailureReason.OFFLINE)
+        core.publishOutbox(
+            listOf(
+                OutboxItem("j1", MediaKind.PHOTO, listOf("a", "b"), now, blocked),
+                OutboxItem("j2", MediaKind.PHOTO, listOf("b"), now, blocked),
+                OutboxItem("j3", MediaKind.PHOTO, emptyList(), now, blocked, groupId = "g1"),
+                OutboxItem("j4", MediaKind.PHOTO, listOf("a"), now, OutboxStatus.Failed("expired", FailureReason.EXPIRED)),
+                OutboxItem("j5", MediaKind.VIDEO, listOf("a"), now, blocked),
+            ),
+        )
+        advanceUntilIdle()
+
+        vm.retryFriend("a")
+        advanceUntilIdle()
+
+        assertEquals(listOf("retrySend:j1", "retrySend:j5"), core.calls.filter { it.startsWith("retrySend") })
+        assertEquals(listOf("j1" to SendStart.Retry, "j5" to SendStart.Retry), scheduled)
+    }
+
+    @Test
     fun `the hourglass shows only with under four hours left on an unsafe streak`() {
         fun friend(expiresInHours: Long?, both: Boolean = false, streak: UInt = 5u) = Friend(
             "a", "Avery", null, streak,

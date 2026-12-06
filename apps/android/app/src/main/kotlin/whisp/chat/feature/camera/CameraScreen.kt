@@ -98,12 +98,14 @@ import androidx.media3.common.Player
 import androidx.media3.ui.compose.ContentFrame
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import whisp.chat.R
 import whisp.chat.core.Account
 import whisp.chat.core.MediaKind
+import whisp.chat.feature.send.SendNotice
 import whisp.chat.feature.send.SendSheetContent
 import whisp.chat.feature.send.SendStatus
 import whisp.chat.feature.send.SendTarget
@@ -145,6 +147,8 @@ private const val MIN_RECORDING_MS = 500L
 fun CameraRoute(
     viewModel: CameraViewModel,
     account: Account,
+    /** Background send results, shown here while the camera is on screen. */
+    sendNotices: Flow<SendNotice>,
     onOpenFriends: () -> Unit,
     onOpenProfile: () -> Unit,
 ) {
@@ -185,6 +189,10 @@ fun CameraRoute(
     val messages = cameraMessageText()
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { snackbar.showSnackbar(messages(it)) }
+    }
+    val resources = LocalResources.current
+    LaunchedEffect(sendNotices) {
+        sendNotices.collect { snackbar.showSnackbar(it.message(resources)) }
     }
     BackHandler(enabled = stage is CaptureStage.Review) { viewModel.discard() }
 

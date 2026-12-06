@@ -129,6 +129,16 @@ class FriendsViewModel(
 
     fun dismissSend(jobId: String) = act { core.dismissSend(jobId) }
 
+    /** Retries every paused direct whisp to [friendId] (Expo's "Send paused · Tap to retry"). */
+    fun retryFriend(friendId: String) = act {
+        _state.value.outbox
+            .filter { it.status is OutboxStatus.Blocked && it.groupId == null && friendId in it.recipientIds }
+            .forEach { job ->
+                core.retrySend(job.jobId)
+                sends.enqueue(job.jobId, SendStart.Retry)
+            }
+    }
+
     private fun act(onSuccess: FriendsMessage? = null, block: suspend () -> Unit) {
         viewModelScope.launch {
             when (val outcome = CoreOutcome.of(block)) {

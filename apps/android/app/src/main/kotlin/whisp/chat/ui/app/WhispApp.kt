@@ -220,6 +220,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account) {
                         )
                     },
                     account = account,
+                    sendNotices = container.sendNotices.notices,
                     onOpenFriends = { navigator.push(Route.Camera, Route.Friends) },
                     onOpenProfile = { navigator.push(Route.Camera, Route.Profile) },
                 )
@@ -229,6 +230,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account) {
                     viewModel = viewModel { FriendsViewModel(container.core, container.sendScheduler) },
                     safety = viewModel { UserSafetyViewModel(container.core) },
                     account = account,
+                    sendNotices = container.sendNotices.notices,
                     navigation = FriendsNavigation(
                         onBack = { navigator.pop(Route.Friends) },
                         onOpenWhisps = { items -> navigator.push(Route.Friends, Route.Viewer(items)) },

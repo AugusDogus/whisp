@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import whisp.chat.dev.developerSignIn
 import whisp.chat.feature.auth.DeveloperSignIn
 import whisp.chat.feature.camera.CaptureStore
+import whisp.chat.feature.send.SendNotices
 import whisp.chat.feature.send.SendScheduler
 import whisp.chat.feature.send.SentJobJanitor
 import java.io.File
@@ -62,8 +63,12 @@ class AppContainer(context: Context) {
 
     val bootstrapper = SessionBootstrapper(core, sendScheduler, applicationScope, registerPush = { push.register() })
 
+    /** Send toasts (partial delivery, paused, failed) for the camera and friends screens. */
+    val sendNotices = SendNotices(core)
+
     init {
         SentJobJanitor(core).start(applicationScope)
+        sendNotices.start(applicationScope)
     }
 
     private val _notificationTargets = MutableStateFlow<NotificationTarget?>(null)

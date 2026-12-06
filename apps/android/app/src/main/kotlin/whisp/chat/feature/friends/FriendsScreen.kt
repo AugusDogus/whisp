@@ -2,6 +2,7 @@ package whisp.chat.feature.friends
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -78,6 +80,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
@@ -123,6 +126,8 @@ data class FriendsActions(
     val onNewGroup: () -> Unit = {},
     val onProfile: () -> Unit = {},
     val onRetrySend: (String) -> Unit = {},
+    /** Retries the friend's paused direct sends. */
+    val onRetryFriend: (Friend) -> Unit = {},
     val onDismissSend: (String) -> Unit = {},
 )
 
@@ -346,6 +351,7 @@ private fun FriendsList(state: FriendsUiState, actions: FriendsActions, now: Ins
                     now = now,
                     onClick = { if (friend.unreadCount > 0u) actions.onOpenWhisps(friend) else actions.onSendTo(friend) },
                     onLongClick = { actions.onFriendMenu(friend) },
+                    onRetry = { actions.onRetryFriend(friend) },
                     modifier = Modifier.animateItem(),
                 )
             }
@@ -434,6 +440,7 @@ private fun FriendRow(
     now: Instant,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val unread = friend.unreadCount.toInt()
@@ -448,7 +455,9 @@ private fun FriendRow(
                 Avatar(name = friend.name, id = friend.id, imageUrl = friend.imageUrl, size = 44.dp, shape = CircleShape)
             }
         },
-        supportingContent = { ActivityLine(friend.activity, now) },
+        supportingContent = {
+            ActivityLine(friend.activity, now, onRetry = onRetry, retryLabel = stringResource(R.string.friends_retry_send, friend.name))
+        },
         trailingContent = if (unread > 0) {
             { UnreadCount(unread) }
         } else {
@@ -503,12 +512,22 @@ fun mediaKindColor(kind: MediaKind?): Color = when (kind) {
     MediaKind.PHOTO, null -> MaterialTheme.colorScheme.primary
 }
 
-/** Expo's status line: what last happened between you and this friend. */
+/**
+ * Expo's status line: what last happened between you and this friend. A paused
+ * send is its own button (Expo's "Send paused · Tap to retry"), calling [onRetry].
+ */
 @Composable
-fun ActivityLine(activity: FriendActivity?, now: Instant) {
+fun ActivityLine(activity: FriendActivity?, now: Instant, onRetry: () -> Unit = {}, retryLabel: String? = null) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     when (activity) {
         is FriendActivity.Sending -> StatusRow(
+            modifier = if (activity.state == PendingSendState.BLOCKED) {
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable(onClickLabel = retryLabel, role = Role.Button, onClick = onRetry)
+            } else {
+                Modifier
+            },
             leading = {
                 when (activity.state) {
                     PendingSendState.BLOCKED -> Icon(Icons.Rounded.PauseCircleOutline, null, tint = muted, modifier = Modifier.size(16.dp))
@@ -519,7 +538,7 @@ fun ActivityLine(activity: FriendActivity?, now: Instant) {
                 when (activity.state) {
                     PendingSendState.UPLOADING -> R.string.activity_sending
                     PendingSendState.RETRYING -> R.string.outbox_retrying
-                    PendingSendState.BLOCKED -> R.string.activity_paused
+                    PendingSendState.BLOCKED -> R.string.activity_paused_retry
                 },
             ),
             color = muted,
@@ -576,8 +595,9 @@ private fun StatusRow(
     color: Color,
     time: String? = null,
     bold: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier) {
         leading()
         Text(
             text = if (time != null) "$text · $time" else text,

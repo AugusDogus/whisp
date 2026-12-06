@@ -49,10 +49,12 @@ import whisp.chat.core.Account
 import whisp.chat.core.Friend
 import whisp.chat.core.GroupSummary
 import whisp.chat.data.message
+import kotlinx.coroutines.flow.Flow
 import whisp.chat.feature.safety.SafetyMessage
 import whisp.chat.feature.safety.SafetyPrompts
 import whisp.chat.feature.safety.SafetyUser
 import whisp.chat.feature.safety.UserSafetyViewModel
+import whisp.chat.feature.send.SendNotice
 import whisp.chat.feature.viewer.ViewerItem
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.ConfirmDialog
@@ -87,6 +89,8 @@ fun FriendsRoute(
     viewModel: FriendsViewModel,
     safety: UserSafetyViewModel,
     account: Account,
+    /** Background send results, shown here while the list is on screen. */
+    sendNotices: Flow<SendNotice>,
     navigation: FriendsNavigation,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -110,6 +114,9 @@ fun FriendsRoute(
                 },
             )
         }
+    }
+    LaunchedEffect(sendNotices) {
+        sendNotices.collect { snackbar.showSnackbar(it.message(resources)) }
     }
     SafetyPrompts(safety) { message ->
         val text = when (message) {
@@ -135,6 +142,7 @@ fun FriendsRoute(
             onNewGroup = navigation.onNewGroup,
             onProfile = navigation.onProfile,
             onRetrySend = viewModel::retrySend,
+            onRetryFriend = { viewModel.retryFriend(it.id) },
             onDismissSend = viewModel::dismissSend,
         ),
     )
