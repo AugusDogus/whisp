@@ -75,7 +75,7 @@ private struct RailItem: View {
   var body: some View {
     VStack(spacing: 6) {
       avatar
-        .viewerSource("rail-\(entry.id)")
+        .viewerSource("rail-\(entry.id)", cornerRadius: 36)
       Text(entry.shortName)
         .font(.caption.weight(.semibold))
         .lineLimit(1)
@@ -128,7 +128,7 @@ private struct RailAvatar: View {
   var body: some View {
     switch entry.target {
     case .person(let person):
-      EmberRing(person, diameter: diameter, state: entry.bareRing).viewerSource("rail-\(entry.id)")
+      EmberRing(person, diameter: diameter, state: entry.bareRing).viewerSource("rail-\(entry.id)", cornerRadius: 30)
     case .group(let members):
       EmberRing(state: entry.bareRing, diameter: diameter) { GroupAvatar(members: members, size: diameter) }
     }

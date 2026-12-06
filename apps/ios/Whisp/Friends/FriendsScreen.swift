@@ -245,8 +245,9 @@ struct FriendsScreen: View {
   private var liveRail: [RailEntry] {
     let rows = FriendRows(friends: model.friends.value ?? [], inbox: model.inbox)
     var entries: [RailEntry] = rows.rows.compactMap { row in
-      let items = model.inbox.filter { $0.senderId == row.id }
-      let count = max(Int(row.friend.unreadCount), items.count)
+      // Only what tapping can open: the direct whisps in the inbox.
+      let items = model.inbox.filter { $0.senderId == row.id && $0.groupId == nil }
+      let count = items.count
       guard count > 0 else { return nil }
       let newest = items.max { $0.receivedAt < $1.receivedAt }
       return RailEntry(
@@ -490,7 +491,7 @@ struct FriendRowView: View {
 
   private var avatar: some View {
     EmberRing(Person(friend), diameter: 52, state: RingState(status, unreadCount: Int(friend.unreadCount)))
-      .viewerSource("row-\(friend.id)")
+      .viewerSource("row-\(friend.id)", cornerRadius: 30)
   }
 
   private var name: some View {

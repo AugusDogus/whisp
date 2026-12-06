@@ -82,7 +82,7 @@ struct GroupScreen: View {
               HStack(spacing: 14) {
                 let sender = sender(of: item)
                 EmberRing(sender, diameter: 44, state: RingState(ring: .unread(item.mediaKind, count: 1)))
-                  .viewerSource("group-item-\(item.deliveryId)")
+                  .viewerSource("group-item-\(item.deliveryId)", cornerRadius: 26)
                 VStack(alignment: .leading, spacing: 2) {
                   Text(sender.name).font(.body.weight(.bold))
                   HStack(spacing: 6) {

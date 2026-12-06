@@ -321,7 +321,7 @@ struct CameraScreen: View {
     .buttonStyle(.plain)
     .glassEffect(.regular.interactive(), in: .capsule)
     // Outside the glass: a transition source inside glass hides its content.
-    .viewerSource("camera-hearth")
+    .viewerSource("camera-hearth", cornerRadius: 22)
     .accessibilityLabel(
       model.unreadCount == 1 ? "1 new whisp from \(names)" : "\(model.unreadCount) new whisps from \(names)")
     .accessibilityHint(hasDirectUnread ? "Opens the whisps. Each can be viewed once." : "Opens your friends list")
