@@ -1,0 +1,778 @@
+# whisp native design spec
+
+Status: the design source of truth for `apps/ios` (SwiftUI, iOS 26, Liquid Glass) and `apps/android` (Compose, Material 3 Expressive 1.5.0, Navigation 3 1.2.2). It covers the key flows to build now and lists the rest for a follow-up rollout. It needs no new core data: everything maps onto `Friend`, `FriendActivity`, `GroupSummary`, `GroupMemberAvatar`, `InboxItem`, `InboxCounts`, `OutboxItem`, `FriendRequest`, `Device` and `GroupDetails` as they exist today.
+
+Copy rule: the brand is lowercase **whisp** everywhere, including at the start of a sentence. No em dashes in any copy. Existing strings stay unless this spec changes them.
+
+---
+
+## 0. Decision
+
+### 0.1 Scorecard (1 to 5)
+
+| Criterion | Center Stage | Afterglow | Ember Loop |
+|---|---|---|---|
+| Distinctiveness (reads as whisp) | 4 | **5** | 4 |
+| Platform idiom (native iOS 26 and M3 Expressive, not a shared look) | **5** | 3 | 3 |
+| Craft and motion | **5** | **5** | 4 |
+| Speed of the core loop | 3 | 3 | **5** |
+| Accessibility | **5** | **5** | 4 |
+| Feasibility in a few hours per platform | 4 | 3 | 2 |
+| **Total** | **26** | 24 | 22 |
+
+Why:
+- **Center Stage** is the most idiomatic. It uses each platform's newest design language for what that language is good at: Liquid Glass morphs, zoom transitions, symbol effects and `tabViewBottomAccessory` on iOS; shape morphs, `NavigationSuiteScaffold`, wavy progress, floating toolbars and predictive back on Android. Its risks are listed and come with fallbacks. Its weakness is that the loop is no faster than today, and the brand grammar is a set of moments rather than a system.
+- **Afterglow** has the strongest brand system: one grammar (ember means unseen and waiting, ash means seen and gone) applied to every glyph, ring and badge. It also found a real defect: white text on `#F96A3E` is 2.93:1, and today that pairing appears on unread badges and on the "Send to" CTA. It loses on idiom (it turns off Android dynamic color and pushes one warm look onto both platforms) and on scope.
+- **Ember Loop** has the best interaction thinking: the send button in the shutter's exact spot, a reply action inside the viewer, a ring that encodes the whole relationship, a "Recent" row in the send sheet, and no dead-end empty or failure states. Its structural bets (a face shelf above the shutter, a camera-rooted drawer replacing Android navigation, Profile leaving the iOS tab bar) carry the most risk: accidental sends, gesture conflicts, CameraX cost and nonstandard navigation.
+
+### 0.2 Winner and grafts
+
+**Center Stage wins.** Its platform-maximal structure is the base. Grafted in:
+
+From **Afterglow**:
+1. The **ember / ash grammar** for every status glyph and ring: unseen is filled and ember (or violet for video), seen is hollow and ash. This makes the system a system.
+2. The **contrast fix**: digits on ember fills use `onEmber #2A0E04` (6.16:1). Filled CTAs with white labels use `emberCTA #D9481F` (4.29:1, bold 17pt counts as large text).
+3. The **hearth**: the Friends header glow scales with the number of unread whisps, so the screen is calm when nothing waits and warm when something does.
+4. The **fuse**: viewer progress segments carry an ember spark at the burning edge.
+5. **Burn on advance**: each photo burns away as you tap to the next one (overlapping the next one's decrypt, never delaying it), not only on the last one.
+6. Unknown group members render a person glyph, never "?".
+7. The **camera hearth pill**: up to 3 stacked unread sender avatars instead of a dot.
+
+From **Ember Loop**:
+1. **Send lives where the shutter was.** On iOS the review CTA is centered on the shutter's center, so the thumb does not move between snap and send.
+2. The **state ring table**: one ring vocabulary per avatar (unread, sending, paused, sent, failed, needs update), with a single corner-badge priority so dense rows stay readable.
+3. The **Recent** row in the send sheet (streaks at risk first, then streaks, then recent activity).
+4. **No dead ends**: the send sheet's empty state has an Add friends action, the viewer's already-opened and failed states have Next or Close and Reply, and a few-friends footer fills the empty half of Friends.
+5. **Reply from the viewer**: a Reply button in the viewer footer that arms the sender (or group) and returns to the camera.
+6. Fixed **brand tokens on Android** for meaning (ember ring, unread badge, send CTA, video violet) while surfaces keep dynamic color.
+
+Rejected for now (with reasons):
+- Ember Loop's **face shelf and arming on the camera**: two-tap sends to a mis-tapped face, glass budget over the viewfinder, and it duplicates Friends. Revisit as an experiment after the key flows ship.
+- Ember Loop's **Android camera-rooted drawer**: replaces standard M3 navigation with a bespoke pattern, and keeping CameraX alive under a sheet costs battery. `NavigationSuiteScaffold` is the idiom.
+- Moving iOS **Profile out of the tab bar**: Profile hosts the terms gate and the outbox; it stays a tab.
+- Afterglow's **dynamic color off by default** on Android: surfaces keep Material You; meaning keeps fixed brand tokens.
+- Center Stage's **iOS search tab** (`Tab(role: .search)`): good, but it touches `AppTab`, tab tests and every MainTabView snapshot. Key flows keep `.searchable` on Friends; the search tab moves to the rollout.
+- **Send flight** (capture arcs into a tab or face): no stable anchor for an iOS tab bar item. Rollout, if at all.
+- An **end card** after the last whisp ("Gone. Only you saw it."): it adds a tap to every view session. The burn plus Reply already make the end an event.
+
+---
+
+## 1. Principles
+
+1. **A whisp is an ember.** It glows while it waits (ember or violet), it opens with a deliberate reveal, and it burns out once seen (ash). Every ring, glyph, badge and transition follows that grammar, and nothing else in the UI glows.
+2. **Each platform shows off its own language.** iOS is light and glass: rings that shimmer, symbols that animate, content that zooms out of the face that sent it. Android is shape and spring: cookies that turn, shapes that morph, a bloom out of a shape. The two apps share a grammar, not a look.
+3. **The loop is short and thumb-sized.** Snap, send, open and reply each take one tap in the bottom third of the screen. Send sits where the shutter was.
+4. **Every state is designed.** Loading, empty, failed, paused, needs update, partial delivery, already opened: each has a hero, a sentence and at most one action. Nothing is a dead end.
+5. **Motion explains, haptics confirm.** Every animation shows cause and effect (where something came from or went). Every haptic pairs with a visible change. Nothing animates on scroll and nothing buzzes on passive updates the user is not watching.
+6. **Accessible by construction.** Color is never the only signal. All text meets 4.5:1. Reduce Motion, Dynamic Type through AX5 / font scale 2.0, VoiceOver and TalkBack are part of each screen's acceptance criteria, not an afterthought.
+7. **View-once semantics never wait on design.** Reveal and burn animations are purely cosmetic. `didDisplay` / acknowledge timing and plaintext deletion in `ViewerModel` / `ViewerViewModel` are unchanged.
+
+---
+
+## 2. Tokens
+
+### 2.1 Color, iOS (`DesignSystem/Theme.swift` + color sets in `Assets.xcassets`)
+
+Color sets resolve light and dark automatically. Contrast is against the stated background.
+
+| Token | Light | Dark | Use | Contrast |
+|---|---|---|---|---|
+| `ember` (fill) | `#F96A3E` | `#F96A3E` | rings, glows, unread fills, count badge fill, tab tint (= `AccentColor`) | 6.7:1 on `#0B0B0E` (non-text) |
+| `onEmber` | `#2A0E04` | `#2A0E04` | digits and glyphs on ember fills | 6.16:1 on ember |
+| `emberInk` (text) | `#B83C12` | `#FF8F66` | "New whisp", ember text on surfaces | 5.69:1 on white, 5.1:1 on `#F2F2F7`; 7.59:1 on `#1C1C1E` |
+| `emberCTA` | `#D9481F` | `#D9481F` | tint of filled CTAs with white bold labels (Send, Add, Accept) | white 4.29:1 (bold 17pt+ only) |
+| `flare` | `#FFB38A` | `#FFB38A` | ring gradient stop, burn edge, fuse spark | decorative |
+| `video` (fill) | `#A855F7` | `#A855F7` | video rings and halos | decorative |
+| `videoBadge` | `#7C3AED` | `#7C3AED` | video count badge fill, white digits | 5.7:1 |
+| `videoInk` (text) | `#7C3AED` | `#C4A5FF` | "New video" | 5.7:1 on white; 8.24:1 on `#1C1C1E` |
+| `ash` (text, glyph) | `#6B6560` | `#9C958F` | seen glyphs and seen status text | 5.74:1 on white; 5.76:1 on `#1C1C1E` |
+| `ink.deep` | `#0B0B0E` | same | camera, viewer, launch base (exists) | |
+| `ink.smoke` / `ink.dusk` / `ink.emberDeep` / `ink.emberGlow` | `#1B1D24` / `#211A2B` / `#541F0D` / `#9E3D1A` | same | AmbientBackground mesh (exists) | |
+| `hearth.light` | mesh `#FFF4EE`, `#FFDCCB`, `#FBE3EE`, `#FFF8F4` | | Friends header glow | |
+| `hearth.dark` | | mesh `ink.deep`, `ink.dusk`, `ink.emberDeep`, `ink.emberGlow` | Friends header glow | |
+| `discord` | `#5865F2` | same | sign-in button only (white label 4.61:1) | |
+
+Failure uses system `.red`; delivered/reset confirmations use system `.green`. With `colorSchemeContrast == .increased`: `emberInk` becomes `#9A3412` (7.31:1) light and `#FFB59F` dark, `ash` becomes `#4F4A46` light and `#B8B1AA` dark, and ring strokes go from 3 to 4pt.
+
+Hard rule: **no white text or digits on `#F96A3E`** anywhere (2.93:1).
+
+### 2.2 Color, Android (`ui/theme/Theme.kt`)
+
+- Keep `MaterialExpressiveTheme` with dynamic color on by default, and the existing Ember fallback schemes (`WhispLightColors`, `WhispDarkColors`) for API < 31 and for tests.
+- Add `WhispBrand` (an `@Immutable data class` in a `staticCompositionLocalOf`, read as `WhispTheme.brand`). These never follow the wallpaper, so ember means the same thing on every phone:
+
+| Token | Value | Use |
+|---|---|---|
+| `ember` | `#F96A3E` | unread cookie fill and halo, count badge fill, shutter recording accent |
+| `onEmber` | `#2A0E04` | digits on ember (6.16:1) |
+| `emberCta` | `#D9481F` with white label | send CTA, Discord-free primary CTAs on media (4.29:1, label is `labelLarge` bold 16sp+ in a 56dp+ button) |
+| `flare` | `#FFB38A` | halo gradient, burn edge, fuse spark |
+| `video` | `#7C5CBF` with white `#FFFFFF` digits | video cookie, halo, badge (5.07:1) |
+| `ash` | `onSurfaceVariant` | seen glyphs (a role, so it follows the scheme) |
+
+- Status text keeps roles: unread photo text `primary`, video text `tertiary` (as `mediaKindColor` does today), failure `error`.
+- Camera, review, send sheet and viewer always run in a nested dark scope: `MaterialExpressiveTheme(colorScheme = WhispDarkColors)`.
+- Medium and high contrast fallback schemes are rollout work (section 11).
+
+### 2.3 Type
+
+iOS: system text styles only (Dynamic Type), SF Pro. SF Rounded is whisp's voice and appears only in: the wordmark (`Font.wordmark`, exists), every number (unread counts, streak days, timers, "+3": `.rounded`, `.bold`, `.monospacedDigit()`, `.contentTransition(.numericText())`), and empty-state titles (`.title2`, rounded, bold). Row name `.body.weight(.semibold)` (`.bold` when unread), status `.subheadline`, rail names `.caption.weight(.semibold)`, viewer sender `.headline`. No fixed point sizes outside the camera (clamped at `...accessibility2`, exists).
+
+Android: M3 Expressive scale. Emphasized styles mark state: `displayMediumEmphasized` wordmark, `headlineSmallEmphasized` sheet titles and empty-state titles, `titleMediumEmphasized` unread names, `titleMedium` read names, `labelLargeEmphasized` + `fontFeatureSettings = "tnum"` counts and streaks, `bodyMedium` status lines. No bundled fonts.
+
+### 2.4 Shape
+
+iOS (concentric, glass-first): people are circles; groups keep `GroupAvatar`'s circle cluster; cards are 28pt with nested content in `ConcentricRectangle()`; chips, pills, toasts and CTAs are capsules; glass buttons are circles; sheets are the system iOS 26 glass sheet (never custom chrome). The personality lives in the ring, not the silhouette.
+
+Android (shape carries meaning; uses `MaterialShapes` and the existing `MorphShape`):
+
+| State | Shape |
+|---|---|
+| Person at rest | `Circle` (today `Avatar` defaults to `Cookie9Sided`; change the default to `CircleShape`) |
+| Person with unread whisps | `Cookie9Sided`, turning 360 degrees every 14 s |
+| Selected in send sheet | `Cookie9Sided` (morph 0 to 1, `fastSpatialSpec`) |
+| Group | `Clover4Leaf` container with up to 3 faces |
+| Streak at risk | flame on a 20dp `Sunny` in `errorContainer` |
+| Sent / delivered pulse | one-shot `SoftBurst` and back to `Circle` |
+| Sign-in hero | `Cookie12Sided` |
+| Settings tiles | `Cookie4Sided` (exists) |
+
+Corners: `MaterialTheme.shapes` (extraLarge 28, extraLargeIncreased 32). Lists keep `SegmentedListItem` with `ListItemDefaults.segmentedShapes`.
+
+### 2.5 Spacing and layout
+
+4pt / 4dp grid: 4, 8, 12, 16, 20, 24, 32, 44, 56. Side gutter 16 (iOS lists use system margins). Readable width capped at 640 on iPad and on Android medium/expanded widths. Rows at least 64 tall and never fixed-height. Touch targets at least 44pt / 48dp.
+
+Sizes: rail avatar 64 in an 80 frame; row avatar 52; viewer header avatar 32; decrypt avatar 96; camera hearth pill avatars 24 (overlap 8); shutter 84 (iOS) / 88 (Android); review CTA 56 tall; ring stroke 3pt (4pt increased contrast) with a 2.5pt gap to the photo.
+
+### 2.6 Motion tokens
+
+iOS: one `Motion` namespace in `Theme.swift` extending today's `Animation.glass(reduceMotion:)`. Every token takes `reduceMotion` and becomes `.easeInOut(duration: 0.2)` (or no animation for ambient loops) when it is on.
+
+| Token | Value | Use |
+|---|---|---|
+| `glass` | `.bouncy(duration: 0.45, extraBounce: 0.05)` (exists) | glass morphs, chips, shutter to send |
+| `select` | `.snappy(duration: 0.25)` | toggles, checkmarks, segment changes |
+| `pop` | `.bouncy(duration: 0.3, extraBounce: 0.15)` | badges, check pops, count changes |
+| `reveal` | `.smooth(duration: 0.45)` | viewer media reveal, `blurReplace` |
+| `rail` | `.bouncy(duration: 0.4)`, stagger 0.04 s, max 6 staggered | New rail entry |
+| `burn` | 0.6 s `.easeIn` (shader progress) | viewer burn |
+| `ambient` | `TimelineView(.animation(minimumInterval: 1/30))`; ring 6 s per turn; breathe 2.4 s | rings, hearth, fuse spark |
+
+Android: `MotionScheme.expressive()` (exists). Use scheme specs, never raw tweens, except the infinite loops.
+
+| Token | Spring | Use |
+|---|---|---|
+| `fastSpatialSpec` | damping 0.6, stiffness 800 | press squish, shutter cookie, selection morph |
+| `defaultSpatialSpec` | 0.8 / 380 | shape morphs, FAB and toolbar, nav bar slide, shared elements |
+| `slowSpatialSpec` | 0.8 / 200 | viewer bloom, sign-in hero |
+| `fastEffectsSpec` | 1.0 / 3800 | color, alpha |
+| `defaultEffectsSpec` | 1.0 / 1600 | crossfades, content swaps |
+| infinite rotation | 14 s linear (avatars), 18 s (sign-in hero) | ember cookie |
+
+`LocalReduceMotion`: a `staticCompositionLocalOf<Boolean>` read once from `Settings.Global.ANIMATOR_DURATION_SCALE == 0f` at the root. When true, infinite transitions do not run, morphs snap, shared elements become crossfades and the burn becomes a 200 ms fade.
+
+### 2.7 Snapshot determinism (both)
+
+Ambient motion must be frozen in tests, or goldens flake.
+- iOS: an environment value `\.motionFrozen` (default `false`), set to `true` in `SnapshotTests.render(...)`. Frozen means: rings at phase 0 with full halo, `TimelineView` replaced by a fixed date, shimmer off, symbol effects off.
+- Android: `LocalReduceMotion` provided as `true` in `ScreenshotTest`, and every infinite transition also checks `LocalInspectionMode`. Frozen cookies render at rotation 0.
+
+---
+
+## 3. Components (build once, use everywhere)
+
+### 3.1 Status grammar (both)
+
+Filled and tinted means unseen. Hollow and ash means seen. The shape of the glyph differs, not just its color.
+
+| Status (`FriendStatus` / `FriendActivity`) | iOS symbol | Android icon | Tint | Text (existing) |
+|---|---|---|---|---|
+| received, unread, photo | `square.fill` | `Rounded.Square` | ember / `primary` | "New whisp" |
+| received, unread, video | `play.square.fill` | `Rounded.SmartDisplay` | video / `tertiary` | "New video" |
+| received, seen | `square` | `Rounded.CropSquare` | ash | "Received" |
+| sent, unopened | `paperplane.fill` | `AutoMirrored.Rounded.Send` | ember or video | "Sent" |
+| sent, opened | `paperplane` | `AutoMirrored.Outlined.Send` | ash | "Opened" |
+| sending (uploading) | `arrow.up.circle.dotted` + `.symbolEffect(.variableColor.iterative)` | `LoadingIndicator` 18dp (exists) | ember | "Sending..." (keep existing ellipsis glyph) |
+| sending (retrying) | same, no effect | `LoadingIndicator` | ash | "Waiting to retry..." |
+| paused (`blocked`) | `pause.circle` | `Rounded.PauseCircle` | ash | "Send paused · Tap to retry" |
+| failed | `exclamationmark.circle.fill` | `Rounded.Error` | red / `error` | "Failed to send" |
+| needs update | `arrow.down.circle` | `Rounded.Download` | ash | "Needs to update whisp" |
+| idle | none | none | | "Tap to send a whisp" |
+
+When a status changes live from sending to sent while on screen: iOS the paperplane does `.symbolEffect(.bounce.up)`; Android the avatar pulses `SoftBurst`. Both fire the "delivered" haptic (section 8).
+
+### 3.2 EmberRing (iOS) / EmberAvatar (Android)
+
+One component wraps every person and group avatar. Its states:
+
+| State | iOS ring | Android shape and ring | Corner badge |
+|---|---|---|---|
+| unread photo | 3pt `AngularGradient([ember, flare, ember])` stroke rotating 6 s/turn, halo `shadow(ember @ 0.45, r 10)`; halo opacity scales with count: 1 = 0.5, 2 = 0.75, 3+ = 1.0 | `Cookie9Sided` turning 14 s/turn, `ember` halo (`Brush.radialGradient`, 1.35x radius, alpha 0.35 x intensity) | count (rail only; rows show a trailing capsule) |
+| unread video | same with `[video, #D8B4FE, video]` | same with `video` | count |
+| unread both | color of the newest unread item | same | count |
+| sending | ember arc 28% of the circle spinning 1.1 s on an ash 20% track | `CircularWavyProgressIndicator` (indeterminate) at avatar size + 8dp | none |
+| paused | ash track only | `Circle`, ash track | `pause` |
+| failed | 3pt red solid ring, one 3 x 4pt shake when it appears | `Circle`, `error` 3dp border | `!` |
+| sent, unopened | 1.5pt ember outline, static | `Circle`, 1.5dp `ember` border | none |
+| opened / seen / idle | no ring | `Circle`, no ring | none |
+| needs update | no ring; avatar `saturation(0)`, opacity 0.55 | `Circle`, alpha 0.55, grayscale `ColorMatrix` | `arrow.down.circle.fill` |
+
+Corner badge priority when several apply: failed > needs update > paused > count. The streak never goes in the corner; it is shown next to the name.
+
+Rings animate only when visible and only for unread and sending. With Reduce Motion (or frozen) the ring is static at full intensity. Everything decorative in this component is `accessibilityHidden` / `clearAndSetSemantics {}`; the row or rail item owns the label.
+
+Android `EmberAvatar` is also the shared-element key owner: `Modifier.sharedElement(rememberSharedContentState("avatar-$id"), LocalNavAnimatedContentScope.current)` when inside the `SharedTransitionLayout`.
+
+### 3.3 Avatar fallback
+
+- iOS `Avatar`: keep the stable djb2 palette pick, render the initials over a 3x3 `MeshGradient` of the palette's two stops plus a mid-tone, so it looks lit from within instead of flat. Initials: SF Rounded semibold at 0.38 x size, white with a 12% black text shadow.
+- Android `Avatar`: tonal id-picked colors (exists), default shape `CircleShape`.
+- Group members with `name == nil`: a person glyph (`person.fill` / `Rounded.Person`) on a neutral tone. Never "?" (today's Android `GroupAvatar` and send sheet show "?").
+
+### 3.4 Badges
+
+- Count capsule: ember fill, `onEmber` rounded bold digits; video items use `videoBadge` with white digits. Numeric content transition on change. Minimum 20 x 20, horizontal padding 6.
+- Streak: `flame.fill` (iOS, `.symbolColorRenderingMode(.gradient)`, ember) / `LocalFireDepartment` + rounded count. At risk (`streakExpiresAt != nil`): iOS `flame` with `variableValue = hoursLeft / 24`, `.symbolVariableValueMode(.draw)`, `.symbolEffect(.breathe)`, plus `hourglass` in `emberInk`; Android the flame sits on a 20dp `Sunny` in `errorContainer` that wiggles plus or minus 6 degrees twice every 8 s, plus `HourglassBottom`.
+
+### 3.5 Hearth glow (iOS `EmberGlow`, Android `HearthGlow`)
+
+- iOS: today's `AmbientBackground` parameterized with `hearth.light` / `hearth.dark`, masked by `LinearGradient(.black to .clear)` over the top 320pt, behind the Friends large title and rail. Opacity = `0.35 + 0.65 * min(totalUnread, 5) / 5`, animated with `.smooth(duration: 0.8)` on change. Mesh drift 0.15 rad/s at 30 fps; frozen under Reduce Motion. Under Reduce Transparency it becomes a flat `secondarySystemGroupedBackground` band.
+- Android: a `Brush.radialGradient(WhispTheme.brand.ember.copy(alpha = a), Transparent)` drawn behind the top app bar, center top, radius 1.2 x width. `a` = 0.25 light / 0.35 dark, times the same unread factor. Static (no drift).
+
+### 3.6 Fuse (viewer progress)
+
+Segments 3pt/3dp tall with 4 gaps, track white 25%, fill white. The active segment's leading edge carries a 6pt spark (`RadialGradient(flare, ember, clear)`, blur 2) that flickers opacity 0.8 to 1.0 every 140 ms. Single photo with no timer: no bar (existing rule). Android video: the active segment is `LinearWavyProgressIndicator(amplitude = { if (playing) 1f else 0f })`. Spark hidden under Reduce Motion.
+
+### 3.7 Burn
+
+- iOS `BurnDissolve` (`DesignSystem/Burn.metal`, added to the XcodeGen sources; a `[[stitchable]] half4 burn(float2 pos, SwiftUI::Layer layer, float2 size, float t)`): two-octave value noise biased so the burn rises from the bottom; pixels with noise below `t` are cleared; pixels within 0.07 of the threshold mix toward `flare`; surviving pixels sample 18pt upward times `t`. Applied with `.layerEffect(ShaderLibrary.burn(...), maxSampleOffset: CGSize(width: 0, height: 18))`, driven by an `Animatable` modifier over 0.6 s. **Photos only**: `AVPlayerLayer` is not rendered through SwiftUI shaders, so video uses the fallback (blur 0 to 16, offset y 0 to -24, scale 1.03, opacity 0, 0.45 s).
+- Android `BurnOut` (`ui/components/BurnOut.kt`): the same noise as an AGSL `RuntimeShader`, applied through `graphicsLayer { renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect() }` on API 33+, photos only. Fallback on API 29 to 32 and for video: alpha 1 to 0, translationY 0 to -24dp, scale 1.03 (plus `Modifier.blur` on API 31 and 32).
+- Both: skipped under Reduce Motion / animations off (200 ms fade). Never blocks input or acknowledgement.
+
+### 3.8 Problem, empty and loading containers
+
+- iOS `ProblemCard` (exists): glass card 28pt over AmbientBackground, hero SF Symbol at 56pt with `.symbolEffect(.drawOn)` on appear, `.title2` rounded bold title, one sentence, one `glassProminent` action. Empty states use `ContentUnavailableView` where it fits (search) and the same card shape elsewhere.
+- Android `StatusPane` (exists): hero is a 160dp `MaterialShapes` container (`Clover4Leaf`, `Cookie9Sided`, `Sunny` by context) in `primaryContainer` with a 48dp icon, `headlineSmallEmphasized` title, `bodyMedium` sentence, one `Button`.
+- Loading: iOS redacted placeholder rows plus a warm shimmer (ember 8% to 16%, 1.2 s, off with Reduce Motion), never a lone full-screen spinner. Android `LoadingIndicator` (morphing polygon), never `CircularProgressIndicator`.
+
+### 3.9 Haptics wrappers
+
+- iOS: `.sensoryFeedback` everywhere in key flows. (Core Haptics patterns are rollout work.)
+- Android: a `WhispHaptics` module over `LocalHapticFeedback` with `HapticFeedbackType` constants (`Confirm`, `Reject`, `ToggleOn`, `ToggleOff`, `SegmentTick`, `SegmentFrequentTick`, `GestureThresholdActivate`, `GestureEnd`, `LongPress`, `ContextClick`). Android has no haptics in `main/` today, so this is new. It respects the system touch-feedback setting (`performHapticFeedback` does by default).
+
+---
+
+## 4. Navigation model
+
+### 4.1 iOS (iPhone; iPad gets the sidebar for free)
+
+```
+TabView(selection: $router.tab)                         .tabViewStyle(.sidebarAdaptable)
+  Tab("Friends", "person.2.fill", .friends)             .badge(unreadCount)   // InboxCounts.directUnread + groupUnread
+  Tab("Camera",  "camera.fill",   .camera)              // default selection (exists)
+  Tab("Profile", "person.crop.circle.fill", .profile)
+.tabBarMinimizeBehavior(.onScrollDown)                  // exists
+.tabViewBottomAccessory(isEnabled: activeSends > 0 && tab != .camera) { OutboxAccessory() }  // exists, restyled
+.fullScreenCover(item: $router.viewer) { ViewerScreen().navigationTransition(.zoom(sourceID: router.viewerSource, in: viewerNS)) }
+.sensoryFeedback(.selection, trigger: router.tab)        // exists
+```
+
+- `@Namespace viewerNS` lives on `MainTabView` and is passed down through the environment. Every avatar that can open whisps (rail items, friend and group rows, group inbox rows, the camera hearth pill) gets `.matchedTransitionSource(id: key, in: viewerNS) { $0.clipShape(.circle) }`.
+- `Router` gains `viewerSource: String?`. It is set right before `viewer` and cleared on dismiss. When it is `nil` (push notification, deep link, source scrolled off or removed) the cover uses the default cover animation. A source counts as live only if its view is currently in the hierarchy; the rail and rows clear their key `onDisappear`.
+- Friends toolbar: **one** glass `Menu` at `.topBarTrailing`: label `plus`, items "Add Friends" (`person.badge.plus`) and "New Group" (`person.3.fill`), `.badge(requests.count)`. Replaces today's two hard-to-tell-apart glyphs.
+- Friends keeps its `NavigationStack(path: $router.friendsPath)` for groups and `.searchable` for search. Sheets: AddFriends, CreateGroup, friend profile (exist).
+- Group push: `NavigationLink(value:)` with `.navigationTransition(.zoom(sourceID: group.id, in: ns))` so the group avatar grows into the group header.
+
+### 4.2 Android (phone; rail on medium/expanded)
+
+```
+NavigationSuiteScaffold(
+  layoutType = compact -> ShortNavigationBar, medium/expanded -> WideNavigationRail (collapsed),
+  items = Friends (BadgedBox: unread), Camera, Profile,
+) {
+  SharedTransitionLayout {
+    NavDisplay(
+      backStack = topLevel.current,      // Camera is the start; back from the Friends or Profile root goes to Camera
+      transitionSpec, popTransitionSpec, predictivePopTransitionSpec = section 7.2,
+    )
+  }
+}
+```
+
+- Three top-level back stacks (the Nav3 multiple-back-stacks pattern): a `TopLevelBackStack` holds `Route.Camera`, `Route.Friends`, `Route.Profile` roots, each with its own serializable stack, flattened into `NavDisplay`. It survives process death (all keys are already `@Serializable`). `Navigator` keeps its `from`-guarded push semantics; `openCamera(target)` switches the top-level tab to Camera and clears its stack.
+- **No back arrow on any top-level root.** Friends and Profile lose their navigation icon. System back on a top-level root returns to Camera with the predictive-back scale.
+- **On Camera**, the bar floats over the viewfinder: `ShortNavigationBar(containerColor = Transparent, contentColor = White)` over a 160dp bottom scrim (black 0 to 55%). It slides away (`slideOutVertically` + fade, `defaultSpatialSpec`) while recording, in review and when the send sheet is open. The camera's separate Friends button and top-left profile avatar are removed (they are tabs now).
+- Hidden on pushed screens that are full-bleed: `Route.Viewer` (always), and the camera review state. Shown on Friends, Profile and their pushed screens (Group, settings).
+- `NotificationRoutes.routesFor` results map onto the correct top-level stack: viewer routes push over the current tab, group routes go on the Friends stack.
+- `Screen.of` (observability) keeps reporting the top key.
+- Top-level switch: fade-through (`fadeIn(defaultEffects) + scaleIn(0.96)` / `fadeOut(fastEffects)`), `SegmentTick` haptic.
+
+---
+
+## 5. Key flows: screen specs
+
+ASCII is approximate. Each screen lists its states, then acceptance criteria (AC) a critic can check from screenshots (S) and recordings (R). Demo media for renders comes from `/Library/Desktop Pictures` and ffmpeg pans under `/tmp/whisp-design/media` (never committed; never the pixel-art placeholder).
+
+### 5.1 App shell
+
+States: signed out (sign in), launching (LaunchView / splash), onboarding, signed in. Signed in: tab or top-level destination, outbox active, viewer open.
+
+iOS outbox accessory (`tabViewBottomAccessory`, iOS 26.1+, gated as today):
+- `.expanded`: `[3 stacked 24pt recipient avatars] Sending to maya and 2 others [16pt circular progress ring]`.
+- `.inline` (tab bar minimized): avatars and ring only.
+- Read `@Environment(\.tabViewBottomAccessoryPlacement)`. Tap opens Profile > Sending (exists).
+- When a send finishes, the ring becomes `checkmark` via `.contentTransition(.symbolEffect(.replace.magic(fallback: .replace)))` and stays 1.2 s before the accessory hides. A paused send shows `pause.circle` and "Paused · Tap to retry".
+- Hidden on Camera (it would cover the shutter).
+
+AC:
+- S: iOS tab bar shows Friends with a numeric badge when unread > 0; Camera is selected at launch.
+- S: iOS Friends toolbar has exactly one trailing glass button (a `plus` menu) with the request badge.
+- S: Android Friends and Profile show a `ShortNavigationBar` with three items and **no back arrow** in the top bar. Friends has a badge when unread > 0.
+- S: Android Camera shows the bar transparent with white icons over a dark scrim; no separate Friends button or profile avatar on the camera.
+- R: Android predictive back from the Friends root scales the page toward 0.9 with rounding corners and lands on Camera.
+- R: Android recording hides the bar; it slides back when recording stops.
+- S/R: iOS accessory shows stacked avatars and progress while sending from Friends; resolves to a checkmark, then hides.
+- iPad S: `.sidebarAdaptable` shows a sidebar in landscape on the iPad Pro 11-inch.
+
+### 5.2 Sign in
+
+iOS:
+```
+ [ AmbientBackground mesh, drifting (exists), always dark ]
+            ( WhispMark 96pt over a breathing ember halo )
+                       whisp                       Font.wordmark, 44pt-equivalent .largeTitle
+         Photos for your friends.
+         Seen once, then gone.                     .title3, secondary
+   [ lock.fill  End-to-end encrypted ]             glass capsule, .footnote
+   [ (discord) Continue with Discord ]             glassProminent, tint discord, full width - 32, 56pt
+   ( Developer Sign-In )                            DEBUG only (exists)
+```
+- Ignition on first appear: mark scales 0.6 to 1.0 (`Motion.reveal`), halo opacity 0 to 1 over 600 ms, `.sensoryFeedback(.impact(weight: .light))`. Then the halo breathes (3.2 s). Reduce Motion: static.
+- Pressing Discord: label becomes a `ProgressView`; the glass morphs to a 56pt circle (`glassEffectID("cta")`) while the auth session runs, and back on cancel.
+- States: idle, in progress, cancelled (back to idle, no error), unavailable or failed (ProblemCard rises from the bottom, exists), migration notice (`MigrationNotice`, glass card above the button with `arrow.triangle.2.circlepath`, dismissible).
+
+Android:
+```
+           [ Cookie12Sided hero 240dp, primaryContainer, flame glyph inside ]
+             morphs Cookie12 -> SoftBurst -> Flower -> Cookie12 every 2.4 s, turning 360 / 18 s
+                         whisp                     displayMediumEmphasized
+   Photos and videos for your friends that disappear after one look.
+   (lock) End-to-end encrypted. Not even whisp can see them.
+   [ (discord) Continue with Discord ]             Button, ButtonDefaults.shapes() press squish, #5865F2, 64dp
+```
+- In progress: button content becomes a contained `LoadingIndicator`. Success `Confirm`, failure `Reject`.
+- Splash (API 29 goldens): static Cookie12 hero, so the system splash to sign-in hand-off has no jump.
+- States as iOS (`sign_in`, `sign_in_dark`, `sign_in_migration`, `sign_in_unavailable` goldens).
+
+AC:
+- S: wordmark is lowercase "whisp"; Discord button is full width, blurple, at least 56pt / 64dp tall, in the bottom third.
+- S: iOS sign-in is dark in both system appearances; the mark sits over a visible ember halo.
+- S: Android hero is a Cookie12 shape, not a circle or square.
+- R: iOS mark ignites on appear; Android hero morphs through at least two shapes in 5 s.
+- S: migration and unavailable states render without overlapping the CTA at AX5 / font scale 2.0 (content scrolls).
+
+### 5.3 Friends (home) with all friend states
+
+iOS:
+```
+                                              ( + )  glass Menu, badge = requests
+Friends                                              large title
+ ~ hearth glow behind title and rail, intensity = unread ~
+[ magnifyingglass  Search friends and groups ]       .searchable, collapses on scroll
+NEW                                                  only when anything is unread
+ (◉)     (◉)        (◉)     (◉)                       64pt EmberRing in 80pt frames, count corner badge
+ maya   climbing    theo    dave                      .caption.semibold, 1 line, truncates
+        crew                                          ScrollView(.horizontal), .viewAligned, contentMargins 20
+[ person.crop.circle.badge.plus  2 friend requests        > ]   only when requests > 0
+[ notice: migration / inbox problem                       x ]   glass card 28pt
+GROUPS
+ (cluster) climbing crew     ■ New whisp · 5m          (2)
+FRIENDS
+ (◉) riley  flame 41         ▶ New video · 5m          (1)
+ (○) avery  flame 12         ➤ Sent · 1m
+ (◌) casey  flame 4 ⌛        ⏸ Send paused · Tap to retry
+ (!) sam                     ⓘ Failed to send
+ (▫) dave                    ⬇ Needs to update whisp
+ ( ) carol                   Tap to send a whisp
+[ (flame mark) whisp is better with friends.  Add someone by their username.  (Add Friends) ]   when friends < 8
+```
+- List: keep `.insetGrouped` (the iOS 26 Settings look), `.scrollContentBackground(.hidden)` over `systemGroupedBackground` + `EmberGlow`. The rail is the first section with `.listRowInsets(EdgeInsets())` and `.listRowBackground(Color.clear)`.
+- Rail sources: friends with `unreadCount > 0`, strangers with unread (as `FriendRows` inserts today), groups with `unreadCount > 0`; newest first. Tap: set `router.viewerSource`, open the viewer (zoom from that avatar). Group items push the group with `autoOpenGroup` (exists).
+- Rail motion: items stagger in on first appear (`Motion.rail`, y 12 to 0, opacity 0 to 1). After viewing, the item leaves with `.scale(0.6).combined(with: .opacity)` and the rest slide over (`.animation(.snappy, value: rail.ids)`). When the last one leaves, the section collapses with `Motion.glass`.
+- Rows: 52pt `EmberRing` avatar, name (bold when unread) + streak, status line from the grammar (3.1), trailing count capsule when unread. Failed rows get a 2pt red leading accent bar. Row tap semantics unchanged (unread opens, otherwise compose).
+- Swipe: leading full-swipe "Send whisp" (`camera.fill`, `emberCTA` tint, `router.compose`). Trailing "More" opens the existing friend menu as a `confirmationDialog`.
+- Context menu (exists) gains a preview: a 280pt card with 96pt avatar, streak, last activity line.
+- Requests row opens AddFriendsSheet. Notice cards keep existing copy.
+- Footer card (friends < 8): flame mark 40pt, "whisp is better with friends.", "Add someone by their username.", `Add Friends` glass button. Fills today's empty half-screen.
+- Pull to refresh: `.refreshable` (exists) + `.sensoryFeedback(.impact(weight: .light), trigger: refreshCount)`.
+
+Android:
+```
+Friends                                       LargeFlexibleTopAppBar, no navigation icon
+3 new whisps                                  subtitle, primary (from InboxCounts); hidden when 0
+                        (group_add) (person_add•2)   actions; BadgedBox on Add friend
+[ (search) Search friends and groups ]        SearchBar -> ExpandedFullScreenSearchBar
+New
+ ⬢ maya    ⬢ climbing crew    ⬢ theo          LazyRow, 64dp EmberAvatar (Cookie9, turning), count badge
+Needs attention
+[ (pause in Sunny) To Casey                      ]   Card extraLargeIncreased, tertiaryContainer
+[  No connection. whisp will send it when you're back online. ]
+[  ( Retry | Dismiss )  connected ButtonGroup    ]   failed: errorContainer
+Groups      SegmentedListItem rows, Clover4Leaf avatars
+Friends     SegmentedListItem rows, EmberAvatar
+[ StatusPane-styled footer card: "whisp is better with friends." (Add friends) ]   friends < 8
+──── ShortNavigationBar: Friends(3) Camera Profile ────
+```
+- Remove the FAB and `FloatingActionButtonMenu`; New group and Add friend live in the app bar (the primary action, camera, is in the nav bar).
+- New rail: cookies turn only while visible (`LazyListState.layoutInfo`) and never when `LocalReduceMotion`. Tap: the cookie morphs to `Circle` (300 ms, `defaultSpatialSpec`) while the shared element carries it into the viewer header.
+- Rows: unread uses `titleMediumEmphasized` + Cookie9; sending shows `LoadingIndicator` (exists); live sending to sent pulses `SoftBurst` + `Confirm`; needs update dims the avatar and adds a `secondaryContainer` "update" badge; at-risk streak on `Sunny`.
+- Swipe: `SwipeToDismissBox`. Start to end reveals an `emberCta` camera action and composes to that friend (`GestureThresholdActivate` at the threshold). End to start opens the existing friend menu sheet. Nothing destructive happens on swipe.
+- Pull to refresh: `PullToRefreshDefaults.LoadingIndicator` (exists). Migration notices: `MigrationNoticeCard` (exists), shape extraLargeIncreased, `animateItem()`.
+
+States (both): loading (redacted rows + 3 shimmering rail circles / `LoadingIndicator`), empty (no friends, 6.1), friends with nothing unread (no rail, no hearth warmth, no filler), unread direct, unread group, unread stranger, every row status in 3.1, streak and streak at risk, requests pending, migration notices (each variant), inbox refresh problem, search with results and with no results, offline paused send, partial delivery (needs update row after a send), large text, dark.
+
+AC:
+- S (`friendRowStatuses` / `friends_delivery` fixtures): each status in 3.1 renders with its glyph, tint and text; seen glyphs are hollow and ash; unseen are filled.
+- S: with 3 unread senders, a "New" rail of 3 ringed avatars sits above Groups; with 0 unread there is no rail and the header glow is faint.
+- S: no white digits on `#F96A3E` anywhere (count capsules use dark digits).
+- S: a failed row has a red ring and a red leading bar; a needs-update row is visibly desaturated with a down-arrow badge; a paused row reads "Send paused · Tap to retry".
+- S: at-risk streak shows the drained flame and hourglass (iOS) / flame on Sunny and hourglass (Android).
+- S: with 3 friends, the footer card fills the space under the list; there is no blank lower half.
+- S: Android Friends has no back arrow and no FAB; actions show a request badge.
+- S (large text AX5 / font scale 2.0): the rail turns into full-width rows in a "New" section; nothing truncates mid-word in rows; rows grow.
+- R: rail items stagger in; after viewing a sender's whisps and returning, their rail item scales out and the rest close the gap; their ring is gone.
+- R: iOS swipe right on a row reveals Send whisp; full swipe lands on Camera with the target chip.
+- R: with Reduce Motion, nothing rotates, breathes or staggers.
+
+### 5.4 Camera
+
+iOS:
+```
+ [ (a)(b)(c) 3 new ]                     (bolt)    glass, GlassEffectContainer(spacing: 12)
+                                         (flip)
+                [ live viewfinder, full bleed ]
+            [ To maya  x ]                          target chip (when router.target is set, exists)
+            ( .5  1x  2 )                           zoom capsule: appears on pinch, hides 1.5 s later
+                   (( O ))                          84pt clear.interactive glass shutter
+ ── glass tab bar ──
+```
+- Hearth pill (replaces dot + text): up to 3 overlapping 24pt avatars of unread senders, each with a mini 1.5pt ember ring, then "3 new" rounded semibold. Shares `glassEffectID("leading")` with discard and the recording timer (exists). Tap: opens the viewer on all unread **direct** whisps, oldest first, zooming from the pill; when only group whisps are unread, switches to Friends (today's behavior). `.sensoryFeedback(.impact(weight: .light, intensity: 0.5))` when a new whisp arrives while the camera is visible.
+- Glass budget: at most 6 glass elements on screen.
+- Zoom capsule: 0.5 only when an ultra wide exists, else 1x and 2x. `.selection` at each stop, `.levelChange` while pinching across integers.
+- Shutter: press scale 0.92 (`.snappy(duration: 0.2)`, exists). Photo: `.impact(weight: .medium)` (exists) + a 120 ms 25% white edge vignette (front flash keeps its full screen). Hold past 200 ms: inner disc morphs to a 26pt rounded red square (corner 8, `.bouncy(duration: 0.35)`), `.start` (exists); ring trims ember to red over the max duration; `.impact(weight: .light, intensity: 0.5)` every 10 s; `.warning` in the last 3 s; release `.stop`. With a target set, the shutter ring is a slowly turning ember gradient (it is addressed).
+- States: running, recording, front-flash, permission denied (ProblemCard + Open Settings, exists; hero `camera.fill` draws on then wiggles once), unavailable, failed.
+
+Android:
+```
+ [ (a)(b)(c) 3 new ]   [ To maya x ]        (flash)    overlay FilledTonalIconButtons, IconButtonDefaults.shapes()
+                [ viewfinder ]
+                ( 0.5 | 1x | 2 )                       connected ButtonGroup of ToggleButtons
+                   ((O))          (flip)               shutter 88dp, flip 56dp
+ ── ShortNavigationBar, transparent ──
+```
+- Hearth pill: `Surface(shape = CircleShape, color = Black 35%)` with the same stacked avatars and count; same tap rule.
+- Shutter: keep `ShutterButton` (press Cookie9 squish, capture spin, recording morph to Square). Replace the plain arc with `CircularWavyProgressIndicator` (88dp, track white 30%, indicator `WhispTheme.brand.ember`, wavelength 20dp). Haptics: `LongPress` at hold start, `SegmentTick` every 10 s, `Reject` at max, `GestureEnd` on release, `Confirm` on photo.
+- Recording pill: ember capsule "0:12" (exists) under a 3dp `LinearWavyProgressIndicator` along the top safe area.
+- Zoom ButtonGroup: selected toggle widens on press; `SegmentTick`.
+- Volume shutter unchanged. Permission screen (exists) gets a Cookie9 hero.
+
+AC:
+- S: unread > 0 shows the hearth pill with stacked faces and "N new"; unread = 0 hides it.
+- S: target set shows the "To maya" chip above the shutter; iOS shutter ring is ember.
+- S (recording): iOS disc is a red rounded square inside an ember-to-red trim ring; Android shows the wavy ring and a hidden nav bar.
+- S: at most 6 glass elements on the iOS camera in any state.
+- R: hold to record gives a start haptic and morph; release stops; 10 s ticks are felt (device) and visible as the ring progresses.
+- S: denied state shows the ProblemCard with Open Settings, never a black screen.
+
+### 5.5 Capture review
+
+iOS:
+```
+ (x)                                              (Aa)
+                                                  (↓)
+              [ your photo / looping video ]
+  [ captions as today ]
+          [ (maya)(theo) To maya and theo  x ]     target chip (when set)
+ [ ( paperplane.fill   Send to maya and theo ) ]   glassProminent, emberCTA tint, width = screen - 32, 56pt
+```
+- The send capsule is **centered on the shutter's center point**, so the thumb does not move. It morphs out of the shutter through today's `glassEffectID("primary")`. Label: "Send to" (no target), "Send to maya", "Send to maya and theo", "Send to maya and 2 others", "Send to climbing crew". `paperplane.fill` bounces once on appear.
+- Captions: CaptionEditor (exists); while editing, Done takes the primary glass ID (exists).
+- Save: `square.and.arrow.down` magic-replaces to `checkmark` with `.success` and the toast (exists).
+- Discard: `.impact(weight: .light)`. Photos burn (3.7, at 60% duration 0.36 s) while the viewfinder fades back in beneath; video uses the fallback (scale 0.96, opacity 0, `.smooth(duration: 0.3)`).
+- Tap Send with a target: sends directly (existing behavior). Without a target: opens the send sheet.
+
+Android:
+- `HorizontalFloatingToolbar` in the dark scope with `FloatingToolbarDefaults.standardFloatingToolbarColors()` (surfaceContainer): Discard, Save, Caption (`IconToggleButton` with shapes). This removes today's ember-toolbar-plus-violet-FAB clash.
+- The toolbar's FAB slot is the send CTA: `FloatingToolbarDefaults.VibrantFloatingActionButton` recolored to `WhispTheme.brand.emberCta` with a white `Send` icon, plus an `ExtendedFloatingActionButton`-style label "Send to" / "Send to maya" that collapses to the icon after 2 s.
+- Shutter to FAB: `SharedTransitionLayout` shared bounds between the shutter (88dp circle) and the FAB container, shape morphing Circle to the FAB's rounded square (`defaultSpatialSpec`). Nav bar hidden.
+- Caption bands stay.
+
+States: photo, video (looping), caption editing, saving, saved, save failed (toast), target set, no target, send gate (terms / suspended / unverified prompt, exists).
+
+AC:
+- S: iOS review has one primary capsule, full width minus 32, whose vertical center matches the shutter's center in the camera screenshot (within 4pt); its label names the recipients.
+- S: Android review toolbar is neutral dark with an ember FAB; no violet anywhere on a photo review.
+- R: iOS shutter visibly morphs into the capsule; Android shutter visibly moves into the FAB.
+- R: discard burns a photo upward with an ember edge (iOS 26 / Android 13+); video discards with a fade.
+- S: caption editing never hides the Done button behind the keyboard.
+
+### 5.6 Send sheet
+
+iOS (`.presentationDetents([.medium, .large])`, system glass sheet, dark):
+```
+                ─ grabber ─
+ (x)            Send to                  [56pt thumbnail of the capture, rounded 12]
+ [ magnifyingglass  Search friends and groups ]
+ RECENT                                         horizontal, 64pt avatars, flame count under
+ (◯ 41⌛)  (◯ 12)  (◯ 3)  (◯)                   at-risk streaks first, then streak desc, then latest activity; max 8
+ GROUPS
+ (cluster) climbing crew · 4 members      ◯
+ FRIENDS
+ (R) riley  flame 41                      ●    emberCTA checkmark.circle.fill, bounce on select
+ (S) sam    Needs update  (i)                  dimmed, not selectable
+ ──────────── hard scroll edge ────────────
+ [ (R) riley x ][ (A) avery x ]       ( ➤ )   glass chips morph in; send circle (exists)
+```
+- Selection: selected avatars get the EmberRing (static) and a checkmark badge that pops in (`Motion.pop`); `.selection` (exists). Group exclusivity unchanged.
+- The chips and send button share a `GlassEffectContainer(spacing: 10)`: while empty, the bar is one "Choose who gets this whisp" capsule (`glassEffectUnion`); the first selection splits the send circle off.
+- Needs-update rows: tap `(i)` for a popover "sam needs to update whisp before they can get encrypted whisps." Rows never select.
+- Send: circle compresses (0.9, 80 ms), `paperplane.fill` flies out up and right (offset 24, -24 + fade, 260 ms), `.success`, the sheet dismisses; toast "Sending to riley and avery" (exists); the accessory takes over off-camera.
+- Partial delivery (later, via `SendFeedback`): toast "Delivered. avery needs to update whisp." with `exclamationmark.circle` and `.warning`.
+- Empty (no friends): `person.2` draws on, "No friends yet", "Add friends on whisp to send them photos and videos.", **Add Friends** button (dismisses the sheet, sets `router.tab = .friends`, `friendsSheet = .addFriends`). Fixes today's dead end.
+- Load failed: ProblemCard with Try Again. Gate states: `sendGatePrompt` (exists) in the same sheet style.
+
+Android (`ModalBottomSheet`, today's layout is the base):
+- Title row: "Send to" (`headlineSmallEmphasized`) + a 56dp capture thumbnail (first frame for video) in an extraLarge rounded square.
+- Add the Recent `LazyRow` (64dp avatars, flame count, same ordering).
+- Selection morphs Circle to Cookie9 (`fastSpatialSpec`), `ToggleOn` / `ToggleOff`. Chips row (exists).
+- CTA: full width, `ButtonDefaults.shapesFor(64.dp)`, container `emberCta`, white label "Send to 2 friends" / "Send to riley" / "Send to climbing crew" (exists). On press: label slides to a `LoadingIndicator`, then morphs to a `Check` on a `SoftBurst` for 400 ms with `Confirm`, then the sheet hides.
+- Needs-update rows: dimmed, trailing `AssistChip("Needs update")` opening an explanatory `AlertDialog`.
+- Group member placeholders: person glyph, never "?".
+- Empty: `StatusPane` with Group in a Cookie9 hero and an **Add friends** button (navigates to AddFriends).
+
+AC:
+- S: a Recent row exists above Groups when any friend has a streak or recent activity; at-risk streaks appear first with an hourglass.
+- S: selected friends show ember ring + check (iOS) / cookie shape + check (Android); unselected are plain circles.
+- S: no "?" avatars anywhere in the sheet.
+- S: the CTA label names exactly who will get it; Android CTA has white text on `#D9481F`, never on `#F96A3E`.
+- S: needs-update rows are dimmed and show the explanation affordance.
+- S: empty state has an Add Friends button.
+- R: first selection splits the send circle off the capsule (iOS); Android CTA goes label, LoadingIndicator, check burst, dismiss.
+
+### 5.7 Viewer (photo and video)
+
+iOS:
+```
+ ▬▬▬▬✦ ▬▬▬▬ ▭▭▭▭                            fuse segments (3.6)
+ [ (A) alice · 1m ]              (···) (x)   glass header (exists)
+          [ media, edge to edge ]
+ [ eye  Viewing once · tap for next ]   [ arrowshape.turn.up.left  Reply ]   glass capsules, bottom
+```
+1. **Arrival**: `.navigationTransition(.zoom(sourceID:))` from the tapped avatar; default cover when no live source.
+2. **Decrypting** (`.opening`): backdrop is a blurred MeshGradient of the sender's avatar palette (never flat black). Center: the sender's 96pt avatar in an `EmberRing` spinning at 2.6 s/turn with a small `lock.fill` badge, "Decrypting..." `.subheadline` white 70% below.
+3. **Reveal**: the badge magic-replaces `lock.fill` to `lock.open.fill` (250 ms), the avatar shrinks into the header pill, the media goes from `blur(24)` + `scaleEffect(1.04)` to sharp over 450 ms (`Motion.reveal`), `.sensoryFeedback(.impact(flexibility: .soft, intensity: 0.6))`. `didDisplay` timing is unchanged (onAppear of the decoded image).
+4. **Advance**: tap (as today). The outgoing photo burns (3.7) while the next one decrypts beneath; input is never blocked; `.selection` (exists). Video advances with the fallback dissolve.
+5. **Video**: `LoopingVideo` with the active segment filled from playback `progress` (exists); the fuse spark rides its head.
+6. **Reply**: the footer Reply button calls `router.compose(to: .friends([senderId]))` or `.group(groupId)` for group whisps; the cover dismisses and the camera shows the target chip. `.impact(weight: .medium)`.
+7. **Exit**: tapping past the last photo burns it, then the cover zooms back into the source avatar (which no longer has a ring). X and swipe-down dismiss immediately with the zoom (no burn).
+8. **Failed / already viewed / expired**: ProblemCard on the blurred backdrop: hero `flame` with `.symbolEffect(.drawOff)` (already opened) or the FailureCopy symbol; title "Already opened" or existing FailureCopy; buttons Next (if more) or Close, plus Reply. Never a dead end.
+9. **Report / block**: `···` menu (exists). After blocking, the viewer closes and the friend's row animates out.
+10. iPad: photos `scaledToFit` over a blurred `scaledToFill` copy (radius 60, brightness -0.2), never black letterboxing.
+
+Android:
+- **Arrival**: the sender `EmberAvatar` is a shared element from rail or row into the viewer header (`sharedElement` with `LocalNavAnimatedContentScope`).
+- **Decrypting**: 96dp sender avatar on a Cookie9 turning behind it plus a contained `LoadingIndicator` (64dp) and "Opening...".
+- **Reveal (bloom)**: when the first frame draws, the media is clipped by `MorphShape(Morph(Cookie9Sided, Circle), p)` whose scale grows from avatar size to the screen diagonal (`slowSpatialSpec`, about 550 ms), `Confirm`. Animations off: instant.
+- **Progress**: fuse segments; video's active segment is `LinearWavyProgressIndicator`.
+- **Header**: shared avatar, `titleMediumEmphasized` name, relative time, overlay `FilledTonalIconButton` close. Footer: `AssistChip(eye, "Opens once")` and a `FilledTonalButton("Reply")`. Today's header line "Opens once. Tap anywhere to close." moves into the footer chip.
+- **Advance**: tap; photos burn on API 33+ (fallback below), `SegmentTick`.
+- **Predictive back**: media scales to 0.88 and rounds to 32dp following the gesture; on commit it shrinks into the shared avatar.
+- **Failed / already viewed** (`viewer_failed`, `viewer_already_viewed`): `StatusPane` with a plain `Circle` hero (a spent ember), Next or Close, and Reply.
+
+States: opening, photo, photo with caption, video playing, video buffering, multi-whisp queue (2 of 3), group whisp (header adds "in climbing crew"), failed (offline / unavailable), already viewed, expired, report sheet, block confirm.
+
+AC:
+- R: opening a rail avatar zooms (iOS) / shares the avatar (Android) from that exact avatar; opening from a push uses a plain cover with no stale-frame flash.
+- S (opening): never a black screen with a bare spinner; the sender's face and a ring are centered.
+- R: the photo sharpens from blur (iOS) / blooms out of a cookie (Android) with a haptic.
+- S: fuse segments show the spark at the active segment's head; single photo has no bar.
+- R: tapping to the next photo burns the old one upward with an ember edge; tapping past the last burns then returns into the avatar, whose ring is gone.
+- S: Reply is visible in the bottom third on every whisp and on failure states; tapping it lands on Camera with "To alice".
+- S: already-opened and failed states have Next or Close and Reply.
+- R: with Reduce Motion, reveal and burn are short fades, nothing spins.
+- VoiceOver R: reveal announces "Photo from alice, whisp 2 of 3".
+
+---
+
+## 6. Empty, loading and error states
+
+Every empty state: a hero (iOS SF Symbol with `drawOn`, Android `MaterialShapes` container + icon), a title, one sentence, at most one action. Existing copy is kept where it exists.
+
+| State | iOS | Android | Action |
+|---|---|---|---|
+| No friends (key) | full-screen `EmberGlow`; `person.badge.plus` with three dotted glass circles orbiting (12 s; static with Reduce Motion); "No friends yet"; "Add friends by their username to start sending whisps." | `Clover4Leaf` 160dp hero with `PersonAdd`, same copy | Add Friends (prominent) |
+| Friends, nothing unread (key) | no rail, calm glow | no rail | none |
+| Search, no results (key) | `ContentUnavailableView.search(text:)` | "No friends or groups match "x"." | none |
+| Send sheet, no friends (key) | `person.2` drawOn, "No friends yet", "Add friends on whisp to send them photos and videos." | StatusPane, Cookie9 hero | Add Friends |
+| Viewer already opened (key) | `flame` drawOff, "Already opened" | Circle hero | Next/Close, Reply |
+| Viewer failed (key) | ProblemCard, FailureCopy | ErrorPane, FailureCopy | Next/Close, Reply |
+| Camera denied (key) | ProblemCard, Open Settings (exists) | CameraPermissionScreen, Cookie hero | Open Settings |
+| Inbox refresh problem (key) | glass banner at list top, 28pt (exists, restyled) | `RefreshProblem` card in `secondaryContainer` (exists) | Try again |
+| Paused send (key) | row "Send paused · Tap to retry" + warning toast | Needs attention card, Retry/Dismiss | Retry |
+| Partial delivery (key) | toast "Delivered. avery needs to update whisp." + row needs update | Snackbar + row | none |
+| Startup locked / failed | LaunchView ProblemCard over mesh (exists) | ErrorPane (exists) | existing |
+| Group, nothing new | dimmed cluster, "No new whisps", "Whisps from climbing crew show up here until you open them." | StatusPane | Send to group |
+| Outbox empty | `paperplane` "Nothing sending" (exists) | same | none |
+| Blocked empty | `hand.raised` "No blocked accounts" (exists) | `blocked_empty` (exists) | none |
+| Notifications off | `bell.slash.fill` + Open Settings | Sunny tile + Open Settings | Open Settings |
+
+---
+
+## 7. Motion
+
+### 7.1 iOS motion table
+
+| Moment | Spec | Reduce Motion |
+|---|---|---|
+| Tab switch | system | system |
+| Rail entry | `Motion.rail`, y 12 to 0, opacity 0 to 1, 40 ms stagger | crossfade, no stagger |
+| Rail item leaves | `.scale(0.6) + .opacity`, siblings `.snappy` | fade |
+| Hearth intensity change | `.smooth(duration: 0.8)` | instant |
+| EmberRing | rotate 6 s/turn at 30 fps; halo breathe 2.4 s | static, full halo |
+| Status sending to sent | paperplane `.bounce.up` | none |
+| Count change | `.numericText()` | crossfade |
+| Shutter press | scale 0.92, `.snappy(0.2)` | none |
+| Record start | disc to rounded square, `.bouncy(0.35)` | instant |
+| Shutter to send | `glassEffectID("primary")`, `Motion.glass` | fade |
+| Recipient select | check `Motion.pop`; chips `Motion.glass` | fade |
+| Send | compress 0.9 80 ms, plane out 260 ms | fade |
+| Viewer open | `.zoom` | system cross-dissolve |
+| Decrypt ring | 2.6 s/turn | static |
+| Reveal | blur 24 to 0, scale 1.04 to 1, 450 ms `.smooth` | 200 ms fade |
+| Burn | 0.6 s `.easeIn` shader | 200 ms fade |
+| Fuse spark | opacity flicker 140 ms | hidden |
+| Accessory done | `.replace.magic` to checkmark, hold 1.2 s | `.replace` |
+| Sign-in ignition | scale 0.6 to 1, halo 600 ms | static |
+
+### 7.2 Android motion table
+
+| Moment | Spec | Animations off |
+|---|---|---|
+| Top-level switch | `fadeIn(defaultEffects) + scaleIn(0.96)` / `fadeOut(fastEffects)` | cut |
+| Push / pop | `slideInHorizontally { it / 4 } + fadeIn(defaultEffects)` togetherWith `fadeOut(fastEffects)`; pop mirrors | cut |
+| Predictive pop | scale 1 to 0.9, corners 0 to 28dp following progress | system |
+| Nav bar on camera | `slideOutVertically` + fade, `defaultSpatialSpec` | cut |
+| Unread cookie | rotation 14 s linear, only visible | static |
+| Rail tap | Cookie9 to Circle 300 ms `defaultSpatialSpec` | snap |
+| Delivered pulse | Circle, SoftBurst, Circle 450 ms | none |
+| Shutter | press Cookie9 squish `fastSpatialSpec`; record Square morph | snap |
+| Recording ring | `CircularWavyProgressIndicator`, amplitude 1 | linear ring |
+| Shutter to FAB | shared bounds, `defaultSpatialSpec` | crossfade |
+| Select recipient | Circle to Cookie9 `fastSpatialSpec` | snap |
+| Send CTA | label to LoadingIndicator to Check on SoftBurst (400 ms) | instant check |
+| Viewer arrival | shared element avatar | crossfade |
+| Bloom reveal | MorphShape scale, `slowSpatialSpec` about 550 ms | instant |
+| Burn | AGSL 600 ms (API 33+), else fallback | 200 ms fade |
+| Sign-in hero | morph every 2.4 s `slowSpatialSpec`, 18 s rotation | static Cookie12 |
+
+---
+
+## 8. Haptics
+
+| Interaction | iOS (`.sensoryFeedback`) | Android (`WhispHaptics`) |
+|---|---|---|
+| Tab / top-level change | `.selection` (exists) | `SegmentTick` |
+| Shutter photo | `.impact(weight: .medium)` (exists) | `Confirm` |
+| Record start / stop | `.start` (exists) / `.stop` | `LongPress` / `GestureEnd` |
+| Every 10 s recording | `.impact(weight: .light, intensity: 0.5)` | `SegmentTick` |
+| Last 3 s / max duration | `.warning` | `Reject` |
+| Zoom stop / continuous | `.selection` / `.levelChange` | `SegmentTick` / `SegmentFrequentTick` |
+| New whisp arrives on camera | `.impact(weight: .light, intensity: 0.5)` | `ContextClick` |
+| Select / deselect recipient | `.selection` (exists) | `ToggleOn` / `ToggleOff` |
+| Send queued | `.success` | `Confirm` |
+| Delivered (row visible) | `.success` | `Confirm` |
+| Partial delivery / paused | `.warning` | `Reject` |
+| Failure | `.error` | `Reject` |
+| Viewer reveal | `.impact(flexibility: .soft, intensity: 0.6)` | `Confirm` |
+| Viewer advance | `.selection` (exists) | `SegmentTick` |
+| Burn starts | `.impact(flexibility: .solid, intensity: 0.4)` | `GestureEnd` |
+| Reply | `.impact(weight: .medium)` | `Confirm` |
+| Swipe action threshold | system | `GestureThresholdActivate` |
+| Pull to refresh | `.impact(weight: .light)` | system |
+| Save to Photos | `.success` | `Confirm` |
+| Sign-in success / failure | `.success` / `.error` | `Confirm` / `Reject` |
+
+Rules: never on scroll; never for updates the user is not looking at; every haptic pairs with a visible change.
+
+---
+
+## 9. Accessibility rules
+
+1. **Contrast**: all text meets 4.5:1 against its actual background (tokens in section 2 are computed). White on `#F96A3E` is forbidden. On media, text sits on glass or a scrim (exists).
+2. **Color independence**: unread is ring + bold name + count + "New whisp" text; video is violet + `play` glyph + "New video"; seen is hollow glyph + ash text; failed is red + icon + text; needs update is desaturation + badge + text.
+3. **Dynamic Type / font scale**: every key screen works at AX5 (iOS) and font scale 2.0 (Android). At accessibility sizes (`dynamicTypeSize.isAccessibilitySize` / `fontScale >= 1.5`) the New rail becomes a vertical "New" section of full-width rows, the Recent row in the send sheet becomes rows, and button pairs stack. Camera chrome stays clamped at `...accessibility2` (exists). Rows use minimum heights only.
+4. **VoiceOver / TalkBack labels**:
+   - Rail item: "maya, 3 new whisps", hint "Opens the whisps. Each can be viewed once."
+   - Rows: combined label (exists) + streak ("41 day streak, ending soon" when at risk) + custom actions Send whisp, Retry (paused), More.
+   - Hearth pill: "3 new whisps from maya, theo and dave".
+   - Review CTA: "Send to maya and theo" (exists pattern).
+   - Viewer: announce "Photo from alice, whisp 2 of 3" on reveal (`AccessibilityNotification.Announcement` / `liveRegion = Polite`); double-tap or magic tap advances; escape (two-finger Z) closes; custom actions Next, Reply, Close.
+   - Send sheet: selected trait / `stateDescription` "Selected" (exists).
+   - Decorative rings, halos, mesh, shader layers, spark: hidden.
+5. **Reduce Motion / animations off**: sections 7.1 and 7.2. No rotation, orbit, breathe, stagger, bloom or burn; zoom falls back to the system cross-dissolve.
+6. **Reduce Transparency / Increase Contrast**: iOS glass becomes opaque automatically; custom glows drop to 0 and the hearth becomes a flat band. Increased contrast swaps `emberInk` and `ash` and thickens rings to 4pt. Android high-contrast schemes are rollout work; until then rings use 4dp when `UiModeManager.contrast > 0` (API 34+).
+7. **Targets**: 44pt / 48dp minimum; rail avatars and shutter are larger.
+8. **Haptics** are never the only feedback.
+
+---
+
+## 10. Dark mode
+
+- iOS: chrome follows the system. Camera, review, send sheet, viewer, sign-in and launch are always dark (exists, sign-in newly forced). Dark Friends and Profile use `systemGroupedBackground` with `hearth.dark` behind the header.
+- Android: dynamic or Ember fallback dark (`#1C100D` family, exists). Camera, review, send sheet and viewer are a forced dark scope. The hearth uses `ember` at 35% in dark and 25% in light.
+- Goldens re-recorded light and dark for: Friends (rail + all statuses), send sheet, viewer (frozen reveal frame), sign-in, camera review, empty Friends.
+
+---
+
+## 11. Build plan
+
+### 11.1 Key flows, in order
+
+0. **Foundation** (both): tokens (2.1, 2.2), `Motion` / `LocalReduceMotion`, snapshot freeze (2.7), status grammar (3.1), `EmberRing` / `EmberAvatar` (3.2), avatar fallback and person glyph (3.3), badges (3.4), `WhispHaptics` (Android).
+1. **App shell and navigation** (5.1): iOS Add menu, accessory restyle, `viewerSource` + namespace, `.sidebarAdaptable`; Android `NavigationSuiteScaffold`, three top-level stacks, no back arrows, transparent bar on camera, predictive back, notification routes.
+2. **Friends / home with all friend states** (5.3): hearth, New rail, rows, swipe, footer card, empty and loading.
+3. **Camera** (5.4): hearth pill, shutter states, zoom control, wavy ring (Android).
+4. **Capture review** (5.5): send capsule in the shutter spot (iOS), neutral toolbar + ember FAB with shared bounds (Android), discard burn.
+5. **Send sheet** (5.6): Recent row, thumbnail, selection states, CTA motion, empty action.
+6. **Viewer, photo and video** (5.7): zoom / shared element, decrypt ring, reveal / bloom, fuse, burn, Reply, failure states.
+7. **Sign in** (5.2): ignition and hero morph, in-progress states.
+
+Each step lands as small commits; goldens for the touched screens are re-recorded in the same step and each new image is inspected. New goldens to add: `friends_rail` (iOS + Android), `friends_rail_dark`, `review_target`, `send_sheet_recent`, `send_sheet_empty`, `viewer_opening`.
+
+Cut order if time runs short (last cut first): Android bloom (keep the shared avatar), burn on advance (keep burn on last), sign-in hero morph (keep a static Cookie12), iOS context-menu preview.
+
+### 11.2 Follow-up rollout
+
+- Onboarding: iOS glass step cards with drawOn symbols and `.blurReplace`; Android pager with a morphing hero (Cookie9, Clover8, Sunny, Cookie12) and a wavy step indicator; ember grows brighter per granted permission.
+- Groups: group screen (zoom header, member strip, inbox rows, bottom `safeAreaBar` "Send to group" / `ExtendedFloatingActionButton`), create group (two steps with live clover preview), group settings, add members.
+- Profile and settings: stretchy Discord banner header, stat tiles (friends, groups, longest streak), Settings-style symbol tiles; Devices, Blocked, Encryption recovery, Notifications, Account, Outbox.
+- Add friends and requests: Add morphs to Requested; Accept / Decline as connected ButtonGroup (Android); request accepted slides into Friends.
+- Friend profile sheet, report and block flows restyled.
+- iOS search tab (`Tab(role: .search)`) replacing `.searchable` on Friends.
+- Android adaptive list-detail (`material3-adaptive-navigation3`, version-aligned with material3 1.5.0 and navigation3 1.2.2); iPad `NavigationSplitView` for Friends.
+- Android medium and high contrast Ember schemes.
+- Custom `whisp.flame` SF Symbol with Draw annotations (needs the SF Symbols app); until then the image asset.
+- Core Haptics patterns (iOS) and vibration compositions (Android) for reveal and burn.
+- Send flight, swipe-up to reply in the viewer, hold to pause video.
+- Camera face shelf with arming (Ember Loop), as an opt-in experiment with review always shown.
+- Delivered SoftBurst pulse on group rows; iOS outbox rows with thumbnails.
+
+---
+
+## 12. Open issues (no core changes required)
+
+- No live presence data exists; nothing in the UI may imply someone is online.
+- `FriendActivity.Sent.opened` has no `openedAt`, so the sent-to-opened transition animates only when observed live.
+- `GroupMemberAvatar.name` is `nil` for non-friends; the UI shows a person glyph. Server-provided display names for all members would improve group avatars.
+- The camera hearth pill needs sender avatars for unread direct whisps; these come from `Friend` rows with `unreadCount > 0` and stranger rows already built by `FriendRows`, so no new data.
