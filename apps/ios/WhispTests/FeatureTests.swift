@@ -271,8 +271,10 @@ import WhispCore
     }
     #expect(FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
     #expect(duration == .seconds(2))
+    #expect(AVAudioSession.sharedInstance().category == .playback, "sound plays with the silent switch on")
     await viewer.close()
     #expect(!FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
+    #expect(AVAudioSession.sharedInstance().category == .ambient, "other apps' audio can mix again")
   }
 }
 

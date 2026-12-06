@@ -1,4 +1,3 @@
-@preconcurrency import AVFoundation
 import Foundation
 import Observation
 import os
@@ -34,6 +33,8 @@ final class ViewerModel {
   @ObservationIgnored private var acknowledged: Set<String> = []
   @ObservationIgnored private var released: Set<String> = []
   @ObservationIgnored private var isClosed = false
+  /// Whether a video took the audio session, so it is handed back.
+  @ObservationIgnored private var playsAudio = false
 
   init(request: ViewerRequest, core: any WhispCoreProtocol) {
     self.request = request
@@ -67,9 +68,11 @@ final class ViewerModel {
           return
         }
         guard !isClosed, current.item.deliveryId == opened.deliveryId else { return }
+        endPlayback()
         phase = .showing(.photo(image))
       case .video:
-        Self.preparePlayback()
+        AppAudioSession.beginPlayback()
+        playsAudio = true
         phase = .showing(.video(url, duration: opened.durationMs.map { .milliseconds(Int64($0)) }))
       }
     } catch {
@@ -113,21 +116,19 @@ final class ViewerModel {
     return true
   }
 
-  /// Drops the media and deletes the plaintext. Idempotent.
+  /// Drops the media, deletes the plaintext, and lets other apps' audio
+  /// resume. Idempotent.
   func close() async {
     isClosed = true
     phase = .closed
     if let opened { await release(opened) }
+    endPlayback()
   }
 
-  /// Plays video sound even with the ring switch on silent, like other
-  /// camera apps; mixes politely when the viewer closes.
-  private static func preparePlayback() {
-    do {
-      try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-    } catch {
-      Logger.viewer.notice("Configuring audio playback failed: \(error.localizedDescription, privacy: .public)")
-    }
+  private func endPlayback() {
+    guard playsAudio else { return }
+    playsAudio = false
+    AppAudioSession.end()
   }
 
   /// Holds a background assertion so closing by leaving the app still

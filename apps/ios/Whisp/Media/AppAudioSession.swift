@@ -1,8 +1,8 @@
 @preconcurrency import AVFoundation
 import os
 
-/// How whisp uses the shared `AVAudioSession`. Recording takes the session
-/// only while it runs; `end()` hands audio back to other
+/// How whisp uses the shared `AVAudioSession`. Recording and video playback
+/// take the session only while they run; `end()` hands audio back to other
 /// apps (music resumes) and returns to `.ambient`, which mixes with them.
 enum AppAudioSession {
   /// Records the microphone while other apps keep playing. Returns false
@@ -16,6 +16,16 @@ enum AppAudioSession {
     } catch {
       Logger.media.error("Configuring audio for recording failed: \(error.localizedDescription, privacy: .public)")
       return false
+    }
+  }
+
+  /// Plays video sound even with the ring switch on silent, like other
+  /// camera apps. Pauses other apps' audio until `end()`.
+  static func beginPlayback() {
+    do {
+      try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+    } catch {
+      Logger.media.notice("Configuring audio playback failed: \(error.localizedDescription, privacy: .public)")
     }
   }
 
