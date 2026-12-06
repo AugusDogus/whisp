@@ -47,8 +47,13 @@ enum CaptureStore {
   }
 
   /// A fresh file URL in the capture directory (the directory is created).
+  /// Files created there (recordings, captioned exports) inherit its
+  /// complete protection, so they are unreadable while the device is locked.
   static func newFile(extension fileExtension: String) throws -> URL {
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let attributes: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.complete]
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: attributes)
+    // An existing directory keeps whatever class it was created with.
+    try FileManager.default.setAttributes(attributes, ofItemAtPath: directory.path(percentEncoded: false))
     return directory.appending(path: "\(UUID().uuidString).\(fileExtension)")
   }
 
