@@ -367,3 +367,52 @@ async fn sign_out_publishes_empty_friends_requests_and_counts() {
     );
     assert_eq!(core.inbox_counts(), crate::InboxCounts::default());
 }
+
+#[tokio::test]
+async fn a_friends_fetch_started_before_removal_does_not_bring_the_friend_back() {
+    // Closed after the first fetch: the next friends.list waits until reopened.
+    let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    let fetches = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let server = {
+        let gate = Arc::clone(&gate);
+        let fetches = Arc::clone(&fetches);
+        MockServer::start_concurrent(move |request| match request.path.as_str() {
+            "/api/trpc/friends.list" => {
+                if fetches.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    let (open, changed) = &*gate;
+                    let mut open = open.lock().expect("gate");
+                    while !*open {
+                        open = changed.wait(open).expect("gate");
+                    }
+                }
+                let (json, meta) = friends_payload();
+                Response::trpc(json, Some(meta))
+            }
+            "/api/trpc/friends.removeFriend" => Response::trpc(json!({"ok": true}), None),
+            _ => Response::json(404, &Value::Null),
+        })
+    };
+    let root = tempfile::tempdir().expect("temp dir");
+    let (_store, core) = signed_in(&server, root.path());
+    let stale = tokio::spawn({
+        let core = Arc::clone(&core);
+        async move { core.friends().await }
+    });
+    while fetches.load(std::sync::atomic::Ordering::SeqCst) < 1 {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    core.remove_friend("u2".into()).await.expect("remove");
+    {
+        let (open, changed) = &*gate;
+        *open.lock().expect("gate") = true;
+        changed.notify_all();
+    }
+    let ids = |friends: Vec<Friend>| -> Vec<String> {
+        friends.into_iter().map(|friend| friend.id).collect()
+    };
+    assert_eq!(ids(stale.await.expect("join").expect("stale")), ["u3"]);
+    assert_eq!(ids(core.friends.latest().expect("rows")), ["u3"]);
+
+    // A fetch started after the removal shows them again (friends again).
+    assert_eq!(ids(core.friends().await.expect("friends")), ["u2", "u3"]);
+}

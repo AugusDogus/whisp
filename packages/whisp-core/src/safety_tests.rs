@@ -175,3 +175,99 @@ async fn blocking_drops_the_user_from_every_local_snapshot() {
         })
     );
 }
+
+#[tokio::test]
+async fn fetches_started_before_a_block_do_not_bring_the_user_back() {
+    // Every read waits at the gate until the block finished.
+    let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    let waiting = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let server = {
+        let gate = Arc::clone(&gate);
+        let waiting = Arc::clone(&waiting);
+        MockServer::start_concurrent(move |request| {
+            if request.path == "/api/trpc/safety.block" {
+                return Response::trpc(json!({"ok": true}), None);
+            }
+            waiting.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let (open, changed) = &*gate;
+            let mut open = open.lock().expect("gate");
+            while !*open {
+                open = changed.wait(open).expect("gate");
+            }
+            drop(open);
+            let delivery = |id: &str, sender: &str| {
+                json!({"deliveryId": id, "messageId": format!("m-{id}"), "senderId": sender,
+                       "groupId": null, "fileUrl": "/media", "mimeType": "image/jpeg",
+                       "createdAt": "2024-01-01T00:00:00.000Z"})
+            };
+            let dates = Some(json!({"values": {"0.createdAt": ["Date"], "1.createdAt": ["Date"]}}));
+            match request.path.as_str() {
+                "/api/trpc/messages.inbox" | "/api/trpc/groups.inbox" => {
+                    Response::trpc(json!([delivery("d5", "u5"), delivery("d2", "u2")]), dates)
+                }
+                "/api/trpc/friends.list" => Response::trpc(
+                    json!([{"id": "u5", "name": "eve", "image": null},
+                           {"id": "u2", "name": "bea", "image": null}]),
+                    None,
+                ),
+                "/api/trpc/friends.incomingRequests" => Response::trpc(
+                    json!([{"requestId": "r5", "fromUser": {"id": "u5", "name": "eve"}}]),
+                    None,
+                ),
+                "/api/trpc/groups.get" => Response::trpc(Value::Null, None),
+                _ => Response::json(404, &Value::Null),
+            }
+        })
+    };
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let core = core_at(&server, root.path(), &store);
+
+    let inbox = tokio::spawn({
+        let core = Arc::clone(&core);
+        async move { core.refresh_inbox().await }
+    });
+    let friends = tokio::spawn({
+        let core = Arc::clone(&core);
+        async move { core.friends().await }
+    });
+    let requests = tokio::spawn({
+        let core = Arc::clone(&core);
+        async move { core.friend_requests().await }
+    });
+    let group = tokio::spawn({
+        let core = Arc::clone(&core);
+        async move { core.group_inbox("g1".into()).await }
+    });
+    // messages.inbox, friends.list (twice), incomingRequests, groups.inbox, groups.get.
+    while waiting.load(std::sync::atomic::Ordering::SeqCst) < 6 {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    core.block_user("u5".into()).await.expect("block");
+    {
+        let (open, changed) = &*gate;
+        *open.lock().expect("gate") = true;
+        changed.notify_all();
+    }
+    let senders = |items: Vec<InboxItem>| -> Vec<String> {
+        items.into_iter().map(|item| item.sender_id).collect()
+    };
+    assert_eq!(senders(inbox.await.expect("join").expect("inbox")), ["u2"]);
+    assert_eq!(senders(group.await.expect("join").expect("group")), ["u2"]);
+    let ids = |friends: Vec<crate::Friend>| -> Vec<String> {
+        friends.into_iter().map(|friend| friend.id).collect()
+    };
+    assert_eq!(ids(friends.await.expect("join").expect("friends")), ["u2"]);
+    assert_eq!(requests.await.expect("join").expect("requests"), Vec::new());
+
+    assert_eq!(senders(core.inbox.latest().expect("inbox")), ["u2"]);
+    assert_eq!(ids(core.friends.latest().expect("friends")), ["u2"]);
+    assert_eq!(core.friend_requests.latest(), Some(Vec::new()));
+    let cached = core.deliveries.lock().expect("deliveries");
+    assert!(
+        cached.values().all(|d| d.sender_id != "u5"),
+        "{:?}",
+        cached.keys()
+    );
+}

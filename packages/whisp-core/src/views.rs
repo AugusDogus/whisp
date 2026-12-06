@@ -5,7 +5,39 @@ use crate::{
     CoreError, Friend, FriendActivity, InboxCountsListener, InboxItem, OutboxItem, OutboxStatus,
     PendingSendState, SessionState, Subscription, WhispCore, friends::FriendRow,
 };
-use std::{collections::HashMap, sync::Arc, time::SystemTime};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::SystemTime,
+};
+
+/// A user dropped from the local snapshots in this account epoch.
+#[derive(Debug, Clone)]
+pub(crate) enum Forgotten {
+    /// Hides their whisps, requests, and friend row.
+    Blocked(String),
+    /// Hides only their friend row.
+    Unfriended(String),
+}
+
+/// Users forgotten after a fetch's `forget_mark`, to filter from its results.
+#[derive(Debug, Default)]
+pub(crate) struct Forgets {
+    blocked: HashSet<String>,
+    unfriended: HashSet<String>,
+}
+
+impl Forgets {
+    /// Whisps and friend requests from this user stay hidden.
+    pub(crate) fn hides_sender(&self, user_id: &str) -> bool {
+        self.blocked.contains(user_id)
+    }
+
+    /// This user's friend row stays hidden.
+    pub(crate) fn hides_friend(&self, user_id: &str) -> bool {
+        self.blocked.contains(user_id) || self.unfriended.contains(user_id)
+    }
+}
 
 /// Badge counts for tabs and the app icon.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, uniffi::Record)]
@@ -101,8 +133,34 @@ impl WhispCore {
         }
     }
 
-    /// Removes everything from `user_id` from the local snapshots (after a block).
+    /// Position in the forget log. Capture it before a fetch's request and
+    /// filter its results with `forgotten_since` (under `in_account`).
+    pub(crate) fn forget_mark(&self) -> Result<usize, CoreError> {
+        Ok(self.forgotten.lock().map_err(|_| poisoned())?.len())
+    }
+
+    /// Users blocked or unfriended after `mark`.
+    pub(crate) fn forgotten_since(&self, mark: usize) -> Result<Forgets, CoreError> {
+        let forgotten = self.forgotten.lock().map_err(|_| poisoned())?;
+        let mut forgets = Forgets::default();
+        for entry in forgotten.get(mark..).unwrap_or_default() {
+            match entry {
+                Forgotten::Blocked(id) => forgets.blocked.insert(id.clone()),
+                Forgotten::Unfriended(id) => forgets.unfriended.insert(id.clone()),
+            };
+        }
+        Ok(forgets)
+    }
+
+    fn record_forgotten(&self, entry: Forgotten) -> Result<(), CoreError> {
+        self.forgotten.lock().map_err(|_| poisoned())?.push(entry);
+        Ok(())
+    }
+
+    /// Removes everything from `user_id` from the local snapshots (after a
+    /// block), including from fetches already in flight. Run under `in_account`.
     pub(crate) fn forget_user(&self, user_id: &str) -> Result<(), CoreError> {
+        self.record_forgotten(Forgotten::Blocked(user_id.into()))?;
         if let Some(items) = self.inbox.latest() {
             self.inbox.publish(
                 items
@@ -124,6 +182,20 @@ impl WhispCore {
         }
         self.forget_friend_rows(user_id)
     }
+
+    /// Drops a removed friend's row, including from fetches already in
+    /// flight. Run under `in_account`.
+    pub(crate) fn forget_friend(&self, friend_id: &str) -> Result<(), CoreError> {
+        self.record_forgotten(Forgotten::Unfriended(friend_id.into()))?;
+        self.forget_friend_rows(friend_id)
+    }
+}
+
+fn poisoned() -> CoreError {
+    CoreError::storage(
+        "forgotten users",
+        "the in-memory forgotten users are poisoned",
+    )
 }
 
 /// `useFriendRows`: one row per friend in server order.

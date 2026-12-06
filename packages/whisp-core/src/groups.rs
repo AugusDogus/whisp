@@ -284,6 +284,7 @@ impl WhispCore {
     pub async fn group_inbox(&self, group_id: String) -> Result<Vec<InboxItem>, CoreError> {
         require_id("group_id", &group_id)?;
         let epoch = self.account_epoch();
+        let mark = self.forget_mark()?;
         let session = self.active_session().await?;
         let input = json!({"groupId": group_id});
         let (deliveries, details) = tokio::join!(
@@ -303,6 +304,7 @@ impl WhispCore {
         }
         deliveries.sort_by_key(|d| std::cmp::Reverse(d.created_at));
         self.in_account(epoch, "group inbox refresh", || {
+            let forgets = self.forgotten_since(mark)?;
             let acknowledged = self
                 .acknowledged
                 .lock()
@@ -313,7 +315,9 @@ impl WhispCore {
                 .map_err(|_| crate::friends::poisoned())?;
             Ok(deliveries
                 .into_iter()
-                .filter(|d| !acknowledged.contains(&d.delivery_id))
+                .filter(|d| {
+                    !acknowledged.contains(&d.delivery_id) && !forgets.hides_sender(&d.sender_id)
+                })
                 .map(|d| {
                     let item = d.item(names.get(&d.sender_id).cloned(), None);
                     cache.insert(d.delivery_id.clone(), d);

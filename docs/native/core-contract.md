@@ -763,8 +763,9 @@ Mirrors `friends.*` and Expo `add-friends-panel.tsx`, `useFriendRows.ts`,
 already requested; `Server(403)` when the account is unavailable.
 `acceptFriendRequest` and `declineFriendRequest` drop the request from the
 snapshot (decline of a request that is no longer pending throws `NotFound`
-after dropping it). `removeFriend` drops the row; removing yourself is
-`InvalidInput(friend_id)`.
+after dropping it). `removeFriend` drops the row, also from a `friends()` or
+`refreshInbox()` already in flight (a fetch started afterwards shows them again
+if you become friends again); removing yourself is `InvalidInput(friend_id)`.
 
 Streaks: `streak` is 0 unless the server shows it (3 days or more);
 `streakExpiresAt` is set only while the streak is at risk (show the hourglass
@@ -947,8 +948,9 @@ Mirrors `safety.*` and Expo `terms-acceptance.tsx`, `content-policy-screen.tsx`,
 `safetyStatus()` before sharing; on `AcceptanceRequired` show the policy and
 call `acceptContentPolicy()`. `Suspended` accounts can still receive.
 `blockUser` removes the friendship and immediately drops the user's whisps,
-requests, and friend row from every local snapshot and the delivery cache;
-`unblockUser` does not restore the friendship. `reportUser` details are
+requests, and friend row from every local snapshot and the delivery cache,
+also from a `refreshInbox`, `groupInbox`, `friends`, or `friendRequests` already
+in flight when the block finished; `unblockUser` does not restore the friendship. `reportUser` details are
 trimmed, at most 2000 characters; a duplicate report succeeds, and
 `Server(429)` means the daily limit was reached.
 

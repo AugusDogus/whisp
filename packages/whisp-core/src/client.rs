@@ -15,6 +15,7 @@ use crate::{
     secure_store::keys,
     send::TransferReceipt,
     session::read_stored,
+    views::Forgotten,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -62,6 +63,11 @@ pub struct WhispCore {
     /// `deliveries`; `refresh_inbox` filters these out while holding it, so a
     /// refresh fetched before `acknowledge_viewed` never republishes them.
     pub(crate) acknowledged: Mutex<HashSet<String>>,
+    /// Users blocked or unfriended in this account epoch, in order. Fetches
+    /// capture `forget_mark` before their request and drop users forgotten
+    /// after it when they publish, so a fetch that raced a block or removal
+    /// never brings the user back.
+    pub(crate) forgotten: Mutex<Vec<Forgotten>>,
     /// Serializes `prepare_device` runs.
     pub(crate) maintenance: tokio::sync::Mutex<()>,
     /// Incremented by every `reset_account_state`. Operations capture it when
@@ -110,6 +116,7 @@ impl WhispCore {
             registered: Mutex::new(HashSet::new()),
             deliveries: Mutex::new(HashMap::new()),
             acknowledged: Mutex::new(HashSet::new()),
+            forgotten: Mutex::new(Vec::new()),
             maintenance: tokio::sync::Mutex::new(()),
             account_epoch: Mutex::new(0),
             session_write: tokio::sync::Mutex::new(()),
@@ -389,6 +396,9 @@ impl WhispCore {
             }
             if let Ok(mut deliveries) = self.deliveries.lock() {
                 deliveries.clear();
+            }
+            if let Ok(mut forgotten) = self.forgotten.lock() {
+                forgotten.clear();
             }
             if self.outbox.latest().is_some() {
                 self.outbox.publish(Vec::new());

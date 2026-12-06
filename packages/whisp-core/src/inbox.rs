@@ -148,6 +148,7 @@ enum ViewState {
 impl WhispCore {
     pub(crate) async fn refresh_inbox_impl(&self) -> Result<Vec<InboxItem>, CoreError> {
         let epoch = self.account_epoch();
+        let mark = self.forget_mark()?;
         let session = self.active_session().await?;
         let (deliveries, friends) = tokio::join!(
             self.api
@@ -176,20 +177,31 @@ impl WhispCore {
             })
             .collect();
         self.in_account(epoch, "inbox refresh", || {
+            let forgets = self.forgotten_since(mark)?;
             // Held until published: an acknowledgment cannot slip in between.
             let acknowledged = self.acknowledged.lock().map_err(|_| poisoned())?;
             let items: Vec<InboxItem> = items
                 .into_iter()
-                .filter(|item| !acknowledged.contains(&item.delivery_id))
+                .filter(|item| {
+                    !acknowledged.contains(&item.delivery_id)
+                        && !forgets.hides_sender(&item.sender_id)
+                })
                 .collect();
             *self.deliveries.lock().map_err(|_| poisoned())? = deliveries
                 .into_iter()
-                .filter(|d| !acknowledged.contains(&d.delivery_id))
+                .filter(|d| {
+                    !acknowledged.contains(&d.delivery_id) && !forgets.hides_sender(&d.sender_id)
+                })
                 .map(|d| (d.delivery_id.clone(), d))
                 .collect();
             self.inbox.publish(items.clone());
             drop(acknowledged);
-            self.store_friend_rows(friend_rows)?;
+            self.store_friend_rows(
+                friend_rows
+                    .into_iter()
+                    .filter(|row| !forgets.hides_friend(&row.id))
+                    .collect(),
+            )?;
             self.publish_views();
             Ok(items)
         })

@@ -244,6 +244,7 @@ impl WhispCore {
     /// Fetches pending incoming friend requests and publishes them.
     pub async fn friend_requests(&self) -> Result<Vec<FriendRequest>, CoreError> {
         let epoch = self.account_epoch();
+        let mark = self.forget_mark()?;
         let session = self.active_session().await?;
         let rows = self
             .api
@@ -260,11 +261,15 @@ impl WhispCore {
             })
             .collect();
         self.in_account(epoch, "friend request refresh", || {
+            let forgets = self.forgotten_since(mark)?;
+            let requests: Vec<FriendRequest> = requests
+                .into_iter()
+                .filter(|request| !forgets.hides_sender(&request.from_user_id))
+                .collect();
             self.friend_requests.publish(requests.clone());
             self.publish_counts();
-            Ok(())
-        })?;
-        Ok(requests)
+            Ok(requests)
+        })
     }
 
     /// Delivers the last friend requests immediately (if any), then every change.
@@ -329,15 +334,14 @@ impl WhispCore {
                 "must not be your own user ID",
             ));
         }
-        self.in_account(epoch, "friend removal", || {
-            self.forget_friend_rows(&friend_id)
-        })
+        self.in_account(epoch, "friend removal", || self.forget_friend(&friend_id))
     }
 }
 
 impl WhispCore {
     pub(crate) async fn friends_impl(&self) -> Result<Vec<Friend>, CoreError> {
         let epoch = self.account_epoch();
+        let mark = self.forget_mark()?;
         let session = self.active_session().await?;
         let rows = self
             .api
@@ -345,7 +349,12 @@ impl WhispCore {
             .await;
         let rows = self.authorized(&session, rows).await?;
         self.in_account(epoch, "friends refresh", || {
-            self.store_friend_rows(rows)?;
+            let forgets = self.forgotten_since(mark)?;
+            self.store_friend_rows(
+                rows.into_iter()
+                    .filter(|row| !forgets.hides_friend(&row.id))
+                    .collect(),
+            )?;
             Ok(self.publish_views())
         })
     }
