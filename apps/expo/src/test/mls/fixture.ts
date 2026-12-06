@@ -135,6 +135,9 @@ class NativeClient {
   keyPackage() {
     return encode("key package");
   }
+  lastResortKeyPackage() {
+    return encode("last-resort key package");
+  }
   signatureKey() {
     return new Uint8Array(32).fill(1).buffer;
   }
@@ -359,6 +362,10 @@ beforeEach(() => {
       Array.from({ length: 32 }, () => crypto.randomUUID()),
     "mls.retainedKeys": () => [],
     "mls.retainedMessages": () => [messageId],
+    "mls.lastResortKey": () => ({
+      id: crypto.randomUUID(),
+      expiresAt: new Date(Date.now() + 30 * 86400_000),
+    }),
   };
 });
 afterAll(() => {

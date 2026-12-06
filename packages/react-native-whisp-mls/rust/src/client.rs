@@ -177,16 +177,13 @@ impl MlsClient {
     }
 
     pub fn key_package(&self) -> Result<Vec<u8>, MlsError> {
-        let state = self.lock()?;
-        let bundle = KeyPackage::builder()
-            .build(
-                CIPHERSUITE,
-                &state.provider,
-                &state.signer,
-                state.credential.clone(),
-            )
-            .map_err(|_| MlsError::protocol("key package generation"))?;
-        encode(&MlsMessageOut::from(bundle.key_package().clone()))
+        self.build_key_package(false)
+    }
+
+    /// Reusable once one-time keys run out. Joining keeps its private key, so
+    /// one saved state can accept several Welcomes.
+    pub fn last_resort_key_package(&self) -> Result<Vec<u8>, MlsError> {
+        self.build_key_package(true)
     }
 
     pub fn create_group(&self, group_id: Vec<u8>) -> Result<(), MlsError> {
@@ -381,6 +378,29 @@ impl MlsClient {
 }
 
 impl MlsClient {
+    fn build_key_package(&self, last_resort: bool) -> Result<Vec<u8>, MlsError> {
+        let state = self.lock()?;
+        let builder = KeyPackage::builder();
+        let builder = if last_resort {
+            // KeyPackage extensions must be declared in the leaf capabilities.
+            builder.mark_as_last_resort().leaf_node_capabilities(
+                Capabilities::builder()
+                    .extensions(vec![ExtensionType::LastResort])
+                    .build(),
+            )
+        } else {
+            builder
+        };
+        let bundle = builder
+            .build(
+                CIPHERSUITE,
+                &state.provider,
+                &state.signer,
+                state.credential.clone(),
+            )
+            .map_err(|_| MlsError::protocol("key package generation"))?;
+        encode(&MlsMessageOut::from(bundle.key_package().clone()))
+    }
     /// Reject an invalid application without consuming receive keys or applying
     /// a commit disguised as an application. Local failures remain fatal.
     pub(crate) fn process_application(

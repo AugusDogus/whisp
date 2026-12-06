@@ -280,6 +280,10 @@ fn cached_descriptor(
 #[serde(rename_all = "camelCase")]
 struct Welcome {
     key_package_id: String,
+    /// Set when the Welcome claims a last-resort key, whose private state is
+    /// stored under the reusable key's ID and kept for later Welcomes.
+    #[serde(default)]
+    private_key_id: Option<String>,
     sequence: u64,
     members: Vec<Member>,
     data: String,
@@ -344,12 +348,19 @@ fn sync(
         if let Some(welcome) = result.welcome {
             uuid::Uuid::parse_str(&welcome.key_package_id)
                 .map_err(|_| MlsError::protocol("Welcome ID validation"))?;
+            let private_key = welcome
+                .private_key_id
+                .as_deref()
+                .unwrap_or(&welcome.key_package_id);
+            uuid::Uuid::parse_str(private_key)
+                .map_err(|_| MlsError::protocol("Welcome private key ID validation"))?;
+            // Retirement removes only `packages/{key_package_id}.age`, which
+            // never exists for a last-resort claim, so the reusable key stays.
             let client = restore(
                 c,
                 &read(&format!(
-                    "{}/packages/{}.age",
+                    "{}/packages/{private_key}.age",
                     c.root.trim_end_matches('/'),
-                    welcome.key_package_id
                 ))?,
             )?;
             client.join_group(decode_base64(welcome.data)?)?;

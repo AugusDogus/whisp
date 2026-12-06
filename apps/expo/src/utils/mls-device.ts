@@ -13,6 +13,7 @@ import {
 import * as Device from "expo-device";
 import * as SecureStore from "expo-secure-store";
 
+import { TRPCClientError } from "@trpc/client";
 import * as FS from "expo-file-system/legacy";
 import { z } from "zod/v4";
 
@@ -305,14 +306,35 @@ async function publishDeviceRegistration(device: EncryptionDevice) {
   }
 }
 
+/** Renewed a week early, so an idle device stays reachable until it reopens. */
+const LAST_RESORT_RENEWAL_MS = 7 * 86400_000;
+
+async function lastResortKey(device: EncryptionDevice) {
+  try {
+    return await device.api.mls.lastResortKey.query({
+      deviceId: device.deviceId,
+    });
+  } catch (error) {
+    // Older servers lack the procedure and accept one-time keys only.
+    if (error instanceof TRPCClientError && error.data?.code === "NOT_FOUND")
+      return "unsupported" as const;
+    throw error;
+  }
+}
+
 export async function replenishKeys(device: EncryptionDevice) {
   await assertEncryptionDeviceCurrent(device);
   await registerDevice(device);
   const api = device.api;
-  const [retainedIds, available] = await Promise.all([
+  const [retainedIds, available, lastResort] = await Promise.all([
     api.mls.retainedKeys.query({ deviceId: device.deviceId }),
     api.mls.inventory.query({ deviceId: device.deviceId }),
+    lastResortKey(device),
   ]);
+  const renewLastResort =
+    lastResort === null ||
+    (lastResort !== "unsupported" &&
+      lastResort.expiresAt.getTime() - Date.now() < LAST_RESORT_RENEWAL_MS);
   const packages = await withEncryptionDevice(async () => {
     const retained = new Set(retainedIds);
     // Available keys are retained even when claimed during these requests. The
@@ -328,19 +350,26 @@ export async function replenishKeys(device: EncryptionDevice) {
       )
         await FS.deleteAsync(info.uri, { idempotent: true });
     }
-    const generated: { id: string; data: string }[] = [];
-    if (available.length >= 16) return generated;
-    for (let i = available.length; i < 32; i++) {
+    const generated: { id: string; data: string; lastResort?: true }[] = [];
+    const wanted = available.length >= 16 ? 0 : 32 - available.length;
+    for (let i = 0; i < wanted + (renewLastResort ? 1 : 0); i++) {
       const participant = await restoreClient(device);
       const id = newId();
+      const reusable = i === wanted;
       try {
-        const data = encodeBase64(participant.keyPackage());
+        const data = encodeBase64(
+          reusable
+            ? participant.lastResortKeyPackage()
+            : participant.keyPackage(),
+        );
         // Persist the private init key BEFORE publishing the public KeyPackage.
         await writeAtomic(
           `${device.root}packages/${id}.age`,
           encodeBase64(participant.exportState(device.storageKey)),
         );
-        generated.push({ id, data });
+        generated.push(
+          reusable ? { id, data, lastResort: true } : { id, data },
+        );
       } finally {
         participant.uniffiDestroy();
       }

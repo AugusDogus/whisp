@@ -76,6 +76,14 @@ await client.executeMultiple(
     ),
   ).text(),
 );
+await client.executeMultiple(
+  await Bun.file(
+    new URL(
+      "../../../../db/drizzle/0009_mls_last_resort_keys.sql",
+      import.meta.url,
+    ),
+  ).text(),
+);
 // Sending requires current terms acceptance and checks blocks and suspensions.
 await client.executeMultiple(
   await Bun.file(
