@@ -4,6 +4,7 @@
 //   WHISP_API_BASE_URL = https:/$()/your-tunnel.example
 //   WHISP_ALLOW_CLEARTEXT_HTTP = NO
 // `/$()/` keeps xcconfig from reading `//` as a comment.
+#include "Version.xcconfig"
 PRODUCT_BUNDLE_IDENTIFIER = whisp.chat.dev
 WHISP_DISPLAY_NAME = whisp dev
 WHISP_API_BASE_URL = http:/$()/localhost:3000

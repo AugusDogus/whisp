@@ -1,0 +1,5 @@
+// App Store version shared by every configuration. Bump MARKETING_VERSION per
+// release; CI overrides the build number on the command line, for example
+// `xcodebuild archive ... CURRENT_PROJECT_VERSION=42` (see docs/native/release.md).
+MARKETING_VERSION = 0.3.0
+CURRENT_PROJECT_VERSION = 1

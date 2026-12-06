@@ -1,6 +1,7 @@
 // Shipping configuration. Test against Debug (local or preview backends);
 // do not point test builds at production.
 // `/$()/` keeps xcconfig from reading `//` as a comment.
+#include "Version.xcconfig"
 PRODUCT_BUNDLE_IDENTIFIER = whisp.chat
 WHISP_DISPLAY_NAME = whisp
 WHISP_API_BASE_URL = https:/$()/whisp.chat
