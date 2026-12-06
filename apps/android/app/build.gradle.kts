@@ -25,12 +25,15 @@ val releaseApiBaseUrl = apiOrigin("whisp.release.apiBaseUrl", allowCleartext = f
 
 android {
     namespace = "whisp.chat"
-    compileSdk = 36
+    // Android 17 (API 37.2): Compose UI 1.13 requires compileSdk 37.1 or later.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "whisp.chat"
         minSdk = 29
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
 

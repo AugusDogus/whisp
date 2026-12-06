@@ -1,9 +1,8 @@
 package whisp.chat.data
 
+import android.content.res.Resources
 import androidx.compose.runtime.Composable
-import android.content.Context
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import whisp.chat.R
 import whisp.chat.core.CoreException
 
@@ -47,17 +46,15 @@ sealed interface UiError {
     }
 }
 
-fun UiError.message(context: Context): String = when (this) {
-    UiError.NotAvailableYet -> context.getString(R.string.error_not_available)
-    UiError.Offline -> context.getString(R.string.error_offline)
-    UiError.SignedOut -> context.getString(R.string.error_signed_out)
-    UiError.DeviceLocked -> context.getString(R.string.error_locked)
-    UiError.Gone -> context.getString(R.string.error_gone)
+fun UiError.message(resources: Resources): String = when (this) {
+    UiError.NotAvailableYet -> resources.getString(R.string.error_not_available)
+    UiError.Offline -> resources.getString(R.string.error_offline)
+    UiError.SignedOut -> resources.getString(R.string.error_signed_out)
+    UiError.DeviceLocked -> resources.getString(R.string.error_locked)
+    UiError.Gone -> resources.getString(R.string.error_gone)
     is UiError.Problem -> detail
 }
 
+/** Configuration-aware: re-read when the locale changes. */
 @Composable
-fun UiError.message(): String {
-    LocalConfiguration.current // Re-read strings when the locale changes.
-    return message(LocalContext.current)
-}
+fun UiError.message(): String = message(LocalResources.current)

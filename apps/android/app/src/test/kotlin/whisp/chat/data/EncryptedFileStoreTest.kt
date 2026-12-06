@@ -39,8 +39,20 @@ class EncryptedFileStoreTest {
         }
     }
 
+    /** Stands in for a Keystore key that cannot be used right now (device locked). */
+    private class LockedCipher : ValueCipher {
+        override fun seal(plaintext: ByteArray, associatedData: ByteArray): ByteArray = throw SecureStoreException.Locked()
+
+        override fun open(sealed: ByteArray, associatedData: ByteArray): ByteArray = throw SecureStoreException.Locked()
+    }
+
     private val directory by lazy { folder.newFolder("secure") }
     private val store by lazy { EncryptedFileStore(directory, SoftwareCipher()) }
+
+    /** Writes [value] the way the first release did: format 1, sealed by [legacy]. */
+    private fun writeLegacy(key: String, value: ByteArray, legacy: ValueCipher) {
+        EncryptedFileStore(directory, legacy, currentFormat = 1).set(key, value)
+    }
 
     @Test
     fun `round trips and replaces values`() {
@@ -83,5 +95,26 @@ class EncryptedFileStoreTest {
         second.writeBytes(firstBytes)
 
         store.get("a")
+    }
+
+    @Test
+    fun `a value sealed by the legacy key is read and moved to the current key`() {
+        val legacy = SoftwareCipher()
+        writeLegacy("whisp.core.mls.v1.u", "storage-key".toByteArray(), legacy)
+        val current = SoftwareCipher()
+        val migrating = EncryptedFileStore(directory, current, legacyCiphers = mapOf(1.toByte() to legacy))
+
+        assertArrayEquals("storage-key".toByteArray(), migrating.get("whisp.core.mls.v1.u"))
+
+        // Once migrated, reading needs only the current key: the legacy one may be locked.
+        val afterMigration = EncryptedFileStore(directory, current, legacyCiphers = mapOf(1.toByte() to LockedCipher()))
+        assertArrayEquals("storage-key".toByteArray(), afterMigration.get("whisp.core.mls.v1.u"))
+    }
+
+    @Test(expected = SecureStoreException.Locked::class)
+    fun `an unmigrated value reads as locked while the legacy key is unavailable`() {
+        writeLegacy("whisp.core.session.v1", "cookie".toByteArray(), SoftwareCipher())
+        EncryptedFileStore(directory, SoftwareCipher(), legacyCiphers = mapOf(1.toByte() to LockedCipher()))
+            .get("whisp.core.session.v1")
     }
 }

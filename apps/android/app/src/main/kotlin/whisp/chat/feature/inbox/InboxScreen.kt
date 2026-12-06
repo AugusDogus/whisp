@@ -61,7 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -101,9 +101,9 @@ data class InboxActions(
 fun InboxRoute(viewModel: InboxViewModel, onBack: () -> Unit, onOpen: (InboxItem) -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    val context = LocalContext.current
+    val resources = LocalResources.current
     LaunchedEffect(viewModel) {
-        viewModel.actionErrors.collect { snackbar.showSnackbar(it.message(context)) }
+        viewModel.actionErrors.collect { snackbar.showSnackbar(it.message(resources)) }
     }
     InboxScreen(
         state = state,

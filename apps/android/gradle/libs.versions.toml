@@ -1,24 +1,24 @@
 [versions]
 agp = "9.5.3"
 kotlin = "2.5.0"
-# compileSdk is fixed at 36. Newer androidx/Compose releases (Compose UI 1.12+,
-# material3 1.5.0-beta01+, core 1.19+, lifecycle 2.11+, Coil 3.6+) require
-# compileSdk 37, so these are the newest versions whose AAR metadata allows 36.
-composeBom = "2026.06.01"
-# Newest material3 with MaterialExpressiveTheme / MotionScheme.expressive() that
-# still compiles against SDK 36 (alpha19+ requires 37).
-material3 = "1.5.0-alpha18"
+# compileSdk/targetSdk 37: newest stable Compose BOM (UI 1.13) and material3 1.5.0
+# (stable Expressive: MaterialExpressiveTheme, MotionScheme.expressive()).
+composeBom = "2026.12.00"
+material3 = "1.5.0"
 activityCompose = "1.13.0"
-coreKtx = "1.18.0"
-lifecycle = "2.10.0"
+coreKtx = "1.19.1"
+lifecycle = "2.11.1"
 navigation3 = "1.2.2"
 camera = "1.7.0"
 work = "2.12.0"
 browser = "1.10.0"
-coil = "3.5.0"
+coil = "3.6.3"
 coroutines = "1.10.2"
 serialization = "1.10.0"
 exifinterface = "1.4.2"
+media3 = "1.11.1"
+firebaseMessaging = "26.0.2"
+googleServices = "4.6.0"
 graphicsShapes = "1.1.0"
 roborazzi = "1.81.0"
 robolectric = "4.18.1"
@@ -54,6 +54,15 @@ camera-core = { module = "androidx.camera:camera-core", version.ref = "camera" }
 camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camera" }
 camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camera" }
 camera-compose = { module = "androidx.camera:camera-compose", version.ref = "camera" }
+camera-video = { module = "androidx.camera:camera-video", version.ref = "camera" }
+
+media3-transformer = { module = "androidx.media3:media3-transformer", version.ref = "media3" }
+media3-effect = { module = "androidx.media3:media3-effect", version.ref = "media3" }
+media3-common = { module = "androidx.media3:media3-common", version.ref = "media3" }
+media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
+media3-ui-compose = { module = "androidx.media3:media3-ui-compose", version.ref = "media3" }
+
+firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebaseMessaging" }
 
 work-runtime = { module = "androidx.work:work-runtime", version.ref = "work" }
 work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
@@ -79,3 +88,4 @@ kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 roborazzi = { id = "io.github.takahirom.roborazzi", version.ref = "roborazzi" }
+google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }

@@ -78,6 +78,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -152,7 +153,7 @@ fun CameraRoute(viewModel: CameraViewModel, account: Account, onOpenInbox: () ->
         LaunchedEffect(lens, lifecycleOwner) { controller.bind(lifecycleOwner, lens) }
     }
     LaunchedEffect(flash) { controller.setFlash(flash) }
-    val messages = CameraMessageText()
+    val messages = cameraMessageText()
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { snackbar.showSnackbar(messages(it)) }
     }
@@ -211,15 +212,15 @@ fun CameraRoute(viewModel: CameraViewModel, account: Account, onOpenInbox: () ->
 }
 
 @Composable
-private fun CameraMessageText(): (CameraMessage) -> String {
-    val context = LocalContext.current
+private fun cameraMessageText(): (CameraMessage) -> String {
+    val resources = LocalResources.current
     return { message ->
         when (message) {
             is CameraMessage.Queued ->
-                context.resources.getQuantityString(R.plurals.send_queued, message.recipients, message.recipients)
-            CameraMessage.CaptureFailed -> context.getString(R.string.camera_capture_failed)
+                resources.getQuantityString(R.plurals.send_queued, message.recipients, message.recipients)
+            CameraMessage.CaptureFailed -> resources.getString(R.string.camera_capture_failed)
             is CameraMessage.SignOutFailed ->
-                context.getString(R.string.camera_sign_out_failed, message.error.message(context))
+                resources.getString(R.string.camera_sign_out_failed, message.error.message(resources))
         }
     }
 }

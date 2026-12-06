@@ -17,7 +17,10 @@ if (extensions.findByName("kotlin") == null) {
 
 android {
     namespace = "whisp.chat.core"
-    compileSdk = 36
+    // Android 17 (API 37.2): Compose UI 1.13 requires compileSdk 37.1 or later.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         minSdk = 29
