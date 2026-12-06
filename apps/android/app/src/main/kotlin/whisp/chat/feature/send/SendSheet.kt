@@ -395,8 +395,8 @@ private fun SelectableFace(
                 .align(Alignment.BottomEnd)
                 .size(24.dp)
                 .graphicsLayer {
-                    scaleX = check
-                    scaleY = check
+                    scaleX = check.coerceAtLeast(0f)
+                    scaleY = check.coerceAtLeast(0f)
                     alpha = check.coerceIn(0f, 1f)
                 }
                 .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)

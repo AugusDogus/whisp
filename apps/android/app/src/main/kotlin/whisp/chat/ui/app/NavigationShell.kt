@@ -148,13 +148,14 @@ private fun CompactShell(
     val motion = MaterialTheme.motionScheme
     val docked = chrome == ChromeMode.Docked
     // Docked content ends above the bar; the inset animates with the bar's slide.
-    val contentBottom by animateDpAsState(if (docked) barHeight else 0.dp, motion.defaultSpatialSpec(), label = "bar-space")
+    // An effects spec, not a spatial spring: a spring would overshoot below zero.
+    val contentBottom by animateDpAsState(if (docked) barHeight else 0.dp, motion.defaultEffectsSpec(), label = "bar-space")
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalNavigationBarSpace provides if (selected == TopLevel.Camera) barHeight else 0.dp) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .padding(bottom = contentBottom)
+                    .padding(bottom = contentBottom.coerceAtLeast(0.dp))
                     .then(if (docked || selected == TopLevel.Camera) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
             ) { content() }
         }

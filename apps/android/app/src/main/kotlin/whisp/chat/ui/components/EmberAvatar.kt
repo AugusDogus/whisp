@@ -202,7 +202,7 @@ fun EmberAvatar(
                 .graphicsLayer {
                     val turn = rotation?.value ?: 0f
                     rotationZ = turn
-                    val morphProgress = if (unread != null) 1f - settle else pulse.value
+                    val morphProgress = (if (unread != null) 1f - settle else pulse.value).coerceIn(0f, 1f)
                     val morph = if (unread != null) toUnread else toBurst
                     shape = MorphShape(morph, morphProgress)
                     clip = true
