@@ -13,7 +13,7 @@ use crate::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::PathBuf,
     sync::Arc,
@@ -139,6 +139,50 @@ pub(crate) struct OpenedRecord {
     view: Arc<tokio::sync::Mutex<ViewState>>,
 }
 
+/// Deliveries acknowledged in this account epoch, so a listing fetched before
+/// an acknowledgment never republishes it. Each entry is retired by the first
+/// full listing fetched after it that no longer lists the delivery, so the set
+/// holds only acknowledgments the server may still report.
+#[derive(Default)]
+pub(crate) struct Acknowledged {
+    /// Sequence number of the next acknowledgment.
+    next: u64,
+    ids: HashMap<String, u64>,
+}
+
+impl Acknowledged {
+    /// Capture before a listing's request; pass to `retire_unlisted`.
+    pub(crate) fn mark(&self) -> u64 {
+        self.next
+    }
+
+    /// Record after the server confirmed the acknowledgment.
+    pub(crate) fn insert(&mut self, delivery_id: String) {
+        self.ids.insert(delivery_id, self.next);
+        self.next += 1;
+    }
+
+    pub(crate) fn contains(&self, delivery_id: &str) -> bool {
+        self.ids.contains_key(delivery_id)
+    }
+
+    /// Retires acknowledgments confirmed before `mark` that a complete
+    /// listing fetched after `mark` no longer `listed`.
+    pub(crate) fn retire_unlisted(&mut self, mark: u64, listed: impl Fn(&str) -> bool) {
+        self.ids
+            .retain(|delivery_id, sequence| *sequence >= mark || listed(delivery_id));
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.ids.clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.ids.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ViewState {
     Unacknowledged,
@@ -149,6 +193,7 @@ impl WhispCore {
     pub(crate) async fn refresh_inbox_impl(&self) -> Result<Vec<InboxItem>, CoreError> {
         let epoch = self.account_epoch();
         let mark = self.forget_mark()?;
+        let acknowledged_mark = self.acknowledged.lock().map_err(|_| poisoned())?.mark();
         let session = self.active_session().await?;
         let (deliveries, friends) = tokio::join!(
             self.api
@@ -179,7 +224,11 @@ impl WhispCore {
         self.in_account(epoch, "inbox refresh", || {
             let forgets = self.forgotten_since(mark)?;
             // Held until published: an acknowledgment cannot slip in between.
-            let acknowledged = self.acknowledged.lock().map_err(|_| poisoned())?;
+            let mut acknowledged = self.acknowledged.lock().map_err(|_| poisoned())?;
+            // `messages.inbox` lists every unread delivery, direct and group.
+            let listed: HashSet<&str> = deliveries.iter().map(|d| d.delivery_id.as_str()).collect();
+            acknowledged.retire_unlisted(acknowledged_mark, |id| listed.contains(id));
+            drop(listed);
             let items: Vec<InboxItem> = items
                 .into_iter()
                 .filter(|item| {

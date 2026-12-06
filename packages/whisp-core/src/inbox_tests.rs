@@ -467,30 +467,40 @@ async fn a_refresh_started_before_acknowledgment_does_not_republish_the_viewed_w
     // Closed after the first inbox fetch: later fetches wait until reopened.
     let gate = Arc::new((Mutex::new(true), std::sync::Condvar::new()));
     let fetches = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let read = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let server = {
         let gate = Arc::clone(&gate);
         let fetches = Arc::clone(&fetches);
+        let read = Arc::clone(&read);
         MockServer::start_concurrent(move |request| match request.path.as_str() {
             "/api/trpc/messages.inbox" => {
                 fetches.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                // The server reads its unread set when the request arrives.
+                let unread = !read.load(std::sync::atomic::Ordering::SeqCst);
                 let (open, changed) = &*gate;
                 let mut open = open.lock().expect("gate");
                 while !*open {
                     open = changed.wait(open).expect("gate");
                 }
                 drop(open);
-                Response::trpc(
-                    json!([{"deliveryId": "d-legacy", "messageId": LEGACY_MESSAGE, "senderId": "u3",
-                            "groupId": null, "fileUrl": "/media/legacy", "mimeType": "image/jpeg",
-                            "createdAt": "2024-01-01T00:00:00.000Z"}]),
-                    Some(json!({"values": {"0.createdAt": ["Date"]}})),
-                )
+                if unread {
+                    Response::trpc(
+                        json!([{"deliveryId": "d-legacy", "messageId": LEGACY_MESSAGE, "senderId": "u3",
+                                "groupId": null, "fileUrl": "/media/legacy", "mimeType": "image/jpeg",
+                                "createdAt": "2024-01-01T00:00:00.000Z"}]),
+                        Some(json!({"values": {"0.createdAt": ["Date"]}})),
+                    )
+                } else {
+                    Response::trpc(json!([]), None)
+                }
             }
             "/api/trpc/friends.list" => Response::trpc(json!([]), None),
             "/api/trpc/mls.delivery" => Response::trpc(json!({"kind": "legacy"}), None),
-            "/api/trpc/mls.register" | "/api/trpc/messages.markRead" => {
+            "/api/trpc/messages.markRead" => {
+                read.store(true, std::sync::atomic::Ordering::SeqCst);
                 Response::trpc(json!({"ok": true}), None)
             }
+            "/api/trpc/mls.register" => Response::trpc(json!({"ok": true}), None),
             "/media/legacy" => Response::bytes(200, b"legacy jpeg"),
             _ => Response::json(404, &Value::Null),
         })
@@ -530,4 +540,33 @@ async fn a_refresh_started_before_acknowledgment_does_not_republish_the_viewed_w
     assert!(items.is_empty(), "{items:?}");
     assert_eq!(core.inbox.latest(), Some(Vec::new()));
     assert!(core.cached_delivery("d-legacy").expect("cache").is_none());
+
+    // The stale listing cannot retire the acknowledgment; a refresh fetched
+    // after it, no longer listing the delivery, does, so the set stays small.
+    assert!(core.acknowledged.lock().expect("ack").contains("d-legacy"));
+    core.refresh_inbox().await.expect("fresh refresh");
+    assert!(core.acknowledged.lock().expect("ack").is_empty());
+}
+
+#[test]
+fn acknowledgments_are_retired_only_by_listings_fetched_after_them() {
+    let mut acknowledged = Acknowledged::default();
+    let before = acknowledged.mark();
+    acknowledged.insert("read".into());
+    acknowledged.insert("lagging".into());
+    // A listing fetched before the acknowledgments retires nothing.
+    acknowledged.retire_unlisted(before, |_| false);
+    assert!(acknowledged.contains("read") && acknowledged.contains("lagging"));
+    // A later listing retires what it no longer lists; a lagging server that
+    // still lists one keeps it filtered.
+    let after = acknowledged.mark();
+    acknowledged.retire_unlisted(after, |id| id == "lagging");
+    assert!(!acknowledged.contains("read"));
+    assert!(acknowledged.contains("lagging"));
+    acknowledged.insert("new".into());
+    acknowledged.retire_unlisted(after, |_| false);
+    assert!(acknowledged.contains("new"), "acknowledged after the mark");
+    assert!(!acknowledged.contains("lagging"));
+    acknowledged.clear();
+    assert!(acknowledged.is_empty());
 }

@@ -61,10 +61,11 @@ pub struct WhispCore {
     pub(crate) registered: Mutex<HashSet<(String, String)>>,
     /// The last `messages.inbox` rows by delivery ID, for `open_whisp`.
     pub(crate) deliveries: Mutex<HashMap<String, Delivery>>,
-    /// Deliveries acknowledged in this account epoch. Lock it before
+    /// Deliveries acknowledged in this account epoch (pruned by inbox
+    /// refreshes, see `Acknowledged`). Lock it before
     /// `deliveries`; `refresh_inbox` filters these out while holding it, so a
     /// refresh fetched before `acknowledge_viewed` never republishes them.
-    pub(crate) acknowledged: Mutex<HashSet<String>>,
+    pub(crate) acknowledged: Mutex<crate::inbox::Acknowledged>,
     /// Users blocked or unfriended in this account epoch, in order. Fetches
     /// capture `forget_mark` before their request and drop users forgotten
     /// after it when they publish, so a fetch that raced a block or removal
@@ -118,7 +119,7 @@ impl WhispCore {
             pending_sign_in: Mutex::new(None),
             registered: Mutex::new(HashSet::new()),
             deliveries: Mutex::new(HashMap::new()),
-            acknowledged: Mutex::new(HashSet::new()),
+            acknowledged: Mutex::new(crate::inbox::Acknowledged::default()),
             forgotten: Mutex::new(Vec::new()),
             maintenance: tokio::sync::Mutex::new(()),
             account_epoch: Mutex::new(0),
