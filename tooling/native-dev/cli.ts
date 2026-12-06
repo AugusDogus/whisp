@@ -1,0 +1,267 @@
+#!/usr/bin/env bun
+// One-command local backend for the native apps. See README.md.
+//   bun tooling/native-dev/cli.ts up | down | reset | status | seed [...] | ios-trust | android-reverse
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { createClient } from "@libsql/client";
+
+import { applyMigrations } from "../../packages/db/scripts/apply-migrations";
+import { apiEnvironment, dataDir, fakes, paths, ports, publicHost, repoRoot, toolDir, urls } from "./config";
+import { parsePlan, seed } from "./seed";
+import { ensureCertificates } from "./tls";
+
+type ProcessName = "sqld" | "services" | "api";
+type State = { pids: Record<ProcessName, number>; startedAt: string };
+
+const info = (message: string) => console.error(`[native-dev] ${message}`);
+
+const fail = (message: string): never => {
+  console.error(`[native-dev] ${message}`);
+  process.exit(1);
+};
+
+function readState(): State | undefined {
+  if (!existsSync(paths.state)) return undefined;
+  try {
+    return JSON.parse(readFileSync(paths.state, "utf8")) as State;
+  } catch {
+    return undefined;
+  }
+}
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const portInUse = (port: number) =>
+  new Promise<boolean>((resolve) => {
+    const socket = connect({ host: "127.0.0.1", port });
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("error", () => resolve(false));
+  });
+
+async function waitFor(description: string, check: () => Promise<boolean>, timeoutMs: number, logFile?: string) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await check().catch(() => false)) return;
+    await Bun.sleep(250);
+  }
+  fail(
+    `${description} did not become ready within ${timeoutMs / 1000} s.${logFile ? ` See ${logFile}.` : ""} Run \`bun tooling/native-dev/cli.ts down\` to stop what started.`,
+  );
+}
+
+function start(name: ProcessName, command: string[], options: { cwd?: string; env?: Record<string, string> } = {}) {
+  const log = join(paths.logs, `${name}.log`);
+  const fd = openSync(log, "a");
+  const [file, ...args] = command;
+  if (file === undefined) throw new Error(`No command for ${name}`);
+  // Detached into its own process group so `down` can stop it and its children.
+  const child = spawn(file, args, {
+    cwd: options.cwd ?? repoRoot,
+    env: options.env ?? (process.env as Record<string, string>),
+    detached: true,
+    stdio: ["ignore", fd, fd],
+  });
+  if (child.pid === undefined) fail(`Could not start ${name} (${file}). Is it installed and on PATH?`);
+  child.unref();
+  return { pid: child.pid ?? 0, log };
+}
+
+async function stopAll(state: State) {
+  for (const [name, pid] of Object.entries(state.pids)) {
+    try {
+      process.kill(-pid, "SIGTERM");
+      info(`stopping ${name} (process group ${pid})`);
+    } catch {
+      // Already gone.
+    }
+  }
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline && Object.values(state.pids).some(alive)) await Bun.sleep(200);
+  for (const pid of Object.values(state.pids))
+    if (alive(pid))
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+}
+
+async function down() {
+  const state = readState();
+  if (!state) {
+    info("Nothing to stop: no running native-dev stack is recorded.");
+  } else {
+    await stopAll(state);
+    rmSync(paths.state, { force: true });
+    info("Stopped. Data is kept; `reset` wipes it.");
+  }
+  const busy = [];
+  for (const [name, port] of Object.entries(ports)) if (await portInUse(port)) busy.push(`${name}:${port}`);
+  if (busy.length) info(`Ports still in use by other processes: ${busy.join(", ")}.`);
+}
+
+async function up() {
+  const existing = readState();
+  if (existing && Object.values(existing.pids).every(alive)) {
+    info("Already running.");
+    await status();
+    return;
+  }
+  if (existing) {
+    info("A previous stack is partly running; stopping it first.");
+    await stopAll(existing);
+    rmSync(paths.state, { force: true });
+  }
+  for (const [name, port] of Object.entries(ports))
+    if (await portInUse(port))
+      fail(
+        `Port ${port} (${name}) is already in use. Stop that process, or set NATIVE_DEV_${name.toUpperCase()}_PORT to a free port.`,
+      );
+  if (!existsSync(join(repoRoot, "node_modules", ".bin", "next")))
+    fail("Dependencies are missing. Run `bun install` at the repository root first.");
+  if (Bun.spawnSync(["sqld", "--version"], { stdout: "ignore", stderr: "ignore" }).exitCode !== 0)
+    fail("sqld is not installed. Install it (brew install tursodatabase/tap/sqld) and retry.");
+
+  for (const dir of [dataDir, paths.uploads, paths.logs]) mkdirSync(dir, { recursive: true });
+  ensureCertificates();
+
+  const sqld = start("sqld", [
+    "sqld",
+    "--db-path", paths.db,
+    "--http-listen-addr", `127.0.0.1:${ports.sqld}`,
+    "--no-welcome",
+  ]);
+  const services = start("services", [process.execPath, join(toolDir, "services.ts")]);
+  const pids = { sqld: sqld.pid, services: services.pid, api: 0 };
+  const save = () =>
+    writeFileSync(paths.state, JSON.stringify({ pids, startedAt: new Date().toISOString() } satisfies State, null, 2));
+  save();
+
+  await waitFor("sqld", async () => (await fetch(`${urls.database}/health`)).ok, 20_000, sqld.log);
+  await waitFor("fake services", async () => (await fetch(`${urls.filesPublic.replace(publicHost, "127.0.0.1")}/health`)).ok, 20_000, services.log);
+
+  const client = createClient({ url: urls.database, authToken: fakes.databaseToken });
+  try {
+    await applyMigrations(client, {
+      migrationsFolder: fileURLToPath(new URL("../../packages/db/drizzle", import.meta.url)),
+    });
+    const trigger = await client.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name = 'mls_event_epoch'");
+    if (trigger.rows.length !== 1)
+      fail("Migrations ran but the mls_event_epoch trigger is missing. Run `reset` to rebuild the database.");
+  } finally {
+    client.close();
+  }
+  info("database migrated (including the mls_event_epoch trigger)");
+
+  const api = start(
+    "api",
+    [join(repoRoot, "node_modules", ".bin", "next"), "dev", "--turbopack", "--hostname", "0.0.0.0", "--port", String(ports.api)],
+    { cwd: join(repoRoot, "apps", "nextjs"), env: apiEnvironment() },
+  );
+  pids.api = api.pid;
+  save();
+  await waitFor("Next.js API", async () => (await fetch(`${urls.apiLoopback}/api/health`)).ok, 240_000, api.log);
+  // Compile the routes the apps use so the first device request is not slow.
+  info("warming API routes (first compile takes a while)");
+  for (const route of ["/api/auth/get-session", "/api/trpc/friends.list", "/api/uploadthing"])
+    await fetch(`${urls.apiLoopback}${route}`).catch(() => undefined);
+  await status();
+}
+
+async function status() {
+  const state = readState();
+  if (!state) {
+    info("Not running. Start it with `bun tooling/native-dev/cli.ts up`.");
+    return;
+  }
+  for (const [name, pid] of Object.entries(state.pids)) info(`${name}: pid ${pid} ${alive(pid) ? "running" : "NOT RUNNING"}`);
+  info(`API          ${urls.api} (iOS Simulator), http://10.0.2.2:${ports.api} (Android emulator)`);
+  info(`database     ${urls.database} (sqld, data in ${paths.db})`);
+  info(`upload host  ${urls.ingestPublic} (TLS, CA ${paths.caCert})`);
+  info(`files        ${urls.filesPublic}`);
+  info(`logs         ${paths.logs}`);
+}
+
+async function reset() {
+  const wasRunning = readState() !== undefined;
+  await down();
+  if (existsSync(dataDir))
+    for (const entry of readdirSync(dataDir))
+      // Keep the CA so simulators that already trust it keep working.
+      if (entry !== "tls") rmSync(join(dataDir, entry), { recursive: true, force: true });
+  info("Wiped database, uploads, and logs (kept the local CA).");
+  if (wasRunning) await up();
+}
+
+async function runSeed(args: string[]) {
+  const plan = parsePlan(args);
+  if (!(await portInUse(ports.sqld))) fail("The database is not running. Run `bun tooling/native-dev/cli.ts up` first.");
+  const client = createClient({ url: urls.database, authToken: fakes.databaseToken });
+  try {
+    const users = await seed(client, plan, fakes.authSecret);
+    console.log(JSON.stringify({ users }, null, 2));
+  } finally {
+    client.close();
+  }
+}
+
+function iosTrust() {
+  ensureCertificates();
+  const developerDir = process.env.DEVELOPER_DIR ?? "/Applications/Xcode-26.3.0.app/Contents/Developer";
+  const result = Bun.spawnSync(["xcrun", "simctl", "keychain", "booted", "add-root-cert", paths.caCert], {
+    env: { ...process.env, DEVELOPER_DIR: developerDir },
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  if (result.exitCode !== 0) fail("Could not add the CA to the booted simulator. Boot a simulator and retry.");
+  info("The booted iOS Simulator now trusts the native-dev upload host.");
+}
+
+function androidReverse() {
+  for (const port of [ports.api, ports.ingest, ports.files]) {
+    const result = Bun.spawnSync(["adb", "reverse", `tcp:${port}`, `tcp:${port}`], { stdout: "inherit", stderr: "inherit" });
+    if (result.exitCode !== 0) fail(`adb reverse tcp:${port} failed. Start the emulator and make sure adb is on PATH.`);
+  }
+  info(`Forwarded ports ${ports.api}, ${ports.ingest}, ${ports.files} from the emulator to this machine.`);
+}
+
+const [command, ...rest] = process.argv.slice(2);
+switch (command) {
+  case "up":
+    await up();
+    break;
+  case "down":
+    await down();
+    break;
+  case "reset":
+    await reset();
+    break;
+  case "status":
+    await status();
+    break;
+  case "seed":
+    await runSeed(rest);
+    break;
+  case "ios-trust":
+    iosTrust();
+    break;
+  case "android-reverse":
+    androidReverse();
+    break;
+  default:
+    fail(`Unknown command ${command ?? "(none)"}. Use up, down, reset, status, seed, ios-trust, or android-reverse.`);
+}
