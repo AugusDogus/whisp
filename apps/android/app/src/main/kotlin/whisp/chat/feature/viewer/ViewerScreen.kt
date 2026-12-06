@@ -79,6 +79,7 @@ import whisp.chat.data.UiError
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.ErrorPane
 import whisp.chat.ui.components.LightSystemBarIcons
+import whisp.chat.ui.components.SecureWindow
 import whisp.chat.ui.theme.WhispTheme
 import java.io.File
 
@@ -90,6 +91,8 @@ data class ViewerItem(val deliveryId: String, val senderId: String, val senderNa
 fun ViewerRoute(viewModel: ViewerViewModel, items: List<ViewerItem>, onClosed: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LightSystemBarIcons()
+    // Recents takes its snapshot before ON_STOP closes the viewer below.
+    SecureWindow()
     // Leaving the app ends the viewing: plaintext must not outlive the screen.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.close() }
     LaunchedEffect(state) { if (state == ViewerUiState.Closed) onClosed() }
