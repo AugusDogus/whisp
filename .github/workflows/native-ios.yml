@@ -62,6 +62,7 @@ jobs:
         working-directory: apps/ios
         run: xcodegen generate
 
+      # netrc: SwiftPM otherwise asks the keychain for credentials and can hang.
       - name: Test
         working-directory: apps/ios
         run: |
@@ -69,6 +70,7 @@ jobs:
           xcodebuild test \
             -project Whisp.xcodeproj \
             -scheme Whisp \
+            -packageAuthorizationProvider netrc \
             -destination "id=$udid" \
             -derivedDataPath build/DerivedData \
             -resultBundlePath build/WhispTests.xcresult
