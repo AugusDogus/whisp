@@ -141,3 +141,42 @@ final class SafetyCore: StubCore, @unchecked Sendable {
     try acceptResult.get()
   }
 }
+
+/// `openWhisp` waits until the test resolves that delivery, so tests can
+/// finish opens in any order. Records acknowledgements and releases.
+final class GatedOpenCore: StubCore, @unchecked Sendable {
+  private struct State {
+    var pending: [String: CheckedContinuation<OpenedWhisp, Never>] = [:]
+    var acknowledged: [String] = []
+    var released: [String] = []
+  }
+
+  private let state = Mutex(State())
+
+  var pendingOpens: Set<String> { state.withLock { Set($0.pending.keys) } }
+  var acknowledged: [String] { state.withLock { $0.acknowledged } }
+  var released: [String] { state.withLock { $0.released } }
+
+  /// Finishes the open of `deliveryId` with a video at a placeholder path.
+  func resolve(_ deliveryId: String) {
+    let continuation = state.withLock { $0.pending.removeValue(forKey: deliveryId) }
+    continuation?.resume(
+      returning: OpenedWhisp(
+        deliveryId: deliveryId, messageId: "m-\(deliveryId)", senderId: "u-maya", mediaKind: .video,
+        plaintextPath: "/dev/null/\(deliveryId).mp4", durationMs: 1000, groupId: nil))
+  }
+
+  override func openWhisp(deliveryId: String) async throws -> OpenedWhisp {
+    await withCheckedContinuation { continuation in
+      state.withLock { $0.pending[deliveryId] = continuation }
+    }
+  }
+
+  override func acknowledgeViewed(deliveryId: String) async throws {
+    state.withLock { $0.acknowledged.append(deliveryId) }
+  }
+
+  override func releaseWhisp(deliveryId: String) async throws {
+    state.withLock { $0.released.append(deliveryId) }
+  }
+}

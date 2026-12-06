@@ -49,12 +49,13 @@ final class ViewerModel {
     let entry = current
     do {
       let opened = try await core.openWhisp(deliveryId: entry.item.deliveryId)
-      self.opened = opened
-      // Closed or moved on while decrypting: delete the plaintext right away.
+      // Closed or moved on while decrypting: delete the plaintext right away,
+      // without replacing the whisp that is current now.
       guard !isClosed, current.item.deliveryId == opened.deliveryId else {
         await release(opened)
         return
       }
+      self.opened = opened
       let url = URL(fileURLWithPath: opened.plaintextPath)
       switch opened.mediaKind {
       case .photo:

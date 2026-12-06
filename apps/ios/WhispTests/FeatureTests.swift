@@ -205,6 +205,32 @@ import WhispCore
     #expect(await viewer.advance() == false, "no more whisps")
   }
 
+  /// Tapping during "Decrypting…" starts the next open while the first is
+  /// still in flight; the late first result must not replace the second.
+  @Test func aLateEarlierOpenDoesNotReplaceTheCurrentWhisp() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    let advancing = Task { await viewer.advance() }
+    try await waitUntil { core.pendingOpens == ["d-1", "d-2"] }
+    core.resolve("d-2")
+    try await waitUntil { if case .showing = viewer.phase { true } else { false } }
+    core.resolve("d-1")
+    await first.value
+    #expect(await advancing.value)
+
+    await viewer.didDisplay()
+    #expect(core.acknowledged == ["d-2"], "only the whisp on screen is marked read")
+    await viewer.close()
+    #expect(Set(core.released) == ["d-1", "d-2"], "both plaintexts are deleted")
+  }
+
   @Test func videosOpenAsVideoWithTheirDuration() async throws {
     let core = PreviewCore(latency: .zero)
     let item = PreviewData.inbox()[2]
