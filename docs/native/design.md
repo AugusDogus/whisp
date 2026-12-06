@@ -776,3 +776,18 @@ Cut order if time runs short (last cut first): Android bloom (keep the shared av
 - `FriendActivity.Sent.opened` has no `openedAt`, so the sent-to-opened transition animates only when observed live.
 - `GroupMemberAvatar.name` is `nil` for non-friends; the UI shows a person glyph. Server-provided display names for all members would improve group avatars.
 - The camera hearth pill needs sender avatars for unread direct whisps; these come from `Friend` rows with `unreadCount > 0` and stranger rows already built by `FriendRows`, so no new data.
+
+---
+
+## 13. iOS implementation notes
+
+What shipped in `apps/ios` for the key flows, and where it departs from the text above.
+
+- **Tokens** live in `DesignSystem/Theme.swift` as code (light, dark and Increase Contrast resolve through a `UIColor` provider), not color sets. `AccentColor` is `emberCTA` (`#D9481F`) rather than `ember`: every default prominent button and the selected tab label carry white or tinted text, and white on `#F96A3E` is forbidden. `Theme.ember` stays `#F96A3E` for rings, glows and count fills.
+- **Motion** is `DesignSystem/Motion.swift` (`Motion.*` tokens, `AmbientClock`, `\.motionFrozen`, `\.isStill`). `SnapshotTests.render` freezes motion.
+- **Burn** is not a Metal shader: Xcode 26 ships without the Metal toolchain, and requiring it would add a CI download step. `BurnEffect.swift` thresholds a generated two-octave noise field (biased so the bottom goes first) through `brightness` / `contrast` / `luminanceToAlpha` masks, with flare and ember bands behind the edge and an 18 pt upward drift. Same timings and fallbacks as 3.7.
+- **Zoom sources** (`viewerSource(_:cornerRadius:)`) must clip to at most half the view's height, or the source draws nothing; a source inside a `glassEffect` also hides its content, so the camera hearth pill registers outside its glass.
+- **Send on the shutter line**: the camera records where its controls end while the tab bar shows and keeps that line when review hides the bar, so the send capsule's center matches the shutter's.
+- **Rail counts** only direct inbox items (what a tap can open). The rail is held while the viewer is up, so the zoom returns into the same face, then the viewed face scales out.
+- **Demo media**: Debug builds read real photos and videos from `WHISP_DEMO_MEDIA` or `-WhispDemoMedia <dir>` for renders. Nothing is bundled.
+- Not built yet from the key flows: the Recent row becomes rows at accessibility sizes, but the New rail's AX rows have no swipe actions; the zoom capsule offers 1x and 2x only (the capture engine uses the wide camera, so there is no 0.5).
