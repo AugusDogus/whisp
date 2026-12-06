@@ -333,6 +333,7 @@ fun CameraScreen(
                         modifier = Modifier.imePadding(),
                     )
                     ReviewControls(
+                        kind = stage.media.kind,
                         target = target,
                         hasCaption = !stage.caption.isBlank,
                         editingCaption = editingCaption,
@@ -627,6 +628,7 @@ private fun TargetChip(target: SendTarget, onClear: () -> Unit) {
 
 @Composable
 private fun BoxScope.ReviewControls(
+    kind: MediaKind,
     target: SendTarget?,
     hasCaption: Boolean,
     editingCaption: Boolean,
@@ -655,7 +657,11 @@ private fun BoxScope.ReviewControls(
             },
         ) {
             IconButton(onClick = onDiscard) {
-                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.review_discard))
+                val discard = when (kind) {
+                    MediaKind.PHOTO -> R.string.review_discard
+                    MediaKind.VIDEO -> R.string.review_discard_video
+                }
+                Icon(Icons.Rounded.Close, contentDescription = stringResource(discard))
             }
             IconButton(
                 onClick = onCaption,

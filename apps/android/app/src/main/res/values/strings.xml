@@ -38,6 +38,7 @@
 
     <!-- Review + send -->
     <string name="review_discard">Discard photo</string>
+    <string name="review_discard_video">Discard video</string>
     <string name="review_send_to">Send to</string>
     <string name="send_title">Send to</string>
     <string name="send_no_friends_title">No friends yet</string>
