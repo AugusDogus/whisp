@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Errors (mapped from CoreException cases in UiError) -->
+    <string name="error_not_available">This isn\'t available in this build yet.</string>
+    <string name="error_offline">Can\'t reach whisp. Check your connection and try again.</string>
+    <string name="error_signed_out">Your session ended. Sign in again to continue.</string>
+    <string name="error_locked">Unlock your phone to continue.</string>
+    <string name="error_gone">This is no longer available.</string>
+    <string name="action_try_again">Try again</string>
+
+    <!-- Startup -->
+    <string name="startup_loading">Opening whisp</string>
+    <string name="startup_failed_title">whisp couldn\'t start</string>
+
+    <!-- Sign-in -->
+    <string name="sign_in_wordmark">whisp</string>
+    <string name="sign_in_tagline">Photos for your friends that disappear after one look.</string>
+    <string name="sign_in_promise">End-to-end encrypted. Not even whisp can see them.</string>
+    <string name="sign_in_discord">Continue with Discord</string>
+    <string name="sign_in_waiting">Finish signing in in your browser</string>
+    <string name="sign_in_finishing">Signing you in</string>
+    <string name="sign_in_cancel">Cancel</string>
+    <string name="sign_in_no_browser">Install a web browser to sign in with Discord.</string>
+
+    <!-- Camera -->
+    <string name="camera_permission_title">whisp needs your camera</string>
+    <string name="camera_permission_body">Your camera is only used while you\'re taking a whisp. Photos are encrypted on this phone before they\'re sent.</string>
+    <string name="camera_permission_grant">Allow camera</string>
+    <string name="camera_permission_settings">Open settings</string>
+    <string name="camera_unavailable">The camera couldn\'t start. Close other camera apps and try again.</string>
+    <string name="camera_capture">Take photo</string>
+    <string name="camera_capturing">Taking photo</string>
+    <string name="camera_flip">Switch camera</string>
+    <string name="camera_flash_off">Flash off</string>
+    <string name="camera_flash_auto">Flash auto</string>
+    <string name="camera_flash_on">Flash on</string>
+    <string name="camera_inbox">Inbox</string>
+    <plurals name="camera_inbox_unread">
+        <item quantity="one">Inbox, %d new whisp</item>
+        <item quantity="other">Inbox, %d new whisps</item>
+    </plurals>
+    <string name="camera_account">Account</string>
+    <string name="camera_sign_out">Sign out</string>
+    <string name="camera_sign_out_failed">Couldn\'t sign out. %1$s</string>
+    <string name="camera_capture_failed">The photo couldn\'t be saved. Try again.</string>
+
+    <!-- Review + send -->
+    <string name="review_discard">Discard photo</string>
+    <string name="review_send_to">Send to</string>
+    <string name="send_title">Send to</string>
+    <string name="send_search">Search friends</string>
+    <string name="send_no_friends_title">No friends yet</string>
+    <string name="send_no_friends_body">Add friends on whisp and they\'ll show up here.</string>
+    <string name="send_no_matches">No friends match \"%1$s\"</string>
+    <string name="send_friends_failed">Couldn\'t load your friends</string>
+    <string name="send_button_empty">Pick friends</string>
+    <plurals name="send_button">
+        <item quantity="one">Send to %d friend</item>
+        <item quantity="other">Send to %d friends</item>
+    </plurals>
+    <plurals name="send_queued">
+        <item quantity="one">Sending to %d friend</item>
+        <item quantity="other">Sending to %d friends</item>
+    </plurals>
+    <string name="send_failed">Couldn\'t send</string>
+    <plurals name="send_streak">
+        <item quantity="one">%d day streak</item>
+        <item quantity="other">%d day streak</item>
+    </plurals>
+    <string name="send_selected">Selected</string>
+    <string name="send_remove">Remove %1$s</string>
+    <string name="send_channel_name">Sending whisps</string>
+    <string name="send_notification_title">Sending encrypted whisps</string>
+
+    <!-- Inbox -->
+    <string name="inbox_title">Inbox</string>
+    <string name="inbox_back_to_camera">Camera</string>
+    <string name="inbox_new">New</string>
+    <plurals name="inbox_new_count">
+        <item quantity="one">%d new whisp</item>
+        <item quantity="other">%d new whisps</item>
+    </plurals>
+    <string name="inbox_sending">Sending</string>
+    <string name="inbox_friends">Friends</string>
+    <string name="inbox_photo">Photo</string>
+    <string name="inbox_video">Video</string>
+    <string name="inbox_whisp">whisp</string>
+    <string name="inbox_tap_to_view">Tap to view</string>
+    <string name="inbox_unknown_sender">Someone</string>
+    <string name="inbox_empty_title">You\'re all caught up</string>
+    <string name="inbox_empty_body">New whisps from friends land here. Each one opens once.</string>
+    <string name="inbox_failed">Couldn\'t refresh your inbox</string>
+    <string name="outbox_sending">Encrypting and sending</string>
+    <string name="outbox_retrying">Waiting to retry</string>
+    <string name="outbox_sent">Delivered</string>
+    <string name="outbox_failed">Not delivered</string>
+    <string name="outbox_blocked">Needs attention</string>
+    <string name="outbox_retry">Retry</string>
+    <string name="outbox_dismiss">Dismiss</string>
+    <string name="outbox_to">To %1$s</string>
+    <string name="outbox_and_more">%1$s and %2$d more</string>
+
+    <!-- Viewer -->
+    <string name="viewer_opening">Decrypting</string>
+    <string name="viewer_close">Close</string>
+    <string name="viewer_once">Opens once. Tap anywhere to close.</string>
+    <string name="viewer_failed">Couldn\'t open this whisp</string>
+    <string name="viewer_photo_from">Photo from %1$s</string>
+    <string name="viewer_video_unsupported">Videos can\'t be played in this build yet.</string>
+</resources>

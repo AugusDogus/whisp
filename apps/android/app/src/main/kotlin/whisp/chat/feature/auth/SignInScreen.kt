@@ -1,0 +1,318 @@
+package whisp.chat.feature.auth
+
+import android.content.ActivityNotFoundException
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
+import androidx.graphics.shapes.Morph
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import whisp.chat.R
+import whisp.chat.data.UiError
+import whisp.chat.data.message
+import whisp.chat.ui.components.MorphShape
+import whisp.chat.ui.theme.DiscordBlurple
+import whisp.chat.ui.theme.WhispTheme
+
+@Composable
+fun SignInRoute(viewModel: SignInViewModel) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LaunchedEffect(viewModel) {
+        viewModel.authorizeUrls.collect { url ->
+            try {
+                CustomTabsIntent.Builder()
+                    .setShowTitle(true)
+                    .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
+                    .build()
+                    .launchUrl(context, url.toUri())
+            } catch (_: ActivityNotFoundException) {
+                viewModel.onBrowserUnavailable()
+            }
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onResumed() }
+    SignInScreen(state = state, onSignIn = viewModel::signIn, onCancel = viewModel::cancel)
+}
+
+@Composable
+fun SignInScreen(
+    state: SignInUiState,
+    onSignIn: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+    animate: Boolean = true,
+) {
+    Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                BrandMark(animate = animate)
+            }
+            Text(
+                text = stringResource(R.string.sign_in_wordmark),
+                style = MaterialTheme.typography.displayLargeEmphasized.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-1.5).sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() },
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = stringResource(R.string.sign_in_tagline),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = stringResource(R.string.sign_in_promise),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Spacer(Modifier.height(32.dp))
+            ProblemCard(problem = (state as? SignInUiState.Idle)?.problem)
+            SignInAction(state = state, onSignIn = onSignIn, onCancel = onCancel)
+        }
+    }
+}
+
+@Composable
+private fun SignInAction(state: SignInUiState, onSignIn: () -> Unit, onCancel: () -> Unit) {
+    val busy = state !is SignInUiState.Idle
+    val height = ButtonDefaults.MediumContainerHeight
+    Button(
+        onClick = onSignIn,
+        enabled = !busy,
+        shapes = ButtonDefaults.shapesFor(height),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = DiscordBlurple,
+            contentColor = Color.White,
+            disabledContainerColor = DiscordBlurple.copy(alpha = 0.72f),
+            disabledContentColor = Color.White,
+        ),
+        contentPadding = ButtonDefaults.contentPaddingFor(height),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height),
+    ) {
+        AnimatedContent(
+            targetState = state,
+            contentKey = { it::class },
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "sign-in-action",
+        ) { current ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                when (current) {
+                    is SignInUiState.Idle -> {
+                        Icon(
+                            painterResource(R.drawable.ic_discord),
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.iconSizeFor(height)),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            stringResource(R.string.sign_in_discord),
+                            style = ButtonDefaults.textStyleFor(height),
+                        )
+                    }
+                    else -> {
+                        LoadingIndicator(color = Color.White, modifier = Modifier.size(36.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(
+                                if (current == SignInUiState.Finishing) {
+                                    R.string.sign_in_finishing
+                                } else {
+                                    R.string.sign_in_waiting
+                                },
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                }
+            }
+        }
+    }
+    Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {
+        AnimatedVisibility(visible = state == SignInUiState.WaitingForBrowser, enter = fadeIn(), exit = fadeOut()) {
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.sign_in_cancel)) }
+        }
+    }
+}
+
+@Composable
+private fun ProblemCard(problem: SignInProblem?) {
+    AnimatedVisibility(visible = problem != null) {
+        val text = when (problem) {
+            is SignInProblem.Core -> problem.error.message()
+            SignInProblem.NoBrowser -> stringResource(R.string.sign_in_no_browser)
+            null -> ""
+        }
+        Card(
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            ),
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 16.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        ) {
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp))
+        }
+    }
+}
+
+/** The flame on a slowly breathing, rotating expressive shape. */
+@Composable
+private fun BrandMark(animate: Boolean) {
+    val morph = remember { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.SoftBurst) }
+    val (progress, rotation) = if (animate) {
+        val transition = rememberInfiniteTransition(label = "brand")
+        val progress by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(2_800), RepeatMode.Reverse),
+            label = "morph",
+        )
+        val rotation by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing)),
+            label = "rotation",
+        )
+        progress to rotation
+    } else {
+        0.35f to 0f
+    }
+    Box(contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(248.dp)
+                .graphicsLayer { rotationZ = rotation }
+                .clip(MorphShape(morph, progress))
+                .background(MaterialTheme.colorScheme.primaryContainer),
+        )
+        Image(
+            painter = painterResource(R.drawable.whisp_flame),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onPrimaryContainer),
+            modifier = Modifier.height(132.dp),
+        )
+    }
+}
+
+@Preview(name = "Sign in")
+@Composable
+private fun SignInPreview() {
+    WhispTheme(dynamicColor = false) {
+        SignInScreen(SignInUiState.Idle(), onSignIn = {}, onCancel = {}, animate = false)
+    }
+}
+
+@Preview(name = "Sign in, waiting (dark)", uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun SignInWaitingPreview() {
+    WhispTheme(dynamicColor = false) {
+        SignInScreen(SignInUiState.WaitingForBrowser, onSignIn = {}, onCancel = {}, animate = false)
+    }
+}
+
+@Preview(name = "Sign in, error")
+@Composable
+private fun SignInErrorPreview() {
+    WhispTheme(dynamicColor = false) {
+        SignInScreen(
+            SignInUiState.Idle(SignInProblem.Core(UiError.NotAvailableYet)),
+            onSignIn = {},
+            onCancel = {},
+            animate = false,
+        )
+    }
+}

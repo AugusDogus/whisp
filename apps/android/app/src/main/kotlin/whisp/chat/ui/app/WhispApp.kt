@@ -1,0 +1,174 @@
+package whisp.chat.ui.app
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.Image
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import whisp.chat.AppContainer
+import whisp.chat.R
+import whisp.chat.core.Account
+import whisp.chat.feature.auth.SignInRoute
+import whisp.chat.feature.auth.SignInViewModel
+import whisp.chat.feature.camera.CameraRoute
+import whisp.chat.feature.camera.CameraViewModel
+import whisp.chat.feature.inbox.InboxRoute
+import whisp.chat.feature.inbox.InboxViewModel
+import whisp.chat.feature.viewer.ViewerRoute
+import whisp.chat.feature.viewer.ViewerViewModel
+import whisp.chat.ui.components.ErrorPane
+
+@Composable
+fun WhispApp(container: AppContainer) {
+    val root = viewModel { RootViewModel(container.core, container.bootstrapper.startup) }
+    val state by root.state.collectAsStateWithLifecycle()
+    val motion = MaterialTheme.motionScheme
+    AnimatedContent(
+        targetState = state,
+        contentKey = { current ->
+            when (current) {
+                is AppState.SignedIn -> "signed-in-${current.account.id}"
+                else -> current::class
+            }
+        },
+        transitionSpec = {
+            fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+        },
+        label = "app-state",
+    ) { current ->
+        when (current) {
+            AppState.Loading -> Splash()
+            is AppState.StartupFailed -> Surface(Modifier.fillMaxSize()) {
+                Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.Center) {
+                    ErrorPane(
+                        title = stringResource(R.string.startup_failed_title),
+                        error = current.error,
+                        onRetry = container.bootstrapper::onForeground,
+                    )
+                }
+            }
+            AppState.SignedOut -> SignInRoute(
+                viewModel(viewModelStoreOwner = rememberScopedViewModelStoreOwner(AppState.SignedOut)) {
+                    SignInViewModel(container.core, container.authCallbacks)
+                },
+            )
+            is AppState.SignedIn -> SignedInGraph(container, current.account)
+        }
+    }
+}
+
+@Composable
+private fun Splash() {
+    val label = stringResource(R.string.startup_loading)
+    Surface(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = label },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterVertically),
+        ) {
+            Image(
+                painter = painterResource(R.drawable.whisp_flame),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
+                modifier = Modifier.height(96.dp),
+            )
+            LoadingIndicator(Modifier.size(56.dp))
+        }
+    }
+}
+
+@Composable
+private fun SignedInGraph(container: AppContainer, account: Account) {
+    // Entry view models are keyed by route ("Camera", "Inbox"), so they must not
+    // outlive this account's graph: a later sign-in gets fresh ones.
+    val accountOwner = rememberScopedViewModelStoreOwner(account.id)
+    CompositionLocalProvider(LocalViewModelStoreOwner provides accountOwner) {
+        SignedInNavigation(container, account)
+    }
+}
+
+@Composable
+private fun SignedInNavigation(container: AppContainer, account: Account) {
+    val backStack = rememberNavBackStack(Route.Camera)
+    NavDisplay(
+        backStack = backStack,
+        onBack = { backStack.removeLastOrNull() },
+        entryDecorators = listOf(
+            rememberSaveableStateHolderNavEntryDecorator(),
+            rememberViewModelStoreNavEntryDecorator(),
+        ),
+        entryProvider = entryProvider {
+            entry<Route.Camera> {
+                CameraRoute(
+                    viewModel = viewModel { CameraViewModel(container.core, container.captures, container.sendScheduler) },
+                    account = account,
+                    // The outgoing screen stays tappable during a transition: ignore a
+                    // second tap rather than pushing a duplicate key.
+                    onOpenInbox = { if (backStack.lastOrNull() == Route.Camera) backStack.add(Route.Inbox) },
+                )
+            }
+            entry<Route.Inbox> {
+                InboxRoute(
+                    viewModel = viewModel { InboxViewModel(container.core, container.sendScheduler) },
+                    onBack = { backStack.removeLastOrNull() },
+                    onOpen = { item ->
+                        if (backStack.lastOrNull() == Route.Inbox) {
+                            backStack.add(Route.Viewer(item.deliveryId, item.senderName))
+                        }
+                    },
+                )
+            }
+            entry<Route.Viewer>(metadata = ViewerTransitions) { route ->
+                ViewerRoute(
+                    viewModel = viewModel {
+                        ViewerViewModel(container.core, route.deliveryId, container.applicationScope)
+                    },
+                    senderName = route.senderName,
+                    onClosed = { if (backStack.lastOrNull() == route) backStack.removeLastOrNull() },
+                )
+            }
+        },
+    )
+}
+
+/** The viewer zooms up out of the list and fades away, rather than sliding. */
+private val ViewerTransitions: Map<String, Any> =
+    NavDisplay.transitionSpec {
+        ContentTransform(fadeIn() + scaleIn(initialScale = 0.92f), fadeOut())
+    } + NavDisplay.popTransitionSpec {
+        ContentTransform(fadeIn(), fadeOut() + scaleOut(targetScale = 0.92f))
+    } + NavDisplay.predictivePopTransitionSpec {
+        ContentTransform(fadeIn(), fadeOut() + scaleOut(targetScale = 0.92f))
+    }
