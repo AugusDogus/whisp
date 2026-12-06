@@ -219,6 +219,12 @@ Android submission uses the account's `play-console-service-account` Google
 service account key in EAS. That service account needs release access to
 whisp in Play Console (**Users and permissions**).
 
+If a build succeeds but its submission fails, do not start a new release run.
+A new run finds that build by fingerprint, skips submission, and publishes an
+update that no store build can receive, while still reporting success. After
+fixing the submission problem, open the original run on EAS and re-run its
+failed jobs, which reuses the successful build.
+
 ### Discord profile storage
 
 Discord cosmetics are stored in nullable columns on `user`: `discordBannerUrl`,
