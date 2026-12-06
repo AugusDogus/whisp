@@ -7,6 +7,9 @@ import UIKit
 enum SampleArtwork {
   @MainActor
   static func photo(seed: Int) -> Data? {
+    #if DEBUG
+      if let url = DemoMedia.photo(seed: seed), let data = try? Data(contentsOf: url) { return data }
+    #endif
     let renderer = ImageRenderer(content: Scene(seed: seed).frame(width: 1080, height: 1920))
     renderer.scale = 1
     return renderer.uiImage?.jpegData(compressionQuality: 0.9)
@@ -23,6 +26,12 @@ enum SampleArtwork {
     if FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) {
       try FileManager.default.removeItem(at: url)
     }
+    #if DEBUG
+      if let demo = DemoMedia.video(seed: seed) {
+        try FileManager.default.copyItem(at: demo, to: url)
+        return
+      }
+    #endif
     let writer = try AVAssetWriter(outputURL: url, fileType: url.pathExtension == "mp4" ? .mp4 : .mov)
     let input = AVAssetWriterInput(
       mediaType: .video,
@@ -81,6 +90,18 @@ enum SampleArtwork {
     var seed = 0
 
     var body: some View {
+      #if DEBUG
+        if let url = DemoMedia.photo(seed: seed), let image = UIImage(contentsOfFile: url.path(percentEncoded: false)) {
+          Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }.clipped()
+        } else {
+          drawn
+        }
+      #else
+        drawn
+      #endif
+    }
+
+    private var drawn: some View {
       let palettes: [[Color]] = [
         [.init(red: 0.10, green: 0.11, blue: 0.30), .init(red: 0.95, green: 0.45, blue: 0.35), .init(red: 1.0, green: 0.78, blue: 0.45)],
         [.init(red: 0.05, green: 0.20, blue: 0.30), .init(red: 0.30, green: 0.70, blue: 0.75), .init(red: 0.95, green: 0.90, blue: 0.70)],
@@ -128,3 +149,36 @@ enum SampleArtwork {
 #Preview {
   SampleArtwork.Scene(seed: 0).ignoresSafeArea()
 }
+
+#if DEBUG
+  /// Real photos and videos for demos and design renders: the files in the
+  /// directory named by the `WHISP_DEMO_MEDIA` environment variable or the
+  /// `-WhispDemoMedia <dir>` launch argument (`photo-*.jpg`, `video-*.mp4`).
+  /// Never bundled; without either the drawn samples are used.
+  enum DemoMedia {
+    private static var directoryPath: String? {
+      let info = ProcessInfo.processInfo
+      if let path = info.environment["WHISP_DEMO_MEDIA"], !path.isEmpty { return path }
+      guard let index = info.arguments.firstIndex(of: "-WhispDemoMedia"), info.arguments.indices.contains(index + 1)
+      else { return nil }
+      return info.arguments[index + 1]
+    }
+
+    private static func files(_ prefix: String) -> [URL] {
+      guard let path = directoryPath else { return [] }
+      let directory = URL(filePath: path, directoryHint: .isDirectory)
+      let names = (try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []
+      return names.filter { $0.hasPrefix(prefix) }.sorted().map { directory.appending(path: $0) }
+    }
+
+    static func photo(seed: Int) -> URL? {
+      let photos = files("photo-")
+      return photos.isEmpty ? nil : photos[abs(seed) % photos.count]
+    }
+
+    static func video(seed: Int) -> URL? {
+      let videos = files("video-")
+      return videos.isEmpty ? nil : videos[abs(seed) % videos.count]
+    }
+  }
+#endif
