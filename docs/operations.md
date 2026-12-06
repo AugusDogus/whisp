@@ -211,13 +211,14 @@ Bump `version` in `apps/expo/app.config.ts`, merge to `main`, then run
 `apps/expo/.eas/workflows/production.yml` on EAS:
 
 - When the native fingerprint changed, it makes new store builds. iOS goes to
-  TestFlight automatically.
+  TestFlight. Android lands as a draft release on the Play beta (open testing)
+  track; roll it out in Play Console.
 - Otherwise it publishes the JavaScript to the `production` update branch, which
   installed builds download on their next launch.
 
-EAS has no Google Play service account key yet, so upload the Android `.aab`
-from the EAS build page in Play Console. Once a key is saved in EAS, add an
-`android_submit` job with the track the app ships on.
+Android submission uses the account's `play-console-service-account` Google
+service account key in EAS. That service account needs release access to
+whisp in Play Console (**Users and permissions**).
 
 ### Discord profile storage
 
