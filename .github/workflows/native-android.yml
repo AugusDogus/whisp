@@ -69,8 +69,11 @@ jobs:
             cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked --force
           fi
 
+      # Basic caching is MIT-licensed actions/cache; the default provider is proprietary.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
 
       - name: Build whisp-core for Android
         run: packages/whisp-core/scripts/build-android.sh
