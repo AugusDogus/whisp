@@ -515,10 +515,10 @@ private struct OutboxRow: View {
 
   private var status: String {
     switch item.status {
-    case .sending(let lastError): lastError.map { "Retrying: \($0)" } ?? "Sending…"
+    case .sending(let lastError, _): lastError.map { "Retrying: \($0)" } ?? "Sending…"
     case .sent: "Delivered"
-    case .blocked(let reason): "\(reason) Swipe to retry."
-    case .failed(let reason): reason
+    case .blocked(let reason, _): "\(reason) Swipe to retry."
+    case .failed(let reason, _): reason
     }
   }
 }

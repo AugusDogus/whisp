@@ -9,6 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import whisp.chat.core.FailureReason
 import whisp.chat.core.Friend
 import whisp.chat.core.FriendRequest
 import whisp.chat.core.InboxItem
@@ -74,8 +75,8 @@ class FriendsViewModelTest {
         core.publishOutbox(
             listOf(
                 OutboxItem("j1", MediaKind.PHOTO, listOf("a"), now, OutboxStatus.Sending(null)),
-                OutboxItem("j2", MediaKind.PHOTO, listOf("a"), now, OutboxStatus.Blocked("keys")),
-                OutboxItem("j3", MediaKind.VIDEO, listOf("a"), now, OutboxStatus.Failed("expired")),
+                OutboxItem("j2", MediaKind.PHOTO, listOf("a"), now, OutboxStatus.Blocked("keys", FailureReason.RECIPIENT_UPDATE_REQUIRED)),
+                OutboxItem("j3", MediaKind.VIDEO, listOf("a"), now, OutboxStatus.Failed("expired", FailureReason.EXPIRED)),
                 OutboxItem("j4", MediaKind.PHOTO, listOf("a"), now, OutboxStatus.Sent),
             ),
         )

@@ -504,7 +504,7 @@
 
     func reportSendInterruption(jobId: String, reason: SendInterruption) async throws -> SendStep {
       let text = "Sending paused (\(reason)). Retry to continue."
-      setStatus(.blocked(reason: text), for: jobId)
+      setStatus(.blocked(reason: text, failure: .unknown), for: jobId)
       return .blocked(reason: text)
     }
 

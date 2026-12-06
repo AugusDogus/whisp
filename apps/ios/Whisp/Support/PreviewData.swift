@@ -26,7 +26,7 @@
           id: "u-sam", name: "Sam Okafor", imageUrl: nil, streak: 0,
           activity: .sent(mediaKind: .photo, at: now.addingTimeInterval(-5 * 3600), opened: false)),
         Friend(
-          id: "u-ava", name: "Ava Thompson", imageUrl: nil, streak: 3, activity: .sendFailed(mediaKind: .photo)),
+          id: "u-ava", name: "Ava Thompson", imageUrl: nil, streak: 3, activity: .sendFailed(mediaKind: .photo, failure: .expired)),
         Friend(
           id: "u-noah", name: "Noah Kim", imageUrl: nil, streak: 0,
           activity: .received(mediaKind: .photo, at: now.addingTimeInterval(-26 * 3600), unread: false)),
@@ -58,7 +58,9 @@
           status: .sending(lastError: nil)),
         OutboxItem(
           jobId: "j-2", mediaKind: .photo, recipientIds: ["u-omar"], createdAt: now.addingTimeInterval(-3600),
-          status: .blocked(reason: "Omar hasn't opened whisp since updating, so they have no encryption keys yet.")),
+          status: .blocked(
+            reason: "Omar hasn't opened whisp since updating, so they have no encryption keys yet.",
+            failure: .recipientUpdateRequired)),
         OutboxItem(
           jobId: "j-3", mediaKind: .video, recipientIds: [], createdAt: now.addingTimeInterval(-7200), status: .sent,
           groupId: "g-climb"),

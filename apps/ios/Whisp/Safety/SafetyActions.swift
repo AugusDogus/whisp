@@ -192,7 +192,7 @@ struct ReportSheet: View {
       phase = .sent
     } catch {
       let problem = Problem(error)
-      if case CoreError.Server(_, 429, _) = error {
+      if case CoreError.Server(_, 429, _, _) = error {
         phase = .failed("You've sent the maximum number of reports for today. Try again tomorrow.")
       } else {
         phase = .failed(problem.message)

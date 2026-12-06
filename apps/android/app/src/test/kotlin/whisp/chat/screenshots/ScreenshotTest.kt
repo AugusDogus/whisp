@@ -20,6 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import whisp.chat.core.Account
+import whisp.chat.core.FailureReason
 import whisp.chat.core.Friend
 import whisp.chat.core.InboxItem
 import whisp.chat.core.MediaKind
@@ -485,7 +486,7 @@ class ScreenshotTest {
                 "u2", "Jordan", null, 3u,
                 activity = FriendActivity.Sending(MediaKind.PHOTO, PendingSendState.UPLOADING),
             ),
-            Friend("u3", "Sam", null, 0u, activity = FriendActivity.SendFailed(MediaKind.PHOTO)),
+            Friend("u3", "Sam", null, 0u, activity = FriendActivity.SendFailed(MediaKind.PHOTO, FailureReason.EXPIRED)),
             Friend(
                 "u5", "Morgan", null, 0u,
                 activity = FriendActivity.Received(MediaKind.PHOTO, Now.minusSeconds(90_000), unread = false),
@@ -514,7 +515,7 @@ class ScreenshotTest {
             groups = Groups,
             inbox = listOf(InboxItem("d1", "m1", "u4", "Riley", Now.minusSeconds(300), MediaKind.VIDEO)),
             outbox = listOf(
-                OutboxItem("j2", MediaKind.PHOTO, listOf("u3"), Now, OutboxStatus.Blocked("Recipient keys missing")),
+                OutboxItem("j2", MediaKind.PHOTO, listOf("u3"), Now, OutboxStatus.Blocked("Recipient keys missing", FailureReason.RECIPIENT_UPDATE_REQUIRED)),
             ),
             requestCount = 2,
             loading = false,

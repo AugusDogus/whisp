@@ -4,6 +4,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import whisp.chat.core.FailureReason
 import whisp.chat.core.MediaKind
 import whisp.chat.core.OutboxItem
 import whisp.chat.core.OutboxStatus
@@ -23,7 +24,7 @@ class SentJobJanitorTest {
             listOf(
                 OutboxItem("j1", MediaKind.PHOTO, listOf("a"), now, OutboxStatus.Sent),
                 OutboxItem("j2", MediaKind.PHOTO, listOf("a"), now, OutboxStatus.Sending(null)),
-                OutboxItem("j3", MediaKind.PHOTO, listOf("a"), now, OutboxStatus.Failed("expired")),
+                OutboxItem("j3", MediaKind.PHOTO, listOf("a"), now, OutboxStatus.Failed("expired", FailureReason.EXPIRED)),
             ),
         )
         advanceUntilIdle()
