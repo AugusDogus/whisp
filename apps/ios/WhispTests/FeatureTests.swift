@@ -247,6 +247,22 @@ import WhispCore
     #expect(!FileManager.default.fileExists(atPath: capture.fileURL.path(percentEncoded: false)))
   }
 
+  /// The core copies captures into its job as `source`, with no extension.
+  @Test func videosWithoutAnExtensionCompress() async throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let recorded = directory.appending(path: "capture.mov")
+    try await SampleArtwork.writeVideo(to: recorded, seed: 2)
+    let source = directory.appending(path: "source")
+    try FileManager.default.moveItem(at: recorded, to: source)
+    let output = directory.appending(path: "compressed")
+
+    try await MediaCompressor.compress(.video, from: source.path(percentEncoded: false), to: output.path(percentEncoded: false))
+
+    let asset = AVURLAsset(url: output, options: [AVURLAssetOverrideMIMETypeKey: "video/mp4"])
+    #expect(try await asset.load(.duration).seconds > 1)
+  }
+
   @Test func videosCompressToMP4() async throws {
     let source = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
     try await SampleArtwork.writeVideo(to: source, seed: 1)

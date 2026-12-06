@@ -73,7 +73,10 @@ enum MediaCompressor {
   }
 
   private static func compressVideo(source: URL, destination: URL) async throws {
-    let asset = AVURLAsset(url: source)
+    // The core stores the capture as `source` with no extension, and
+    // AVFoundation picks a reader by extension. Captures are QuickTime movies.
+    let options: [String: Any] = source.pathExtension.isEmpty ? [AVURLAssetOverrideMIMETypeKey: "video/quicktime"] : [:]
+    let asset = AVURLAsset(url: source, options: options)
     guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset1280x720) else {
       throw Failure.exportFailed("no 720p export for this asset")
     }
