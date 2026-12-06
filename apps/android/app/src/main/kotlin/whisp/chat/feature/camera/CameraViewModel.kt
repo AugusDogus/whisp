@@ -266,6 +266,14 @@ class CameraViewModel(
         }
     }
 
+    /** A refused send whose account could not be verified: the session listener shows sign-in. */
+    fun signOut() {
+        viewModelScope.launch {
+            val outcome = CoreOutcome.of { core.signOut() }
+            if (outcome is CoreOutcome.Failure) updatePicker { it.copy(send = SendStatus.Failed(outcome.error)) }
+        }
+    }
+
     fun dismissTerms() = updatePicker { picker ->
         val terms = picker.send as? SendStatus.TermsRequired
         if (terms != null && !terms.saving) picker.copy(send = SendStatus.Idle) else picker

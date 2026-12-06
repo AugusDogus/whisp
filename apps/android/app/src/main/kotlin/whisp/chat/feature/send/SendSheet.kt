@@ -39,6 +39,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.Login
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
@@ -52,6 +54,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.InputChipDefaults
@@ -81,6 +84,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
@@ -110,6 +114,7 @@ import whisp.chat.core.Friend
 import whisp.chat.core.FriendActivity
 import whisp.chat.core.GroupSummary
 import whisp.chat.data.message
+import whisp.chat.feature.friends.FriendOrder
 import whisp.chat.feature.friends.streakAtRisk
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.ErrorPane
@@ -134,15 +139,9 @@ fun recentFriends(friends: List<Friend>, now: Instant): List<Friend> =
         .sortedWith(
             compareByDescending<Friend> { it.streakAtRisk(now) }
                 .thenByDescending { it.streak }
-                .thenByDescending { it.lastActivityAt() ?: Instant.MIN },
+                .thenByDescending { FriendOrder.lastActivityAt(it) ?: Instant.MIN },
         )
         .take(RECENT_MAX)
-
-private fun Friend.lastActivityAt(): Instant? = when (val activity = activity) {
-    is FriendActivity.Received -> activity.at
-    is FriendActivity.Sent -> activity.at
-    is FriendActivity.Sending, is FriendActivity.SendFailed, null -> null
-}
 
 /**
  * Content of the "Send to" bottom sheet: the title with the capture, search,
@@ -161,16 +160,24 @@ fun ColumnScope.SendSheetContent(
     /** The capture being sent, shown beside the title. */
     thumbnail: (@Composable BoxScope.() -> Unit)? = null,
     onAddFriends: () -> Unit = {},
+    /** A refusal because the account could not be verified offers signing in again. */
+    onSignOut: () -> Unit = {},
     now: Instant = Instant.now(),
 ) {
     val haptics = rememberWhispHaptics()
+    // Once sending starts the selection is settled: taps on faces, rows and chips do nothing.
+    val locked = picker.busy || sent
     val toggleFriend = { id: String ->
-        haptics.toggle(on = id !in picker.selectedIds)
-        onToggle(id)
+        if (!locked) {
+            haptics.toggle(on = id !in picker.selectedIds)
+            onToggle(id)
+        }
     }
     val toggleGroup = { id: String ->
-        haptics.toggle(on = id != picker.selectedGroupId)
-        onToggleGroup(id)
+        if (!locked) {
+            haptics.toggle(on = id != picker.selectedGroupId)
+            onToggleGroup(id)
+        }
     }
     var explain by rememberSaveable { mutableStateOf<String?>(null) }
     Row(
@@ -199,14 +206,22 @@ fun ColumnScope.SendSheetContent(
         }
     }
     Spacer(Modifier.height(16.dp))
-    SearchField(
-        query = picker.query,
-        onQueryChange = onQueryChange,
-        enabled = picker.friends is FriendsState.Loaded,
-    )
+    val nobody = (picker.friends as? FriendsState.Loaded)?.let { it.friends.isEmpty() && it.groups.isEmpty() } == true
+    // Nothing to search with no friends: the empty state speaks alone.
+    if (!nobody) {
+        SearchField(
+            query = picker.query,
+            onQueryChange = onQueryChange,
+            enabled = picker.friends is FriendsState.Loaded,
+        )
+    }
+    // The picked faces already show in the list; chips only help while a search hides them.
+    val hidden = picker.query.isNotBlank() ||
+        picker.selectedFriends.any { it !in picker.visibleFriends } ||
+        picker.selectedGroup?.let { it !in picker.visibleGroups } == true
     SelectedChips(
-        friends = picker.selectedFriends,
-        group = picker.selectedGroup,
+        friends = if (hidden) picker.selectedFriends else emptyList(),
+        group = if (hidden) picker.selectedGroup else null,
         onRemove = toggleFriend,
         onRemoveGroup = toggleGroup,
     )
@@ -255,9 +270,27 @@ fun ColumnScope.SendSheetContent(
                 )
             }
         }
+        if (!nobody) {
+            // The list fades under the send bar instead of being sliced by its edge.
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(24.dp)
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(Color.Transparent, MaterialTheme.colorScheme.surfaceContainerLow),
+                        ),
+                    ),
+            )
+        }
     }
-    val nobody = (picker.friends as? FriendsState.Loaded)?.let { it.friends.isEmpty() && it.groups.isEmpty() } == true
-    if (!nobody) SendBar(picker = picker, sent = sent, onSend = onSend)
+    if (!nobody) {
+        when (val send = picker.send) {
+            is SendStatus.Refused -> RefusedBar(send.reason, onSignOut)
+            else -> SendBar(picker = picker, sent = sent, onSend = onSend)
+        }
+    }
     explain?.let { name ->
         AlertDialog(
             onDismissRequest = { explain = null },
@@ -426,14 +459,20 @@ private fun FriendList(
     val friendsTitle = stringResource(R.string.friends_section_friends)
     val selectedLabel = stringResource(R.string.send_selected)
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
+        contentPadding = PaddingValues(start = ListGutter, end = ListGutter, top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         modifier = Modifier.fillMaxSize(),
     ) {
         if (recent.isNotEmpty()) {
             sectionHeader("recent", recentTitle)
             item(key = "recent", contentType = "recent") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.animateItem()) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(horizontal = ListGutter),
+                    modifier = Modifier
+                        .animateItem()
+                        .bleedHorizontally(ListGutter),
+                ) {
                     items(recent, key = { "recent-${it.id}" }) { friend ->
                         RecentFace(friend, friend.id in selectedIds, now, selectedLabel) { onToggle(friend.id) }
                     }
@@ -510,6 +549,17 @@ private fun FriendList(
             }
         }
     }
+}
+
+private val ListGutter = 16.dp
+
+/** Lets a horizontally scrolling row reach the screen edges past the list's [gutter]. */
+private fun Modifier.bleedHorizontally(gutter: Dp): Modifier = layout { measurable, constraints ->
+    val extra = (gutter * 2).roundToPx()
+    val placeable = measurable.measure(
+        constraints.copy(minWidth = constraints.minWidth + extra, maxWidth = constraints.maxWidth + extra),
+    )
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
 }
 
 @Composable
@@ -602,16 +652,7 @@ private fun SendBar(picker: RecipientPicker, sent: Boolean, onSend: () -> Unit) 
     val brand = WhispTheme.brand
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            val failure = when (val send = picker.send) {
-                is SendStatus.Failed -> send.error.message()
-                is SendStatus.Refused -> stringResource(
-                    when (send.reason) {
-                        SendRefusal.Suspended -> R.string.send_refused_suspended
-                        SendRefusal.Unverified -> R.string.send_refused_unverified
-                    },
-                )
-                else -> null
-            }
+            val failure = (picker.send as? SendStatus.Failed)?.error?.message()
             AnimatedVisibility(visible = failure != null) {
                 Text(
                     text = failure.orEmpty(),
@@ -633,6 +674,8 @@ private fun SendBar(picker: RecipientPicker, sent: Boolean, onSend: () -> Unit) 
                 count == 1 -> stringResource(R.string.send_button_group, picker.selectedFriends.first().name)
                 else -> pluralStringResource(R.plurals.send_button, count, count)
             }
+            val sendingLabel = stringResource(R.string.send_state_sending)
+            val sentLabel = stringResource(R.string.send_state_sent)
             Button(
                 onClick = onSend,
                 enabled = picker.hasRecipients && face == SendFace.Label,
@@ -647,7 +690,15 @@ private fun SendBar(picker: RecipientPicker, sent: Boolean, onSend: () -> Unit) 
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(height)
-                    .semantics { contentDescription = label },
+                    .semantics {
+                        contentDescription = label
+                        when (face) {
+                            SendFace.Busy -> stateDescription = sendingLabel
+                            SendFace.Sent -> stateDescription = sentLabel
+                            SendFace.Label -> Unit
+                        }
+                        liveRegion = LiveRegionMode.Polite
+                    },
             ) {
                 val motion = MaterialTheme.motionScheme
                 AnimatedContent(
@@ -673,6 +724,75 @@ private fun SendBar(picker: RecipientPicker, sent: Boolean, onSend: () -> Unit) 
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The server will not take sends from this account: the CTA gives way to a card
+ * that says why and offers the one thing that can help, so nothing invites a
+ * tap that will fail again.
+ */
+@Composable
+private fun RefusedBar(reason: SendRefusal, onSignOut: () -> Unit) {
+    val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    val (icon, title, body) = when (reason) {
+        SendRefusal.Suspended -> Triple(Icons.Rounded.Block, R.string.send_refused_suspended_title, R.string.send_refused_suspended)
+        SendRefusal.Unverified -> Triple(Icons.AutoMirrored.Rounded.Login, R.string.send_refused_unverified_title, R.string.send_refused_unverified)
+    }
+    val haptics = rememberWhispHaptics()
+    LaunchedEffect(reason) { haptics.reject() }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(
+            Modifier
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .clip(MaterialTheme.shapes.extraLarge)
+                .background(scheme.surfaceContainerHighest)
+                .padding(20.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            ) {
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .background(scheme.secondaryContainer, MaterialShapes.Sunny.toShape()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, contentDescription = null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text(stringResource(title), style = MaterialTheme.typography.titleMediumEmphasized)
+                    Spacer(Modifier.height(2.dp))
+                    Text(stringResource(body), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            FilledTonalButton(
+                onClick = {
+                    when (reason) {
+                        SendRefusal.Suspended -> context.openUrl(TERMS_URL)
+                        SendRefusal.Unverified -> onSignOut()
+                    }
+                },
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp),
+            ) {
+                Text(
+                    stringResource(
+                        when (reason) {
+                            SendRefusal.Suspended -> R.string.send_learn_more
+                            SendRefusal.Unverified -> R.string.send_sign_in_again
+                        },
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                )
             }
         }
     }

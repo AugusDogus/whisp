@@ -146,6 +146,12 @@
     <string name="send_queued_group">Sending to %1$s</string>
     <string name="send_button_group">Send to %1$s</string>
     <string name="send_refused_suspended">Sharing is suspended on this account. You can still receive whisps.</string>
+    <string name="send_refused_suspended_title">Sharing is paused</string>
+    <string name="send_refused_unverified_title">Sign in again to send</string>
+    <string name="send_state_sending">Sending</string>
+    <string name="send_state_sent">Sent</string>
+    <string name="send_learn_more">Learn more</string>
+    <string name="send_sign_in_again">Sign in again</string>
     <string name="send_refused_unverified">Couldn\'t verify your account. Sign in again before sending.</string>
 
     <!-- Captions -->

@@ -182,6 +182,8 @@ data class CameraActions(
     val onSend: () -> Unit = {},
     val onAcceptTerms: () -> Unit = {},
     val onDismissTerms: () -> Unit = {},
+    /** The send was refused because the account could not be verified. */
+    val onSignOut: () -> Unit = {},
 )
 
 /** How long the front flash shows before the exposure. */
@@ -439,6 +441,7 @@ fun CameraRoute(
             onSend = viewModel::send,
             onAcceptTerms = viewModel::acceptTerms,
             onDismissTerms = viewModel::dismissTerms,
+            onSignOut = viewModel::signOut,
         ),
         viewfinder = {
             surfaceRequest?.let { request ->
@@ -659,6 +662,7 @@ fun CameraScreen(
                         sheetOpen = false
                         actions.onAddFriends()
                     },
+                    onSignOut = actions.onSignOut,
                 )
             }
         }
