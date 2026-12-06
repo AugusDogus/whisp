@@ -82,13 +82,13 @@ export function createUploadRouter({ getSession }: CreateDeps) {
               .where(eq(Message.id, metadata.draftId));
             if (existing)
               return { kind: "duplicate" as const, fileKey: existing.fileKey };
-            const { draft, deliveries } = await MlsDelivery.complete(
+            const { draft, deliveries, skipped } = await MlsDelivery.complete(
               tx,
               metadata.userId,
               metadata.draftId,
               { url: file.ufsUrl, key: getFileKey(file) },
             );
-            return { kind: "created" as const, draft, deliveries };
+            return { kind: "created" as const, draft, deliveries, skipped };
           })
           .catch(async (error: unknown) => {
             // A DB/network error can have an ambiguous commit outcome. Never
@@ -123,7 +123,12 @@ export function createUploadRouter({ getSession }: CreateDeps) {
             await new UTApi().deleteFiles(getFileKey(file));
           return { uploadedBy: metadata.userId };
         }
-        await MlsDelivery.announce(db, result.draft, result.deliveries);
+        await MlsDelivery.announce(
+          db,
+          result.draft,
+          result.deliveries,
+          result.skipped,
+        );
         return { uploadedBy: metadata.userId };
       }),
     backgroundUploadTestUploader: f({

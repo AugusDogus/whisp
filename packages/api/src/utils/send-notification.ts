@@ -190,6 +190,30 @@ export async function notifyNewMessage(
   return sendNotificationToUser(database, recipientId, title, body, data);
 }
 
+/** Asks a friend on an app version without encryption to update. */
+export async function notifyUpdateRequired(
+  database: typeof db,
+  recipientId: string,
+  senderId: string,
+  senderName: string,
+) {
+  if (!(await Blocking.canContact(database, senderId, recipientId)))
+    return { success: false, reason: "unavailable" };
+  const recipient = await database.query.user.findFirst({
+    where: (users, { eq: colEq }) => colEq(users.id, recipientId),
+    columns: { notifyOnMessages: true },
+  });
+  if (!recipient?.notifyOnMessages)
+    return { success: false, reason: "disabled" };
+  return sendNotificationToUser(
+    database,
+    recipientId,
+    "Update whisp",
+    `${senderName} tried to send you a whisp. Update whisp to receive it.`,
+    { type: NOTIFICATION_TYPE.UPDATE_REQUIRED, senderId },
+  );
+}
+
 export async function notifyFriendRequest(
   database: typeof db,
   recipientId: string,
