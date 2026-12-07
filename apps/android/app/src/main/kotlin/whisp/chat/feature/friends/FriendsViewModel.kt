@@ -32,6 +32,17 @@ import whisp.chat.data.outboxSnapshots
 import whisp.chat.feature.send.SendScheduling
 import whisp.chat.feature.send.SendStart
 
+/** A reload of the list in flight, and who asked for it. */
+enum class Refresh {
+    None,
+
+    /** Opening or coming back to Friends: the lists update in place. */
+    Quiet,
+
+    /** Pull to refresh: the spinner shows until it finishes. */
+    Pulled,
+}
+
 data class FriendsUiState(
     val friends: List<Friend> = emptyList(),
     val groups: List<GroupSummary> = emptyList(),
@@ -41,11 +52,14 @@ data class FriendsUiState(
     val query: String = "",
     /** True until the first refresh finishes. */
     val loading: Boolean = true,
-    val refreshing: Boolean = false,
+    val refresh: Refresh = Refresh.None,
     /** Why the last refresh failed; lists keep their last values. */
     val error: UiError? = null,
 ) {
     private val needle get() = query.trim()
+
+    /** Only a pull shows the pull-to-refresh spinner, and not over the first load. */
+    val showsPullSpinner: Boolean get() = refresh == Refresh.Pulled && !loading
 
     /** Matching friends in [FriendOrder.list]: waiting whisps first. */
     val visibleFriends: List<Friend>
@@ -166,10 +180,21 @@ class FriendsViewModel(
 
     fun setQuery(query: String) = _state.update { it.copy(query = query) }
 
-    /** Reloads everything the list shows; each listener republishes on success. */
+    /** Reloads everything the list shows, in place; each listener republishes on success. */
     fun refresh() {
-        if (_state.value.refreshing) return
-        _state.update { it.copy(refreshing = true) }
+        if (_state.value.refresh != Refresh.None) return
+        _state.update { it.copy(refresh = Refresh.Quiet) }
+        reload()
+    }
+
+    /** Pull to refresh: reloads with the spinner, or shows it over a reload already running. */
+    fun pullToRefresh() {
+        val running = _state.value.refresh != Refresh.None
+        _state.update { it.copy(refresh = Refresh.Pulled) }
+        if (!running) reload()
+    }
+
+    private fun reload() {
         viewModelScope.launch {
             // refreshInbox also republishes friend rows (sender names and activity).
             val inbox = async { CoreOutcome.of { core.refreshInbox() } }
@@ -180,7 +205,7 @@ class FriendsViewModel(
             _state.update { current ->
                 current.copy(
                     loading = false,
-                    refreshing = false,
+                    refresh = Refresh.None,
                     error = results.filterIsInstance<CoreOutcome.Failure>().firstOrNull()?.error,
                 )
             }

@@ -163,7 +163,7 @@ fun FriendsRoute(
         account = account,
         snackbarHostState = snackbar,
         actions = FriendsActions(
-            onRefresh = viewModel::refresh,
+            onRefresh = viewModel::pullToRefresh,
             onQueryChange = viewModel::setQuery,
             onOpenWhisps = openWhisps,
             onOpenStranger = openStranger,

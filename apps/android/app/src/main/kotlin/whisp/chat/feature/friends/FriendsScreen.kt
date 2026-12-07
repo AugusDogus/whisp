@@ -199,7 +199,7 @@ fun FriendsScreen(
     ) { padding ->
         val pullState = rememberPullToRefreshState()
         PullToRefreshBox(
-            isRefreshing = state.refreshing && !state.loading,
+            isRefreshing = state.showsPullSpinner,
             onRefresh = actions.onRefresh,
             state = pullState,
             modifier = Modifier
@@ -208,7 +208,7 @@ fun FriendsScreen(
             indicator = {
                 PullToRefreshDefaults.LoadingIndicator(
                     state = pullState,
-                    isRefreshing = state.refreshing && !state.loading,
+                    isRefreshing = state.showsPullSpinner,
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
             },

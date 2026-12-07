@@ -1,7 +1,9 @@
 package whisp.chat.feature.friends
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -107,7 +109,31 @@ class FriendsViewModelTest {
         advanceUntilIdle()
 
         assertEquals(UiError.Offline, vm.state.value.error)
-        assertFalse(vm.state.value.refreshing)
+        assertEquals(Refresh.None, vm.state.value.refresh)
+    }
+
+    @Test
+    fun `coming back refreshes without the pull spinner, which only a pull shows`() = runTest(main.dispatcher) {
+        // Seen on device: back from the viewer, the pull spinner dropped in over the search field.
+        val vm = viewModel()
+        advanceUntilIdle()
+        val inbox = CompletableDeferred<List<InboxItem>>()
+        core.onRefreshInbox = { inbox.await() }
+
+        vm.refresh()
+        runCurrent()
+        assertEquals(Refresh.Quiet, vm.state.value.refresh)
+        assertFalse(vm.state.value.showsPullSpinner)
+
+        // A pull during that refresh waits on it, with the spinner.
+        vm.pullToRefresh()
+        runCurrent()
+        assertTrue(vm.state.value.showsPullSpinner)
+
+        inbox.complete(emptyList())
+        advanceUntilIdle()
+        assertEquals(Refresh.None, vm.state.value.refresh)
+        assertFalse(vm.state.value.showsPullSpinner)
     }
 
     @Test
