@@ -38,19 +38,29 @@ struct FriendsScreen: View {
 
   var body: some View {
     @Bindable var router = router
-    NavigationStack(path: $router.friendsPath) {
-      content
-        .navigationTitle("Friends")
-        .toolbar { toolbar }
-        .navigationDestination(for: FriendsRoute.self) { route in
-          switch route {
-          case .group(let id):
-            // The group's screen grows out of its row's faces.
-            GroupScreen(groupId: id).navigationTransition(.zoom(sourceID: "group-\(id)", in: groupZoom))
-          case .groupSettings(let id): GroupSettingsScreen(groupId: id)
-          case .addMembers(let id): AddMembersScreen(groupId: id)
+    Group {
+      if sizeClass == .regular {
+        // iPad: the list beside what it opens, as in Messages and Mail.
+        NavigationSplitView {
+          content
+            .navigationTitle("Friends")
+            .toolbar { toolbar }
+            .navigationSplitViewColumnWidth(min: 360, ideal: 400, max: 420)
+        } detail: {
+          NavigationStack(path: $router.friendsPath) {
+            NothingChosen()
+              .navigationDestination(for: FriendsRoute.self) { destination($0, zooms: false) }
           }
         }
+        .navigationSplitViewStyle(.balanced)
+      } else {
+        NavigationStack(path: $router.friendsPath) {
+          content
+            .navigationTitle("Friends")
+            .toolbar { toolbar }
+            .navigationDestination(for: FriendsRoute.self) { destination($0, zooms: true) }
+        }
+      }
     }
     .sheet(item: $router.friendsSheet) { sheet in
       switch sheet {
@@ -96,6 +106,27 @@ struct FriendsScreen: View {
     .sensoryFeedback(.impact(weight: .light), trigger: refreshes)
     .safetyActions(reporting: $reporting, blocking: $blocking)
     .problemAlert($problem)
+  }
+
+  @ViewBuilder
+  private func destination(_ route: FriendsRoute, zooms: Bool) -> some View {
+    switch route {
+    case .group(let id):
+      if zooms {
+        // The group's screen grows out of its row's faces.
+        GroupScreen(groupId: id).navigationTransition(.zoom(sourceID: "group-\(id)", in: groupZoom))
+      } else {
+        GroupScreen(groupId: id)
+      }
+    case .groupSettings(let id): GroupSettingsScreen(groupId: id)
+    case .addMembers(let id): AddMembersScreen(groupId: id)
+    }
+  }
+
+  /// The group open beside the list on iPad, marked in the list.
+  private var shownGroup: String? {
+    guard sizeClass == .regular, case .group(let id)? = router.friendsPath.first else { return nil }
+    return id
   }
 
   @ToolbarContentBuilder
@@ -199,9 +230,13 @@ struct FriendsScreen: View {
       if !groups.isEmpty {
         Section("Groups") {
           ForEach(groups, id: \.id) { group in
-            GroupRowView(group: group, members: group.memberAvatars.map(model.person(for:)), zoom: groupZoom) {
+            GroupRowView(
+              group: group, members: group.memberAvatars.map(model.person(for:)),
+              zoom: sizeClass == .regular ? nil : groupZoom
+            ) {
               openGroup(group)
             }
+            .listRowBackground(shownGroup == group.id ? Color(.systemFill) : nil)
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
               Button("Send whisp", systemImage: "camera.fill") { router.compose(to: .group(group.id)) }
                 .tint(Theme.emberCTA)
@@ -359,7 +394,12 @@ struct FriendsScreen: View {
 
   private func openGroup(_ group: GroupSummary) {
     router.autoOpenGroup = nil
-    router.friendsPath.append(.group(group.id))
+    if sizeClass == .regular {
+      // Beside the list, one group at a time.
+      router.friendsPath = [.group(group.id)]
+    } else {
+      router.friendsPath.append(.group(group.id))
+    }
   }
 
   // MARK: Rows
@@ -865,6 +905,17 @@ private struct NoFriendsYet: View {
       .frame(width: 200, height: 200)
     }
     .accessibilityHidden(true)
+  }
+}
+
+/// iPad's detail column before anything is open.
+private struct NothingChosen: View {
+  var body: some View {
+    EmptyState(
+      systemImage: "person.3", title: "Pick a group",
+      message: "Its whisps, members and settings open here. Tap a friend to view their whisps or send them one.")
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background { Color(.systemGroupedBackground).ignoresSafeArea() }
   }
 }
 

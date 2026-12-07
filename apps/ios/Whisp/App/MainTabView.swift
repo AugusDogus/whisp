@@ -9,6 +9,7 @@ struct MainTabView: View {
   @Environment(Router.self) private var router
   @Namespace private var viewerNamespace
   @Environment(\.horizontalSizeClass) private var sizeClass
+  @State private var isLandscape = false
 
   /// Send notices sit just above the tab bar (and the outbox accessory), clear
   /// of the title and toolbar. The camera shows them itself, in the hearth
@@ -39,6 +40,9 @@ struct MainTabView: View {
       }
     }
     .tabViewStyle(.sidebarAdaptable)
+    // iPad in landscape starts with the sidebar; portrait keeps the bar.
+    .defaultAdaptableTabBarPlacement(isLandscape ? .sidebar : .tabBar)
+    .onGeometryChange(for: Bool.self, of: { $0.size.width > $0.size.height }) { isLandscape = $0 }
     .background {
       EmberTabBadges(refresh: [
         model.unreadCount, router.tab.hashValue, model.activeSends, router.viewer == nil ? 0 : 1,

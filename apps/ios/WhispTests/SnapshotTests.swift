@@ -682,6 +682,18 @@ import WhispCore
     }
   }
 
+  /// iPad, landscape: Friends beside the group it opened, in the sidebar
+  /// layout.
+  @Test func friendsListDetail() async throws {
+    guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+    try await render("friends-list-detail", landscape: true, settle: .seconds(2)) {
+      let model = PreviewEnvironment.signedIn.makeModel()
+      model.router.tab = .friends
+      model.router.friendsPath = [.group("g-climb")]
+      return MainTabView().environment(model).environment(model.router)
+    }
+  }
+
   /// iPad, landscape: the camera with the adaptable tab bar.
   @Test func cameraLandscape() async throws {
     guard UIDevice.current.userInterfaceIdiom == .pad else { return }
