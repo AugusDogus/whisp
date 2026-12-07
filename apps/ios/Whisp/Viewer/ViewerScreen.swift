@@ -90,16 +90,19 @@ struct ViewerScreen: View {
         // The image was decoded before this view exists, so appearing means
         // it is being displayed. Acknowledge only now.
         .onAppear {
-          Task { await model.didDisplay() }
+          let deliveryId = model.current.item.deliveryId
+          Task { await model.didDisplay(deliveryId) }
           revealed(kind: "Photo")
         }
         .id(model.current.item.deliveryId)
     case .showing(.video(let url, _)):
+      // Captured now: a late ready callback acknowledges this video, never its successor.
+      let deliveryId = model.current.item.deliveryId
       LoopingVideo(
         url: url, isPlaying: scenePhase == .active && reporting == nil && blocking == nil,
         fits: sizeClass == .regular || isLandscape,
         onReadyForDisplay: {
-          Task { await model.didDisplay() }
+          Task { await model.didDisplay(deliveryId) }
           revealed(kind: "Video")
         },
         onProgress: { model.updateProgress($0) }

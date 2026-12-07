@@ -53,6 +53,9 @@ final class ViewerModel {
   /// The next whisp, opened ahead and waiting for its turn.
   @ObservationIgnored private var ahead: (index: Int, loaded: Loaded)?
   @ObservationIgnored private var acknowledged: Set<String> = []
+  /// Whisps this viewer put on screen: the only ones a display callback may
+  /// mark read, even after the viewer moved on or closed.
+  @ObservationIgnored private var shown: Set<String> = []
   @ObservationIgnored private var released: Set<String> = []
   @ObservationIgnored private var isClosed = false
   /// Whether a video took the audio session, so it is handed back.
@@ -122,6 +125,7 @@ final class ViewerModel {
   /// Puts a finished open on screen, then opens the next one ahead.
   private func show(_ loaded: Loaded) {
     opened = loaded.opened
+    if case .ready(let whisp, _) = loaded { shown.insert(whisp.deliveryId) }
     switch loaded {
     case .ready(_, .photo(let image)):
       endPlayback()
@@ -139,19 +143,20 @@ final class ViewerModel {
     if !isLast, ahead == nil { _ = load(index + 1) }
   }
 
-  /// Call once the current media's first frame is on screen. Marks the
-  /// delivery read exactly once.
-  func didDisplay() async {
-    guard !isClosed, case .showing(let media) = phase, let opened, !acknowledged.contains(opened.deliveryId) else {
-      return
-    }
-    acknowledged.insert(opened.deliveryId)
-    if case .photo = media { progress = 1 }
+  /// Call once `deliveryId`'s media is on screen (a photo appeared, a
+  /// video's first frame is ready), with the ID captured when it appeared.
+  /// Marks it read exactly once, also when the callback lands after a tap
+  /// moved on or the viewer closed: it was seen. The core records the view
+  /// before anything else and works in any order with `releaseWhisp`.
+  func didDisplay(_ deliveryId: String) async {
+    guard shown.contains(deliveryId), !acknowledged.contains(deliveryId) else { return }
+    acknowledged.insert(deliveryId)
+    if opened?.deliveryId == deliveryId, case .showing(.photo) = phase { progress = 1 }
     do {
-      try await core.acknowledgeViewed(deliveryId: opened.deliveryId)
+      try await core.acknowledgeViewed(deliveryId: deliveryId)
     } catch {
-      // The whisp stays unread on the server and can be opened again.
-      acknowledged.remove(opened.deliveryId)
+      // Only the server's confirmation is missing: the core kept the view
+      // and retries it on every inbox refresh, so it never opens again.
       Logger.viewer.error("Acknowledging a viewed whisp failed: \(error.localizedDescription, privacy: .public)")
       Observability.recordLater(error, during: "acknowledge viewed")
     }

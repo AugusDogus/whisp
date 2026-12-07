@@ -245,7 +245,7 @@ func waitUntil(timeout: Duration = .seconds(5), _ condition: () -> Bool) async t
     }
     #expect(try await core.refreshInbox().contains { $0.deliveryId == item.deliveryId }, "opening must not mark read")
 
-    await viewer.didDisplay()
+    await viewer.didDisplay(item.deliveryId)
     #expect(try await !core.refreshInbox().contains { $0.deliveryId == item.deliveryId })
 
     let opened = try await core.openWhisp(deliveryId: PreviewData.inbox()[1].deliveryId)

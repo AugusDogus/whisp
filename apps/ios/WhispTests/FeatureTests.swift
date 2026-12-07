@@ -248,7 +248,7 @@ import WhispCore
 
     await viewer.open()
     let first = try await core.openWhisp(deliveryId: "d-1")
-    await viewer.didDisplay()
+    await viewer.didDisplay("d-1")
     #expect(await viewer.advance())
 
     #expect(viewer.index == 1)
@@ -277,7 +277,7 @@ import WhispCore
     await first.value
     #expect(await advancing.value)
 
-    await viewer.didDisplay()
+    await viewer.didDisplay("d-2")
     #expect(core.acknowledged == ["d-2"], "only the whisp on screen is marked read")
     await viewer.close()
     #expect(Set(core.released) == ["d-1", "d-2"], "both plaintexts are deleted")
@@ -297,7 +297,7 @@ import WhispCore
     try await waitUntil { core.pendingOpens == ["d-1"] }
     core.resolve("d-1")
     await first.value
-    await viewer.didDisplay()
+    await viewer.didDisplay("d-1")
     try await waitUntil { core.pendingOpens == ["d-2"] }
     core.resolve("d-2")
     try await Task.sleep(for: .milliseconds(50))
@@ -362,6 +362,101 @@ import WhispCore
     core.resolve("d-2")
     try await waitUntil { Set(core.released) == ["d-1", "d-2"] }
     #expect(core.acknowledged.isEmpty)
+  }
+
+  /// A display callback can land after a tap moved on: it marks the whisp
+  /// it came from read, never the one that replaced it.
+  @Test func aLateDisplayCallbackAcknowledgesTheWhispItCameFrom() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await first.value
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    core.resolve("d-2")
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(await viewer.advance())
+
+    await viewer.didDisplay("d-1")
+
+    #expect(core.acknowledged == ["d-1"])
+    await viewer.close()
+  }
+
+  /// Leaving the app right as a photo appears closes the viewer before its
+  /// display callback runs. It was on screen, so it is still marked read.
+  @Test func closingBeforeTheDisplayCallbackRunsStillAcknowledgesTheShownWhisp() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: PreviewData.inbox()[0], sender: maya)), core: core)
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await first.value
+
+    await viewer.close()
+    await viewer.didDisplay("d-1")
+
+    #expect(core.acknowledged == ["d-1"])
+    #expect(core.released == ["d-1"])
+  }
+
+  /// Only what this viewer put on screen counts: a whisp opened ahead, or
+  /// an unknown ID, is never marked read.
+  @Test func aWhispOpenedAheadIsNeverAcknowledgedByADisplayCallback() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await first.value
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    core.resolve("d-2")
+    try await Task.sleep(for: .milliseconds(50))
+
+    await viewer.didDisplay("d-2")
+    await viewer.didDisplay("d-9")
+
+    #expect(core.acknowledged.isEmpty)
+    await viewer.close()
+  }
+
+  /// Tapping and closing at once while the acknowledgment is in flight: the
+  /// shown whisp is marked read once and every plaintext is released.
+  @Test func advancingAndClosingAtOnceAcknowledgeOnceAndReleaseEverything() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await first.value
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    core.resolve("d-2")
+    try await Task.sleep(for: .milliseconds(50))
+
+    async let displayed: Void = viewer.didDisplay("d-1")
+    async let advanced = viewer.advance()
+    async let closed: Void = viewer.close()
+    _ = await (displayed, advanced, closed)
+    await viewer.didDisplay("d-1")
+
+    #expect(core.acknowledged == ["d-1"])
+    #expect(Set(core.released) == ["d-1", "d-2"])
   }
 
   @Test func videosOpenAsVideoWithTheirDuration() async throws {
@@ -765,5 +860,18 @@ final class CancellingSubscription: Subscription, @unchecked Sendable {
     #expect(NewRail.entrance(t, index: 1) > NewRail.entrance(t, index: 2))
     #expect(NewRail.entrance(t + 0.04, index: 1) == NewRail.entrance(t, index: 0))
     #expect(NewRail.entrance(t, index: 6) == NewRail.entrance(t, index: 9))
+  }
+
+  /// The entrance starts when the rail is first on screen, not when SwiftUI
+  /// builds it: on iPad the list's first layout (and the Swift runtime's
+  /// first look at every view type) can take a second on the simulator, and
+  /// a clock started earlier would play the stagger before anyone saw it.
+  @Test func startsWhenTheRailIsFirstOnScreen() {
+    let built = Date(timeIntervalSinceReferenceDate: 0)
+    let onScreen = built.addingTimeInterval(1.2)
+
+    #expect(NewRail.elapsed(at: onScreen, onScreenSince: nil) == 0)
+    #expect(NewRail.elapsed(at: onScreen, onScreenSince: onScreen) == 0)
+    #expect(NewRail.elapsed(at: onScreen.addingTimeInterval(0.1), onScreenSince: onScreen) == 0.1)
   }
 }
