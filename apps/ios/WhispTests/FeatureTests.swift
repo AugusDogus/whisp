@@ -257,6 +257,57 @@ import WhispCore
     #expect(Set(core.released) == ["d-1", "d-2"], "both plaintexts are deleted")
   }
 
+  /// The next whisp decrypts while the current one shows, so a tap never
+  /// waits on it; opening ahead marks nothing read.
+  @Test func theNextWhispOpensAheadAndShowsAtOnce() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await first.value
+    await viewer.didDisplay()
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    core.resolve("d-2")
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(core.acknowledged == ["d-1"], "opening ahead marks nothing read")
+
+    let advancing = Task { await viewer.advance() }
+    try await waitUntil { viewer.index == 1 }
+    guard case .showing = viewer.phase else {
+      Issue.record("expected the next whisp at once, got \(viewer.phase)")
+      return
+    }
+    #expect(await advancing.value)
+    await viewer.close()
+    #expect(Set(core.released) == ["d-1", "d-2"])
+  }
+
+  /// Closing while the next whisp waits ahead deletes its plaintext too.
+  @Test func closingReleasesTheWhispOpenedAhead() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await first.value
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    await viewer.close()
+    core.resolve("d-2")
+    try await waitUntil { Set(core.released) == ["d-1", "d-2"] }
+    #expect(core.acknowledged.isEmpty)
+  }
+
   @Test func videosOpenAsVideoWithTheirDuration() async throws {
     let core = PreviewCore(latency: .zero)
     let item = PreviewData.inbox()[2]
