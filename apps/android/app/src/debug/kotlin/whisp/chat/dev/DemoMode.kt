@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -16,7 +17,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -58,6 +61,9 @@ object DemoMode {
     private const val FOLDER = "demo-media"
 }
 
+/** The still the demo camera shows as its scene (tests find it by this tag). */
+internal const val DEMO_SCENE_TAG = "demo-scene"
+
 /** The demo folder's photos and clips, each sorted by name. Null when it has neither. */
 internal data class DemoMedia(val photos: List<File>, val videos: List<File>) {
     companion object {
@@ -88,14 +94,23 @@ private class FolderDemoCamera(private val media: DemoMedia) : DemoCamera {
         val still = currentPhoto()
         Box(modifier) {
             when {
-                clip != null -> Clip(clip)
-                still != null -> Crossfade(still, label = "demo-still") { file ->
-                    AsyncImage(model = file, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                }
+                // Until the clip's first frame, the scene stays (a starting player is black, for seconds on an emulator).
+                clip != null -> Clip(clip, shutter = { still?.let { Scene(it) } })
+                still != null -> Crossfade(still, label = "demo-still") { file -> Scene(file) }
                 // Only clips: the next one loops, still, as the scene.
                 else -> Clip(media.videos[videoIndex % media.videos.size])
             }
         }
+    }
+
+    @Composable
+    private fun Scene(file: File) {
+        AsyncImage(
+            model = file,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().testTag(DEMO_SCENE_TAG),
+        )
     }
 
     override suspend fun capture(file: File): Boolean {
@@ -134,10 +149,10 @@ private class FolderDemoCamera(private val media: DemoMedia) : DemoCamera {
     }
 }
 
-/** A clip looping silently, cropped like the viewfinder. */
+/** A clip looping silently, cropped like the viewfinder, with [shutter] until its first frame. */
 @OptIn(UnstableApi::class)
 @Composable
-private fun Clip(file: File) {
+private fun Clip(file: File, shutter: @Composable () -> Unit = { Box(Modifier.fillMaxSize().background(Color.Black)) }) {
     val context = LocalContext.current
     val player = remember(file) {
         WhispPlayer.create(context).apply {
@@ -149,5 +164,5 @@ private fun Clip(file: File) {
         }
     }
     DisposableEffect(player) { onDispose { player.release() } }
-    ContentFrame(player = player, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    ContentFrame(player = player, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), shutter = shutter)
 }
