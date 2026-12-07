@@ -272,8 +272,11 @@ struct CameraScreen: View {
     }
     .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { bottom in
       controlsBottom = bottom
-      if camera.capture == nil, !camera.isRecording { shutterLine = bottom }
+      if camera.capture == nil, !camera.isRecording, !isLandscape { shutterLine = bottom }
     }
+    // A line kept from the other orientation would lift Send off the bottom
+    // (rotating an iPad during review): forget it.
+    .onChange(of: isLandscape) { shutterLine = nil }
     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     .animation(.glass(reduceMotion: reduceMotion), value: camera.capture?.id)
     .animation(.glass(reduceMotion: reduceMotion), value: camera.isRecording)
