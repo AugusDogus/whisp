@@ -31,6 +31,14 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    lint {
+        // The module holds only UniFFI's generated Kotlin. Its cleaner touches
+        // java.lang.ref.Cleaner (API 33) only after Class.forName finds it at
+        // runtime, and falls back to JNA's cleaner below that, which NewApi
+        // cannot see.
+        disable += "NewApi"
+    }
 }
 
 dependencies {
