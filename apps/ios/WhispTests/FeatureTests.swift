@@ -131,6 +131,20 @@ import WhispCore
     #expect(model.router.viewer?.entries.first?.sender.name == "Maya Chen")
   }
 
+  /// The camera's hearth pill counts what the Friends badge counts, so a tap
+  /// opens group whisps too, everything oldest first.
+  @Test func hearthPillOpensDirectAndGroupWhispsOldestFirst() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    try await waitUntil { !model.inbox.isEmpty && model.groups.contains { $0.unreadCount > 0 } }
+
+    await model.openAllWhisps(source: "camera-hearth")
+
+    #expect(model.router.viewer?.entries.map(\.item.deliveryId) == ["d-3", "gd-2", "d-1", "gd-1", "d-2"])
+    #expect(model.router.viewerSource == "camera-hearth")
+  }
+
   /// A tap that cold-launches the app arrives before the session is restored.
   @Test func notificationTappedBeforeRestoreOpensOnceSignedIn() async throws {
     let core = PreviewCore(latency: .zero)

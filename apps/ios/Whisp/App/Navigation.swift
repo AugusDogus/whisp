@@ -104,6 +104,10 @@ final class Router {
   /// The avatar the viewer zooms out of (`viewerNamespace`), or nil for the
   /// default cover (push notifications, sources that are gone).
   var viewerSource: String?
+  /// True from opening the viewer until its cover has finished dismissing
+  /// (`viewer` turns nil as the dismissal starts), so what it zooms back
+  /// into can hold still until it lands.
+  var isViewerUp = false
   /// Preselected recipients for the next capture (reply from friends or a group).
   var target: SendTarget?
   /// A group screen about to open should start the viewer on its unread whisps.
@@ -117,6 +121,7 @@ final class Router {
     friendsSheet = nil
     viewer = nil
     viewerSource = nil
+    isViewerUp = false
     target = nil
     autoOpenGroup = nil
   }
@@ -124,6 +129,7 @@ final class Router {
   /// Opens `request`, zooming out of the avatar registered as `source`.
   func view(_ request: ViewerRequest, from source: String?) {
     viewerSource = source
+    isViewerUp = true
     viewer = request
   }
 

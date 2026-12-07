@@ -409,11 +409,31 @@ final class AppModel {
     if let request = ViewerRequest(entries: entries) { router.view(request, from: source) }
   }
 
-  /// Opens every unread direct whisp from everyone, oldest first (the
-  /// camera's hearth pill).
-  func openAllDirectWhisps(source: String? = nil) {
-    let entries = inbox.filter { $0.groupId == nil }.map { ViewerEntry(item: $0, sender: person(for: $0.senderId)) }
-    if let request = ViewerRequest(entries: entries) { router.view(request, from: source) }
+  /// Opens every unread whisp, direct and from groups, oldest first (the
+  /// camera's hearth pill, whose count matches the Friends badge). A group
+  /// whose whisps can't be listed right now is left for its own screen;
+  /// everything else still opens.
+  func openAllWhisps(source: String? = nil) async {
+    var entries = inbox.filter { $0.groupId == nil }.map { ViewerEntry(item: $0, sender: person(for: $0.senderId)) }
+    for group in groups where group.unreadCount > 0 {
+      do {
+        entries += try await core.groupInbox(groupId: group.id).map { item in
+          let known = person(for: item.senderId)
+          guard known.isUnknown, let name = item.senderName else { return ViewerEntry(item: item, sender: known) }
+          return ViewerEntry(item: item, sender: Person(id: item.senderId, name: name, imageURL: nil))
+        }
+      } catch {
+        Logger.app.error(
+          "Listing group \(group.id, privacy: .private) for the hearth pill failed: \(error.localizedDescription, privacy: .public)")
+        Observability.recordLater(error, during: "list group inbox for the hearth pill")
+      }
+    }
+    entries.sort { $0.item.receivedAt < $1.item.receivedAt }
+    if let request = ViewerRequest(entries: entries) {
+      router.view(request, from: source)
+    } else {
+      router.tab = .friends
+    }
   }
 
   /// Tapping a friend: open their unread whisps, or reply with the camera.

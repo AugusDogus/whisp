@@ -11,10 +11,8 @@ struct MainTabView: View {
   @Environment(\.horizontalSizeClass) private var sizeClass
 
   /// Send notices sit just above the tab bar (and the outbox accessory), clear
-  /// of the title and toolbar. Over the camera, whose bottom is the shutter,
-  /// they come from the top.
-  private var noticeEdge: VerticalEdge { router.tab == .camera ? .top : .bottom }
-
+  /// of the title and toolbar. The camera shows them itself, in the hearth
+  /// pill's place.
   private var noticeBottomClearance: CGFloat {
     // iPad's tab bar is at the top.
     guard sizeClass == .compact else { return 16 }
@@ -47,18 +45,23 @@ struct MainTabView: View {
         model.camera.capture == nil ? 0 : 1, model.camera.isRecording ? 1 : 0,
       ])
     }
-    .tabBarMinimizeBehavior(.onScrollDown)
+    // The camera always shows the whole bar: its Friends badge is the way to
+    // new whisps, and a bar minimized on Friends must not strand it.
+    .tabBarMinimizeBehavior(router.tab == .camera ? .never : .onScrollDown)
     .modifier(OutboxAccessory())
     .environment(\.viewerNamespace, viewerNamespace)
-    .overlay(alignment: noticeEdge == .top ? .top : .bottom) {
-      ToastView(toast: $model.sendNotice, edge: noticeEdge)
-        .padding(.horizontal, 16)
-        .padding(.bottom, noticeEdge == .bottom ? noticeBottomClearance : 0)
+    .overlay(alignment: .bottom) {
+      if router.tab != .camera {
+        ToastView(toast: $model.sendNotice, edge: .bottom)
+          .padding(.horizontal, 16)
+          .padding(.bottom, noticeBottomClearance)
+      }
     }
     .fullScreenCover(
       item: $router.viewer,
       onDismiss: {
         router.viewerSource = nil
+        router.isViewerUp = false
         Task { await model.refresh() }
       }
     ) { request in

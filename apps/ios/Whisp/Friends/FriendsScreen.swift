@@ -20,8 +20,9 @@ struct FriendsScreen: View {
   @State private var width: CGFloat = 0
   @Namespace private var groupZoom
   @Environment(\.horizontalSizeClass) private var sizeClass
-  /// The rail as it was when the viewer opened. Held until the viewer closes,
-  /// so the zoom returns into the same avatar before it leaves the rail.
+  /// The rail as it was when the viewer opened. Held until the viewer's
+  /// cover has finished dismissing, so the zoom returns into the same avatar
+  /// before it leaves the rail.
   @State private var heldRail: [RailEntry]?
   /// A group whose whisps are loading for the viewer (one at a time).
   @State private var openingGroup: String?
@@ -83,8 +84,10 @@ struct FriendsScreen: View {
     ) { row in
       moreActions(row)
     }
-    .onChange(of: router.viewer == nil) { _, closed in
-      if closed {
+    // Held until the cover has finished zooming back into its face, then
+    // the viewed faces scale out and the rest close the gap.
+    .onChange(of: router.isViewerUp || router.viewer != nil) { _, up in
+      if !up {
         withAnimation(isStill ? nil : .snappy) { heldRail = nil }
       } else if heldRail == nil {
         heldRail = liveRail

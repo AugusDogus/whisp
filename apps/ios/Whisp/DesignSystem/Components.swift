@@ -137,39 +137,67 @@ struct Toast: Equatable, Identifiable {
 struct ToastView: View {
   @Binding var toast: Toast?
   var edge: VerticalEdge = .top
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     // A stack, not a Group: the haptic needs a view that exists while empty.
     VStack(spacing: 0) {
       if let toast {
-        Label {
-          Text(toast.text)
-        } icon: {
-          Image(systemName: toast.systemImage).foregroundStyle(Theme.emberInk)
-        }
-        .font(.subheadline.weight(.semibold))
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-        // A capsule on one line; longer notices wrap into a rounded card.
-        .glassEffect(.regular, in: .rect(cornerRadius: 22))
-        .padding(edge == .top ? .top : .bottom, 8)
-        .transition(.move(edge: edge == .top ? .top : .bottom).combined(with: .opacity))
-        .accessibilityAddTraits(.updatesFrequently)
-        .onAppear { AccessibilityNotification.Announcement(toast.text).post() }
-        .task(id: toast.id) {
-          do { try await Task.sleep(for: .seconds(toast.tone == .info ? 2.5 : 4)) } catch { return }
-          withAnimation(.glass(reduceMotion: reduceMotion)) { self.toast = nil }
-        }
+        ToastCard(toast: toast)
+          .padding(edge == .top ? .top : .bottom, 8)
+          .transition(.move(edge: edge == .top ? .top : .bottom).combined(with: .opacity))
       }
     }
-    .sensoryFeedback(trigger: toast?.id) { _, _ in
-      switch toast?.tone {
-      case .warning: .warning
-      case .failure: .error
-      case .info, nil: nil
-      }
+    .toastLifecycle($toast)
+  }
+}
+
+/// A toast's glass: a capsule on one line, a rounded card when it wraps.
+struct ToastCard: View {
+  let toast: Toast
+
+  var body: some View {
+    Label {
+      Text(toast.text)
+    } icon: {
+      Image(systemName: toast.systemImage).foregroundStyle(Theme.emberInk)
     }
+    .font(.subheadline.weight(.semibold))
+    .padding(.horizontal, 18)
+    .padding(.vertical, 12)
+    .glassEffect(.regular, in: .rect(cornerRadius: 22))
+    .accessibilityAddTraits(.updatesFrequently)
+  }
+}
+
+extension View {
+  /// Announces `toast`, plays its tone's haptic, and clears it after a few
+  /// seconds (longer for a warning or failure). For a view that shows the
+  /// toast its own way and exists while it is empty.
+  func toastLifecycle(_ toast: Binding<Toast?>) -> some View {
+    modifier(ToastLifecycle(toast: toast))
+  }
+}
+
+private struct ToastLifecycle: ViewModifier {
+  @Binding var toast: Toast?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  func body(content: Content) -> some View {
+    content
+      .task(id: toast?.id) {
+        guard let shown = toast else { return }
+        AccessibilityNotification.Announcement(shown.text).post()
+        do { try await Task.sleep(for: .seconds(shown.tone == .info ? 2.5 : 4)) } catch { return }
+        guard toast?.id == shown.id else { return }
+        withAnimation(.glass(reduceMotion: reduceMotion)) { toast = nil }
+      }
+      .sensoryFeedback(trigger: toast?.id) { _, _ in
+        switch toast?.tone {
+        case .warning: .warning
+        case .failure: .error
+        case .info, nil: nil
+        }
+      }
   }
 }
 

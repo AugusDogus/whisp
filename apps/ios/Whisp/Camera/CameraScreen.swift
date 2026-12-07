@@ -50,6 +50,10 @@ struct CameraScreen: View {
   /// Recording haptics: every 10 s, and once in the last 3 s.
   @State private var recordingTicks = 0
   @State private var recordingWarnings = 0
+  /// The tab bar hides for review and recording.
+  @State private var barHidden = false
+  /// The hearth pill is gathering group whisps to open.
+  @State private var openingAll = false
 
   private var camera: CameraModel { model.camera }
 
@@ -82,8 +86,28 @@ struct CameraScreen: View {
     .background(.black)
     .environment(\.colorScheme, .dark)
     .toolbarColorScheme(.dark, for: .tabBar)
-    .toolbarVisibility(camera.capture == nil && !camera.isRecording ? .automatic : .hidden, for: .tabBar)
-    .overlay(alignment: .top) { ToastView(toast: $toast) }
+    .toolbarVisibility(barHidden ? .hidden : .automatic, for: .tabBar)
+    // The bar leaves with the shutter's morph, not in one cut frame.
+    .onChange(of: camera.capture == nil && !camera.isRecording, initial: true) { _, idle in
+      withAnimation(.glass(reduceMotion: reduceMotion)) { barHidden = !idle }
+    }
+    .overlay(alignment: .top) {
+      // In review the leading corner is Discard, so a notice comes from the
+      // top; otherwise it takes the hearth pill's place (see `topBar`).
+      if camera.capture != nil, let toast {
+        ToastCard(toast: toast)
+          .padding(.top, 8)
+          .transition(.move(edge: .top).combined(with: .opacity))
+      }
+    }
+    .background {
+      // Timers, announcements and haptics for the notices shown here.
+      Color.clear.toastLifecycle($toast)
+      if router.tab == .camera {
+        @Bindable var model = model
+        Color.clear.toastLifecycle($model.sendNotice)
+      }
+    }
     .sheet(item: $picking, onDismiss: {
       withAnimation(.glass(reduceMotion: reduceMotion)) { sheetCoversSend = false }
     }) { capture in
@@ -233,6 +257,8 @@ struct CameraScreen: View {
     .animation(.glass(reduceMotion: reduceMotion), value: camera.isRecording)
     .animation(.glass(reduceMotion: reduceMotion), value: editingCaption)
     .animation(.glass(reduceMotion: reduceMotion), value: model.unreadCount)
+    .animation(.glass(reduceMotion: reduceMotion), value: model.sendNotice?.id)
+    .animation(.glass(reduceMotion: reduceMotion), value: toast?.id)
     .animation(.glass(reduceMotion: reduceMotion), value: router.target)
     .animation(.glass(reduceMotion: reduceMotion), value: showsZoom)
   }
@@ -247,6 +273,10 @@ struct CameraScreen: View {
           .glassEffectID("leading", in: glass)
         } else if camera.isRecording, let started = camera.recordingStarted {
           RecordingTimer(started: started).glassEffectID("leading", in: glass)
+        } else if let notice = toast ?? model.sendNotice {
+          // A send's notice takes the hearth's place for a moment and morphs
+          // back into it, so it never lands on top of the pill.
+          noticePill(notice).glassEffectID("leading", in: glass)
         } else if model.unreadCount > 0 {
           hearthPill.glassEffectID("leading", in: glass)
         }
@@ -287,23 +317,18 @@ struct CameraScreen: View {
     .padding(.top, 8)
   }
 
-  /// Up to three people with unread direct whisps, newest first; when only
-  /// groups have new whisps, those groups.
+  /// Up to three faces of who's waiting, newest first: people with direct
+  /// whisps, then groups.
   private var unreadFaces: [Person] {
     var seen = Set<String>()
     let senders = model.inbox.filter { $0.groupId == nil }.sorted { $0.receivedAt > $1.receivedAt }
       .filter { seen.insert($0.senderId).inserted }
       .map { model.person(for: $0.senderId) }
-    if !senders.isEmpty { return Array(senders.prefix(3)) }
-    return model.groups.filter { $0.unreadCount > 0 }.prefix(3).map { Person(id: $0.id, name: $0.name, imageURL: nil) }
+    let groups = model.groups.filter { $0.unreadCount > 0 }
+      .sorted { ($0.lastMessageAt ?? .distantPast) > ($1.lastMessageAt ?? .distantPast) }
+      .map { Person(id: $0.id, name: $0.name, imageURL: nil) }
+    return Array((senders + groups).prefix(3))
   }
-
-  private var directUnread: Int { model.inbox.filter { $0.groupId == nil }.count }
-  private var hasDirectUnread: Bool { directUnread > 0 }
-
-  /// What a tap on the pill opens: every direct whisp, or (with only group
-  /// whisps waiting) the groups on Friends.
-  private var pillCount: Int { hasDirectUnread ? directUnread : model.unreadCount }
 
   /// Each face's ring follows the newest whisp it sent: violet for a video.
   private func ringColor(_ person: Person) -> Color {
@@ -311,24 +336,26 @@ struct CameraScreen: View {
     return EmberRing<EmptyView>.colors(newest?.mediaKind).0
   }
 
-  /// The camera's hearth: faces of who's waiting. Opens every unread direct
-  /// whisp, oldest first; with only group whisps waiting, opens Friends.
+  /// The camera's hearth: faces of who's waiting, and the same count as the
+  /// Friends badge. A tap opens every unread whisp, oldest first.
   private var hearthPill: some View {
     let faces = unreadFaces
     let names = RecipientSummary.list(faces.map(\.firstName))
+    let count = model.unreadCount
     return Button {
-      if hasDirectUnread {
-        model.openAllDirectWhisps(source: "camera-hearth")
-      } else {
-        router.tab = .friends
+      guard !openingAll else { return }
+      openingAll = true
+      Task {
+        await model.openAllWhisps(source: "camera-hearth")
+        openingAll = false
       }
     } label: {
       HStack(spacing: 8) {
         FacePile(people: faces, size: 24, ring: ringColor)
-        Text("\(pillCount) new")
+        Text("\(count) new")
           .font(.system(.subheadline, design: .rounded, weight: .semibold))
           .monospacedDigit()
-          .contentTransition(.numericText(value: Double(pillCount)))
+          .contentTransition(.numericText(value: Double(count)))
       }
       .foregroundStyle(.white)
       .padding(.leading, 8)
@@ -340,8 +367,24 @@ struct CameraScreen: View {
     .glassEffect(.regular.interactive(), in: .capsule)
     // Outside the glass: a transition source inside glass hides its content.
     .viewerSource("camera-hearth", cornerRadius: 22)
-    .accessibilityLabel(pillCount == 1 ? "1 new whisp from \(names)" : "\(pillCount) new whisps from \(names)")
-    .accessibilityHint(hasDirectUnread ? "Opens the whisps. Each can be viewed once." : "Opens your friends list")
+    .accessibilityLabel(count == 1 ? "1 new whisp from \(names)" : "\(count) new whisps from \(names)")
+    .accessibilityHint("Opens the whisps. Each can be viewed once.")
+  }
+
+  /// A notice in the hearth pill's place, on the camera's dark glass.
+  private func noticePill(_ notice: Toast) -> some View {
+    Label {
+      Text(notice.text).lineLimit(2)
+    } icon: {
+      Image(systemName: notice.systemImage).foregroundStyle(notice.tone == .info ? Theme.flare : Theme.emberInk)
+    }
+    .font(.subheadline.weight(.semibold))
+    .foregroundStyle(.white)
+    .padding(.horizontal, 16)
+    .padding(.vertical, 8)
+    .frame(minHeight: 44)
+    .glassEffect(.regular, in: .capsule)
+    .accessibilityAddTraits(.updatesFrequently)
   }
 
   @ViewBuilder
@@ -517,7 +560,7 @@ struct CameraScreen: View {
   static let sendWidth: CGFloat = 440
 
   private var sendTitle: String {
-    router.target.map { "Send to \(model.shortSummary(of: $0))" } ?? "Send to"
+    router.target.map { "Send to \(model.shortSummary(of: $0))" } ?? "Send"
   }
 
   // MARK: Actions
