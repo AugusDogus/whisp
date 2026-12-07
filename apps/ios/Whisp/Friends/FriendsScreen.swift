@@ -958,7 +958,7 @@ private struct NothingChosen: View {
               opening = false
             }
           } label: {
-            Label("View Whisps", systemImage: "eye.fill").font(.headline).frame(minWidth: 200)
+            Label("View whisps", systemImage: "eye.fill").font(.headline).frame(minWidth: 200)
           }
           .buttonStyle(.glassProminent)
           .tint(Theme.emberCTA)
