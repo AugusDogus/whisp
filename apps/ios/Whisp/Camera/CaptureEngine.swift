@@ -138,10 +138,10 @@ actor CaptureEngine {
 
   /// Starts recording into `url`. The returned task finishes when recording
   /// stops (by `stopRecording`, the duration limit, or an interruption).
-  func startRecording(to url: URL, torch: Bool) throws -> Task<URL, any Error> {
+  func startRecording(to url: URL, torch: Bool, rotation: CGFloat) throws -> Task<URL, any Error> {
     guard !movieOutput.isRecording else { throw CaptureEngineError.recordingFailed("already recording") }
     if let connection = movieOutput.connection(with: .video) {
-      if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
+      if connection.isVideoRotationAngleSupported(rotation) { connection.videoRotationAngle = rotation }
       if connection.isVideoMirroringSupported {
         connection.automaticallyAdjustsVideoMirroring = false
         connection.isVideoMirrored = input?.device.position == .front
@@ -222,9 +222,10 @@ actor CaptureEngine {
     return input?.device.hasFlash ?? false
   }
 
-  /// Captures a portrait photo and returns its encoded data: HEIC where the
-  /// device supports it (the `AVCapturePhotoSettings()` default), else JPEG.
-  func capture(flash: FlashMode) async throws -> Data {
+  /// Captures a photo upright for `rotation` (see `CameraRotation`) and
+  /// returns its encoded data: HEIC where the device supports it (the
+  /// `AVCapturePhotoSettings()` default), else JPEG.
+  func capture(flash: FlashMode, rotation: CGFloat) async throws -> Data {
     let settings = AVCapturePhotoSettings()
     let supported = photoOutput.supportedFlashModes
     let requested: AVCaptureDevice.FlashMode =
@@ -236,7 +237,7 @@ actor CaptureEngine {
     settings.flashMode = supported.contains(requested) ? requested : .off
     settings.photoQualityPrioritization = .balanced
     if let connection = photoOutput.connection(with: .video) {
-      if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
+      if connection.isVideoRotationAngleSupported(rotation) { connection.videoRotationAngle = rotation }
       if connection.isVideoMirroringSupported {
         connection.automaticallyAdjustsVideoMirroring = false
         connection.isVideoMirrored = input?.device.position == .front

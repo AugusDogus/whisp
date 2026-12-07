@@ -45,6 +45,16 @@ struct CameraPreview: UIViewRepresentable {
   final class PreviewView: UIView {
     override static var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
 
+    /// Keeps the picture upright as the interface turns (iPad).
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      guard let connection = previewLayer.connection, let scene = window?.windowScene else { return }
+      let angle = CameraRotation.angle(for: scene.effectiveGeometry.interfaceOrientation)
+      if connection.isVideoRotationAngleSupported(angle), connection.videoRotationAngle != angle {
+        connection.videoRotationAngle = angle
+      }
+    }
+
     var previewLayer: AVCaptureVideoPreviewLayer {
       // `layerClass` guarantees the layer type.
       guard let layer = layer as? AVCaptureVideoPreviewLayer else {
@@ -52,5 +62,27 @@ struct CameraPreview: UIViewRepresentable {
       }
       return layer
     }
+  }
+}
+
+/// The capture connection's rotation that keeps pictures upright in the
+/// current interface orientation. iPhone is portrait only (90); iPad turns
+/// with the device. Same mapping as `AVCaptureVideoOrientation`.
+enum CameraRotation {
+  static func angle(for orientation: UIInterfaceOrientation) -> CGFloat {
+    switch orientation {
+    case .landscapeRight: 0
+    case .portraitUpsideDown: 270
+    case .landscapeLeft: 180
+    case .portrait, .unknown: 90
+    @unknown default: 90
+    }
+  }
+
+  /// For the scene on screen; portrait when there is none.
+  @MainActor static func current() -> CGFloat {
+    let scene = UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }
+      .first { $0.activationState == .foregroundActive }
+    return angle(for: scene?.effectiveGeometry.interfaceOrientation ?? .portrait)
   }
 }

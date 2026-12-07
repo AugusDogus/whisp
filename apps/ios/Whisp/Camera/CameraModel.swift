@@ -125,7 +125,7 @@ final class CameraModel {
     let data: Data
     switch source {
     case .live(let engine):
-      data = try await engine.capture(flash: flash)
+      data = try await engine.capture(flash: flash, rotation: CameraRotation.current())
     case .sample:
       guard let sample = SampleArtwork.photo(seed: shutterCount) else {
         throw CaptureEngineError.captureFailed("sample rendering failed")
@@ -165,7 +165,8 @@ final class CameraModel {
       }
       // Released during the microphone prompt: nothing was recorded yet.
       guard pendingStart == .starting else { return }
-      recorded = try await engine.startRecording(to: url, torch: flash == .on && position == .back)
+      recorded = try await engine.startRecording(
+        to: url, torch: flash == .on && position == .back, rotation: CameraRotation.current())
     case .sample:
       // Like the engine, starting suspends.
       await Task.yield()

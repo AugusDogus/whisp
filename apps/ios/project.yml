@@ -87,9 +87,15 @@ targets:
           UIImageName: LaunchIcon
           UIImageRespectsSafeAreaInsets: false
         UIStatusBarStyle: UIStatusBarStyleDefault
-        # Portrait-only on iPad too, so it opts out of iPad multitasking.
-        UIRequiresFullScreen: true
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # iPhone stays portrait. iPad supports every orientation, which iPad
+        # multitasking (Split View, Slide Over, windows) requires, so it no
+        # longer opts out with UIRequiresFullScreen.
+        UISupportedInterfaceOrientations~iphone: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         WhispAPIBaseURL: $(WHISP_API_BASE_URL)
         WhispAllowsCleartextHTTP: $(WHISP_ALLOW_CLEARTEXT_HTTP)
         WhispEASProjectID: $(WHISP_EAS_PROJECT_ID)
