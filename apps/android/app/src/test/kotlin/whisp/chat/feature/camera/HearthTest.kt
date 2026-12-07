@@ -23,7 +23,8 @@ class HearthTest {
 
         val hearth = Hearth.of(count = 4, inbox = inbox, friends = listOf(maya))
 
-        assertEquals(4, hearth.count)
+        // "3 new": what a tap opens, not the group whisp it would skip.
+        assertEquals(3, hearth.count)
         assertEquals(listOf("u1", "u2"), hearth.faces.map { it.id })
         assertEquals(listOf("d1", "d2", "d3"), hearth.direct.map { it.deliveryId })
         // Reply only where it can be delivered: friends, not strangers.

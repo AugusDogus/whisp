@@ -85,7 +85,8 @@ data class Hearth(
                     receivedAtMillis = item.receivedAt.toEpochMilli(),
                 )
             }
-            return Hearth(count = maxOf(count, direct.size), faces = faces, direct = items)
+            // Count what a tap opens (direct whisps, as on iOS); group whisps only when nothing direct waits.
+            return Hearth(count = if (direct.isNotEmpty()) direct.size else count, faces = faces, direct = items)
         }
     }
 }
