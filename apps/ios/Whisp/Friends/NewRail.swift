@@ -49,9 +49,11 @@ struct RailEntry: Identifiable, Equatable {
 /// appears, scale out once viewed, and the rest close the gap.
 struct NewRail: View {
   let entries: [RailEntry]
+  /// Set once the faces start to come in; the section header shows with them
+  /// (`header(appeared:)`), never over an empty rail.
+  @Binding var appeared: Bool
   let open: (RailEntry) -> Void
   @Environment(\.isStill) private var isStill
-  @State private var appeared = false
 
   /// Item metrics, shared with the loading placeholders.
   static let spacing: CGFloat = 4
@@ -84,6 +86,13 @@ struct NewRail: View {
     .scrollClipDisabled()
     .animation(isStill ? .easeInOut(duration: 0.2) : .snappy, value: entries.map(\.id))
     .task { appeared = true }
+  }
+
+  /// The rail's "New" header, in with the first face.
+  static func header(appeared: Bool, isStill: Bool) -> some View {
+    Text("New")
+      .opacity(appeared || isStill ? 1 : 0)
+      .animation(Motion.rail(isStill), value: appeared)
   }
 }
 

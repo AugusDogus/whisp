@@ -26,6 +26,8 @@ struct FriendsScreen: View {
   @State private var heldRail: [RailEntry]?
   /// A group whose whisps are loading for the viewer (one at a time).
   @State private var openingGroup: String?
+  /// The rail's faces have started to come in (its header waits for them).
+  @State private var railAppeared = false
 
   /// The add menu and the footer card invite more friends below this many.
   static let fewFriends = 8
@@ -102,6 +104,10 @@ struct FriendsScreen: View {
       } else if heldRail == nil {
         heldRail = liveRail
       }
+    }
+    // A rail that comes back later staggers in again, header and all.
+    .onChange(of: displayedRail.isEmpty) { _, empty in
+      if empty { railAppeared = false }
     }
     .sensoryFeedback(.impact(weight: .light), trigger: refreshes)
     .safetyActions(reporting: $reporting, blocking: $blocking)
@@ -345,12 +351,12 @@ struct FriendsScreen: View {
             }
         }
       } else {
-        NewRail(entries: rail, open: open)
+        NewRail(entries: rail, appeared: $railAppeared, open: open)
           .listRowInsets(EdgeInsets())
           .listRowBackground(Color.clear)
       }
     } header: {
-      Text("New")
+      NewRail.header(appeared: railAppeared || dynamicTypeSize.isAccessibilitySize, isStill: isStill)
     }
   }
 
