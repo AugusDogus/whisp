@@ -33,6 +33,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -46,6 +49,21 @@ import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import whisp.chat.ui.components.MorphShape
 import kotlin.math.ceil
+
+/** How a press on the shutter ended before the long-press timeout. */
+private enum class PressEnd { Up, Cancelled }
+
+/** Waits for [down] to lift (a tap) or to slide past touch slop or be taken by another gesture. */
+private suspend fun AwaitPointerEventScope.awaitPressEnd(down: PointerInputChange): PressEnd {
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return PressEnd.Cancelled
+        when {
+            change.changedToUp() -> return PressEnd.Up
+            change.isConsumed -> return PressEnd.Cancelled
+            (change.position - down.position).getDistance() > viewConfiguration.touchSlop -> return PressEnd.Cancelled
+        }
+    }
+}
 
 /** What the shutter is doing right now. */
 sealed interface ShutterState {
@@ -67,8 +85,9 @@ data class ShutterLabels(
 )
 
 /**
- * The shutter: a white disc in a ring. Tap for a photo; hold to record a video and
- * release to stop. Pressing squeezes it and morphs the disc into a scalloped cookie
+ * The shutter: a white disc in a ring. Tap for a photo; hold past the platform's long-press
+ * timeout (without sliding past touch slop) to record a video, which lasts until the finger lifts,
+ * wherever it slid. Pressing squeezes it and morphs the disc into a scalloped cookie
  * (expressive spatial spring); recording morphs it into a rounded stop square in
  * the theme's primary color while the ring fills toward the time limit. While a
  * photo is being written the cookie spins.
@@ -165,21 +184,35 @@ fun ShutterButton(
             .pointerInput(active, canRecord) {
                 if (!active) return@pointerInput
                 awaitEachGesture {
-                    awaitFirstDown()
+                    val down = awaitFirstDown()
                     pressed = true
-                    val up = if (canRecord) {
-                        withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() }
-                    } else {
-                        waitForUpOrCancellation()
-                    }
-                    if (up != null || !canRecord) {
+                    if (!canRecord) {
+                        val up = waitForUpOrCancellation()
                         pressed = false
                         if (up != null) currentTap()
-                    } else {
-                        currentHoldStart()
-                        waitForUpOrCancellation()
-                        pressed = false
-                        currentHoldEnd()
+                        return@awaitEachGesture
+                    }
+                    // A tap, or a hold past the platform's long-press timeout that
+                    // records; sliding past touch slop first is neither.
+                    val press = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { awaitPressEnd(down) }
+                    when (press) {
+                        PressEnd.Up -> {
+                            pressed = false
+                            currentTap()
+                        }
+                        PressEnd.Cancelled -> pressed = false
+                        null -> {
+                            currentHoldStart()
+                            try {
+                                // Recording lasts until the finger lifts, wherever it slid.
+                                do {
+                                    val event = awaitPointerEvent()
+                                } while (event.changes.any { it.pressed })
+                            } finally {
+                                pressed = false
+                                currentHoldEnd()
+                            }
+                        }
                     }
                 }
             }

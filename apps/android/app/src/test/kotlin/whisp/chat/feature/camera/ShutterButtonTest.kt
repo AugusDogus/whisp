@@ -7,6 +7,8 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -52,5 +54,79 @@ class ShutterButtonTest {
             })
             .performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(1, stopped)
+    }
+
+    @Test
+    fun `a standard long press starts recording and its release stops it`() {
+        val events = mutableListOf<String>()
+        compose.setContent {
+            WhispTheme {
+                ShutterButton(
+                    state = ShutterState.Idle,
+                    enabled = true,
+                    canRecord = true,
+                    labels = labels,
+                    onTap = { events += "photo" },
+                    onHoldStart = { events += "record" },
+                    onHoldEnd = { events += "stop" },
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription("take photo").performTouchInput { longClick() }
+        compose.waitForIdle()
+
+        assertEquals(listOf("record", "stop"), events)
+    }
+
+    private fun shutter(events: MutableList<String>) {
+        compose.setContent {
+            WhispTheme {
+                ShutterButton(
+                    state = ShutterState.Idle,
+                    enabled = true,
+                    canRecord = true,
+                    labels = labels,
+                    onTap = { events += "photo" },
+                    onHoldStart = { events += "record" },
+                    onHoldEnd = { events += "stop" },
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `sliding off the shutter while recording keeps recording until the finger lifts`() {
+        val events = mutableListOf<String>()
+        shutter(events)
+        val node = compose.onNodeWithContentDescription("take photo")
+
+        node.performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 50)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -width * 3f))
+        }
+        compose.waitForIdle()
+        assertEquals(listOf("record"), events)
+
+        node.performTouchInput { up() }
+        compose.waitForIdle()
+        assertEquals(listOf("record", "stop"), events)
+    }
+
+    @Test
+    fun `a finger that slides away before the long press timeout neither records nor shoots`() {
+        val events = mutableListOf<String>()
+        shutter(events)
+
+        compose.onNodeWithContentDescription("take photo").performTouchInput {
+            down(center)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -width * 3f))
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 50)
+            up()
+        }
+        compose.waitForIdle()
+
+        assertEquals(emptyList<String>(), events)
     }
 }
