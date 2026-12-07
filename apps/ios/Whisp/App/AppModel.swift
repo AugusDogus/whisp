@@ -248,6 +248,7 @@ final class AppModel {
     router.reset()
     sendGate.cancel()
     sendNotice = nil
+    AvatarImages.shared.removeAll()
   }
 
   private func didSignIn() async {

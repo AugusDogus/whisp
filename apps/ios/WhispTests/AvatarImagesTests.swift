@@ -96,4 +96,40 @@ import WhispCore
     #expect(await images.image(for: missing) == nil)
     #expect(images.cached(missing) == nil)
   }
+
+  /// Signing out forgets every face: nothing stays in memory or on disk.
+  @Test func removingAllForgetsMemoryAndDisk() async throws {
+    let root = URL.temporaryDirectory.appending(path: "avatar-images-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let maya = root.appending(path: "maya.png")
+    try #require(Self.photo().pngData()).write(to: maya)
+    let cache = root.appending(path: "cache")
+    let images = AvatarImages(directory: cache)
+    #expect(await images.image(for: maya) != nil)
+
+    images.removeAll()
+
+    #expect(images.cached(maya) == nil)
+    let stored = (try? FileManager.default.contentsOfDirectory(atPath: cache.path())) ?? []
+    #expect(stored.isEmpty, "still on disk: \(stored)")
+  }
+
+  /// Photos nobody has shown for a long time are deleted from disk.
+  @Test func longUnusedPhotosArePruned() throws {
+    let root = URL.temporaryDirectory.appending(path: "avatar-images-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let old = root.appending(path: "old")
+    let recent = root.appending(path: "recent")
+    try Data([1]).write(to: old)
+    try Data([1]).write(to: recent)
+    try FileManager.default.setAttributes(
+      [.modificationDate: Date.now.addingTimeInterval(-AvatarImages.retention - 60)], ofItemAtPath: old.path())
+
+    AvatarImages.prune(root)
+
+    #expect(!FileManager.default.fileExists(atPath: old.path()))
+    #expect(FileManager.default.fileExists(atPath: recent.path()))
+  }
 }
