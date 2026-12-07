@@ -16,6 +16,11 @@ struct CameraScreen: View {
   @Environment(\.scenePhase) private var scenePhase
   @Namespace private var glass
   @State private var picking: Capture?
+  /// The review's Send hides the instant the send sheet is asked for and
+  /// returns only once the sheet is gone: glass under a translucent sheet
+  /// shows through as an ember band, and a fade would show it while the
+  /// sheet slides in or out.
+  @State private var sheetCoversSend = false
   @State private var problem: Problem?
   @State private var toast: Toast?
   @State private var frontFlash = false
@@ -79,7 +84,9 @@ struct CameraScreen: View {
     .toolbarColorScheme(.dark, for: .tabBar)
     .toolbarVisibility(camera.capture == nil && !camera.isRecording ? .automatic : .hidden, for: .tabBar)
     .overlay(alignment: .top) { ToastView(toast: $toast) }
-    .sheet(item: $picking) { capture in
+    .sheet(item: $picking, onDismiss: {
+      withAnimation(.glass(reduceMotion: reduceMotion)) { sheetCoversSend = false }
+    }) { capture in
       SendSheet(capture: capture, initialTarget: router.target) { (target) throws(Problem) -> Bool in
         try await send(capture, to: target)
       }
@@ -408,10 +415,9 @@ struct CameraScreen: View {
       }
     }
     // The send sheet is translucent glass: the review's own Send must not
-    // show through it as a second send button.
-    .opacity(picking == nil ? 1 : 0)
-    .allowsHitTesting(picking == nil)
-    .animation(.glass(reduceMotion: reduceMotion), value: picking == nil)
+    // show through it as a second send button, not even mid-slide.
+    .opacity(sheetCoversSend ? 0 : 1)
+    .allowsHitTesting(!sheetCoversSend)
   }
 
   /// 1x and 2x (the camera has no ultra wide lens here), the live value on
@@ -479,6 +485,10 @@ struct CameraScreen: View {
       if let target = router.target {
         Task { await sendDirectly(capture, to: target) }
       } else {
+        // Hidden before the sheet starts to rise, without a fade.
+        var hide = Transaction()
+        hide.disablesAnimations = true
+        withTransaction(hide) { sheetCoversSend = true }
         picking = capture
       }
     } label: {
@@ -493,7 +503,8 @@ struct CameraScreen: View {
       }
       .font(.headline.bold())
       .foregroundStyle(.white)
-      .frame(maxWidth: .infinity, minHeight: 56)
+      // Full width minus the margins on a phone; a thumb's reach on iPad.
+      .frame(maxWidth: Self.sendWidth, minHeight: 56)
       .contentShape(.capsule)
     }
     .buttonStyle(.plain)
@@ -501,6 +512,9 @@ struct CameraScreen: View {
     .disabled(isPreparing)
     .accessibilityLabel(sendTitle)
   }
+
+  /// The review's Send never grows past this (iPad).
+  static let sendWidth: CGFloat = 440
 
   private var sendTitle: String {
     router.target.map { "Send to \(model.shortSummary(of: $0))" } ?? "Send to"
