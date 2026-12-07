@@ -359,6 +359,7 @@
         <item quantity="one">group</item>
         <item quantity="other">groups</item>
     </plurals>
+    <string name="profile_stat_no_streak">No streak yet</string>
     <string name="profile_stat_streak">best streak</string>
     <string name="profile_refresh">Refresh from Discord</string>
     <string name="build_version">Version</string>

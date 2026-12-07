@@ -108,6 +108,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import java.time.Instant
 import whisp.chat.R
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.foundation.layout.RowScope
+import whisp.chat.ui.components.Tooltipped
 import androidx.compose.foundation.layout.heightIn
 import whisp.chat.BuildConfig
 import androidx.compose.ui.text.font.FontWeight
@@ -149,6 +154,8 @@ fun SettingsScaffold(
     /** Null on a top-level root (Profile), which never shows a back arrow. */
     onBack: (() -> Unit)?,
     snackbarHostState: SnackbarHostState? = null,
+    /** Top app bar actions, such as Profile's refresh. */
+    actions: @Composable RowScope.() -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
@@ -165,6 +172,7 @@ fun SettingsScaffold(
                         }
                     }
                 },
+                actions = actions,
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -299,15 +307,27 @@ fun ProfileScreen(
     val accountTitle = stringResource(R.string.profile_account_settings)
     val appTitle = stringResource(R.string.profile_app_settings)
     val supportTitle = stringResource(R.string.profile_support)
-    SettingsScaffold(stringResource(R.string.profile_title), onBack = null, snackbarHostState) {
+    val refreshLabel = stringResource(R.string.profile_refresh)
+    SettingsScaffold(
+        stringResource(R.string.profile_title),
+        onBack = null,
+        snackbarHostState,
+        actions = {
+            // Refresh from Discord lives in the bar, named by a tooltip, not floating on the banner.
+            Tooltipped(refreshLabel) {
+                IconButton(onClick = onRefresh, enabled = !state.refreshing, shapes = IconButtonDefaults.shapes()) {
+                    if (state.refreshing) {
+                        LoadingIndicator(Modifier.size(24.dp))
+                    } else {
+                        Icon(Icons.Rounded.Refresh, contentDescription = refreshLabel)
+                    }
+                }
+            }
+        },
+    ) {
         item(key = "card") {
             val profile = (state.profile as? Load.Loaded)?.value
-            DiscordProfileCard(
-                profile = profile,
-                account = account,
-                refreshing = state.refreshing,
-                onRefresh = onRefresh,
-            )
+            DiscordProfileCard(profile = profile, account = account)
         }
         state.stats?.let { stats ->
             item(key = "stats") { StatTiles(stats, Modifier.padding(top = 8.dp)) }
@@ -347,8 +367,13 @@ fun ProfileScreen(
         }
         item(key = "build") {
             Text(
-                listOf("whisp ${build.version}", "${stringResource(R.string.build_core)} ${build.coreVersion}", build.buildType, build.server)
-                    .joinToString("  ·  "),
+                // The server is a developer detail: debug builds only.
+                listOfNotNull(
+                    "whisp ${build.version}",
+                    "${stringResource(R.string.build_core)} ${build.coreVersion}",
+                    build.buildType,
+                    build.server.takeIf { BuildConfig.DEBUG },
+                ).joinToString("  ·  "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -403,7 +428,7 @@ private fun TermsCallout(accepting: Boolean, error: UiError?, onAccept: () -> Un
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DiscordProfileCard(profile: DiscordProfile?, account: Account, refreshing: Boolean, onRefresh: () -> Unit) {
+fun DiscordProfileCard(profile: DiscordProfile?, account: Account) {
     val cosmetics = profile?.cosmetics
     val accent = cosmetics?.accentColor?.let { Color(0xFF000000 or it.toLong()) }
     val name = profile?.name ?: account.name
@@ -429,23 +454,11 @@ fun DiscordProfileCard(profile: DiscordProfile?, account: Account, refreshing: B
                     AsyncImage(model = banner, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
             }
-            IconButton(
-                onClick = onRefresh,
-                enabled = !refreshing,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp)
-                    .background(Color.Black.copy(alpha = 0.35f), CircleShape),
-            ) {
-                if (refreshing) {
-                    LoadingIndicator(color = Color.White, modifier = Modifier.size(24.dp))
-                } else {
-                    Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.profile_refresh), tint = Color.White)
-                }
-            }
+            // The face sits centered on the banner's edge, the name and handle under it.
             Box(
                 Modifier
-                    .padding(start = 20.dp, top = 72.dp)
+                    .align(Alignment.TopCenter)
+                    .padding(top = 72.dp)
                     .size(96.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -477,7 +490,13 @@ fun DiscordProfileCard(profile: DiscordProfile?, account: Account, refreshing: B
                     modifier = Modifier.matchParentSize(),
                 )
             }
-            Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         name,
@@ -516,9 +535,11 @@ fun DiscordProfileCard(profile: DiscordProfile?, account: Account, refreshing: B
         val badges = cosmetics?.badges.orEmpty()
         if (badges.isNotEmpty()) {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
             ) {
                 badges.forEach { DiscordBadge(it) }
             }
@@ -553,20 +574,34 @@ private fun StatTiles(stats: ProfileStats, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * One stat: a tabular emphasized number over its label. A flame [icon] is ember
+ * while there is a streak; at 0 the tile reads "–" beside an ash flame, so no
+ * streak never looks like an error.
+ */
 @Composable
 private fun StatTile(value: Int, label: String, icon: ImageVector?, shape: androidx.compose.ui.graphics.Shape, modifier: Modifier) {
+    val none = icon != null && value == 0
+    val noneLabel = stringResource(R.string.profile_stat_no_streak)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .fillMaxHeight()
             .background(MaterialTheme.colorScheme.surface, shape)
             .padding(vertical = 16.dp, horizontal = 8.dp)
-            .semantics(mergeDescendants = true) {},
+            .then(if (none) Modifier.clearAndSetSemantics { contentDescription = noneLabel } else Modifier.semantics(mergeDescendants = true) {}),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) Icon(icon, contentDescription = null, tint = WhispTheme.brand.ember, modifier = Modifier.size(24.dp))
+            if (icon != null) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = if (none) MaterialTheme.colorScheme.onSurfaceVariant else WhispTheme.brand.ember,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
             Text(
-                value.toString(),
+                if (none) "\u2013" else value.toString(),
                 style = MaterialTheme.typography.headlineMediumEmphasized.copy(fontFeatureSettings = "tnum"),
             )
         }

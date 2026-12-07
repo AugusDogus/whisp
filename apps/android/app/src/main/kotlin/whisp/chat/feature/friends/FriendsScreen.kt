@@ -103,6 +103,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import whisp.chat.R
+import whisp.chat.ui.components.Tooltipped
 import whisp.chat.ui.components.SkeletonBar
 import whisp.chat.core.Account
 import whisp.chat.core.Friend
@@ -304,17 +305,6 @@ private fun AddMenu(requestCount: Int, onAddFriends: () -> Unit, onNewGroup: () 
             }
         }
     }
-}
-
-/** A plain tooltip on long press or hover, for icon-only actions. */
-@Composable
-private fun Tooltipped(text: String, content: @Composable () -> Unit) {
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-        tooltip = { PlainTooltip { Text(text) } },
-        state = rememberTooltipState(),
-        content = content,
-    )
 }
 
 @Composable
