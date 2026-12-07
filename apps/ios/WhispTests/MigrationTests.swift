@@ -296,7 +296,7 @@ private final class StubImporter: LegacyImporterProtocol, @unchecked Sendable {
       CoreError.ProtocolFailure(operation: "encryption setup", reason: "whisp is still moving this account's encryption"))
     #expect(problem.kind == .finishingUpdate)
     #expect(problem.title == "Finishing your upgrade")
-    #expect(problem.message == "Restart whisp to finish, then try again. Whisps from before the update are kept.")
+    #expect(problem.message == "Restart whisp to finish, then try again. whisps from before the update are kept.")
     // Other protocol failures keep the generic wording.
     #expect(Problem(CoreError.ProtocolFailure(operation: "mls.open", reason: "bad")).kind == .failure)
   }

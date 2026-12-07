@@ -209,7 +209,7 @@ struct FriendProfileSheet: View {
         .listRowBackground(Color.clear)
 
         Section {
-          Button("Send Whisp", systemImage: "camera") { router.compose(to: .friends([person.id])) }
+          Button("Send whisp", systemImage: "camera") { router.compose(to: .friends([person.id])) }
           if let discordId = friend?.discordId, let url = Links.discordProfile(discordId) {
             Link(destination: url) { Label("Open in Discord", systemImage: "arrow.up.right.square") }
           }

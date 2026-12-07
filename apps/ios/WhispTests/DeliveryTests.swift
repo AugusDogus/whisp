@@ -220,7 +220,7 @@ private final class RecordingSends: SendScheduling {
     #expect(copy.title == "Post-quantum protection is off")
     #expect(
       copy.message
-        == "Turned off by an older whisp on a device belonging to Bea. Whisps here stay end-to-end encrypted.")
+        == "Turned off by an older whisp on a device belonging to Bea. whisps here stay end-to-end encrypted.")
     #expect(copy.systemImage == "lock.open")
 
     // As on Android: everyone is listed once, people whisp can't name as "someone".
@@ -228,7 +228,7 @@ private final class RecordingSends: SendScheduling {
       EncryptionCopy(.downgraded(classicalUserIds: ["u-bea", "u-gone", "u-me", "u-bea", "u-left"]), names: names))
     #expect(
       unknown.message
-        == "Turned off by an older whisp on a device belonging to Bea, someone, and you. Whisps here stay end-to-end encrypted.")
+        == "Turned off by an older whisp on a device belonging to Bea, someone, and you. whisps here stay end-to-end encrypted.")
   }
 
   @Test func otherStatesReadPlainly() {

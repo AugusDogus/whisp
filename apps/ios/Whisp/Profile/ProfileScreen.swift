@@ -103,7 +103,7 @@ struct ProfileScreen: View {
         }
       }
     } message: {
-      Text("Whisps you queued stay on this iPhone and send when you sign back in.")
+      Text("whisps you queued stay on this iPhone and send when you sign back in.")
     }
     .sheet(isPresented: $showingEnvironment) { BuildInfoSheet() }
     .problemAlert($problem)
@@ -157,6 +157,7 @@ private struct TermsAcceptanceSection: View {
             TermsLinks()
             if let error { Text(error).font(.footnote).foregroundStyle(.red) }
             Button(isSaving ? "Saving…" : "Accept Terms") { Task { await accept() } }
+              .font(.headline)
               .buttonStyle(.glassProminent)
               .disabled(isSaving)
           }

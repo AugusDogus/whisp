@@ -29,7 +29,7 @@ struct EncryptionCopy: Equatable {
       var people: [String] = []
       for name in userIds.map({ names($0) ?? "someone" }) where !people.contains(name) { people.append(name) }
       message =
-        "Turned off by an older whisp on a device belonging to \(people.formatted(.list(type: .and))). Whisps here stay end-to-end encrypted."
+        "Turned off by an older whisp on a device belonging to \(people.formatted(.list(type: .and))). whisps here stay end-to-end encrypted."
       systemImage = "lock.open"
     }
   }

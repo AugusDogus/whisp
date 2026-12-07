@@ -86,7 +86,7 @@ struct Problem: Error, Equatable, Hashable, Sendable {
     case .ProtocolFailure(operation: CoreError.pendingImportOperation, _):
       self.init(
         kind: .finishingUpdate, title: "Finishing your upgrade",
-        message: "Restart whisp to finish, then try again. Whisps from before the update are kept.")
+        message: "Restart whisp to finish, then try again. whisps from before the update are kept.")
     case .ProtocolFailure, .AccountChanged, .InvalidInput:
       self.init(kind: .failure, title: "Something went wrong", message: text)
     }

@@ -189,7 +189,7 @@ struct DevicesScreen: View {
     ) { device in
       Button("Remove Device", role: .destructive) { Task { await revoke(device) } }
     } message: { _ in
-      Text("This device will stop receiving new whisps. Whisps it already downloaded can't be recalled.")
+      Text("This device will stop receiving new whisps. whisps it already downloaded can't be recalled.")
     }
     .problemAlert($problem)
   }
@@ -265,7 +265,7 @@ struct EncryptionRecoveryScreen: View {
           Text(
             "If whisp says your encryption keys are missing or damaged, resetting gives this iPhone new keys so you can send and receive whisps again."
           )
-          Text("Whisps you received before the reset won't open on this iPhone. Your other devices aren't affected.")
+          Text("whisps you received before the reset won't open on this iPhone. Your other devices aren't affected.")
             .foregroundStyle(.secondary)
         }
         .font(.subheadline)
@@ -304,7 +304,7 @@ struct EncryptionRecoveryScreen: View {
   }
 
   static func confirmation(unsent: UInt32) -> String {
-    let base = "Whisps you received before now won't open on this iPhone. This can't be undone."
+    let base = "whisps you received before now won't open on this iPhone. This can't be undone."
     switch unsent {
     case 0: return base
     case 1: return "\(base) 1 unsent whisp will be deleted."
@@ -368,6 +368,7 @@ struct NotificationSettingsScreen: View {
             Button(permission == .notDetermined ? "Turn On Notifications" : "Open Settings") {
               Task { await enable(permission) }
             }
+            .font(.headline)
             .buttonStyle(.glassProminent)
           }
           .padding(.vertical, 4)
@@ -467,7 +468,7 @@ struct OutboxScreen: View {
     }
     .overlay {
       if model.outbox.isEmpty {
-        ContentUnavailableView("Nothing sending", systemImage: "paperplane", description: Text("Whisps you send show up here until they're delivered."))
+        ContentUnavailableView("Nothing sending", systemImage: "paperplane", description: Text("whisps you send show up here until they're delivered."))
       }
     }
     .navigationTitle("Sending")
