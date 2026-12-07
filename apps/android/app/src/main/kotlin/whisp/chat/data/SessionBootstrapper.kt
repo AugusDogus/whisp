@@ -4,6 +4,8 @@ import whisp.chat.observability.Observability
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,7 +34,9 @@ sealed interface StartupState {
  * Runs the contract's lifecycle: on the first foreground, purge leftover plaintext
  * and restore the session; on every foreground while signed in, top up device keys,
  * reschedule unfinished sends, refresh the inbox, requests, and groups, and
- * register for push when permitted.
+ * register for push when permitted. Between `onStart` and `onStop` it holds the
+ * core's live updates, so whisps and requests that arrive while the app is open
+ * appear without push.
  */
 class SessionBootstrapper(
     private val core: WhispCoreInterface,
@@ -67,9 +71,24 @@ class SessionBootstrapper(
         }
     }
 
+    /** The core's foreground polling while it runs; main thread only. */
+    private var liveUpdates: Job? = null
+
     /** Call from the activity's `onStart`; safe to call repeatedly. */
     fun onForeground() {
+        if (liveUpdates?.isActive != true) {
+            liveUpdates = scope.launch {
+                // Closing releases the subscription, which stops the polling.
+                core.startLiveUpdates().use { awaitCancellation() }
+            }
+        }
         scope.launch { mutex.withLock { run() } }
+    }
+
+    /** Call from the activity's `onStop`: polling stops until the next foreground. */
+    fun onBackground() {
+        liveUpdates?.cancel()
+        liveUpdates = null
     }
 
     private suspend fun run() {

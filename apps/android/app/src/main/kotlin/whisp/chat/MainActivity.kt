@@ -41,6 +41,11 @@ class MainActivity : ComponentActivity() {
         appContainer.bootstrapper.onForeground()
     }
 
+    override fun onStop() {
+        appContainer.bootstrapper.onBackground()
+        super.onStop()
+    }
+
     /** Auth redirects, developer sign-in tokens (debug), and tapped notifications. */
     private fun handleAuthCallback(intent: Intent) {
         appContainer.developerSignIn?.let { dev ->

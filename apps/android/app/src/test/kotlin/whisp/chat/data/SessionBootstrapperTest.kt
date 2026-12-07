@@ -11,6 +11,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import whisp.chat.core.CoreException
+import whisp.chat.core.NoHandle
+import whisp.chat.core.Subscription
 import whisp.chat.testing.FakeCore
 import whisp.chat.testing.TelemetryRule
 
@@ -70,5 +72,35 @@ class SessionBootstrapperTest {
         assertTrue("friendRequests" in core.calls)
         assertTrue("groups" in core.calls)
         assertTrue(registered >= 1)
+    }
+
+    @Test
+    fun `live updates run from foreground to background and resume on the next foreground`() = runTest {
+        var started = 0
+        var cancelled = 0
+        core.onStartLiveUpdates = {
+            started += 1
+            object : Subscription(NoHandle) {
+                override fun close() {
+                    cancelled += 1
+                }
+            }
+        }
+        val bootstrapper = SessionBootstrapper(core, { _, _ -> }, backgroundScope)
+
+        bootstrapper.onForeground()
+        bootstrapper.onForeground()
+        testScheduler.runCurrent()
+        assertEquals(1, started)
+        assertEquals(0, cancelled)
+
+        bootstrapper.onBackground()
+        testScheduler.runCurrent()
+        assertEquals(1, cancelled)
+
+        bootstrapper.onForeground()
+        testScheduler.runCurrent()
+        assertEquals(2, started)
+        assertEquals(1, cancelled)
     }
 }

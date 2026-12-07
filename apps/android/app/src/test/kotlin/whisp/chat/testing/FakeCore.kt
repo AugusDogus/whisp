@@ -378,6 +378,10 @@ open class FakeCore : WhispCoreInterface {
 
     override suspend fun refreshInbox(): List<InboxItem> = onRefreshInbox()
 
+    var onStartLiveUpdates: suspend () -> Subscription = { subscription() }
+
+    override suspend fun startLiveUpdates(): Subscription = onStartLiveUpdates()
+
     override fun subscribeInbox(listener: InboxListener): Subscription {
         inboxListeners += listener
         return subscription()
