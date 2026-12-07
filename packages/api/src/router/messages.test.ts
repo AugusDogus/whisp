@@ -84,3 +84,32 @@ test("cleanup sets the deletion time once every recipient has read", async () =>
 
   expect(await deletedAt()).toBeInstanceOf(Date);
 });
+
+test("marking a whisp read again keeps the time it was first read", async () => {
+  await database
+    .insert(schema.Message)
+    .values({ id: "whisp", senderId: "alice", fileUrl: "encrypted" });
+  await database.insert(schema.MessageDelivery).values([
+    { id: "to-bob", messageId: "whisp", recipientId: "bob" },
+    { id: "to-carol", messageId: "whisp", recipientId: "carol" },
+  ]);
+  const readAt = async () =>
+    (
+      await database
+        .select({ readAt: schema.MessageDelivery.readAt })
+        .from(schema.MessageDelivery)
+        .where(eq(schema.MessageDelivery.id, "to-bob"))
+    )[0]?.readAt;
+
+  await caller("bob").markRead({ deliveryId: "to-bob" });
+  const first = await readAt();
+  expect(first).toBeInstanceOf(Date);
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  // A client retrying an acknowledgment whose response it lost.
+  expect(await caller("bob").markRead({ deliveryId: "to-bob" })).toEqual({
+    ok: true,
+  });
+
+  expect(await readAt()).toEqual(first);
+  expect(await deletedAt()).toBeNull();
+});

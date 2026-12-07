@@ -30,7 +30,8 @@ export const messagesRouter = {
     .input(z.object({ deliveryId: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
       const me = ctx.session.user.id;
-      // mark read if recipient owns it
+      // Mark read if the recipient owns it. readAt is write-once, so a client
+      // retrying an acknowledgment (whisp-core view receipts) changes nothing.
       await ctx.db
         .update(MessageDelivery)
         .set({ readAt: new Date() })
@@ -38,6 +39,7 @@ export const messagesRouter = {
           and(
             eq(MessageDelivery.id, input.deliveryId),
             eq(MessageDelivery.recipientId, me),
+            isNull(MessageDelivery.readAt),
           ),
         );
 
