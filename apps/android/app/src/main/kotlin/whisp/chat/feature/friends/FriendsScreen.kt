@@ -119,8 +119,12 @@ import whisp.chat.ui.components.sectionHeader
 import whisp.chat.ui.theme.WhispTheme
 import java.time.Instant
 
-/** Friends lists shorter than this get the "better with friends" footer card. */
-private const val FEW_FRIENDS = 8
+/**
+ * Lists with fewer rows than this (friends and groups together) get the "better
+ * with friends" footer card: it fills an empty lower half, and never adds a
+ * screen of scrolling under a list that is already full.
+ */
+private const val FEW_ROWS = 6
 
 /** Everything the friends list can ask for. Defaults keep previews and screenshots terse. */
 data class FriendsActions(
@@ -427,7 +431,7 @@ private fun FriendsList(
                 )
             }
         }
-        if (state.friends.size < FEW_FRIENDS && state.query.isBlank()) {
+        if (state.friends.size + state.groups.size < FEW_ROWS && state.query.isBlank()) {
             item(key = "few-friends", contentType = "footer") {
                 FewFriendsCard(actions.onAddFriends, Modifier.padding(top = 20.dp).animateItem())
             }
@@ -562,24 +566,25 @@ private fun FewFriendsCard(onAddFriends: () -> Unit, modifier: Modifier = Modifi
                 .padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // The brand mark, as everywhere: an ember cookie with a dark flame.
             Box(
                 Modifier
                     .size(72.dp)
                     .clip(MaterialShapes.Cookie9Sided.toShape())
-                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                    .background(WhispTheme.brand.ember),
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
                     painter = painterResource(R.drawable.whisp_flame),
                     contentDescription = null,
-                    colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSecondaryContainer),
-                    modifier = Modifier.height(52.dp),
+                    colorFilter = ColorFilter.tint(WhispTheme.brand.onEmber),
+                    modifier = Modifier.height(44.dp),
                 )
             }
             Spacer(Modifier.height(16.dp))
             Text(
                 stringResource(R.string.friends_footer_title),
-                style = MaterialTheme.typography.titleLargeEmphasized,
+                style = MaterialTheme.typography.titleLarge,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.semantics { heading() },
             )

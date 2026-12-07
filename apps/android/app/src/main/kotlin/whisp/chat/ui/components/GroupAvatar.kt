@@ -53,7 +53,11 @@ fun GroupAvatar(
     clipped: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val shown = members.take(if (more > 0 || members.size > 4) 3 else 4)
+    // A stable order (known faces first, then by id), so the clover never reshuffles
+    // when the core lists members in a different order after a refresh.
+    val shown = members
+        .sortedWith(compareBy<GroupMemberAvatar>({ it.name == null }, { it.userId }))
+        .take(if (more > 0 || members.size > 4) 3 else 4)
     val extra = more + (members.size - shown.size)
     Box(
         modifier = modifier

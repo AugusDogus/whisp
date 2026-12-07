@@ -300,6 +300,8 @@ fun FriendRow(
         },
     ) {
         SegmentedListItem(
+            // Name, status and count badge share one center line, so the row is not top-heavy.
+            verticalAlignment = Alignment.CenterVertically,
             onClick = open,
             onLongClick = { actions.onFriendMenu(friend) },
             onLongClickLabel = moreLabel,
@@ -402,6 +404,7 @@ fun GroupRow(
         stringResource(if (group.lastSentByMe) R.string.group_last_sent else R.string.group_last_received, at.relativeToNow(now))
     }
     SegmentedListItem(
+        verticalAlignment = Alignment.CenterVertically,
         onClick = onClick,
         onLongClick = onLongClick,
         onLongClickLabel = stringResource(R.string.friends_more_actions),
