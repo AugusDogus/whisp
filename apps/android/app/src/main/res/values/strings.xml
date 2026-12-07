@@ -147,7 +147,13 @@
     <string name="camera_sending_to">To %1$s</string>
     <string name="camera_clear_target">Stop sending to them</string>
     <string name="review_send_to_name">Send to %1$s</string>
+    <string name="review_choose_recipients">Choose who gets it</string>
     <string name="send_queued_group">Sending to %1$s</string>
+    <string name="send_queued_two">Sending to %1$s and %2$s</string>
+    <plurals name="send_queued_more">
+        <item quantity="one">Sending to %1$s and %2$d other</item>
+        <item quantity="other">Sending to %1$s and %2$d others</item>
+    </plurals>
     <string name="send_button_group">Send to %1$s</string>
     <string name="send_refused_suspended">Sharing is suspended on this account. You can still receive whisps.</string>
     <string name="send_refused_suspended_title">Sharing is paused</string>

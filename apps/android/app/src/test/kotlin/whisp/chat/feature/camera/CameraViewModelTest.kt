@@ -264,10 +264,15 @@ class CameraViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf("a"), vm.review().picker.selectedIds)
+        val messages = mutableListOf<CameraMessage>()
+        val collecting = launch { vm.messages.collect { messages += it } }
         vm.send()
         advanceUntilIdle()
 
         assertNull(target.value)
+        // The confirmation names who it went to, not a count.
+        assertEquals(listOf(CameraMessage.Queued(listOf("Avery"))), messages)
+        collecting.cancel()
     }
 
     @Test

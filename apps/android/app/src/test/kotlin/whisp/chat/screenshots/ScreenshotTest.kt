@@ -324,6 +324,29 @@ class ScreenshotTest {
         )
     }
 
+    /** Addressed review, Send pressed: the button itself queues (no sheet) and shows it working. */
+    @Test
+    fun reviewTargetSending() = capture("review_target_sending") {
+        CameraScreen(
+            stage = CaptureStage.Review(
+                PreviewMedia,
+                Captions(),
+                RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u1"), send = SendStatus.Enqueueing),
+            ),
+            account = Account,
+            target = SendTarget.Friend("u1", "Avery"),
+            hearth = Hearth(),
+            lens = Lens.Back,
+            flash = FlashMode.Off,
+            availability = CameraAvailability.Ready,
+            shutter = ShutterState.Idle,
+            snackbarHostState = SnackbarHostState(),
+            actions = CameraActions(),
+            viewfinder = { FakeViewfinder() },
+            reviewMedia = { FakeViewfinder() },
+        )
+    }
+
     @Test
     fun sendSheetRecent() = capture("send_sheet_recent") {
         SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u1")))

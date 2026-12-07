@@ -217,13 +217,10 @@ fun ColumnScope.SendSheetContent(
             enabled = picker.friends is FriendsState.Loaded,
         )
     }
-    // The picked faces already show in the list; chips only help while a search hides them.
-    val hidden = picker.query.isNotBlank() ||
-        picker.selectedFriends.any { it !in picker.visibleFriends } ||
-        picker.selectedGroup?.let { it !in picker.visibleGroups } == true
+    // Who gets it, always in view at the top: a preselected friend can sit far down the list.
     SelectedChips(
-        friends = if (hidden) picker.selectedFriends else emptyList(),
-        group = if (hidden) picker.selectedGroup else null,
+        friends = picker.selectedFriends,
+        group = picker.selectedGroup,
         onRemove = toggleFriend,
         onRemoveGroup = toggleGroup,
     )
@@ -580,8 +577,8 @@ private fun Streak(days: UInt, atRisk: Boolean) {
     }
 }
 
-/** The CTA's three faces: the label, the queueing indicator, the sent check. */
-private enum class SendFace { Label, Busy, Sent }
+/** A send CTA's three faces: the label, the queueing indicator, the sent check. */
+enum class SendFace { Label, Busy, Sent }
 
 /**
  * The send CTA: full width, 64dp, ember (#D9481F) with a white bold label that
@@ -742,13 +739,13 @@ private fun RefusedBar(reason: SendRefusal, onSignOut: () -> Unit) {
     }
 }
 
+/** The sent check: a white SoftBurst that springs open with an ember check. */
 @Composable
-private fun SentBurst() {
+fun SentBurst(modifier: Modifier = Modifier.size(44.dp)) {
     val grow = remember { Animatable(0.4f) }
     LaunchedEffect(Unit) { grow.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 600f)) }
     Box(
-        Modifier
-            .size(44.dp)
+        modifier
             .graphicsLayer {
                 scaleX = grow.value
                 scaleY = grow.value
@@ -757,7 +754,7 @@ private fun SentBurst() {
             .background(Color.White, MaterialShapes.SoftBurst.toShape()),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Rounded.Check, contentDescription = null, tint = WhispTheme.brand.emberCta, modifier = Modifier.size(26.dp))
+        Icon(Icons.Rounded.Check, contentDescription = null, tint = WhispTheme.brand.emberCta, modifier = Modifier.fillMaxSize(0.6f))
     }
 }
 

@@ -19,6 +19,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.compose.CameraXViewfinder
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.stateDescription
+import whisp.chat.feature.send.SendFace
+import whisp.chat.feature.send.SentBurst
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
@@ -485,8 +494,13 @@ private fun cameraMessageText(): (CameraMessage) -> String {
     val resources = LocalResources.current
     return { message ->
         when (message) {
-            is CameraMessage.Queued ->
-                resources.getQuantityString(R.plurals.send_queued, message.recipients, message.recipients)
+            // "Sending to maya", "Sending to maya and theo", "Sending to maya and 2 others".
+            is CameraMessage.Queued -> when (val count = message.names.size) {
+                0 -> resources.getQuantityString(R.plurals.send_queued, 0, 0)
+                1 -> resources.getString(R.string.send_queued_group, message.names[0])
+                2 -> resources.getString(R.string.send_queued_two, message.names[0], message.names[1])
+                else -> resources.getQuantityString(R.plurals.send_queued_more, count - 1, message.names[0], count - 1)
+            }
             is CameraMessage.QueuedToGroup -> resources.getString(R.string.send_queued_group, message.name)
             CameraMessage.CaptureFailed -> resources.getString(R.string.camera_capture_failed)
             CameraMessage.CaptionFailed -> resources.getString(R.string.caption_failed)
@@ -519,6 +533,8 @@ fun CameraScreen(
     initialSheetOpen: Boolean = false,
 ) = WhispDarkScope {
     var sheetOpen by rememberSaveable { mutableStateOf(initialSheetOpen) }
+    // A send straight from the review's button (a target was set): its check shows on the button.
+    var fabSent by remember { mutableStateOf(false) }
     var discarding by remember { mutableStateOf(false) }
     var lastReview by remember { mutableStateOf(stage as? CaptureStage.Review) }
     val review = stage as? CaptureStage.Review
@@ -534,7 +550,7 @@ fun CameraScreen(
     ) {
         SharedTransitionLayout {
             AnimatedContent(
-                targetState = review != null,
+                targetState = review != null || fabSent,
                 transitionSpec = {
                     val leavingReview = initialState && !targetState
                     val photo = lastReview?.media?.kind == MediaKind.PHOTO
@@ -584,9 +600,17 @@ fun CameraScreen(
                             modifier = Modifier.imePadding(),
                         )
                         val editingCaption = shown.captions.editingId != null
+                        // The target is cleared once queued; the button keeps its name while it confirms.
+                        var shownTarget by remember { mutableStateOf(target) }
+                        if (target != null) shownTarget = target
                         ReviewControls(
                             kind = kind,
-                            target = target,
+                            target = shownTarget,
+                            send = when {
+                                fabSent -> SendFace.Sent
+                                shown.picker.busy && !sheetOpen -> SendFace.Busy
+                                else -> SendFace.Label
+                            },
                             hasCaption = !shown.captions.isEmpty,
                             editingCaption = editingCaption,
                             saved = saved,
@@ -599,8 +623,10 @@ fun CameraScreen(
                             onCaption = { if (editingCaption) actions.captions.onDone() else actions.captions.onAdd(null) },
                             onSend = {
                                 actions.captions.onDone()
-                                sheetOpen = true
+                                // Addressed (spec 5.5): the button sends; the sheet is for choosing.
+                                if (target != null) actions.onSend() else sheetOpen = true
                             },
+                            onChoose = { sheetOpen = true },
                             fabModifier = primaryCta,
                         )
                     } else {
@@ -631,21 +657,33 @@ fun CameraScreen(
         )
     }
 
-    // After a send, the sheet stays a beat to show the check burst, then hides.
+    // After a send, the button that sent it holds a check burst for a beat: the
+    // sheet's CTA then the sheet slides away, or the review's own button.
     var sentFlash by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     LaunchedEffect(review == null) {
         if (review != null) return@LaunchedEffect
-        if (sheetOpen && lastReview?.picker?.busy == true) {
-            sentFlash = true
+        if (lastReview?.picker?.busy == true) {
+            if (sheetOpen) sentFlash = true else fabSent = true
             haptics.confirm()
             delay(SEND_CONFIRM_MS)
+            if (sentFlash) sheetState.hide()
             sentFlash = false
+            fabSent = false
         }
         sheetOpen = false
     }
+    // A direct send the server turned away, or that failed: the sheet says why.
+    val refusal = review?.picker?.send
+    LaunchedEffect(refusal) {
+        if (refusal is SendStatus.Refused || refusal is SendStatus.Failed) sheetOpen = true
+    }
+    val gate = review?.picker?.send as? SendStatus.TermsRequired
+    if (gate != null && !sheetOpen) {
+        TermsDialog(terms = gate, onAccept = actions.onAcceptTerms, onDismiss = actions.onDismissTerms)
+    }
     val sheet = review ?: lastReview.takeIf { sentFlash }
     if (sheet != null && sheetOpen) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { if (!sheet.picker.busy && !sentFlash) sheetOpen = false },
             sheetState = sheetState,
@@ -679,8 +717,8 @@ fun CameraScreen(
 /** Shared-bounds key: the shutter becomes the send button in review. */
 private const val PRIMARY_CTA = "primary-cta"
 
-/** How long the send button's check burst shows before the sheet hides. */
-private const val SEND_CONFIRM_MS = 450L
+/** How long a send button's check burst holds before the sheet or review goes. */
+private const val SEND_CONFIRM_MS = 600L
 
 /** The capture under review: the photo, or the video looping with sound. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -870,6 +908,7 @@ private fun BoxScope.ViewfinderControls(
 private fun BoxScope.ReviewControls(
     kind: MediaKind,
     target: SendTarget?,
+    send: SendFace,
     hasCaption: Boolean,
     editingCaption: Boolean,
     saved: Boolean,
@@ -877,6 +916,8 @@ private fun BoxScope.ReviewControls(
     onSave: () -> Unit,
     onCaption: () -> Unit,
     onSend: () -> Unit,
+    /** Opens the send sheet to choose (or add) recipients when a target is set. */
+    onChoose: () -> Unit,
     fabModifier: Modifier,
 ) {
     Box(
@@ -932,30 +973,42 @@ private fun BoxScope.ReviewControls(
                     contentDescription = stringResource(if (editingCaption) R.string.caption_done else R.string.caption_add),
                 )
             }
+            if (target != null) {
+                // Addressed, Send goes straight out; this is the way to pick more people.
+                IconButton(onClick = onChoose, enabled = send == SendFace.Label, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Icons.Rounded.GroupAdd, contentDescription = stringResource(R.string.review_choose_recipients))
+                }
+            }
         }
         // The toolbar's own FAB slot is fixed-size; the send button needs room for its label.
-        SendFab(target, onSend, fabModifier)
+        SendFab(target, send, onSend, fabModifier)
         }
     }
 }
 
 /**
- * The send button: ember CTA with a white plane and "Send to maya", the label
- * folding into the icon after 2 s. White on emberCta is large bold text only.
+ * The send button: ember CTA with a white plane. Addressed, it reads "Send to maya"
+ * for as long as review lasts (the only sign of who gets it) and sends on tap,
+ * becoming a LoadingIndicator, then a check on a SoftBurst. Unaddressed, "Send to"
+ * folds into the icon after 2 s and opens the sheet. White on emberCta is large
+ * bold text only.
  */
 @Composable
-private fun SendFab(target: SendTarget?, onClick: () -> Unit, modifier: Modifier) {
+private fun SendFab(target: SendTarget?, send: SendFace, onClick: () -> Unit, modifier: Modifier) {
     val label = target?.let { stringResource(R.string.review_send_to_name, it.name) } ?: stringResource(R.string.review_send_to)
     val ambient = WhispTheme.ambientMotion
     var expanded by remember { mutableStateOf(true) }
-    if (ambient) {
+    if (ambient && target == null) {
         LaunchedEffect(Unit) {
             delay(2_000)
             expanded = false
         }
     }
+    val sendingLabel = stringResource(R.string.send_state_sending)
+    val sentLabel = stringResource(R.string.send_state_sent)
     Surface(
         onClick = onClick,
+        enabled = send == SendFace.Label,
         shape = RoundedCornerShape(20.dp),
         color = WhispTheme.brand.emberCta,
         contentColor = Color.White,
@@ -963,17 +1016,43 @@ private fun SendFab(target: SendTarget?, onClick: () -> Unit, modifier: Modifier
         modifier = modifier
             .heightIn(min = 64.dp)
             .widthIn(min = 64.dp)
-            .semantics { contentDescription = label },
+            .semantics {
+                contentDescription = label
+                when (send) {
+                    SendFace.Busy -> stateDescription = sendingLabel
+                    SendFace.Sent -> stateDescription = sentLabel
+                    SendFace.Label -> Unit
+                }
+                liveRegion = LiveRegionMode.Polite
+            },
     ) {
+        val motion = MaterialTheme.motionScheme
+        // Only the glyph changes (plane, working, check): the name stays, so the button keeps its size.
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
             modifier = Modifier
                 .heightIn(min = 64.dp)
                 .padding(horizontal = 20.dp)
-                .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                .animateContentSize(motion.defaultSpatialSpec()),
         ) {
-            Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null)
+            AnimatedContent(
+                targetState = send,
+                transitionSpec = {
+                    (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.4f)) togetherWith
+                        fadeOut(motion.fastEffectsSpec()) using SizeTransform(clip = false)
+                },
+                contentAlignment = Alignment.Center,
+                label = "send-fab",
+            ) { face ->
+                Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                    when (face) {
+                        SendFace.Busy -> LoadingIndicator(color = Color.White, modifier = Modifier.requiredSize(40.dp))
+                        SendFace.Sent -> SentBurst(Modifier.requiredSize(34.dp))
+                        SendFace.Label -> Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null)
+                    }
+                }
+            }
             if (expanded) {
                 Text(
                     label,

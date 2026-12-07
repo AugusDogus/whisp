@@ -101,7 +101,8 @@ sealed interface CaptureStage {
 }
 
 sealed interface CameraMessage {
-    data class Queued(val recipients: Int) : CameraMessage
+    /** Queued to friends; [names] are who, in the order they were picked. */
+    data class Queued(val names: List<String>) : CameraMessage
 
     data class QueuedToGroup(val name: String) : CameraMessage
 
@@ -328,7 +329,7 @@ class CameraViewModel(
                 _stage.value = CaptureStage.Viewfinder
                 clearTarget()
                 _messages.trySend(
-                    if (group != null) CameraMessage.QueuedToGroup(group.name) else CameraMessage.Queued(picker.selectedIds.size),
+                    if (group != null) CameraMessage.QueuedToGroup(group.name) else CameraMessage.Queued(picker.selectedFriends.map { it.name }),
                 )
             }
             is CoreOutcome.Failure -> updatePicker { it.copy(send = SendStatus.Failed(outcome.error)) }
