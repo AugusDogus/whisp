@@ -133,7 +133,7 @@ fn list(directory: &Path) -> Result<Vec<Receipt>, CoreError> {
 pub(crate) fn already_viewed() -> CoreError {
     CoreError::Server {
         operation: "Opening this whisp".into(),
-        status: 409,
+        status: 412,
         reason:
             "This whisp was already viewed on this device. Close the viewer and refresh your inbox."
                 .into(),

@@ -861,6 +861,7 @@ fn already_viewed(result: Result<OpenedWhisp, CoreError>) -> bool {
     matches!(
         result,
         Err(CoreError::Server {
+            status: 412,
             failure: Some(crate::FailureReason::AlreadyViewed),
             ..
         })
