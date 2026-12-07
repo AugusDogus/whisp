@@ -162,15 +162,56 @@ There is no `close()` requirement for the core itself; it lives for the process.
 - Synchronous methods (`sessionState`, `subscribe*`, `recordTransferResult`,
   `purgePlaintext`) are cheap and safe from the main thread. `recordTransferResult`
   and `purgePlaintext` touch the file system briefly.
-- All methods are thread-safe and may run concurrently. Private MLS state is
-  serialized inside Rust by `whisp_mls`'s cross-process device lease; media work
-  (compression, transfers, decryption) never holds it.
+- All methods are thread-safe and may run concurrently, including with
+  themselves. See [Concurrency contract](#concurrency-contract) for what Rust
+  serializes and what the apps may rely on.
 - Cancelling a Swift `Task` or Kotlin coroutine drops the Rust future at its next
   await point. Every send step is checkpointed before it returns, so cancellation
   never corrupts the journal; the job resumes on the next `advanceSend`.
 - Listener callbacks arrive on Rust-owned threads, never the main thread. Hop to
   `@MainActor` / `Dispatchers.Main` (or into a `StateFlow`) before touching UI.
 - `SecureStore` methods are called synchronously from Rust's blocking pool.
+
+## Concurrency contract
+
+Apps never need to serialize calls into the core. Rust serializes exactly what
+must be serialized and lets everything else run in parallel.
+
+What Rust serializes:
+
+| Lock                                                                                                | Held by                                                                                                                                                                                                                          | Effect on other callers                                                                                                     |
+| --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Device lease: an OS file lock on `<account dir>.lock`, shared with background workers and processes | Opening the device, KeyPackage generation (not publication), the descriptor lookup and conversation sync in `openWhisp`, key retirement in `acknowledgeViewed`, media-kind checks in `refreshInbox`, send preparation and commit | They wait, never fail. A holder may be waiting on the network (conversation sync, commit), so waits can last that long.     |
+| Send job lease, per job                                                                             | `advanceSend` of that job                                                                                                                                                                                                        | One step of a job runs at a time; other jobs proceed.                                                                       |
+| View state, per opened whisp                                                                        | `acknowledgeViewed` for the whole `messages.markRead` exchange                                                                                                                                                                   | `releaseWhisp` of the same whisp waits for it, then decides whether to request cleanup.                                     |
+| Maintenance                                                                                         | `prepareDevice`                                                                                                                                                                                                                  | A concurrent `prepareDevice` waits, then finds the inventory topped up.                                                     |
+| In-memory snapshots (inbox, deliveries, acknowledgments)                                            | Short, synchronous sections; never across a network request                                                                                                                                                                      | None in practice. A refresh fetched before an acknowledgment never republishes the acknowledged whisp (sequence numbering). |
+
+Everything else runs concurrently: API requests, media downloads, decryption,
+and plaintext files. Two `openWhisp` calls for different whisps overlap except
+for their short descriptor lookups.
+
+Guaranteed interleavings (each covered by a test in `inbox_tests.rs`):
+
+- `openWhisp(next)` while `acknowledgeViewed(current)` runs, also when both are
+  from the same sender (same MLS conversation): both succeed, the acknowledged
+  whisp's media key is retired, and the next one keeps its key until it is
+  acknowledged. The viewer may open ahead without waiting for the acknowledgment.
+- `refreshInbox` during either of them succeeds and never lists the
+  acknowledged whisp again.
+- Concurrent `openWhisp` of the same delivery returns the same whisp and one
+  plaintext file.
+- `releaseWhisp` during an in-flight `acknowledgeViewed` waits for it; the whisp
+  counts as read only if the server confirmed it.
+- If the account changes while any of these run, they fail with
+  `AccountChanged` and no plaintext of the old account is handed out.
+
+Failures under load are not concurrency failures. `CoreError.Network` means the
+connection failed or a request exceeded its 30 s budget ("the request timed
+out"); nothing was changed locally, so retry. A server overloaded enough to roll
+back a database transaction answers HTTP 503 (`CoreError.Server`, status 503)
+after nothing was saved; retry that too. Background send steps report both as
+`RetryLater`.
 
 ## API
 
