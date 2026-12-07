@@ -86,6 +86,17 @@ extension ReportReason: @retroactive CaseIterable {
     case .other: "Something else"
     }
   }
+
+  var symbol: String {
+    switch self {
+    case .spam: "envelope.badge.fill"
+    case .harassment: "bubble.left.and.exclamationmark.bubble.right.fill"
+    case .sexualContent: "eye.slash.fill"
+    case .childSafety: "figure.and.child.holdinghands"
+    case .violence: "exclamationmark.triangle.fill"
+    case .other: "ellipsis.circle.fill"
+    }
+  }
 }
 
 /// Report an account to the whisp team.
@@ -137,18 +148,48 @@ struct ReportSheet: View {
   private var form: some View {
     Form {
       Section {
-        Picker("Reason", selection: $reason) {
-          ForEach(ReportReason.allCases, id: \.self) { reason in
-            Text(reason.label).tag(Optional(reason))
-          }
+        VStack(spacing: 10) {
+          SettingsTile(systemImage: "flag.fill", color: .red)
+            .scaleEffect(1.6)
+            .frame(height: 52)
+          Text("Report \(subject.name)")
+            .font(.system(.title3, design: .rounded, weight: .bold))
+            .multilineTextAlignment(.center)
+            .accessibilityAddTraits(.isHeader)
+          Text("What's going on? Pick the closest reason.")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
         }
-        .pickerStyle(.inline)
-        .labelsHidden()
-      } header: {
-        Text("Why are you reporting \(subject.name)?")
-          .font(.headline)
-          .foregroundStyle(.primary)
-          .textCase(nil)
+        .frame(maxWidth: .infinity)
+      }
+      .listRowBackground(Color.clear)
+      Section {
+        ForEach(ReportReason.allCases, id: \.self) { option in
+          Button {
+            withAnimation(.snappy(duration: 0.2)) { reason = option }
+          } label: {
+            HStack(spacing: 14) {
+              Image(systemName: option.symbol)
+                .font(.body)
+                .foregroundStyle(reason == option ? AnyShapeStyle(Theme.emberInk) : AnyShapeStyle(.secondary))
+                .frame(width: 28)
+                .accessibilityHidden(true)
+              Text(option.label).foregroundStyle(.primary)
+              Spacer(minLength: 8)
+              if reason == option {
+                Image(systemName: "checkmark")
+                  .font(.body.weight(.semibold))
+                  .foregroundStyle(Theme.emberInk)
+                  .transition(.scale.combined(with: .opacity))
+                  .accessibilityHidden(true)
+              }
+            }
+            .contentShape(.rect)
+          }
+          .buttonStyle(.plain)
+          .accessibilityAddTraits(reason == option ? .isSelected : [])
+        }
       } footer: {
         Text("Only the whisp team sees reports. Photos and videos aren't attached or saved.")
       }
@@ -175,14 +216,13 @@ struct ReportSheet: View {
   }
 
   private var sent: some View {
-    ContentUnavailableView {
-      Label("Thanks for letting us know", systemImage: "checkmark.circle.fill")
-        .symbolRenderingMode(.multicolor)
-    } description: {
-      Text("The whisp team will review your report. \(subject.name) won't see it.")
-    } actions: {
-      Button("Done") { dismiss() }.font(.headline).buttonStyle(.glassProminent)
+    EmptyState(
+      systemImage: "checkmark.seal.fill", title: "Thanks for letting us know",
+      message: "The whisp team will review your report. \(subject.name) won't see it."
+    ) {
+      Button("Done") { dismiss() }.font(.headline).buttonStyle(.glassProminent).controlSize(.large)
     }
+    .frame(maxHeight: .infinity)
   }
 
   private func submit() async {
