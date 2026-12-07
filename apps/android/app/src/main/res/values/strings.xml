@@ -291,7 +291,6 @@
     <string name="group_creator">Creator</string>
     <string name="group_created_by">Created the group</string>
     <string name="group_create_title">New group</string>
-    <string name="group_create">Create group</string>
     <string name="group_name_placeholder">Name your group</string>
     <plurals name="group_create_with">
         <item quantity="one">Create with %d friend</item>
