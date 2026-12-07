@@ -846,16 +846,21 @@ afterwards:
 1. `acknowledgeViewed` first writes a **view receipt** to
    `app_data_dir/accounts/<account>/receipts/` (fsynced, atomic rename). Then it
    removes the whisp from the inbox snapshot and group counts, retires the
-   media key, and sends `messages.markRead`.
+   media key, and sends `messages.markRead`. A key that cannot be retired
+   never holds back `markRead` or cleanup; its retirement is retried with the
+   receipt.
 2. While the receipt exists, `openWhisp` refuses the delivery locally with
    `Server(412, AlreadyViewed)` (no request is made) and `refreshInbox` /
-   `groupInbox` never list it, also after a relaunch.
-3. The receipt is deleted only after the server confirmed `markRead` and, once
-   no viewer holds the whisp, `messages.cleanupIfAllRead` (403 or 404 there
-   means nothing is left to clean up). Each step is saved, so a retry resumes
-   where the last attempt stopped.
+   `groupInbox` never list it, also after a relaunch. An `openWhisp` already in
+   flight when the whisp is acknowledged fails the same way.
+3. The receipt is deleted only after the server confirmed `markRead`, once no
+   viewer holds the whisp `messages.cleanupIfAllRead` (403 or 404 there means
+   nothing is left to clean up), and the media key is retired. Each step is
+   saved, so a retry resumes where the last attempt stopped.
 4. Every `refreshInbox` (launch, foreground, pull to refresh, and the 5 second
-   live poll) first delivers pending receipts, stopping at the first failure.
+   live poll) first delivers pending receipts. A receipt that fails waits for
+   the next refresh without holding back the others; a failure that affects
+   them all (offline, signed out, locked) ends the round.
    A receipt belongs to its account: it waits through sign-out and resumes
    when that account signs in again; deleting the account deletes it.
 
