@@ -208,3 +208,74 @@ async fn friends_who_cannot_receive_yet_are_skipped_while_the_rest_get_the_whisp
         })
     ));
 }
+
+/// The latest snapshot a listener received.
+#[derive(Clone, Default)]
+struct Latest<T>(std::sync::Arc<std::sync::Mutex<Option<T>>>);
+
+impl<T: Clone> Latest<T> {
+    fn get(&self) -> Option<T> {
+        self.0.lock().expect("latest").clone()
+    }
+}
+
+impl whisp_core::InboxListener for Latest<Vec<whisp_core::InboxItem>> {
+    fn on_inbox_changed(&self, items: Vec<whisp_core::InboxItem>) {
+        *self.0.lock().expect("latest") = Some(items);
+    }
+}
+
+impl whisp_core::FriendRequestsListener for Latest<Vec<whisp_core::FriendRequest>> {
+    fn on_friend_requests_changed(&self, requests: Vec<whisp_core::FriendRequest>) {
+        *self.0.lock().expect("latest") = Some(requests);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_foregrounded_app_sees_new_whisps_and_requests_without_refreshing() {
+    let Some(stack) = Stack::connect().await else {
+        return;
+    };
+    let users = stack.seed(&["alice", "bob", "carol"]);
+    let (alice_user, bob_user, carol_user) = (&users[0], &users[1], &users[2]);
+    let alice = Device::sign_in(&stack, alice_user, "alice phone").await;
+    let bob = Device::sign_in(&stack, bob_user, "bob phone").await;
+    stack.befriend(alice_user, bob_user).await;
+    let inbox = Latest::default();
+    let requests = Latest::default();
+    let _inbox = bob.core.subscribe_inbox(Box::new(inbox.clone()));
+    let _requests = bob
+        .core
+        .subscribe_friend_requests(Box::new(requests.clone()));
+    // Bob's app is open: it holds live updates and never refreshes by hand.
+    let _live = std::sync::Arc::clone(&bob.core).start_live_updates().await;
+
+    let job = alice.enqueue_photo(&photo_bytes(), &[bob_user]).await;
+    assert_eq!(alice.drive_send(&stack, &job).await, SendStep::Sent);
+    stack
+        .trpc(
+            carol_user,
+            "friends.sendRequest",
+            true,
+            json!({ "toUserId": bob_user.id }),
+        )
+        .await;
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        let whisp = inbox
+            .get()
+            .is_some_and(|items| items.iter().any(|item| item.sender_id == alice_user.id));
+        let request = requests
+            .get()
+            .is_some_and(|rows| rows.iter().any(|row| row.from_user_id == carol_user.id));
+        if whisp && request {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "bob's open app never showed alice's whisp ({whisp}) or carol's request ({request})"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+}
