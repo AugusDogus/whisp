@@ -14,6 +14,7 @@ struct CameraScreen: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.openURL) private var openURL
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.horizontalSizeClass) private var sizeClass
   @Namespace private var glass
   @State private var picking: Capture?
   /// The review's Send hides the instant the send sheet is asked for and
@@ -56,6 +57,10 @@ struct CameraScreen: View {
   @State private var openingAll = false
 
   private var camera: CameraModel { model.camera }
+
+  /// iPad in landscape: the shutter (and the review's Send after it) sits at
+  /// the trailing edge, vertically centered, as in the system Camera.
+  private var isLandscape: Bool { sizeClass == .regular && canvas.width > canvas.height }
 
   /// The camera runs only while it is on screen.
   private var cameraShouldRun: Bool {
@@ -238,16 +243,33 @@ struct CameraScreen: View {
 
   // MARK: Controls
 
+  @ViewBuilder
   private var controls: some View {
-    VStack(spacing: 0) {
-      topBar
-      Spacer()
-      if camera.capture == nil { statusCard }
-      Spacer()
-      bottomBar
+    Group {
+      if isLandscape {
+        ZStack {
+          VStack(spacing: 0) {
+            topBar
+            Spacer()
+            if camera.capture == nil { statusCard }
+            Spacer()
+          }
+          bottomBar
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
+      } else {
+        VStack(spacing: 0) {
+          topBar
+          Spacer()
+          if camera.capture == nil { statusCard }
+          Spacer()
+          bottomBar
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12 + max(0, controlsBottom - (shutterLine ?? controlsBottom)))
+      }
     }
-    .padding(.horizontal, 16)
-    .padding(.bottom, 12 + max(0, controlsBottom - (shutterLine ?? controlsBottom)))
     .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { bottom in
       controlsBottom = bottom
       if camera.capture == nil, !camera.isRecording { shutterLine = bottom }
@@ -296,6 +318,7 @@ struct CameraScreen: View {
             }
             .disabled(isPreparing || savedCapture == camera.capture?.id)
           }
+          .frame(width: isLandscape ? ShutterButton.size : nil)
           .transition(.opacity)
         } else if camera.capture == nil, camera.status == .running, !camera.isRecording {
           VStack(spacing: 12) {
@@ -310,6 +333,7 @@ struct CameraScreen: View {
               Task { await camera.flip() }
             }
           }
+          .frame(width: isLandscape ? ShutterButton.size : nil)
           .transition(.opacity)
         }
       }
@@ -402,46 +426,64 @@ struct CameraScreen: View {
 
   private var bottomBar: some View {
     GlassEffectContainer(spacing: 24) {
-      VStack(spacing: 16) {
-        if editingCaption == nil, !camera.isRecording, let target = router.target {
-          targetChip(target)
+      if isLandscape {
+        // The trailing edge, centered: the chip and zoom stops beside it.
+        HStack(spacing: 16) {
+          Spacer(minLength: 0)
+          VStack(alignment: .trailing, spacing: 16) { accessories }
+          primary.frame(minWidth: ShutterButton.size, minHeight: ShutterButton.size, alignment: .trailing)
         }
-        if showsZoom, camera.capture == nil {
-          zoomStops.transition(.scale(scale: 0.8).combined(with: .opacity))
+      } else {
+        VStack(spacing: 16) {
+          accessories
+          primary.frame(maxWidth: .infinity, minHeight: ShutterButton.size)
         }
-        // The send capsule is centered where the shutter was, so the thumb
-        // doesn't move between snap and send.
-        ZStack {
-          if camera.capture != nil {
-            if editingCaption != nil {
-              Button("Done") {
-                captions.removeAll(where: \.isEmpty)
-                editingCaption = nil
-              }
-              .font(.headline)
-              .buttonStyle(.glassProminent)
-              .controlSize(.large)
-              .glassEffectID("primary", in: glass)
-            } else {
-              sendButton.glassEffectID("primary", in: glass)
-            }
-          } else {
-            ShutterButton(camera: camera, reduceMotion: reduceMotion, isAddressed: router.target != nil) {
-              await shoot()
-            } onProblem: {
-              problem = $0
-            }
-            .glassEffectID("primary", in: glass)
-            .disabled(camera.status != .running)
-          }
-        }
-        .frame(maxWidth: .infinity, minHeight: ShutterButton.size)
       }
     }
     // The send sheet is translucent glass: the review's own Send must not
     // show through it as a second send button, not even mid-slide.
     .opacity(sheetCoversSend ? 0 : 1)
     .allowsHitTesting(!sheetCoversSend)
+  }
+
+  @ViewBuilder
+  private var accessories: some View {
+    if editingCaption == nil, !camera.isRecording, let target = router.target {
+      targetChip(target)
+    }
+    if showsZoom, camera.capture == nil {
+      zoomStops.transition(.scale(scale: 0.8).combined(with: .opacity))
+    }
+  }
+
+  /// The shutter, which morphs into Send (or Done while captioning). Send is
+  /// centered where the shutter was, so the thumb doesn't move between snap
+  /// and send; in landscape it keeps the shutter's trailing edge.
+  private var primary: some View {
+    ZStack {
+      if camera.capture != nil {
+        if editingCaption != nil {
+          Button("Done") {
+            captions.removeAll(where: \.isEmpty)
+            editingCaption = nil
+          }
+          .font(.headline)
+          .buttonStyle(.glassProminent)
+          .controlSize(.large)
+          .glassEffectID("primary", in: glass)
+        } else {
+          sendButton.glassEffectID("primary", in: glass)
+        }
+      } else {
+        ShutterButton(camera: camera, reduceMotion: reduceMotion, isAddressed: router.target != nil) {
+          await shoot()
+        } onProblem: {
+          problem = $0
+        }
+        .glassEffectID("primary", in: glass)
+        .disabled(camera.status != .running)
+      }
+    }
   }
 
   /// 1x and 2x (the camera has no ultra wide lens here), the live value on
@@ -527,8 +569,10 @@ struct CameraScreen: View {
       }
       .font(.headline.bold())
       .foregroundStyle(.white)
-      // Full width minus the margins on a phone; a thumb's reach on iPad.
-      .frame(maxWidth: Self.sendWidth, minHeight: 56)
+      // Full width minus the margins on a phone; a thumb's reach on iPad; its
+      // label's width at the trailing edge in landscape.
+      .padding(.horizontal, isLandscape ? 24 : 0)
+      .frame(maxWidth: isLandscape ? nil : Self.sendWidth, minHeight: 56)
       .contentShape(.capsule)
     }
     .buttonStyle(.plain)

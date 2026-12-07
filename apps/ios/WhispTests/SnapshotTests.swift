@@ -736,6 +736,18 @@ import WhispCore
     try await render("camera-landscape", landscape: true) { MainTabView().previewEnvironment(.signedIn) }
   }
 
+  /// iPad, landscape review: Send takes the shutter's place at the trailing
+  /// edge.
+  @Test func cameraReviewLandscape() async throws {
+    guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+    try await render("camera-review-landscape", landscape: true, settle: .seconds(1.5)) {
+      let model = PreviewEnvironment.signedIn.makeModel()
+      model.router.target = .friends(["u-maya", "u-theo"])
+      presentCaptureSoon(model)
+      return MainTabView().environment(model).environment(model.router)
+    }
+  }
+
   private func render(
     _ name: String, style: UIUserInterfaceStyle = .light, landscape: Bool = false, phoneHeight: CGFloat? = nil,
     settle: Duration = .seconds(1), @ViewBuilder _ content: () -> some View
