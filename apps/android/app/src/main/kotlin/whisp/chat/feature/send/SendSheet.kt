@@ -147,7 +147,7 @@ fun recentFriends(friends: List<Friend>, now: Instant): List<Friend> =
 
 /**
  * Content of the "Send to" bottom sheet: the title with the capture, search,
- * picked chips, Recent faces, groups and friends, and the send button.
+ * Recent faces, groups and friends, the picked chips, and the send button.
  */
 @Composable
 fun ColumnScope.SendSheetContent(
@@ -217,13 +217,6 @@ fun ColumnScope.SendSheetContent(
             enabled = picker.friends is FriendsState.Loaded,
         )
     }
-    // Who gets it, always in view at the top: a preselected friend can sit far down the list.
-    SelectedChips(
-        friends = picker.selectedFriends,
-        group = picker.selectedGroup,
-        onRemove = toggleFriend,
-        onRemoveGroup = toggleGroup,
-    )
     Box(
         modifier = Modifier
             .weight(1f)
@@ -284,6 +277,14 @@ fun ColumnScope.SendSheetContent(
             )
         }
     }
+    // Who gets it, always in view above the send button (a preselected friend can sit far down
+    // the list). Below the list, so a pick never moves the faces under the next tap.
+    SelectedChips(
+        friends = picker.selectedFriends,
+        group = picker.selectedGroup,
+        onRemove = toggleFriend,
+        onRemoveGroup = toggleGroup,
+    )
     if (!nobody) {
         when (val send = picker.send) {
             is SendStatus.Refused -> RefusedBar(send.reason, onSignOut)

@@ -578,7 +578,7 @@ Android (`ModalBottomSheet`, today's layout is the base):
 
 - Title row: "Send to" (`headlineSmallEmphasized`) + a 56dp capture thumbnail (first frame for video) in an extraLarge rounded square.
 - Add the Recent `LazyRow` (64dp avatars, flame count, same ordering).
-- Selection morphs Circle to Cookie9 (`fastSpatialSpec`), `ToggleOn` / `ToggleOff`. Chips row (exists).
+- Selection morphs Circle to Cookie9 (`fastSpatialSpec`), `ToggleOn` / `ToggleOff`. The picked chips sit in a row between the list and the CTA, as on iOS, so a pick only shortens the list from the bottom and never moves the faces under the next tap.
 - CTA: full width, `ButtonDefaults.shapesFor(64.dp)`, container `emberCta`, white label "Send to 2 friends" / "Send to riley" / "Send to climbing crew" (exists). On press: label slides to a `LoadingIndicator`, then morphs to a `Check` on a `SoftBurst` for 400 ms with `Confirm`, then the sheet hides.
 - Needs-update rows: dimmed, trailing `AssistChip("Needs update")` opening an explanatory `AlertDialog`.
 - Group member placeholders: person glyph, never "?".
