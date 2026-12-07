@@ -99,9 +99,11 @@ class ViewerViewModel(
             return
         }
         index += 1
-        _upNext.value = null
-        val ready = ahead.remove(index)
+        // A failure opening ahead may have passed (a busy server): open it again now.
+        val ready = ahead.remove(index) as? CoreOutcome.Success
         if (ready != null) show(ready) else open()
+        // Only once the tapped whisp is on screen: the screen drops photos neither shown nor next.
+        _upNext.value = null
     }
 
     /** Close the viewer: deletes the current plaintext, and any opened ahead. Idempotent. */

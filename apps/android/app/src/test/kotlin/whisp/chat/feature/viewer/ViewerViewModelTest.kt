@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -154,6 +156,69 @@ class ViewerViewModelTest {
 
         assertEquals("d2", (vm.state.value as ViewerUiState.Showing).whisp.deliveryId)
         assertEquals(1, core.calls.count { it == "openWhisp:d2" })
+    }
+
+    @Test
+    fun `the tapped whisp is on screen before up next clears, so its decoded photo is never dropped`() =
+        runTest(main.dispatcher) {
+            val vm = viewModel("d1", "d2")
+            advanceUntilIdle()
+            vm.onDisplayed("d1")
+            advanceUntilIdle()
+            // What the screen sees when up next clears (it drops photos nobody holds).
+            val onScreenWhenCleared = mutableListOf<ViewerUiState>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                vm.upNext.collect { if (it == null) onScreenWhenCleared += vm.state.value }
+            }
+
+            vm.next()
+
+            assertEquals("d2", (onScreenWhenCleared.single() as ViewerUiState.Showing).whisp.deliveryId)
+        }
+
+    @Test
+    fun `a whisp that failed to open ahead is opened again on the tap`() = runTest(main.dispatcher) {
+        // Opening ahead can fail for a passing reason (a slow or busy server): the tap
+        // opens it normally rather than showing that stale failure.
+        var d2Attempts = 0
+        core.onOpenWhisp = { id ->
+            if (id == "d2" && ++d2Attempts == 1) throw CoreException.Network("timed out")
+            OpenedWhisp(id, "m-$id", "u1", MediaKind.PHOTO, "/$id.jpg")
+        }
+        val vm = viewModel("d1", "d2")
+        advanceUntilIdle()
+        vm.onDisplayed("d1")
+        advanceUntilIdle()
+        assertEquals(null, vm.upNext.value)
+
+        vm.next()
+        assertEquals(ViewerUiState.Opening(ViewerPosition(1, 2)), vm.state.value)
+        advanceUntilIdle()
+
+        assertEquals("d2", (vm.state.value as ViewerUiState.Showing).whisp.deliveryId)
+        assertEquals(2, d2Attempts)
+    }
+
+    @Test
+    fun `a whisp that fails to open again offers a retry that opens it`() = runTest(main.dispatcher) {
+        var d2Attempts = 0
+        core.onOpenWhisp = { id ->
+            if (id == "d2" && ++d2Attempts <= 2) throw CoreException.Network("timed out")
+            OpenedWhisp(id, "m-$id", "u1", MediaKind.PHOTO, "/$id.jpg")
+        }
+        val vm = viewModel("d1", "d2")
+        advanceUntilIdle()
+        vm.onDisplayed("d1")
+        advanceUntilIdle()
+        vm.next()
+        advanceUntilIdle()
+        val failed = vm.state.value as ViewerUiState.Failed
+        assertEquals(true, failed.error.retryable)
+
+        vm.retry()
+        advanceUntilIdle()
+
+        assertEquals("d2", (vm.state.value as ViewerUiState.Showing).whisp.deliveryId)
     }
 
     @Test
