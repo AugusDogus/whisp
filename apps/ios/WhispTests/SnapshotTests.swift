@@ -99,6 +99,16 @@ import WhispCore
     try await render("camera") { MainTabView().previewEnvironment(.signedIn) }
   }
 
+  /// A send's notice on the camera takes the hearth pill's place instead of
+  /// covering it.
+  @Test func cameraSendNotice() async throws {
+    try await render("camera-send-notice", settle: .seconds(1.5)) {
+      let model = PreviewEnvironment.signedIn.makeModel()
+      model.sendNotice = Toast(text: "Sending to Maya and Theo", systemImage: "paperplane.fill")
+      return MainTabView().environment(model).environment(model.router)
+    }
+  }
+
   /// The shell on Friends, dark, with a send in flight above the tab bar.
   @Test func shellFriendsDark() async throws {
     try await render("shell-friends-dark", style: .dark) {
@@ -158,21 +168,22 @@ import WhispCore
     }
   }
 
-  /// A photo part way through burning away.
+  /// A photo part way through burning away: over the next whisp, and (the
+  /// last one) over the sender's darkened colors.
   @Test func burnFrame() async throws {
     let capture = PreviewData.capture
-    try await render("burn-frame") {
-      ZStack {
-        // What the burn reveals in the viewer: the next whisp over the
-        // sender's blurred colors.
-        Avatar.mesh(Avatar.palettes[1]).blur(radius: 60).overlay(Color.black.opacity(0.55))
-        SampleArtwork.Scene(seed: 3).opacity(0.9)
-        Color.clear
-          .overlay { Image(uiImage: capture.displayImage).resizable().scaledToFill() }
-          .clipped()
-          .modifier(BurnDissolve(progress: 0.45))
+    for (name, next) in [("burn-frame", true), ("burn-frame-last", false)] {
+      try await render(name) {
+        ZStack {
+          Avatar.mesh(Avatar.palettes[1]).blur(radius: 60).overlay(Theme.Ink.deep.opacity(0.7))
+          if next { SampleArtwork.Scene(seed: 3) }
+          Color.clear
+            .overlay { Image(uiImage: capture.displayImage).resizable().scaledToFill() }
+            .clipped()
+            .modifier(BurnDissolve(progress: 0.45))
+        }
+        .ignoresSafeArea()
       }
-      .ignoresSafeArea()
     }
   }
 
@@ -659,6 +670,15 @@ import WhispCore
       let item = PreviewData.inbox()[0]
       let request = ViewerRequest(ViewerEntry(item: item, sender: Person(id: "u-maya", name: "Maya Chen", imageURL: nil)))
       return ViewerScreen(model: ViewerModel(request: request, core: LandscapePhotoCore())).previewEnvironment(.signedIn)
+    }
+  }
+
+  /// iPad, landscape: a portrait photo fits over a blurred fill of itself,
+  /// never cropped to a sliver.
+  @Test func viewerLandscapePortraitPhoto() async throws {
+    guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+    try await render("viewer-landscape-portrait", landscape: true, settle: .seconds(2)) {
+      ViewerScreen(model: PreviewEnvironment.signedIn.viewerModel()).previewEnvironment(.signedIn)
     }
   }
 

@@ -13,6 +13,7 @@ struct ViewerScreen: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.horizontalSizeClass) private var sizeClass
   @State private var reporting: SafetySubject?
   @State private var blocking: SafetySubject?
   /// The photo that was just left, burning away over the next one.
@@ -22,6 +23,12 @@ struct ViewerScreen: View {
   @State private var reveals = 0
   @State private var burns = 0
   @State private var replies = 0
+  @State private var isLandscape = false
+
+  /// The last photo burns faster than one you tap past, and the cover starts
+  /// zooming back into the face part way through, so the ending is one beat.
+  private static let lastBurn = 0.45
+  private static let zoomBackAt = 0.6
 
   var body: some View {
     ZStack {
@@ -30,7 +37,10 @@ struct ViewerScreen: View {
         .opacity(isClosing ? 0 : 1)
         .animation(Motion.reveal(reduceMotion), value: model.phase)
       if let burning {
-        Burning(style: .photo, onFinish: { if self.burning?.id == burning.id { self.burning = nil } }) {
+        Burning(
+          style: .photo, duration: burning.isLast ? Self.lastBurn : 0.6,
+          onFinish: { if self.burning?.id == burning.id { self.burning = nil } }
+        ) {
           ViewerPhoto(image: burning.image)
         }
         .ignoresSafeArea()
@@ -38,6 +48,7 @@ struct ViewerScreen: View {
       }
       scrims
     }
+    .onGeometryChange(for: Bool.self, of: { $0.size.width > $0.size.height }) { isLandscape = $0 }
     .overlay(alignment: .top) { header }
     .overlay(alignment: .bottom) { footer }
     .contentShape(.rect)
@@ -86,6 +97,7 @@ struct ViewerScreen: View {
     case .showing(.video(let url, _)):
       LoopingVideo(
         url: url, isPlaying: scenePhase == .active && reporting == nil && blocking == nil,
+        fits: sizeClass == .regular || isLandscape,
         onReadyForDisplay: {
           Task { await model.didDisplay() }
           revealed(kind: "Video")
@@ -219,13 +231,15 @@ struct ViewerScreen: View {
       GlassEffectContainer(spacing: 10) {
         HStack(spacing: 10) {
           if showing {
-            // A hint, not a control: plain text that never competes with Reply.
+            // A hint, not a control: quiet glass that stays legible on a
+            // bright photo and never competes with Reply.
             Label(model.isLast ? "Viewing once · tap to close" : "Viewing once · tap for next", systemImage: "eye")
               .font(.footnote.weight(.medium))
-              .foregroundStyle(.white.opacity(0.8))
-              .shadow(color: .black.opacity(0.5), radius: 4, y: 1)
+              .foregroundStyle(.white.opacity(0.9))
               .lineLimit(1)
-              .padding(.leading, 4)
+              .padding(.horizontal, 14)
+              .frame(minHeight: 36)
+              .glassEffect(.regular, in: .capsule)
               .accessibilityHidden(true)
           }
           Spacer(minLength: 0)
@@ -233,14 +247,13 @@ struct ViewerScreen: View {
             reply()
           } label: {
             Label("Reply", systemImage: "arrowshape.turn.up.left.fill")
-              .font(.subheadline.weight(.semibold))
+              .font(.subheadline.weight(.bold))
               .foregroundStyle(.white)
-              .padding(.horizontal, 18)
-              .frame(minHeight: 44)
-              .contentShape(.capsule)
+              .padding(.horizontal, 4)
           }
-          .buttonStyle(.plain)
-          .glassEffect(.regular.tint(Theme.emberCTA.opacity(0.55)).interactive(), in: .capsule)
+          .buttonStyle(.glassProminent)
+          .controlSize(.large)
+          .tint(Theme.emberCTA)
           .accessibilityHint("Takes a photo for \(model.current.sender.name)")
         }
       }
@@ -264,14 +277,15 @@ struct ViewerScreen: View {
   private func next() {
     guard !isClosing else { return }
     if case .showing(.photo(let image)) = model.phase {
-      burning = BurningFrame(image: image)
+      burning = BurningFrame(image: image, isLast: model.isLast)
       burns += 1
     }
     guard !model.isLast else {
       if burning != nil {
         isClosing = true
         Task {
-          do { try await Task.sleep(for: .seconds(Motion.burnDuration(reduceMotion))) } catch { return }
+          let burn = reduceMotion ? Motion.burnDuration(true) : Self.lastBurn * Self.zoomBackAt
+          do { try await Task.sleep(for: .seconds(burn)) } catch { return }
           close()
         }
       } else {
@@ -299,10 +313,13 @@ struct ViewerScreen: View {
 private struct BurningFrame: Identifiable {
   let id = UUID()
   let image: UIImage
+  let isLast: Bool
 }
 
-/// A photo edge to edge. On iPad it fits over a blurred fill copy instead of
-/// cropping or letterboxing in black. `reveals` sharpens it from a blur.
+/// A photo edge to edge. On iPad, or when it is turned the other way from
+/// the screen (a portrait photo in landscape), it fits over a blurred fill
+/// copy of itself instead of cropping what the sender framed or letterboxing
+/// in black. `reveals` sharpens it from a blur.
 private struct ViewerPhoto: View {
   let image: UIImage
   var reveals = false
@@ -313,29 +330,33 @@ private struct ViewerPhoto: View {
 
   var body: some View {
     let sharp = !reveals || isSharp || isStill
-    Color.clear
-      .overlay {
-        if sizeClass == .regular {
-          ZStack {
-            Image(uiImage: image).resizable().scaledToFill().blur(radius: 60).brightness(-0.2)
-            Image(uiImage: image).resizable().scaledToFit()
-          }
-        } else {
-          Image(uiImage: image).resizable().scaledToFill()
+    GeometryReader { proxy in
+      let screenIsWide = proxy.size.width > proxy.size.height
+      let photoIsWide = image.size.width > image.size.height
+      if sizeClass == .regular || screenIsWide != photoIsWide {
+        ZStack {
+          Image(uiImage: image).resizable().scaledToFill().blur(radius: 60).brightness(-0.2)
+          Image(uiImage: image).resizable().scaledToFit()
         }
+        .frame(width: proxy.size.width, height: proxy.size.height)
+      } else {
+        Image(uiImage: image).resizable().scaledToFill()
+          .frame(width: proxy.size.width, height: proxy.size.height)
       }
-      .clipped()
-      .blur(radius: sharp || reduceMotion ? 0 : 24)
-      .scaleEffect(sharp || reduceMotion ? 1 : 1.04)
-      .opacity(sharp || !reduceMotion ? 1 : 0)
-      .onAppear {
-        guard reveals, !isSharp else { return }
-        withAnimation(Motion.reveal(reduceMotion)) { isSharp = true }
-      }
+    }
+    .clipped()
+    .blur(radius: sharp || reduceMotion ? 0 : 24)
+    .scaleEffect(sharp || reduceMotion ? 1 : 1.04)
+    .opacity(sharp || !reduceMotion ? 1 : 0)
+    .onAppear {
+      guard reveals, !isSharp else { return }
+      withAnimation(Motion.reveal(reduceMotion)) { isSharp = true }
+    }
   }
 }
 
-/// The sender's palette, blurred: never a flat black screen.
+/// The sender's palette, blurred and deep: never a flat black screen, and
+/// dark enough that a burn's glow over it reads as ember, not pink.
 private struct ViewerBackdrop: View {
   let sender: Person
 
@@ -343,7 +364,7 @@ private struct ViewerBackdrop: View {
     let palette = Avatar.palettes[Avatar.stableIndex(sender.name, count: Avatar.palettes.count)]
     Avatar.mesh(sender.isUnknown ? [Color(.systemGray3), Color(.systemGray)] : palette)
       .blur(radius: 60)
-      .overlay(Color.black.opacity(0.55))
+      .overlay(Theme.Ink.deep.opacity(0.7))
       .ignoresSafeArea()
       .accessibilityHidden(true)
   }

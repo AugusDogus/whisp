@@ -1,12 +1,11 @@
 import SwiftUI
 
-/// Burns a view away upward as `progress` goes from 0 to 1: a fine noise
-/// field, biased so the bottom goes first, is thresholded into a mask. Just
-/// outside the surviving edge sits a thin char rim, then a white-hot line,
-/// flare and a fading ember glow (added to what's beneath, so it lights the
-/// next whisp rather than painting over it), and a few sparks rise from the
-/// front. What survives drifts up 18 pt. Purely cosmetic: it never gates
-/// input or acknowledgement.
+/// Burns a view away upward as `progress` goes from 0 to 1: one ragged
+/// front (`BurnFront`) rises from the bottom. Just below the surviving paper
+/// sits a dark char rim about 3.5 pt wide, then a white-hot line and flare
+/// (added to what's beneath, so they light the next whisp) and a soft ember
+/// glow, and a few sparks lift off the front. What survives drifts up 18 pt.
+/// Purely cosmetic: it never gates input or acknowledgement.
 struct BurnDissolve: ViewModifier, Animatable {
   var progress: Double
 
@@ -19,34 +18,67 @@ struct BurnDissolve: ViewModifier, Animatable {
   private static let char = Color(hex: 0x2A0E04)
 
   func body(content: Content) -> some View {
-    let threshold = progress * 1.1
     let lift = -18 * progress
     content
       .offset(y: lift)
-      .mask { BurnNoise.mask(threshold: threshold) }
+      .mask { BurnFront(progress: progress) }
       .background {
         ZStack {
+          // The glow below the front, laid over (not added to) what's
+          // beneath, so it stays ember over a cool backdrop.
+          BurnFront(progress: progress, reach: 26)
+            .fill(Theme.ember)
+            .blur(radius: 7)
+            .opacity(0.8)
           ZStack {
-            Theme.ember
-              .mask { BurnNoise.mask(threshold: threshold - 0.035) }
-              .blur(radius: 2)
-              .opacity(0.85)
-            Theme.flare
-              .mask { BurnNoise.mask(threshold: threshold - 0.018) }
-              .blur(radius: 1)
-            Color.white
-              .mask { BurnNoise.mask(threshold: threshold - 0.009) }
-              .blur(radius: 0.5)
+            BurnFront(progress: progress, reach: 10).fill(Theme.flare).blur(radius: 2)
+            BurnFront(progress: progress, reach: 6).fill(.white).blur(radius: 0.6)
           }
           .blendMode(.plusLighter)
-          Self.char
-            .mask { BurnNoise.mask(threshold: threshold - 0.004) }
-            .opacity(0.8)
+          BurnFront(progress: progress, reach: 3.5).fill(Self.char)
         }
         .offset(y: lift)
         .opacity(progress > 0 && progress < 1 ? 1 : 0)
       }
       .overlay { Sparks(progress: progress).offset(y: lift) }
+  }
+}
+
+/// What has not burned yet: everything above a ragged front, plus `reach`
+/// points below it. The front is a slow 70 pt swell up to 40 pt tall, 18 pt
+/// teeth and 6 pt grain of value noise across the width, sampled at the
+/// front's height so its profile shifts as it climbs. A height per x, so the
+/// burn is always one front, never patches scattered over the frame.
+struct BurnFront: Shape {
+  var progress: Double
+  var reach: CGFloat = 0
+
+  nonisolated var animatableData: Double {
+    get { progress }
+    set { progress = newValue }
+  }
+
+  /// The most the front reaches above its baseline.
+  static let height: CGFloat = 40 + 14 + 4
+
+  nonisolated func path(in rect: CGRect) -> Path {
+    // From just below the bottom (nothing burned) to above the top (all gone).
+    let base = rect.maxY + Self.height - progress * (rect.height + 2 * Self.height)
+    let row = Double(base)
+    var path = Path()
+    path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+    var x = rect.minX
+    while x <= rect.maxX + 2 {
+      let px = Double(x)
+      let rise =
+        BurnNoise.noise(px / 70, row / 70) * 40 + BurnNoise.noise(px / 18 + 31, row / 18) * 14
+        + BurnNoise.noise(px / 6 + 7, row / 6) * 4
+      path.addLine(to: CGPoint(x: x, y: base - rise + reach))
+      x += 2
+    }
+    path.addLine(to: CGPoint(x: rect.maxX + 2, y: rect.minY))
+    path.closeSubpath()
+    return path
   }
 }
 
@@ -66,8 +98,9 @@ private struct Sparks: View {
     let a = BurnNoise.hash(Double(index), 1.7)
     let b = BurnNoise.hash(Double(index), 9.3)
     let c = BurnNoise.hash(Double(index), 4.1)
-    // The front starts at the bottom, so do the sparks.
-    return Spark(x: a, y: 0.45 + 0.55 * b, size: 2 + 2.5 * c, start: (1 - b) * 0.55)
+    // Each spark leaves when the front passes its height.
+    let y = 0.2 + 0.8 * b
+    return Spark(x: a, y: y, size: 2 + 2.5 * c, start: 0.92 * (1 - y) + 0.02)
   }
 
   var body: some View {
@@ -91,49 +124,14 @@ private struct Sparks: View {
   }
 }
 
-/// The burn's noise field: two octaves of value noise (about 28 pt and 9 pt
-/// cells on a phone) plus a vertical bias, as a grayscale image stretched
-/// over the view. Dark burns first.
+/// Deterministic noise for the burn: a frozen frame always looks the same.
 enum BurnNoise {
-  static let image: Image = {
-    let width = 180
-    let height = 390
-    var pixels = [UInt8](repeating: 0, count: width * height)
-    for y in 0..<height {
-      for x in 0..<width {
-        let u = Double(x) / Double(width)
-        let v = Double(y) / Double(height)
-        let n = noise(u * 14, v * 31) * 0.65 + noise(u * 45, v * 97) * 0.35
-        let value = n * 0.4 + (1 - v) * 0.6
-        pixels[y * width + x] = UInt8(max(0, min(255, value * 255)))
-      }
-    }
-    let provider = CGDataProvider(data: Data(pixels) as CFData)
-    guard let provider,
-      let cgImage = CGImage(
-        width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
-        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
-        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
-    else { return Image(systemName: "square.fill") }
-    return Image(decorative: cgImage, scale: 1)
-  }()
-
-  /// Opaque where the noise is at or above `threshold`.
-  static func mask(threshold: Double) -> some View {
-    image
-      .resizable()
-      .interpolation(.high)
-      .brightness(0.5 - threshold)
-      .contrast(90)
-      .luminanceToAlpha()
-  }
-
-  static func hash(_ x: Double, _ y: Double) -> Double {
+  nonisolated static func hash(_ x: Double, _ y: Double) -> Double {
     let h = sin(x * 127.1 + y * 311.7) * 43758.5453
     return h - h.rounded(.down)
   }
 
-  private static func noise(_ x: Double, _ y: Double) -> Double {
+  nonisolated static func noise(_ x: Double, _ y: Double) -> Double {
     let ix = x.rounded(.down)
     let iy = y.rounded(.down)
     let fx = x - ix

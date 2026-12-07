@@ -7,6 +7,9 @@ import SwiftUI
 struct LoopingVideo: UIViewRepresentable {
   let url: URL
   var isPlaying = true
+  /// Shows the whole frame instead of filling (an iPad, or a video turned
+  /// the other way from the screen).
+  var fits = false
   var onReadyForDisplay: @MainActor @Sendable () -> Void = {}
   var onProgress: @MainActor @Sendable (Double) -> Void = { _ in }
 
@@ -19,6 +22,7 @@ struct LoopingVideo: UIViewRepresentable {
 
   func updateUIView(_ view: PlayerView, context: Context) {
     view.setPlaying(isPlaying)
+    view.setFits(fits)
   }
 
   static func dismantleUIView(_ view: PlayerView, coordinator: ()) {
@@ -64,6 +68,11 @@ struct LoopingVideo: UIViewRepresentable {
       }
       self.player = player
       player.play()
+    }
+
+    func setFits(_ fits: Bool) {
+      let gravity: AVLayerVideoGravity = fits ? .resizeAspect : .resizeAspectFill
+      if playerLayer.videoGravity != gravity { playerLayer.videoGravity = gravity }
     }
 
     func setPlaying(_ playing: Bool) {
