@@ -24,6 +24,8 @@ struct SendSheet: View {
   /// The paper plane has left: the send went out.
   @State private var launched = false
   @State private var launches = 0
+  /// The send is taking longer than the plane's flight.
+  @State private var showsProgress = false
   @State private var explaining: String?
   @State private var problem: Problem?
   /// Opens tall: Recent, Groups and Friends all in reach above the chips.
@@ -178,7 +180,9 @@ struct SendSheet: View {
             // peeks in by half, which reads as "scroll for more".
             ScrollView(.horizontal) {
               HStack(spacing: 4) {
-                ForEach(recent, id: \.id) { friend in recentItem(friend) }
+                // Names line up under a streak line only when someone has one.
+                let reservesStreak = recent.contains { $0.streak > 0 }
+                ForEach(recent, id: \.id) { friend in recentItem(friend, reservesStreak: reservesStreak) }
               }
               .padding(.vertical, 6)
             }
@@ -294,7 +298,7 @@ struct SendSheet: View {
     }
   }
 
-  private func recentItem(_ friend: Friend) -> some View {
+  private func recentItem(_ friend: Friend, reservesStreak: Bool) -> some View {
     let selected = isSelected(friend)
     return Button {
       toggle(friend.id)
@@ -321,7 +325,7 @@ struct SendSheet: View {
               Image(systemName: "flame.fill").foregroundStyle(Theme.ember)
               Text("\(friend.streak)").font(.number(.caption2))
             }
-          } else {
+          } else if reservesStreak {
             Text(" ")
           }
         }
@@ -332,11 +336,11 @@ struct SendSheet: View {
     }
     .buttonStyle(.plain)
     .animation(Motion.pop(reduceMotion), value: selected)
-    .accessibilityElement(children: .ignore)
+    // The button's own label: one element per face.
     .accessibilityLabel(
       friend.streak > 0
         ? "\(friend.name), \(friend.streak) day streak\(friend.streakExpiresAt == nil ? "" : ", ending soon")" : friend.name)
-    .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    .accessibilityAddTraits(selected ? .isSelected : [])
   }
 
   private var selectedFriends: [Friend] {
@@ -439,6 +443,11 @@ struct SendSheet: View {
         .offset(x: launched && !reduceMotion ? 24 : 0, y: launched && !reduceMotion ? -24 : 0)
         .opacity(launched ? 0 : 1)
         .frame(width: 48, height: 48)
+        // Captions take a moment to draw in: once the plane has flown, the
+        // circle shows it is still working rather than sitting empty.
+        .overlay {
+          if showsProgress { ProgressView().tint(.white).transition(.opacity) }
+        }
         .contentShape(.circle)
     }
     .buttonStyle(SendPressStyle())
@@ -470,7 +479,15 @@ struct SendSheet: View {
   private func submit() async {
     guard let target else { return }
     isSending = true
-    defer { isSending = false }
+    let progress = Task {
+      do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+      withAnimation(.easeOut(duration: 0.15)) { showsProgress = true }
+    }
+    defer {
+      isSending = false
+      progress.cancel()
+      showsProgress = false
+    }
     withAnimation(.easeOut(duration: 0.26)) { launched = true }
     do {
       if try await send(target) {
