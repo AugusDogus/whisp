@@ -204,7 +204,12 @@ import WhispCore
     let friends = PreviewData.friends().filter { ["u-omar", "u-ava", "u-lena"].contains($0.id) } + [
       Friend(
         id: "u-bea", name: "Bea Alvarez", imageUrl: nil, streak: 0,
-        activity: .sendFailed(mediaKind: .photo, failure: .recipientUpdateRequired))
+        activity: .sendFailed(mediaKind: .photo, failure: .recipientUpdateRequired)),
+      // Unread whisps waiting while the latest activity is your own send:
+      // the row still reads "New whisp".
+      Friend(
+        id: "u-maya", name: "Maya Chen", imageUrl: nil, streak: 0, unreadCount: 3,
+        activity: .sent(mediaKind: .photo, at: .now.addingTimeInterval(-53 * 60), opened: false)),
     ]
     try await render("friend-row-statuses") {
       List {

@@ -102,7 +102,7 @@ struct FriendsScreen: View {
         Button {
           router.friendsSheet = .addFriends
         } label: {
-          Label("Add Friends", systemImage: "person.badge.plus")
+          Label("Add Friends", systemImage: "person.fill.badge.plus")
           if !model.requests.isEmpty {
             Text(model.requests.count == 1 ? "1 request" : "\(model.requests.count) requests")
           }
@@ -366,11 +366,13 @@ struct FriendsScreen: View {
       router.friendsSheet = .addFriends
     } label: {
       HStack(spacing: 14) {
+        // In the avatar column, so the title lines up with the names below.
         Image(systemName: "person.crop.circle.badge.plus")
-          .font(.title2)
-          .symbolRenderingMode(.hierarchical)
-          .foregroundStyle(Theme.ember)
-          .frame(width: 52)
+          .font(.system(size: 34))
+          .symbolRenderingMode(.palette)
+          .foregroundStyle(Theme.emberCTA, .primary)
+          .frame(width: 63)
+          .accessibilityHidden(true)
         Text(model.requests.count == 1 ? "1 friend request" : "\(model.requests.count) friend requests")
           .font(.body.weight(.semibold))
         Spacer(minLength: 8)
@@ -378,10 +380,11 @@ struct FriendsScreen: View {
           .font(.footnote.weight(.semibold))
           .foregroundStyle(.tertiary)
       }
-      .padding(.vertical, 4)
+      .frame(minHeight: 52)
       .contentShape(.rect)
     }
     .buttonStyle(.plain)
+    .listRowInsets(FriendRowView.insets)
     .accessibilityHint("Opens Add Friends")
   }
 
@@ -570,10 +573,17 @@ struct FriendRowView: View {
 
   @ViewBuilder
   private var statusLine: some View {
-    let line = HStack(spacing: 6) {
-      StatusGlyph(status: status)
-        .symbolEffect(.bounce.up, value: deliveries)
-      status.line
+    let line = Group {
+      if dynamicTypeSize.isAccessibilitySize {
+        // Inline, so a large glyph never hangs beside wrapped lines.
+        status.inlineLine
+      } else {
+        HStack(spacing: 6) {
+          StatusGlyph(status: status)
+            .symbolEffect(.bounce.up, value: deliveries)
+          status.line
+        }
+      }
     }
     .font(.subheadline)
     if let retry, status.isPaused {

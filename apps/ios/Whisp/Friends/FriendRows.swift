@@ -15,7 +15,11 @@ struct FriendRows: Equatable, Sendable {
   let rows: [Row]
 
   init(friends: [Friend], inbox: [InboxItem], query: String = "") {
-    var rows = friends.map { Row(friend: $0, isFriend: true) }
+    let direct = inbox.filter { $0.groupId == nil }
+    let newestUnread = Dictionary(grouping: direct, by: \.senderId).compactMapValues { items in
+      items.max { $0.receivedAt < $1.receivedAt }
+    }
+    var rows = friends.map { Row(friend: $0.showingUnread(newestUnread[$0.id]), isFriend: true) }
     let known = Set(friends.map(\.id))
     let strangers = Dictionary(grouping: inbox.filter { !known.contains($0.senderId) }, by: \.senderId)
     for (senderId, items) in strangers.sorted(by: { $0.key < $1.key }) {
@@ -32,7 +36,36 @@ struct FriendRows: Equatable, Sendable {
     if !trimmed.isEmpty {
       rows = rows.filter { $0.friend.name.localizedStandardContains(trimmed) }
     }
-    self.rows = rows
+    self.rows = Self.ordered(rows)
+  }
+
+  /// What waits for you first (newest first), then your own sends that are
+  /// in flight or stuck, then everyone else by latest activity, then people
+  /// with no activity by name. The incoming order breaks ties.
+  static func ordered(_ rows: [Row]) -> [Row] {
+    func rank(_ row: Row) -> (tier: Int, date: Date) {
+      let status = FriendStatus(row.friend)
+      switch status {
+      case .received(_, let at, true): return (0, at ?? .distantPast)
+      case .sending, .failed: return (1, .distantPast)
+      case .needsUpdate where row.friend.activity != nil: return (1, .distantPast)
+      case .sent(_, let at, _): return (2, at)
+      case .received(_, let at, false): return (2, at ?? .distantPast)
+      case .needsUpdate, .idle: return (3, .distantPast)
+      }
+    }
+    return rows.enumerated()
+      .map { (offset: $0.offset, row: $0.element, rank: rank($0.element)) }
+      .sorted { a, b in
+        if a.rank.tier != b.rank.tier { return a.rank.tier < b.rank.tier }
+        if a.rank.date != b.rank.date { return a.rank.date > b.rank.date }
+        if a.rank.tier == 3 {
+          let order = a.row.friend.name.localizedStandardCompare(b.row.friend.name)
+          if order != .orderedSame { return order == .orderedAscending }
+        }
+        return a.offset < b.offset
+      }
+      .map(\.row)
   }
 
   var isEmpty: Bool { rows.isEmpty }
@@ -64,7 +97,9 @@ enum FriendStatus: Equatable {
   /// them, or they have no encryption device yet and nothing was exchanged.
   case needsUpdate
   case sent(MediaKind?, at: Date, opened: Bool)
-  case received(MediaKind?, at: Date, unread: Bool)
+  /// `at` is nil only when unread whisps are known by count but none is in
+  /// the inbox yet.
+  case received(MediaKind?, at: Date?, unread: Bool)
   case idle
 
   init(_ activity: FriendActivity?, encryptionReady: Bool = true) {
@@ -78,8 +113,16 @@ enum FriendStatus: Equatable {
     }
   }
 
+  /// Unread whisps win over the latest activity: someone whose whisps are
+  /// waiting reads "New whisp", never "Sent" or "Opened" under a lit ring.
+  /// Your own sends in flight or stuck keep their line (the count capsule and
+  /// bold name still say something waits).
   init(_ friend: Friend) {
-    self.init(friend.activity, encryptionReady: friend.encryptionReady)
+    let latest = FriendStatus(friend.activity, encryptionReady: friend.encryptionReady)
+    switch latest {
+    case _ where friend.unreadCount == 0, .received(_, _, true), .sending, .failed: self = latest
+    case .sent, .received, .needsUpdate, .idle: self = .received(nil, at: nil, unread: true)
+    }
   }
 
   var text: String {
@@ -107,8 +150,21 @@ enum FriendStatus: Equatable {
 
   var date: Date? {
     switch self {
-    case .sent(_, let at, _), .received(_, let at, _): at
+    case .sent(_, let at, _): at
+    case .received(_, let at, _): at
     case .sending, .failed, .needsUpdate, .idle: nil
     }
+  }
+}
+
+extension Friend {
+  /// This friend with their newest unread direct whisp as the latest
+  /// activity, unless that already says so or a send of yours is in flight
+  /// or stuck (`FriendStatus.init(_:)` decides which line wins).
+  func showingUnread(_ newest: InboxItem?) -> Friend {
+    guard unreadCount > 0, let newest, case .received(nil, nil, true) = FriendStatus(self) else { return self }
+    var friend = self
+    friend.activity = .received(mediaKind: newest.mediaKind, at: newest.receivedAt, unread: true)
+    return friend
   }
 }

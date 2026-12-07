@@ -105,9 +105,9 @@ import WhispCore
 @Suite struct FriendRowsTests {
   let now = Date(timeIntervalSince1970: 1_000_000)
 
-  @Test func keepsCoreOrderAndAddsUnknownSendersFirst() {
+  @Test func putsUnreadFirstWithUnknownSendersAhead() {
     let friends = [
-      Friend(id: "b", name: "Bea", imageUrl: nil, streak: 0),
+      Friend(id: "b", name: "Bea", imageUrl: nil, streak: 0, unreadCount: 1),
       Friend(id: "a", name: "Abe", imageUrl: nil, streak: 3),
     ]
     let inbox = [
@@ -120,6 +120,59 @@ import WhispCore
     #expect(rows.rows[0].isFriend == false)
     #expect(rows.rows[0].friend.unreadCount == 1)
     #expect(rows.rows[0].friend.activity == .received(mediaKind: .video, at: now, unread: true))
+  }
+
+  /// Waiting whisps win over the latest outgoing activity (design.md 3.1).
+  @Test func unreadFriendReadsNewWhispOverTheirLatestActivity() {
+    let sent = Friend(
+      id: "m", name: "Maya", imageUrl: nil, streak: 0, unreadCount: 3,
+      activity: .sent(mediaKind: .photo, at: now, opened: false))
+    #expect(FriendStatus(sent).text == "New whisp")
+    let opened = Friend(
+      id: "s", name: "Sam", imageUrl: nil, streak: 0, unreadCount: 1,
+      activity: .sent(mediaKind: nil, at: now, opened: true))
+    let older = now.addingTimeInterval(-600)
+    let inbox = [
+      InboxItem(deliveryId: "1", messageId: "m1", senderId: "s", senderName: "Sam", receivedAt: older, mediaKind: .video)
+    ]
+    let row = FriendRows(friends: [opened], inbox: inbox).rows[0]
+    #expect(FriendStatus(row.friend) == .received(.video, at: older, unread: true))
+    #expect(FriendStatus(row.friend).text == "New video")
+    // A send in flight keeps its line.
+    let sending = Friend(
+      id: "t", name: "Theo", imageUrl: nil, streak: 0, unreadCount: 2,
+      activity: .sending(mediaKind: .photo, state: .uploading))
+    #expect(FriendStatus(sending).text == "Sending…")
+  }
+
+  @Test func ordersUnreadThenSendingThenRecentThenIdleByName() {
+    let friends = [
+      Friend(id: "idle-z", name: "Zed", imageUrl: nil, streak: 0),
+      Friend(
+        id: "old", name: "Old", imageUrl: nil, streak: 0,
+        activity: .received(mediaKind: .photo, at: now.addingTimeInterval(-7200), unread: false)),
+      Friend(id: "idle-a", name: "Abe", imageUrl: nil, streak: 0),
+      Friend(
+        id: "recent", name: "Recent", imageUrl: nil, streak: 0,
+        activity: .sent(mediaKind: .photo, at: now.addingTimeInterval(-60), opened: true)),
+      Friend(
+        id: "paused", name: "Paused", imageUrl: nil, streak: 0, activity: .sending(mediaKind: .photo, state: .blocked)),
+      Friend(
+        id: "unread-old", name: "Unread Old", imageUrl: nil, streak: 0, unreadCount: 1,
+        activity: .received(mediaKind: .photo, at: now.addingTimeInterval(-3600), unread: true)),
+      Friend(
+        id: "unread-new", name: "Unread New", imageUrl: nil, streak: 0, unreadCount: 2,
+        activity: .sent(mediaKind: .photo, at: now, opened: false)),
+    ]
+    let inbox = [
+      InboxItem(
+        deliveryId: "1", messageId: "m1", senderId: "unread-new", senderName: nil, receivedAt: now.addingTimeInterval(-5),
+        mediaKind: .photo)
+    ]
+    #expect(
+      FriendRows(friends: friends, inbox: inbox).rows.map(\.id) == [
+        "unread-new", "unread-old", "paused", "recent", "old", "idle-a", "idle-z",
+      ])
   }
 
   @Test func filtersByQuery() {

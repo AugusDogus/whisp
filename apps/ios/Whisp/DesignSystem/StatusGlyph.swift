@@ -41,6 +41,29 @@ struct StatusGlyph: View {
 }
 
 extension FriendStatus {
+  /// The glyph's symbol and tint, for drawing it inside text (at accessibility
+  /// sizes it sits inline with the first line instead of hanging beside it).
+  var glyph: (name: String, tint: Color)? {
+    switch self {
+    case .received(let kind, _, true): (kind == .video ? "play.square.fill" : "square.fill", kind.fill)
+    case .received(_, _, false): ("square", Theme.ash)
+    case .sent(let kind, _, false): ("paperplane.fill", kind.fill)
+    case .sent(_, _, true): ("paperplane", Theme.ash)
+    case .sending(.uploading): ("arrow.up.circle.dotted", Theme.ember)
+    case .sending: (self == .sending(.blocked) ? "pause.circle" : "arrow.up.circle.dotted", Theme.ash)
+    case .failed: ("exclamationmark.circle.fill", .red)
+    case .needsUpdate: ("arrow.down.circle", Theme.ash)
+    case .idle: nil
+    }
+  }
+
+  /// The glyph and the sentence as one `Text`, the glyph leading the first line.
+  var inlineLine: Text {
+    guard let glyph else { return line }
+    let symbol = Text(Image(systemName: glyph.name)).foregroundStyle(glyph.tint).fontWeight(.semibold)
+    return Text("\(symbol) \(line)")
+  }
+
   /// The status sentence's style: unseen in ember or violet ink, failures in
   /// red, everything seen or waiting in ash.
   var textStyle: Color {
