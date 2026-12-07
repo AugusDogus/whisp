@@ -1,6 +1,15 @@
 package whisp.chat.feature.viewer
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.foundation.Image
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
@@ -52,7 +61,6 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearWavyProgressIndicator
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -154,6 +162,22 @@ data class ViewerItem(
     val receivedAtMillis: Long? = null,
 )
 
+/**
+ * How the viewer route leaves, read by its pop transition. [BurnsAway]: tapping
+ * past the last photo pops at once, and the photo burns on top of the screen
+ * beneath (the burnt holes show it), so the end is never an empty backdrop.
+ */
+enum class ViewerExit {
+    Plain,
+    BurnsAway,
+    ;
+
+    companion object {
+        /** Set by [ViewerRoute] just before it pops; only the main thread touches it. */
+        var current: ViewerExit = Plain
+    }
+}
+
 @Composable
 fun ViewerRoute(
     viewModel: ViewerViewModel,
@@ -166,6 +190,7 @@ fun ViewerRoute(
     source: String? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val upNext by viewModel.upNext.collectAsStateWithLifecycle()
     // Blocking the sender drops their whisps, so the viewer closes (Expo `onBlocked`).
     SafetyPrompts(safety) { message -> if (message is SafetyMessage.Blocked) viewModel.close() }
     // Recents takes its snapshot before ON_STOP closes the viewer below.
@@ -173,11 +198,13 @@ fun ViewerRoute(
     // Leaving the app ends the viewing: plaintext must not outlive the screen.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.close() }
     val reduceMotion = LocalReduceMotion.current
-    // Tapping past the last photo burns it before the viewer leaves.
-    var burningLast by remember { mutableStateOf(false) }
+    // Tapping past the last photo burns it over the screen the viewer returns to.
+    var burnsAway by remember { mutableStateOf(false) }
+    // Back, X and Reply leave plainly unless this viewer decides otherwise.
+    remember { ViewerExit.current = ViewerExit.Plain }
     LaunchedEffect(state) {
         if (state == ViewerUiState.Closed) {
-            if (burningLast) delay(BURN_MS.toLong())
+            ViewerExit.current = if (burnsAway) ViewerExit.BurnsAway else ViewerExit.Plain
             onClosed()
         }
     }
@@ -185,13 +212,14 @@ fun ViewerRoute(
     ViewerScreen(
         state = state,
         items = items,
+        upNext = upNext,
         unknownSender = unknown,
         source = source,
         onDrawn = viewModel::onDrawn,
         onDisplayed = viewModel::onDisplayed,
         onNext = {
             val current = state
-            burningLast = !reduceMotion && current is ViewerUiState.Showing && current.position.isLast &&
+            burnsAway = !reduceMotion && current is ViewerUiState.Showing && current.position.isLast &&
                 current.whisp.mediaKind == MediaKind.PHOTO
             viewModel.next()
         },
@@ -214,7 +242,7 @@ fun ViewerRoute(
 fun ViewerScreen(
     state: ViewerUiState,
     items: List<ViewerItem>,
-    /** The whisp's media first rendered, possibly still fading in. */
+    /** The media first rendered, possibly still blooming in. */
     onDrawn: (deliveryId: String) -> Unit,
     /** The whisp is fully on screen: acknowledge it. */
     onDisplayed: (deliveryId: String) -> Unit,
@@ -222,8 +250,10 @@ fun ViewerScreen(
     onClose: () -> Unit,
     onRetry: () -> Unit,
     onReply: (SendTarget) -> Unit = {},
+    /** The next whisp, already decrypted: its photo is decoded before the tap. */
+    upNext: OpenedWhisp? = null,
     unknownSender: String = "",
-    /** The avatar the viewer was opened from: its face is the header's (shared element). */
+    /** The avatar the viewer was opened from: its face is the decrypt hero's (shared element). */
     source: String? = null,
     /** The navigation transition bringing this screen in, if any. */
     screenTransition: Transition<*>? = null,
@@ -272,11 +302,40 @@ fun ViewerScreen(
             onReply(target)
         }
     }
+    // Photos decode off the main thread, the next one before its tap.
+    val context = LocalContext.current
+    val decodeScope = rememberCoroutineScope()
+    val window = LocalWindowInfo.current.containerSize
+    val photos = remember(context) {
+        ViewerPhotos(context, decodeScope, window.width.coerceAtLeast(1), window.height.coerceAtLeast(1))
+    }
+    val currentPhoto = (state as? ViewerUiState.Showing)?.whisp?.takeIf { it.mediaKind == MediaKind.PHOTO }?.plaintextPath
+    val nextPhoto = upNext?.takeIf { it.mediaKind == MediaKind.PHOTO }?.plaintextPath
+    var burningPhoto by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(nextPhoto) { nextPhoto?.let(photos::prepare) }
+    LaunchedEffect(currentPhoto, nextPhoto, burningPhoto) {
+        photos.retain(setOfNotNull(currentPhoto, nextPhoto, burningPhoto))
+    }
+    // One turn for the decrypt hero, wherever it is drawn, so it never jumps.
+    val ambient = WhispTheme.ambientMotion
+    val turn = if (ambient) {
+        rememberInfiniteTransition(label = "decrypt").animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(DECRYPT_TURN_MS, easing = LinearEasing)),
+            label = "turn",
+        )
+    } else {
+        null
+    }
+    val leaving = state == ViewerUiState.Closed && advancing && !reduceMotion
+    // The whisp whose media has drawn: its face moves up into the header then.
+    var revealed by remember { mutableStateOf<String?>(null) }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(WhispTheme.brand.ink)
-            .emberBackdrop()
+            // Burning past the last photo: the screen beneath shows through the holes.
+            .then(if (leaving) Modifier else Modifier.background(WhispTheme.brand.ink).emberBackdrop())
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -293,8 +352,9 @@ fun ViewerScreen(
             },
     ) {
         val motion = MaterialTheme.motionScheme
-        AnimatedContent(
-            targetState = state,
+        val viewer = updateTransition(state, label = "viewer")
+        CompositionLocalProvider(LocalViewerPhotos provides photos) {
+        viewer.AnimatedContent(
             contentKey = { current ->
                 when (current) {
                     is ViewerUiState.Showing -> "showing-${current.whisp.deliveryId}"
@@ -304,32 +364,40 @@ fun ViewerScreen(
                 }
             },
             transitionSpec = {
-                val leaving = initialState
-                if (advancing && !reduceMotion && leaving is ViewerUiState.Showing && leaving.whisp.mediaKind == MediaKind.PHOTO) {
-                    // The photo burns away on top while the next one decrypts beneath.
-                    ContentTransform(
-                        targetContentEnter = fadeIn(motion.defaultEffectsSpec()),
-                        initialContentExit = ExitTransition.KeepUntilTransitionsFinished,
-                        targetContentZIndex = -1f,
-                    )
-                } else {
-                    fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+                val outgoing = initialState
+                when {
+                    advancing && !reduceMotion && outgoing is ViewerUiState.Showing && outgoing.whisp.mediaKind == MediaKind.PHOTO ->
+                        // The photo burns away on top; the next one is already there beneath.
+                        ContentTransform(
+                            targetContentEnter = EnterTransition.None,
+                            initialContentExit = ExitTransition.KeepUntilTransitionsFinished,
+                            targetContentZIndex = -1f,
+                        )
+                    // The decrypt hero is drawn under the media until it blooms: no swap to see.
+                    outgoing is ViewerUiState.Opening && targetState is ViewerUiState.Showing ->
+                        ContentTransform(EnterTransition.None, fadeOut(motion.defaultEffectsSpec()), targetContentZIndex = 1f)
+                    else -> fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
                 }
             },
-            label = "viewer",
         ) { current ->
             Box(Modifier.fillMaxSize()) {
                 when (current) {
-                    is ViewerUiState.Opening -> Opening(item = items.getOrNull(current.position.index), unknownSender, source)
+                    is ViewerUiState.Opening -> if (current.position.index == 0) {
+                        DecryptingHero(items.getOrNull(current.position.index), unknownSender, source, turn = { turn?.value ?: 0f })
+                    } else {
+                        PendingIndicator()
+                    }
                     ViewerUiState.Closed -> Unit
                     is ViewerUiState.Showing -> {
                         val contentTransition = transition
                         val deliveryId = current.whisp.deliveryId
+                        // Bloom out of the decrypt hero the first time; after a tap the burn is the transition.
+                        val bloomIn = remember { viewer.currentState !is ViewerUiState.Showing }
                         var drawn by remember { mutableStateOf(false) }
                         if (drawn) {
                             LaunchedEffect(Unit) {
                                 // Acknowledging retires the whisp for good: wait until
-                                // it is fully faded and scaled in, not just decoded.
+                                // it is fully on screen, not just decoded.
                                 snapshotFlow {
                                     contentTransition.isRunning || screenTransition?.isRunning == true
                                 }.first { running -> !running }
@@ -341,7 +409,12 @@ fun ViewerScreen(
                             transitionSpec = { tween(BURN_MS, easing = EaseIn) },
                             label = "burn",
                         ) { phase -> if (phase == EnterExitState.PostExit && advancing && !reduceMotion) 1f else 0f }
-                        LaunchedEffect(burn > 0f) { if (burn > 0f) haptics.gestureEnd() }
+                        LaunchedEffect(burn > 0f) {
+                            if (burn > 0f) {
+                                haptics.gestureEnd()
+                                if (current.whisp.mediaKind == MediaKind.PHOTO) burningPhoto = current.whisp.plaintextPath
+                            }
+                        }
                         val showingItem = items.getOrNull(current.position.index)
                         Showing(
                             whisp = current.whisp,
@@ -349,12 +422,22 @@ fun ViewerScreen(
                             senderName = showingItem?.senderName ?: unknownSender,
                             image = image,
                             video = video,
+                            bloomIn = bloomIn,
                             burn = { burn },
                             onDisplayed = {
                                 drawn = true
+                                revealed = deliveryId
                                 onDrawn(deliveryId)
                             },
                             onProgress = { videoProgress = it },
+                            waiting = {
+                                if (current.position.index == 0) {
+                                    // Until the first photo draws: the same hero, same turn.
+                                    DecryptingHero(showingItem, unknownSender, source = null, turn = { turn?.value ?: 0f })
+                                } else {
+                                    PendingIndicator()
+                                }
+                            },
                         )
                     }
                     is ViewerUiState.Failed -> FailedPane(
@@ -366,6 +449,7 @@ fun ViewerScreen(
                     )
                 }
             }
+        }
         }
         if (position != null) {
             Fuse(
@@ -379,11 +463,16 @@ fun ViewerScreen(
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             )
         }
-        if (item != null && state !is ViewerUiState.Opening) {
+        if (item != null) {
             Header(
                 item = item,
                 senderName = senderName,
-                source = source,
+                // While decrypting, the face is the hero in the middle; the header names it.
+                showFace = when (state) {
+                    is ViewerUiState.Showing -> revealed == state.whisp.deliveryId
+                    is ViewerUiState.Failed -> true
+                    else -> false
+                },
                 now = now,
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -391,31 +480,31 @@ fun ViewerScreen(
                     .padding(start = 16.dp, top = 22.dp, end = 128.dp),
             )
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .safeDrawingPadding()
-                .padding(top = 20.dp, end = 12.dp),
-        ) {
-            if (position != null) {
+        if (position != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .safeDrawingPadding()
+                    .padding(top = 20.dp, end = 12.dp),
+            ) {
                 Box(
                     Modifier
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.38f)),
                 ) { safetyMenu(position.index) }
                 Spacer(Modifier.width(8.dp))
-            }
-            FilledTonalIconButton(
-                onClick = close,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = Color.Black.copy(alpha = 0.38f),
-                    contentColor = Color.White,
-                ),
-                shapes = IconButtonDefaults.shapes(),
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(Icons.Rounded.Close, contentDescription = closeLabel)
+                FilledTonalIconButton(
+                    onClick = close,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = Color.Black.copy(alpha = 0.38f),
+                        contentColor = Color.White,
+                    ),
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = closeLabel)
+                }
             }
         }
         if (state is ViewerUiState.Showing) {
@@ -431,6 +520,24 @@ fun ViewerScreen(
     }
 }
 
+/**
+ * A later whisp still decrypting or decoding after a tap: the burn covers most of
+ * the wait, so this is a quiet contained indicator rather than the hero.
+ */
+@Composable
+private fun BoxScope.PendingIndicator() {
+    ContainedLoadingIndicator(
+        containerColor = Color.White.copy(alpha = 0.12f),
+        indicatorColor = WhispTheme.brand.flare,
+        modifier = Modifier
+            .align(Alignment.Center)
+            .size(64.dp),
+    )
+}
+
+/** One turn of the decrypt hero's cookie (iOS turns its ring at the same pace). */
+private const val DECRYPT_TURN_MS = 2_600
+
 /** A warm glow on the ink, so nothing here is ever flat black. */
 private fun Modifier.emberBackdrop(): Modifier = drawBehind {
     drawRect(
@@ -444,17 +551,24 @@ private fun Modifier.emberBackdrop(): Modifier = drawBehind {
 }
 
 @Composable
-private fun Header(item: ViewerItem, senderName: String, source: String?, now: Instant, modifier: Modifier = Modifier) {
+private fun Header(item: ViewerItem, senderName: String, showFace: Boolean, now: Instant, modifier: Modifier = Modifier) {
     val group = item.replyTo as? SendTarget.Group
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.semantics(mergeDescendants = true) {}) {
-        Avatar(
-            name = senderName,
-            id = item.senderId,
-            imageUrl = item.senderImageUrl,
-            size = 40.dp,
-            modifier = Modifier.sharedAvatar(source),
-        )
-        Column(Modifier.padding(start = 12.dp)) {
+        AnimatedVisibility(
+            visible = showFace,
+            enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                scaleIn(MaterialTheme.motionScheme.defaultSpatialSpec(), initialScale = 0.6f),
+            exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+        ) {
+            Avatar(
+                name = senderName,
+                id = item.senderId,
+                imageUrl = item.senderImageUrl,
+                size = 40.dp,
+                modifier = Modifier.padding(end = 12.dp),
+            )
+        }
+        Column {
             Text(
                 senderName,
                 style = MaterialTheme.typography.titleMediumEmphasized,
@@ -603,12 +717,36 @@ private suspend fun awaitDrawnFrame() {
 }
 
 /**
- * Decodes [file] and calls [onDisplayed] once a frame containing it has been drawn,
- * not merely when decoding finished. Nothing is cached: the decrypted photo must not
- * outlive the screen in Coil's memory or disk cache.
+ * Shows [file] and calls [onDisplayed] once a frame containing it has been drawn,
+ * not merely when decoding finished. Inside the viewer the photo comes from
+ * [LocalViewerPhotos], usually decoded before it was needed. Nothing is cached: the
+ * decrypted photo must not outlive the screen in Coil's memory or disk cache.
  */
 @Composable
 private fun DisplayedImage(file: File, description: String, onDisplayed: () -> Unit) {
+    val photos = LocalViewerPhotos.current
+    when (val photo = photos?.get(file.path)) {
+        is ViewerPhoto.Ready -> {
+            Image(
+                bitmap = photo.bitmap,
+                contentDescription = description,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            LaunchedEffect(photo) {
+                awaitDrawnFrame()
+                onDisplayed()
+            }
+        }
+        // Still decoding: whatever is beneath (the decrypt hero) stays on screen.
+        ViewerPhoto.Decoding -> Unit
+        ViewerPhoto.Unreadable, null -> LoadedImage(file, description, onDisplayed)
+    }
+}
+
+/** Loads [file] in place with Coil, uncached (outside the viewer, or when decoding ahead failed). */
+@Composable
+private fun LoadedImage(file: File, description: String, onDisplayed: () -> Unit) {
     var loaded by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val request = remember(file) {
@@ -678,38 +816,37 @@ private fun DisplayedVideo(file: File, description: String, onDisplayed: () -> U
 
 
 /**
- * Decrypting: the sender's face on a turning ember cookie, an expressive loading
- * indicator and "Decrypting". Never a black screen with a bare spinner.
+ * Decrypting (spec 5.7): the sender's 96dp face on an ember cookie that turns with
+ * [turn], and "Decrypting" under it. One motion system: the turning cookie is the
+ * loader, so there is no second spinner. Never a black screen with a bare spinner.
  */
 @Composable
-private fun BoxScope.Opening(item: ViewerItem?, unknownSender: String, source: String?) {
+private fun BoxScope.DecryptingHero(item: ViewerItem?, unknownSender: String, source: String?, turn: () -> Float) {
     val brand = WhispTheme.brand
-    val ambient = WhispTheme.ambientMotion
-    val turn = if (ambient) {
-        rememberInfiniteTransition(label = "decrypt").animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(14_000, easing = LinearEasing)),
-            label = "turn",
-        )
-    } else {
-        null
-    }
     val name = item?.senderName ?: unknownSender
     val cookie = MaterialShapes.Cookie9Sided.toShape()
     Column(
         modifier = Modifier
             .align(Alignment.Center)
+            // Compiles the burn shader while the wait is visible anyway, so the first
+            // burn starts on time (an exact pass-through until then).
+            .burnOut({ 0f }, warm = WhispTheme.ambientMotion)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(contentAlignment = Alignment.Center) {
+            // The halo: ember light behind the cookie, so the hero glows rather than sits.
             Box(
                 Modifier
-                    .size(136.dp)
-                    .graphicsLayer { rotationZ = turn?.value ?: 0f }
+                    .size(200.dp)
+                    .background(Brush.radialGradient(listOf(brand.ember.copy(alpha = 0.35f), Color.Transparent))),
+            )
+            Box(
+                Modifier
+                    .size(132.dp)
+                    .graphicsLayer { rotationZ = turn() }
                     .background(
-                        Brush.radialGradient(listOf(brand.ember, brand.ember.copy(alpha = 0.55f))),
+                        Brush.sweepGradient(listOf(brand.ember, brand.flare, brand.ember, brand.flare, brand.ember)),
                         cookie,
                     ),
             )
@@ -723,9 +860,7 @@ private fun BoxScope.Opening(item: ViewerItem?, unknownSender: String, source: S
                 )
             }
         }
-        Spacer(Modifier.height(28.dp))
-        LoadingIndicator(color = brand.flare, modifier = Modifier.size(48.dp))
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(20.dp))
         Text(
             stringResource(R.string.viewer_opening),
             style = MaterialTheme.typography.titleMedium,
@@ -758,18 +893,24 @@ private fun BoxScope.Showing(
     senderName: String,
     image: @Composable (File, String, () -> Unit) -> Unit,
     video: @Composable (File, String, () -> Unit, (Float) -> Unit) -> Unit,
+    bloomIn: Boolean,
     burn: () -> Float,
     onDisplayed: () -> Unit,
     onProgress: (Float) -> Unit,
+    /** Shown under the media until it first draws (the decrypt hero, or a quiet indicator). */
+    waiting: @Composable BoxScope.() -> Unit,
 ) {
     val file = File(whisp.plaintextPath)
-    val ambient = WhispTheme.ambientMotion
+    var drawn by remember { mutableStateOf(false) }
+    if (!drawn) waiting()
+    val ambient = WhispTheme.ambientMotion && bloomIn
     val haptics = rememberWhispHaptics()
     val bloom = remember { Animatable(if (ambient) 0f else 1f) }
     val morph = remember { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Circle) }
     val slow = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
     var revealed by remember { mutableStateOf(!ambient) }
     val reveal = {
+        drawn = true
         if (!revealed) {
             revealed = true
             haptics.confirm()
@@ -787,7 +928,7 @@ private fun BoxScope.Showing(
     Box(
         Modifier
             .fillMaxSize()
-            .burnOut(burn, shader = whisp.mediaKind == MediaKind.PHOTO)
+            .burnOut(burn, shader = whisp.mediaKind == MediaKind.PHOTO, warm = WhispTheme.ambientMotion)
             .graphicsLayer {
                 shape = BloomShape(morph, bloom.value, startRadius)
                 clip = true

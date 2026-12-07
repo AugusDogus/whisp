@@ -2,6 +2,12 @@ package whisp.chat.screenshots
 
 import android.app.Application
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -540,7 +546,7 @@ class ScreenshotTest {
             onClose = {},
             onRetry = {},
             now = Now,
-            image = { _, _, _ -> FakeViewfinder() },
+            image = { _, _, displayed -> Shown(displayed) { FakeViewfinder() } },
         )
     }
 
@@ -555,6 +561,72 @@ class ScreenshotTest {
             androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().burnOut({ 0.45f })) { FakeViewfinder() }
         }
     }
+
+    /**
+     * Motion frames with animations on: [frame] taps through the viewer, then holds
+     * the clock [afterMs] into what the tap started.
+     */
+    private fun viewerFrame(name: String, from: ViewerUiState, to: ViewerUiState, afterMs: Long, beneath: @Composable () -> Unit = {}) {
+        compose.mainClock.autoAdvance = false
+        var state by mutableStateOf(from)
+        compose.setContent {
+            WhispTheme(darkTheme = true, dynamicColor = false, reduceMotion = false) {
+                Box(Modifier.fillMaxSize()) {
+                    beneath()
+                    ViewerScreen(
+                        state = state,
+                        items = ViewerItems,
+                        onDrawn = {},
+                        onDisplayed = {},
+                        onNext = { state = to },
+                        onClose = {},
+                        onRetry = {},
+                        now = Now,
+                        image = { file, _, displayed -> Shown(displayed) { if (file.path == "/d1.jpg") FakeViewfinder() else NextPhoto() } },
+                    )
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onRoot().performClick()
+        compose.mainClock.advanceTimeBy(afterMs)
+        compose.onRoot().captureRoboImage("src/test/screenshots/$name.png", ScreenshotOptions.compare)
+    }
+
+    /** Fake media that reports itself drawn, as the real image and video do. */
+    @Composable
+    private fun Shown(displayed: () -> Unit, content: @Composable () -> Unit) {
+        content()
+        androidx.compose.runtime.LaunchedEffect(Unit) { displayed() }
+    }
+
+    @Composable
+    private fun NextPhoto() {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.linearGradient(listOf(Color(0xFF0E2A47), Color(0xFF2F7F8F), Color(0xFFBFE3D0)))),
+        )
+    }
+
+    /** Tapping to the next whisp: it is already beneath while the old photo burns. */
+    @Test
+    fun viewerAdvanceBurnMid() = viewerFrame(
+        "viewer_advance_burn_mid",
+        from = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/d1.jpg"), ViewerPosition(0, 2)),
+        to = ViewerUiState.Showing(OpenedWhisp("d2", "m2", "u1", MediaKind.PHOTO, "/d2.jpg"), ViewerPosition(1, 2)),
+        afterMs = 320,
+    )
+
+    /** Tapping past the last whisp: it burns over Friends, never over an empty backdrop. */
+    @Test
+    fun viewerLastBurnMid() = viewerFrame(
+        "viewer_last_burn_mid",
+        from = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/d1.jpg"), ViewerPosition(0, 1)),
+        to = ViewerUiState.Closed,
+        afterMs = 320,
+        beneath = { FriendsScreen(FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now) },
+    )
 
     @Test
     fun viewerOpening() = capture("viewer_opening") {
@@ -584,7 +656,7 @@ class ScreenshotTest {
             onClose = {},
             onRetry = {},
             now = Now,
-            image = { _, _, _ -> FakeViewfinder() },
+            image = { _, _, displayed -> Shown(displayed) { FakeViewfinder() } },
         )
     }
 
@@ -602,7 +674,7 @@ class ScreenshotTest {
             onClose = {},
             onRetry = {},
             now = Now,
-            video = { _, _, _, progress -> FakeViewfinder(); progress(0.4f) },
+            video = { _, _, displayed, progress -> Shown(displayed) { FakeViewfinder() }; progress(0.4f) },
         )
     }
 

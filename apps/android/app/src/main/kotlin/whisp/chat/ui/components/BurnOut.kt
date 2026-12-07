@@ -56,7 +56,7 @@ half4 main(float2 pos) {
     if (d < 0.0) {
         return half4(0.0);
     }
-    half4 color = content.eval(pos + float2(0.0, lift * t));
+    half4 color = content.eval(pos + float2(0.0, lift * max(t, 0.0)));
     half3 charred = half3(0.102, 0.039, 0.020);
     // Scorch: the photo browns and darkens just ahead of the flame.
     float scorch = (1.0 - smoothstep(0.0, 0.09, d)) * 0.85;
@@ -77,19 +77,29 @@ half4 main(float2 pos) {
  * Burns content away as [progress] goes 0 to 1 (spec 3.7): an AGSL shader on
  * Android 13+ for photos, otherwise (and for video, whose surface shaders cannot
  * reach) a lift-and-fade. Purely cosmetic: never blocks input or acknowledgement.
+ *
+ * [warm]: compile the shader and keep it in the draw (as an exact pass-through)
+ * from the first frame, so the burn starts on the frame it is asked for instead of
+ * after a shader compile. Off for still screens and snapshots.
  */
 @Composable
-fun Modifier.burnOut(progress: () -> Float, shader: Boolean = true): Modifier {
+fun Modifier.burnOut(progress: () -> Float, shader: Boolean = true, warm: Boolean = false): Modifier {
     val flare = WhispTheme.brand.flare
     val ember = WhispTheme.brand.ember
     val burn = remember(shader) {
         // Lazy: the shader compiles on the first burning frame, never for a still screen.
         if (shader && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) lazy { BurnEffect() } else null
     }
+    if (warm && burn != null) {
+        // Compile now (on the frame this is composed), not on the first burning frame.
+        remember(burn) { burn.value }
+    }
     return graphicsLayer {
         val p = progress().coerceIn(0f, 1f)
         if (burn != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            renderEffect = if (p > 0f) burn.value.effect(width = size.width, height = size.height, t = p, lift = 18.dp.toPx(), flare = flare, ember = ember) else null
+            // Below zero the shader draws the content untouched (nothing burnt, no scorch).
+            val t = if (p > 0f) p else if (warm) -1f else null
+            renderEffect = t?.let { burn.value.effect(width = size.width, height = size.height, t = it, lift = 18.dp.toPx(), flare = flare, ember = ember) }
         } else {
             alpha = 1f - p
             translationY = -24.dp.toPx() * p

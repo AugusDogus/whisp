@@ -5,6 +5,7 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -103,7 +104,9 @@ import whisp.chat.feature.profile.ProfileRoute
 import whisp.chat.feature.profile.ProfileViewModel
 import whisp.chat.feature.safety.UserSafetyViewModel
 import whisp.chat.feature.send.SendTarget
+import whisp.chat.feature.viewer.ViewerExit
 import whisp.chat.feature.viewer.ViewerItem
+import whisp.chat.ui.components.BURN_MS
 import whisp.chat.feature.viewer.ViewerRoute
 import whisp.chat.feature.viewer.ViewerViewModel
 import whisp.chat.media.MediaCaptionBurner
@@ -536,7 +539,16 @@ private val ViewerTransitions: Map<String, Any> =
     NavDisplay.transitionSpec {
         ContentTransform(fadeIn() + scaleIn(initialScale = 0.92f), fadeOut())
     } + NavDisplay.popTransitionSpec {
-        ContentTransform(fadeIn(), fadeOut() + scaleOut(targetScale = 0.88f))
+        when (ViewerExit.current) {
+            // The last photo burns over the screen beneath, which is already in place;
+            // the viewer goes once the burn has run.
+            ViewerExit.BurnsAway -> ContentTransform(
+                EnterTransition.None,
+                fadeOut(tween(durationMillis = 120, delayMillis = BURN_MS)),
+                targetContentZIndex = -1f,
+            )
+            ViewerExit.Plain -> ContentTransform(fadeIn(), fadeOut() + scaleOut(targetScale = 0.88f), targetContentZIndex = -1f)
+        }
     } + NavDisplay.predictivePopTransitionSpec {
         ContentTransform(fadeIn(), fadeOut() + scaleOut(targetScale = 0.88f))
     }
