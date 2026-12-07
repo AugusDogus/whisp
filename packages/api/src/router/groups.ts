@@ -95,60 +95,42 @@ export const groupsRouter = {
       }[];
     }
 
-    const [
-      groups,
-      groupToMembers,
-      unreadDeliveries,
-      lastMessages,
-      lastSentMessages,
-    ] = await Promise.all([
-      ctx.db.select().from(Group).where(inArray(Group.id, groupIds)),
-      getGroupMemberAvatars(ctx.db, groupIds),
-      ctx.db
-        .select({
-          groupId: MessageDelivery.groupId,
-        })
-        .from(MessageDelivery)
-        .innerJoin(Message, eq(Message.id, MessageDelivery.messageId))
-        .where(
-          and(
-            eq(MessageDelivery.recipientId, me),
-            isNull(MessageDelivery.readAt),
-            inArray(MessageDelivery.groupId, groupIds),
-            Blocking.allowed(me, Message.senderId),
-            ContentAccess.notSuspended(Message.senderId),
+    const [groups, groupToMembers, unreadDeliveries, lastMessages] =
+      await Promise.all([
+        ctx.db.select().from(Group).where(inArray(Group.id, groupIds)),
+        getGroupMemberAvatars(ctx.db, groupIds),
+        ctx.db
+          .select({
+            groupId: MessageDelivery.groupId,
+          })
+          .from(MessageDelivery)
+          .innerJoin(Message, eq(Message.id, MessageDelivery.messageId))
+          .where(
+            and(
+              eq(MessageDelivery.recipientId, me),
+              isNull(MessageDelivery.readAt),
+              inArray(MessageDelivery.groupId, groupIds),
+              Blocking.allowed(me, Message.senderId),
+              ContentAccess.notSuspended(Message.senderId),
+            ),
           ),
-        ),
-      ctx.db
-        .select({
-          groupId: Message.groupId,
-          createdAt: Message.createdAt,
-        })
-        .from(Message)
-        .where(
-          and(
-            inArray(Message.groupId, groupIds),
-            isNull(Message.deletedAt),
-            Blocking.allowed(me, Message.senderId),
-            ContentAccess.notSuspended(Message.senderId),
-          ),
-        )
-        .orderBy(desc(Message.createdAt)),
-      ctx.db
-        .select({
-          groupId: Message.groupId,
-          senderId: Message.senderId,
-        })
-        .from(Message)
-        .where(
-          and(
-            inArray(Message.groupId, groupIds),
-            isNull(Message.deletedAt),
-            eq(Message.senderId, me),
-          ),
-        )
-        .orderBy(desc(Message.createdAt)),
-    ]);
+        ctx.db
+          .select({
+            groupId: Message.groupId,
+            senderId: Message.senderId,
+            createdAt: Message.createdAt,
+          })
+          .from(Message)
+          .where(
+            and(
+              inArray(Message.groupId, groupIds),
+              isNull(Message.deletedAt),
+              Blocking.allowed(me, Message.senderId),
+              ContentAccess.notSuspended(Message.senderId),
+            ),
+          )
+          .orderBy(desc(Message.createdAt)),
+      ]);
     const groupToUnread = new Map<string, number>();
     for (const d of unreadDeliveries) {
       if (d.groupId) {
@@ -156,20 +138,15 @@ export const groupsRouter = {
       }
     }
 
-    const groupToLastAt = new Map<string, Date>();
+    // The newest whisp per group: its time and whether it is mine, so the
+    // row reads "Sent" or "Received" at that time.
+    const groupToLast = new Map<string, { at: Date; sentByMe: boolean }>();
     for (const m of lastMessages) {
-      if (m.groupId && !groupToLastAt.has(m.groupId)) {
-        groupToLastAt.set(m.groupId, m.createdAt);
-      }
-    }
-
-    const groupToLastSentAt = new Map<string, Date>();
-    for (const m of lastSentMessages) {
-      if (m.groupId && !groupToLastSentAt.has(m.groupId)) {
-        groupToLastSentAt.set(
-          m.groupId,
-          groupToLastAt.get(m.groupId) ?? new Date(),
-        );
+      if (m.groupId && !groupToLast.has(m.groupId)) {
+        groupToLast.set(m.groupId, {
+          at: m.createdAt,
+          sentByMe: m.senderId === me,
+        });
       }
     }
 
@@ -182,8 +159,8 @@ export const groupsRouter = {
         name: g.name,
         memberCount: members.length,
         memberAvatars,
-        lastMessageAt: groupToLastAt.get(g.id) ?? null,
-        lastSentByMe: groupToLastSentAt.has(g.id),
+        lastMessageAt: groupToLast.get(g.id)?.at ?? null,
+        lastSentByMe: groupToLast.get(g.id)?.sentByMe ?? false,
         unreadCount: groupToUnread.get(g.id) ?? 0,
       };
     });

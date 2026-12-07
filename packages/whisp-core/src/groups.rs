@@ -23,7 +23,8 @@ pub struct GroupSummary {
     /// Up to four members, for the stacked group avatar.
     pub member_avatars: Vec<GroupMemberAvatar>,
     pub last_message_at: Option<SystemTime>,
-    /// You have sent at least one whisp to this group.
+    /// The newest whisp (`last_message_at`) is yours: show "Sent", else
+    /// "Received".
     pub last_sent_by_me: bool,
     /// Unread group whisps addressed to you.
     pub unread_count: u32,

@@ -86,6 +86,30 @@ test("group list preserves unread counts, named avatars, and latest activity wit
   ]);
 });
 
+test("a group reads as sent by me only when its newest whisp is mine", async () => {
+  await client.executeMultiple(`
+    INSERT INTO "group" VALUES ('mine-older', 'Older', 'me', 1), ('mine-newer', 'Newer', 'me', 1);
+    INSERT INTO group_member VALUES
+      ('c', 'mine-older', 'me', 1), ('d', 'mine-older', 'friend', 1),
+      ('e', 'mine-newer', 'me', 1), ('f', 'mine-newer', 'friend', 1);
+    INSERT INTO message VALUES
+      ('my-old', 'me', 'mine-older', 'a', 'image/jpeg', NULL, 5, NULL),
+      ('their-new', 'friend', 'mine-older', 'b', 'image/jpeg', NULL, 9, NULL),
+      ('their-old', 'friend', 'mine-newer', 'c', 'image/jpeg', NULL, 5, NULL),
+      ('my-new', 'me', 'mine-newer', 'd', 'image/jpeg', NULL, 9, NULL);
+  `);
+  const rows = new Map((await caller.list()).map((group) => [group.id, group]));
+
+  expect(rows.get("mine-older")).toMatchObject({
+    lastMessageAt: new Date(9000),
+    lastSentByMe: false,
+  });
+  expect(rows.get("mine-newer")).toMatchObject({
+    lastMessageAt: new Date(9000),
+    lastSentByMe: true,
+  });
+});
+
 // Uses the full migrated schema, seeded with alice, bob, and carol.
 const safetyDatabase = await createSafetyTestDatabase();
 const safetyCaller = (userId: string) =>
