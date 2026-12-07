@@ -233,10 +233,11 @@ import WhispCore
     }
   }
 
-  /// Three friends: the footer card fills the space under the list.
+  /// Three friends: the footer card fills the space under the list. Tall
+  /// enough to show the whole card above the tab bar.
   @Test func friendsFew() async throws {
     for (name, style) in [("friends-few", UIUserInterfaceStyle.light), ("friends-few-dark", .dark)] {
-      try await render(name, style: style) {
+      try await render(name, style: style, phoneHeight: 1080) {
         let model = PreviewEnvironment.signedIn.makeModel()
         let friends = PreviewData.friends().filter { ["u-maya", "u-jordan", "u-noah"].contains($0.id) }
         model.seedForPreview(
@@ -563,8 +564,8 @@ import WhispCore
   }
 
   private func render(
-    _ name: String, style: UIUserInterfaceStyle = .light, landscape: Bool = false, settle: Duration = .seconds(1),
-    @ViewBuilder _ content: () -> some View
+    _ name: String, style: UIUserInterfaceStyle = .light, landscape: Bool = false, phoneHeight: CGFloat? = nil,
+    settle: Duration = .seconds(1), @ViewBuilder _ content: () -> some View
   ) async throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let window = UIWindow(windowScene: scene)
@@ -575,7 +576,8 @@ import WhispCore
     let padSize =
       landscape
       ? CGSize(width: max(screen.width, screen.height), height: min(screen.width, screen.height)) : screen
-    window.frame = CGRect(origin: .zero, size: isPad ? padSize : Self.phoneSize)
+    let phone = CGSize(width: Self.phoneSize.width, height: phoneHeight ?? Self.phoneSize.height)
+    window.frame = CGRect(origin: .zero, size: isPad ? padSize : phone)
     window.overrideUserInterfaceStyle = style
     // A bare hosting controller reports `.background`; screens here are on screen.
     // Ambient motion (rings, glows, sparks) holds still so renders are stable.
