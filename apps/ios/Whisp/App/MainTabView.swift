@@ -10,6 +10,32 @@ struct MainTabView: View {
   @Namespace private var viewerNamespace
   @Environment(\.horizontalSizeClass) private var sizeClass
 
+  init() {
+    _ = Self.emberBadges
+  }
+
+  /// Tab badges in the unread color: ember with dark digits (never white on
+  /// ember), as count badges are everywhere else. Set once, before the tab
+  /// bar is made.
+  @MainActor private static let emberBadges: Void = {
+    let item = UITabBarItem.appearance()
+    item.badgeColor = UIColor(Theme.ember)
+    for state: UIControl.State in [.normal, .selected] {
+      item.setBadgeTextAttributes([.foregroundColor: UIColor(Theme.onEmber)], for: state)
+    }
+    // The bar's own appearance carries badge colors too, per layout.
+    let appearance = UITabBarAppearance()
+    appearance.configureWithDefaultBackground()
+    for layout in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance, appearance.compactInlineLayoutAppearance] {
+      for state in [layout.normal, layout.selected] {
+        state.badgeBackgroundColor = UIColor(Theme.ember)
+        state.badgeTextAttributes = [.foregroundColor: UIColor(Theme.onEmber)]
+      }
+    }
+    UITabBar.appearance().standardAppearance = appearance
+    UITabBar.appearance().scrollEdgeAppearance = appearance
+  }()
+
   /// Send notices sit just above the tab bar (and the outbox accessory), clear
   /// of the title and toolbar. Over the camera, whose bottom is the shutter,
   /// they come from the top.
@@ -102,18 +128,22 @@ private struct OutboxAccessoryView: View {
   /// The newest send in flight, or a paused one waiting on a retry.
   private var paused: Bool { model.activeSends == 0 && model.outbox.contains(where: \.isPaused) }
 
-  private var recipients: [Person] {
+  /// Who the sends in flight (or paused) go to, with a short name each: a
+  /// person's first name, a group's whole name.
+  private var recipients: [(person: Person, label: String)] {
     let sending = model.outbox.filter { if case .sending = $0.status { true } else { false } }
     let active = sending.isEmpty ? model.outbox.filter(\.isPaused) : sending
     var seen = Set<String>()
-    var people: [Person] = []
+    var people: [(person: Person, label: String)] = []
     for item in active {
       let ids = item.groupId.map { [$0] } ?? item.recipientIds
       for id in ids where seen.insert(id).inserted {
         if let groupId = item.groupId, id == groupId {
-          people.append(Person(id: groupId, name: model.groupName(for: groupId), imageURL: nil))
+          let name = model.groupName(for: groupId)
+          people.append((Person(id: groupId, name: name, imageURL: nil), name))
         } else {
-          people.append(model.person(for: id))
+          let person = model.person(for: id)
+          people.append((person, person.firstName))
         }
       }
     }
@@ -123,8 +153,7 @@ private struct OutboxAccessoryView: View {
   private var title: String {
     if isDone { return "Sent" }
     if paused { return "Paused · Tap to retry" }
-    let names = recipients.map { $0.name.split(separator: " ").first.map(String.init) ?? $0.name }
-    return "Sending to \(RecipientSummary.text(names))"
+    return "Sending to \(RecipientSummary.text(recipients.map(\.label)))"
   }
 
   var body: some View {
@@ -133,11 +162,12 @@ private struct OutboxAccessoryView: View {
       router.profilePath = [.outbox]
     } label: {
       HStack(spacing: 10) {
-        FacePile(people: Array(recipients.prefix(3)), size: 24)
+        FacePile(people: recipients.prefix(3).map(\.person), size: 24)
         if placement != .inline {
           Text(title)
             .font(.subheadline.weight(.semibold))
             .lineLimit(1)
+            .truncationMode(.tail)
             .contentTransition(.opacity)
         }
         Spacer(minLength: 0)
