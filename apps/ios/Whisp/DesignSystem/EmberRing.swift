@@ -76,6 +76,9 @@ struct EmberRing<Content: View>: View {
   let diameter: CGFloat
   /// Fills the cut-out around the corner badge (the surface behind the avatar).
   var surface: Color = Color(.secondarySystemGroupedBackground)
+  /// Fades and desaturates `content` when the state is dimmed. Off when the
+  /// content dims itself (an `Avatar` keeps its initials legible).
+  var dimsContent = true
   @ViewBuilder var content: Content
 
   @Environment(\.isStill) private var isStill
@@ -91,13 +94,14 @@ struct EmberRing<Content: View>: View {
     ZStack {
       content
         .frame(width: diameter, height: diameter)
-        .saturation(state.isDimmed ? 0 : 1)
-        .opacity(state.isDimmed ? 0.55 : 1)
+        .saturation(state.isDimmed && dimsContent ? 0 : 1)
+        .opacity(state.isDimmed && dimsContent ? 0.55 : 1)
       ring
         .frame(width: outer, height: outer)
       if let badge = state.badge {
         CornerBadge(badge: badge, diameter: diameter, surface: surface)
-          .offset(x: diameter * 0.36, y: diameter * 0.36)
+          // On the ring at 45 degrees, nudged outward so it never covers the face.
+          .offset(x: outer * 0.36, y: outer * 0.36)
           .transition(.scale(scale: 0.4).combined(with: .opacity))
       }
     }
@@ -111,8 +115,9 @@ struct EmberRing<Content: View>: View {
         }
       }
     }
-    .onAppear { if state.ring == .failed, !isStill { shakes += 1 } }
-    .onChange(of: state.ring) { _, ring in if ring == .failed, !isStill { shakes += 1 } }
+    // One shake when a send fails while this avatar is on screen; never when
+    // an already-failed row scrolls back into view.
+    .onChange(of: state.ring) { old, ring in if ring == .failed, old != .failed, !isStill { shakes += 1 } }
     .accessibilityHidden(true)
   }
 
@@ -167,7 +172,9 @@ struct EmberRing<Content: View>: View {
 
 extension EmberRing where Content == Avatar {
   init(_ person: Person, diameter: CGFloat, state: RingState, surface: Color = Color(.secondarySystemGroupedBackground)) {
-    self.init(state: state, diameter: diameter, surface: surface) { Avatar(person, size: diameter) }
+    self.init(state: state, diameter: diameter, surface: surface, dimsContent: false) {
+      Avatar(person, size: diameter, isDimmed: state.isDimmed)
+    }
   }
 }
 

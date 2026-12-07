@@ -9,17 +9,29 @@ struct Avatar: View {
   var size: CGFloat = 44
   /// No name is known (a group member who is not a friend): a person glyph.
   var isUnknown = false
+  /// They need to update whisp: a faded gray face, initials still legible.
+  var isDimmed = false
   @Environment(\.redactionReasons) private var redactionReasons
 
-  init(name: String, imageURL: URL?, size: CGFloat = 44, isUnknown: Bool = false) {
+  init(name: String, imageURL: URL?, size: CGFloat = 44, isUnknown: Bool = false, isDimmed: Bool = false) {
     self.name = name
     self.imageURL = imageURL
     self.size = size
     self.isUnknown = isUnknown
+    self.isDimmed = isDimmed
   }
 
-  init(_ person: Person, size: CGFloat = 44) {
-    self.init(name: person.name, imageURL: person.imageURL, size: size, isUnknown: person.isUnknown)
+  init(_ person: Person, size: CGFloat = 44, isDimmed: Bool = false) {
+    self.init(name: person.name, imageURL: person.imageURL, size: size, isUnknown: person.isUnknown, isDimmed: isDimmed)
+  }
+
+  /// Initials on a dimmed face (7:1 or better on its faded fill).
+  static let dimmedInk = Color(light: 0x4F4A46, dark: 0xE5E5EA)
+
+  /// Initials: two letters, or one when the face is too small for two.
+  static func initials(_ name: String, size: CGFloat) -> String {
+    let words = name.split(separator: " ").prefix(size < 28 ? 1 : 2)
+    return words.compactMap(\.first).map(String.init).joined().uppercased()
   }
 
   var body: some View {
@@ -27,7 +39,7 @@ struct Avatar: View {
       if redactionReasons.contains(.placeholder) {
         Circle().fill(.quaternary)
       } else if let image = phase.image {
-        image.resizable().scaledToFill()
+        image.resizable().scaledToFill().saturation(isDimmed ? 0 : 1).opacity(isDimmed ? 0.55 : 1)
       } else if isUnknown {
         unknown
       } else {
@@ -40,14 +52,16 @@ struct Avatar: View {
   }
 
   private var initials: some View {
-    let letters = name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
     let palette = Self.palettes[Self.stableIndex(name, count: Self.palettes.count)]
     return Self.mesh(palette)
+      // Dimmed: only the fill fades, so the initials stay readable.
+      .saturation(isDimmed ? 0 : 1)
+      .opacity(isDimmed ? 0.3 : 1)
       .overlay {
-        Text(letters.uppercased())
-          .font(.system(size: size * 0.38, weight: .semibold, design: .rounded))
-          .foregroundStyle(.white)
-          .shadow(color: .black.opacity(0.12), radius: 1, y: 1)
+        Text(Self.initials(name, size: size))
+          .font(.system(size: size * (size < 28 ? 0.46 : 0.38), weight: .semibold, design: .rounded))
+          .foregroundStyle(isDimmed ? Self.dimmedInk : .white)
+          .shadow(color: .black.opacity(isDimmed ? 0 : 0.12), radius: 1, y: 1)
           .minimumScaleFactor(0.5)
       }
   }
