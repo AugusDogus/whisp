@@ -70,6 +70,7 @@ import whisp.chat.feature.auth.SignInScreen
 import whisp.chat.feature.auth.SignInUiState
 import whisp.chat.feature.camera.CameraActions
 import whisp.chat.feature.camera.CameraAvailability
+import whisp.chat.feature.camera.CameraNotice
 import whisp.chat.feature.camera.CameraScreen
 import whisp.chat.feature.camera.Caption
 import whisp.chat.feature.camera.Captions
@@ -303,6 +304,49 @@ class ScreenshotTest {
             reviewMedia = { FakeViewfinder() },
         )
     }
+
+    /** A camera notice a second in (its clock held, so it is still up). */
+    private fun cameraNotice(name: String, stage: CaptureStage, notice: CameraNotice) {
+        val snackbar = SnackbarHostState()
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            WhispTheme(darkTheme = false, dynamicColor = false, reduceMotion = true) {
+                androidx.compose.runtime.LaunchedEffect(Unit) { snackbar.showSnackbar(notice) }
+                CameraScreen(
+                    stage = stage,
+                    account = Account,
+                    target = null,
+                    hearth = HearthSample,
+                    lens = Lens.Back,
+                    flash = FlashMode.Auto,
+                    availability = CameraAvailability.Ready,
+                    shutter = ShutterState.Idle,
+                    snackbarHostState = snackbar,
+                    actions = CameraActions(),
+                    viewfinder = { FakeViewfinder() },
+                    reviewMedia = { FakeViewfinder() },
+                )
+            }
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onRoot().captureRoboImage("src/test/screenshots/$name.png", ScreenshotOptions.compare)
+    }
+
+    /** Spec 13.2: a send's notice takes the hearth pill's place, top leading; never by the shutter. */
+    @Test
+    fun cameraSendNotice() = cameraNotice(
+        "camera_send_notice",
+        CaptureStage.Viewfinder,
+        CameraNotice("Sending to theo", CameraNotice.Tone.Sending),
+    )
+
+    /** In review a notice drops in at the top center. */
+    @Test
+    fun reviewNotice() = cameraNotice(
+        "review_notice",
+        CaptureStage.Review(PreviewMedia, Captions(), RecipientPicker(FriendsState.Loaded(Friends, Groups))),
+        CameraNotice("Saved to Photos", CameraNotice.Tone.Done),
+    )
 
     /** Review aimed at maya: the ember FAB names her; the toolbar is neutral dark. */
     @Test

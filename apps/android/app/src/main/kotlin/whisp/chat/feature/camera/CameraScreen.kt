@@ -39,6 +39,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.material.icons.rounded.Check
@@ -108,6 +109,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -294,14 +296,19 @@ fun CameraRoute(
                 // Queued sends confirm on the button that sent them.
                 is CameraMessage.Queued, is CameraMessage.QueuedToGroup -> Unit
             }
-            snackbar.showSnackbar(messages(message))
+            val tone = when (message) {
+                is CameraMessage.Queued, is CameraMessage.QueuedToGroup -> CameraNotice.Tone.Sending
+                CameraMessage.Saved -> CameraNotice.Tone.Done
+                CameraMessage.SaveFailed, CameraMessage.CaptureFailed, CameraMessage.CaptionFailed -> CameraNotice.Tone.Problem
+            }
+            snackbar.showSnackbar(CameraNotice(messages(message), tone))
         }
     }
     val resources = LocalResources.current
     LaunchedEffect(sendNotices) {
         sendNotices.collect { notice ->
             routeHaptics.reject()
-            snackbar.showSnackbar(notice.message(resources))
+            snackbar.showSnackbar(CameraNotice(notice.message(resources), CameraNotice.Tone.Problem))
         }
     }
     BackHandler(enabled = stage is CaptureStage.Review) {
@@ -556,6 +563,7 @@ fun CameraScreen(
     val motion = MaterialTheme.motionScheme
     val reduceMotion = LocalReduceMotion.current
     val haptics = rememberWhispHaptics()
+    val notice = snackbarHostState.currentSnackbarData?.visuals
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -649,6 +657,7 @@ fun CameraScreen(
                         ViewfinderControls(
                             target = target,
                             hearth = hearth,
+                            notice = notice,
                             zoom = zoom,
                             lens = lens,
                             flash = flash,
@@ -661,13 +670,24 @@ fun CameraScreen(
                 }
             }
         }
-        SnackbarHost(
-            hostState = snackbarHostState,
+        // Spec 13.2: notices sit at the top, never at the bottom by the shutter and Send.
+        // In review one drops in at the top center; otherwise it takes the hearth's place.
+        var reviewNotice by remember { mutableStateOf(notice) }
+        if (notice != null) reviewNotice = notice
+        AnimatedVisibility(
+            visible = review != null && notice != null,
+            enter = slideInVertically(motion.defaultSpatialSpec()) { -it } + fadeIn(motion.defaultEffectsSpec()),
+            exit = slideOutVertically(motion.defaultSpatialSpec()) { -it } + fadeOut(motion.fastEffectsSpec()),
             modifier = Modifier
-                .align(Alignment.BottomCenter)
+                .align(Alignment.TopCenter)
                 .safeDrawingPadding()
-                .padding(bottom = LocalNavigationBarSpace.current + 140.dp),
-        )
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+        ) {
+            reviewNotice?.let { NoticePill(it) }
+        }
+        // Times the notices shown above (it draws nothing itself). Its clock starts only
+        // once the send sheet is gone, so a notice raised as it closes gets its full time.
+        if (!sheetOpen) SnackbarHost(hostState = snackbarHostState, snackbar = {})
     }
 
     // After a send, the button that sent it holds a check burst for a beat: the
@@ -796,6 +816,8 @@ private val OverlayButtonColors
 private fun BoxScope.ViewfinderControls(
     target: SendTarget?,
     hearth: Hearth,
+    /** A notice in the hearth's place, if one is showing. */
+    notice: SnackbarVisuals?,
     zoom: ZoomState?,
     lens: Lens,
     flash: FlashMode,
@@ -814,14 +836,15 @@ private fun BoxScope.ViewfinderControls(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AnimatedVisibility(
-            visible = hearth.count > 0 && !recording,
-            enter = fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.8f),
-            exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(targetScale = 0.8f),
-        ) {
-            HearthPill(hearth, onClick = actions.onOpenHearth)
+        // While recording, the timer has the top; the hearth and notices step aside.
+        Box(Modifier.weight(1f)) {
+            LeadingPill(
+                hearth = if (recording) Hearth() else hearth,
+                notice = notice.takeUnless { recording },
+                onOpenHearth = actions.onOpenHearth,
+            )
         }
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.width(16.dp))
         val (flashIcon, flashLabel) = when (flash) {
             FlashMode.Off -> Icons.Rounded.FlashOff to R.string.camera_flash_off
             FlashMode.Auto -> Icons.Rounded.FlashAuto to R.string.camera_flash_auto
