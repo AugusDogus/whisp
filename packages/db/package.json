@@ -8,6 +8,7 @@
       "default": "./src/index.ts"
     },
     "./enforcement": "./src/enforcement.ts",
+    "./transaction": "./src/transaction.ts",
     "./client": {
       "types": "./dist/client.d.ts",
       "default": "./src/client.ts"
@@ -25,6 +26,7 @@
     "migrate": "bun with-env bun scripts/migrate.ts",
     "push": "bun with-env drizzle-kit push",
     "studio": "bun with-env drizzle-kit studio",
+    "test": "bun test src",
     "typecheck": "tsc --noEmit --emitDeclarationOnly false && tsc -p tsconfig.scripts.json",
     "with-env": "dotenv -e ../../.env --"
   },
