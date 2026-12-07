@@ -10,7 +10,6 @@ struct FriendsScreen: View {
   @Environment(Router.self) private var router
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.isStill) private var isStill
-  @State private var query = ""
   @State private var removing: Friend?
   @State private var leaving: GroupSummary?
   @State private var reporting: SafetySubject?
@@ -137,9 +136,9 @@ struct FriendsScreen: View {
       .background { Color(.systemGroupedBackground).ignoresSafeArea() }
       .refreshable { await refresh() }
     default:
-      let rows = FriendRows(friends: model.friends.value ?? [], inbox: model.inbox, query: query)
-      let groups = model.groups.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
-      if query.isEmpty, rows.isEmpty, groups.isEmpty {
+      let rows = FriendRows(friends: model.friends.value ?? [], inbox: model.inbox)
+      let groups = model.groups
+      if rows.isEmpty, groups.isEmpty {
         NoFriendsYet { router.friendsSheet = .addFriends }
           .refreshablePlaceholder()
           .background {
@@ -157,7 +156,7 @@ struct FriendsScreen: View {
   }
 
   private func list(_ rows: FriendRows, groups: [GroupSummary]) -> some View {
-    let rail = query.isEmpty ? displayedRail : []
+    let rail = displayedRail
     let friendCount = (model.friends.value ?? []).count
     let inColumn = sizeClass == .regular && Self.sideMargin(width) > 16
     return List {
@@ -167,7 +166,7 @@ struct FriendsScreen: View {
       if !rail.isEmpty {
         railSection(rail)
       }
-      if !model.requests.isEmpty, query.isEmpty {
+      if !model.requests.isEmpty {
         Section { requestsRow }
       }
       if let problem = model.inboxProblem {
@@ -232,10 +231,7 @@ struct FriendsScreen: View {
           }
         }
       }
-      if rows.isEmpty, groups.isEmpty, !query.isEmpty {
-        ContentUnavailableView.search(text: query)
-          .listRowBackground(Color.clear)
-      } else if query.isEmpty, friendCount < Self.fewFriends {
+      if friendCount < Self.fewFriends {
         Section {
           FewFriendsCard { router.friendsSheet = .addFriends }
         }
@@ -256,7 +252,6 @@ struct FriendsScreen: View {
       }
       .ignoresSafeArea()
     }
-    .searchable(text: $query, prompt: sizeClass == .regular ? "Search" : "Search friends and groups")
     .refreshable { await refresh() }
   }
 
@@ -479,6 +474,8 @@ struct FriendsScreen: View {
 struct FriendRowView: View {
   let friend: Friend
   var retry: (() -> Void)?
+  /// Prefixes the avatar's zoom source ("row-<id>"), unique per screen.
+  var sourcePrefix = "row"
   let action: () -> Void
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var deliveries = 0
@@ -557,7 +554,7 @@ struct FriendRowView: View {
 
   private var avatar: some View {
     EmberRing(Person(friend), diameter: 52, state: RingState(status, unreadCount: Int(friend.unreadCount)))
-      .viewerSource("row-\(friend.id)", cornerRadius: 30)
+      .viewerSource("\(sourcePrefix)-\(friend.id)", cornerRadius: 30)
   }
 
   private var name: some View {

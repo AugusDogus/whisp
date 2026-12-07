@@ -62,6 +62,9 @@ struct MainTabView: View {
       Tab("Profile", systemImage: "person.crop.circle.fill", value: AppTab.profile) {
         ProfileScreen()
       }
+      Tab(value: AppTab.search, role: .search) {
+        SearchScreen()
+      }
     }
     .tabViewStyle(.sidebarAdaptable)
     .tabBarMinimizeBehavior(.onScrollDown)

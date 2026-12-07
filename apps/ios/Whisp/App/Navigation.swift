@@ -3,7 +3,7 @@ import Observation
 import WhispCore
 
 enum AppTab: Hashable {
-  case friends, camera, profile
+  case friends, camera, profile, search
 }
 
 /// Someone shown in the UI: a friend, a group member, or a sender.

@@ -105,6 +105,9 @@ struct ScreenState: Equatable, Sendable {
       case .addMembers: return .groupAddMembers
       case nil: return .friends
       }
+    case .search:
+      // Finding a friend or group is part of Friends (Expo had no search screen).
+      return .friends
     case .profile:
       switch profileRoute {
       case .account: return .account
