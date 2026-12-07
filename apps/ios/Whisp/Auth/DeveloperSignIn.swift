@@ -99,6 +99,7 @@
                 if model.account != nil { dismiss() }
               }
             }
+            .font(.headline)
             .buttonStyle(.glassProminent)
             .disabled(token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.isSigningIn)
           }

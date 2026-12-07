@@ -54,6 +54,7 @@ struct LaunchView: View {
                 }
                 .buttonStyle(.glass)
                 Button("Try Again") { Task { await model.restoreSession() } }
+                  .font(.headline)
                   .buttonStyle(.glassProminent)
               }
             }

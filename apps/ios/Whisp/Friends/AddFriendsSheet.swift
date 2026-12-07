@@ -178,6 +178,7 @@ private struct SearchResultRow: View {
         Button(action: add) {
           if isSending { ProgressView() } else { Text("Add") }
         }
+        .font(.headline)
         .buttonStyle(.glassProminent)
         .disabled(isSending)
         .accessibilityLabel("Add \(user.name) as a friend")
@@ -212,6 +213,7 @@ private struct RequestRow: View {
           .accessibilityLabel("Decline \(request.fromName)")
         Button("Accept", systemImage: "checkmark", action: accept)
           .labelStyle(.iconOnly)
+          .font(.headline)
           .buttonStyle(.glassProminent)
           .buttonBorderShape(.circle)
           .accessibilityLabel("Accept \(request.fromName)")

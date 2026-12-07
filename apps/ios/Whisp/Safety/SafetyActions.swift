@@ -123,6 +123,7 @@ struct ReportSheet: View {
         if phase != .sent {
           ToolbarItem(placement: .confirmationAction) {
             Button("Submit", systemImage: "paperplane") { Task { await submit() } }
+              .font(.headline)
               .buttonStyle(.glassProminent)
               .disabled(reason == nil || phase == .sending)
           }
@@ -180,7 +181,7 @@ struct ReportSheet: View {
     } description: {
       Text("The whisp team will review your report. \(subject.name) won't see it.")
     } actions: {
-      Button("Done") { dismiss() }.buttonStyle(.glassProminent)
+      Button("Done") { dismiss() }.font(.headline).buttonStyle(.glassProminent)
     }
   }
 
