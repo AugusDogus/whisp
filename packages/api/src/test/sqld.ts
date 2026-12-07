@@ -25,7 +25,7 @@ async function freePort() {
   return address.port;
 }
 
-export type Sqld = { client: Client; stop: () => Promise<void> };
+export type Sqld = { url: string; client: Client; stop: () => Promise<void> };
 
 /** A throwaway sqld on a free loopback port, with an HTTP (Hrana) client. */
 export async function startSqld(binary: string): Promise<Sqld> {
@@ -57,6 +57,7 @@ export async function startSqld(binary: string): Promise<Sqld> {
   }
   const client = createClient({ url });
   return {
+    url,
     client,
     stop: async () => {
       client.close();

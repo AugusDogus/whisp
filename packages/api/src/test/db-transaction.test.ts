@@ -3,6 +3,8 @@ import type { Sqld } from "./sqld";
 // aborts slow transactions. Tests @acme/db/connect, which has no test runner.
 import type { Client } from "@libsql/client";
 
+import { createClient } from "@libsql/client";
+
 import {
   afterAll,
   beforeAll,
@@ -87,6 +89,36 @@ describe.skipIf(!sqldBinary)("transactions against sqld", () => {
     SQLD_TXN_TIMEOUT_MS * 6,
   );
 
+  test(
+    "a commit whose response was lost is not run again",
+    async () => {
+      // The COMMIT reaches sqld and commits; its response never arrives.
+      const lossy = createClient({
+        url: sqld.url,
+        fetch: async (request: Request) => {
+          const body = await request.clone().text();
+          const response = await fetch(request);
+          if (body.includes("COMMIT")) throw new TypeError("fetch failed");
+          return response;
+        },
+      });
+      const db = connect(lossy, { policy: { attempts: 3, delayMs: () => 0 } });
+      let attempts = 0;
+      const failure = await db
+        .transaction(async (tx) => {
+          attempts++;
+          await tx.run(sql`INSERT INTO entry VALUES (${`once-${attempts}`})`);
+        })
+        .catch((error: unknown) => error);
+      lossy.close();
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure).not.toBeInstanceOf(TransactionAborted);
+      expect(attempts).toBe(1);
+      expect(await labels()).toEqual(["once-1"]);
+    },
+    SQLD_TXN_TIMEOUT_MS,
+  );
+
   test("errors thrown by the body are kept and not retried", async () => {
     const db = connect(client);
     let attempts = 0;
@@ -100,5 +132,49 @@ describe.skipIf(!sqldBinary)("transactions against sqld", () => {
     expect(failure).toMatchObject({ message: "business rule" });
     expect(attempts).toBe(1);
     expect(await labels()).toEqual([]);
+  });
+});
+
+// drizzle rolls back when COMMIT fails. A ROLLBACK that finds no transaction
+// may follow a COMMIT that succeeded but whose response was lost, so only a
+// COMMIT the server refused may run the body again.
+describe("Transaction.retrying after the body returned", () => {
+  const noDelay = { attempts: 3, delayMs: () => 0 };
+
+  test("a rollback that finds no transaction is not retried", async () => {
+    let attempts = 0;
+    const run = Transaction.retrying(
+      async <T>(body: (tx: null) => Promise<T>) => {
+        await body(null);
+        // COMMIT's response was lost; drizzle's ROLLBACK then finds nothing.
+        throw new Error(
+          "SQLITE_ERROR: cannot rollback - no transaction is active",
+        );
+      },
+      noDelay,
+    );
+    const failure = await run(() => Promise.resolve(attempts++)).catch(
+      (error: unknown) => error,
+    );
+    expect(attempts).toBe(1);
+    expect(failure).toMatchObject({
+      message: "SQLITE_ERROR: cannot rollback - no transaction is active",
+    });
+  });
+
+  test("a commit the server refused without a transaction runs again", async () => {
+    let attempts = 0;
+    const run = Transaction.retrying(
+      async <T>(body: (tx: null) => Promise<T>) => {
+        const result = await body(null);
+        if (attempts === 1)
+          throw new Error(
+            "SQLITE_ERROR: cannot commit - no transaction is active",
+          );
+        return result;
+      },
+      noDelay,
+    );
+    expect(await run(() => Promise.resolve(++attempts))).toBe(2);
   });
 });

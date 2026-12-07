@@ -14,6 +14,12 @@
  * `TransactionAborted` so callers can answer with a retryable error. Bodies
  * must therefore only touch the database: no network calls or other side
  * effects that a second attempt would repeat.
+ *
+ * Once the body has returned, only a COMMIT the server refused (it had already
+ * rolled the transaction back, or the client never sent it) runs the body
+ * again. Any other failure there is ambiguous: the COMMIT may have succeeded
+ * with its response lost, and drizzle's ROLLBACK after it would then report
+ * that no transaction is active. That failure is passed on, never retried.
  */
 
 /** Rolled back by the database on every attempt; nothing was saved. */
@@ -82,6 +88,18 @@ function noActiveTransaction(error: unknown) {
 }
 
 /**
+ * COMMIT itself failed without committing: sqld had already rolled back, the
+ * client refused to send it on a closed stream, or the database was busy.
+ */
+function commitRefused(error: unknown) {
+  return [...causes(error)].some(
+    (e) =>
+      e.message.includes("cannot commit - no transaction is active") ||
+      abortedCodes.has(code(e) ?? ""),
+  );
+}
+
+/**
  * The database aborted the transaction before COMMIT, so none of its writes
  * were kept. A failed COMMIT over the network is not included: it may have
  * committed.
@@ -110,10 +128,13 @@ export const Transaction = {
     return async (body, config) => {
       for (let attempt = 1; ; attempt++) {
         let bodyError: { error: unknown } | undefined;
+        let bodyReturned = false;
         try {
           return await run(async (tx) => {
             try {
-              return await body(tx);
+              const result = await body(tx);
+              bodyReturned = true;
+              return result;
             } catch (error) {
               bodyError = { error };
               throw error;
@@ -124,7 +145,10 @@ export const Transaction = {
           // hiding what the body threw.
           const cause =
             bodyError && noActiveTransaction(error) ? bodyError.error : error;
-          if (!abortedByServer(cause)) throw cause;
+          const retryable = bodyReturned
+            ? commitRefused(cause)
+            : abortedByServer(cause);
+          if (!retryable) throw cause;
           if (attempt >= retryPolicy.attempts)
             throw new TransactionAborted(attempt, cause);
           await new Promise((resolve) =>
