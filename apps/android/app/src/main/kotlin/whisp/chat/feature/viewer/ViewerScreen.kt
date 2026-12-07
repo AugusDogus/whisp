@@ -6,7 +6,6 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.Image
-import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -394,11 +393,13 @@ fun ViewerScreen(
         ) { current ->
             Box(Modifier.fillMaxSize()) {
                 when (current) {
-                    is ViewerUiState.Opening -> if (current.position.index == 0) {
-                        DecryptingHero(items.getOrNull(current.position.index), unknownSender, source, turn = { turn?.value ?: 0f })
-                    } else {
-                        PendingIndicator()
-                    }
+                    // The first whisp's face arrives from the avatar it was opened from.
+                    is ViewerUiState.Opening -> DecryptingHero(
+                        items.getOrNull(current.position.index),
+                        unknownSender,
+                        source.takeIf { current.position.index == 0 },
+                        turn = { turn?.value ?: 0f },
+                    )
                     ViewerUiState.Closed -> Unit
                     is ViewerUiState.Showing -> {
                         val contentTransition = transition
@@ -442,14 +443,8 @@ fun ViewerScreen(
                             },
                             onProgress = { videoProgress = it },
                             onSettled = { settled = true },
-                            waiting = {
-                                if (current.position.index == 0) {
-                                    // Until the first photo draws: the same hero, same turn.
-                                    DecryptingHero(showingItem, unknownSender, source = null, turn = { turn?.value ?: 0f })
-                                } else {
-                                    PendingIndicator()
-                                }
-                            },
+                            // Until the photo draws: the same hero, same turn, so it blooms out of the face.
+                            waiting = { DecryptingHero(showingItem, unknownSender, source = null, turn = { turn?.value ?: 0f }) },
                         )
                     }
                     is ViewerUiState.Failed -> FailedPane(
@@ -530,21 +525,6 @@ fun ViewerScreen(
             )
         }
     }
-}
-
-/**
- * A later whisp still decrypting or decoding after a tap: the burn covers most of
- * the wait, so this is a quiet contained indicator rather than the hero.
- */
-@Composable
-private fun BoxScope.PendingIndicator() {
-    ContainedLoadingIndicator(
-        containerColor = Color.White.copy(alpha = 0.12f),
-        indicatorColor = WhispTheme.brand.flare,
-        modifier = Modifier
-            .align(Alignment.Center)
-            .size(64.dp),
-    )
 }
 
 /** The decrypt hero's face, for tests: the bloom grows out of exactly where it is. */
@@ -932,7 +912,7 @@ private fun BoxScope.Showing(
     onProgress: (Float) -> Unit,
     /** The media is fully open: the bloom finished, or there was none. */
     onSettled: () -> Unit,
-    /** Shown under the media until it first draws (the decrypt hero, or a quiet indicator). */
+    /** Shown under the media until it first draws: the decrypt hero. */
     waiting: @Composable BoxScope.() -> Unit,
 ) {
     val file = File(whisp.plaintextPath)

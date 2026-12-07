@@ -660,6 +660,15 @@ class ScreenshotTest {
         afterMs = 320,
     )
 
+    /** Tapping ahead of the next whisp's decryption: its sender's face waits beneath the burn. */
+    @Test
+    fun viewerAdvanceOpeningBurnMid() = viewerFrame(
+        "viewer_advance_opening_burn_mid",
+        from = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/d1.jpg"), ViewerPosition(0, 2)),
+        to = ViewerUiState.Opening(ViewerPosition(1, 2)),
+        afterMs = 500,
+    )
+
     /** Tapping past the last whisp: it burns over Friends, never over an empty backdrop. */
     @Test
     fun viewerLastBurnMid() = viewerFrame(

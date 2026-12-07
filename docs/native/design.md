@@ -616,7 +616,7 @@ iOS:
 Android:
 
 - **Arrival**: the sender `EmberAvatar` is a shared element from rail or row into the viewer header (`sharedElement` with `LocalNavAnimatedContentScope`).
-- **Decrypting**: 96dp sender avatar on a Cookie9 turning behind it and "Decrypting…" under it; the turning cookie is the loader (no second spinner). The face, not the face and its caption, sits at the screen's center, because the bloom starts there. Later whisps in a queue, opened after a tap, show a quiet contained `LoadingIndicator` (64dp) instead.
+- **Decrypting**: 96dp sender avatar on a Cookie9 turning behind it and "Decrypting…" under it; the turning cookie is the loader (no second spinner). The face, not the face and its caption, sits at the screen's center, because the bloom starts there. Every whisp in a queue decrypts under its own sender's face, including one tapped to before it was decrypted ahead, so each bloom opens out of a face, never a bare cookie.
 - **Reveal (bloom)**: when the first frame draws, the media is clipped by `MorphShape(Morph(Cookie9Sided, Circle), p)` whose scale grows from avatar size to the screen diagonal (`slowSpatialSpec`, about 550 ms), `Confirm`. The decrypt hero stays beneath until the bloom has covered it, so the photo opens out of the face rather than as a dark disk beside it. Animations off: instant.
 - **Progress**: fuse segments; video's active segment is `LinearWavyProgressIndicator`.
 - **Header**: shared avatar, `titleMediumEmphasized` name, relative time, overlay `FilledTonalIconButton` close. Footer: `AssistChip(eye, "Opens once")` and a `FilledTonalButton("Reply")`. Today's header line "Opens once. Tap anywhere to close." moves into the footer chip.

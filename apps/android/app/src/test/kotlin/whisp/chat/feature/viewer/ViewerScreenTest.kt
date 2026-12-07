@@ -127,4 +127,39 @@ class ViewerScreenTest {
         compose.mainClock.advanceTimeBy(3_000)
         assertEquals(0, compose.onAllNodesWithTag(DECRYPT_FACE_TAG, useUnmergedTree = true).fetchSemanticsNodes().size)
     }
+
+    @Test
+    fun `a later whisp opened by a tap decrypts under its sender's face and blooms out of it`() {
+        // Never a bare cookie: the next whisp's hero is its sender's face, centered
+        // where the bloom starts, and it stays until the bloom has covered it.
+        var state: ViewerUiState by mutableStateOf(
+            ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/one.jpg"), ViewerPosition(0, 2)),
+        )
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            WhispTheme(darkTheme = true, dynamicColor = false, reduceMotion = false) {
+                ViewerScreen(
+                    state = state,
+                    items = listOf(ViewerItem("d1", "u1", "Avery"), ViewerItem("d2", "u2", "Theo")),
+                    onDrawn = {},
+                    onDisplayed = {},
+                    onNext = { state = ViewerUiState.Opening(ViewerPosition(1, 2)) },
+                    onClose = {},
+                    onRetry = {},
+                    image = { _, _, displayed -> LaunchedEffect(Unit) { displayed() } },
+                )
+            }
+        }
+        compose.mainClock.advanceTimeBy(3_000)
+
+        compose.onRoot().performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val face = compose.onNodeWithTag(DECRYPT_FACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertEquals(root.center.y, face.center.y, 1f)
+
+        state = ViewerUiState.Showing(OpenedWhisp("d2", "m2", "u2", MediaKind.PHOTO, "/two.jpg"), ViewerPosition(1, 2))
+        compose.mainClock.advanceTimeBy(450)
+        assertEquals(true, compose.onAllNodesWithTag(DECRYPT_FACE_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+    }
 }
