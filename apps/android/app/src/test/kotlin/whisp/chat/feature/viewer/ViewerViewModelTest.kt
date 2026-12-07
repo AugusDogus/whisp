@@ -83,12 +83,12 @@ class ViewerViewModelTest {
         val showing = vm.state.value as ViewerUiState.Showing
         assertEquals("d1", showing.whisp.deliveryId)
         assertEquals(ViewerPosition(index = 0, count = 2), showing.position)
-        assertEquals(listOf("openWhisp:d1"), core.calls)
+        assertEquals(0, core.calls.count { it.startsWith("acknowledgeViewed") })
 
         vm.onDisplayed("d1")
         vm.onDisplayed("d1")
         advanceUntilIdle()
-        assertEquals(listOf("openWhisp:d1", "acknowledgeViewed:d1"), core.calls)
+        assertEquals(listOf("acknowledgeViewed:d1"), core.calls.filter { it.startsWith("acknowledgeViewed") })
     }
 
     @Test
@@ -103,7 +103,83 @@ class ViewerViewModelTest {
         val showing = vm.state.value as ViewerUiState.Showing
         assertEquals("d2", showing.whisp.deliveryId)
         assertEquals(1, showing.position.index)
-        assertEquals(listOf("openWhisp:d1", "acknowledgeViewed:d1", "releaseWhisp:d1", "openWhisp:d2"), core.calls)
+        // d2 was decrypted ahead while d1 showed, so the tap did not wait on it.
+        assertEquals(listOf("openWhisp:d1", "openWhisp:d2", "acknowledgeViewed:d1", "releaseWhisp:d1"), core.calls)
+    }
+
+    @Test
+    fun `the next whisp is decrypted ahead but not acknowledged`() = runTest(main.dispatcher) {
+        val vm = viewModel("d1", "d2", "d3")
+        advanceUntilIdle()
+
+        assertEquals("d2", vm.upNext.value?.deliveryId)
+        assertEquals(listOf("openWhisp:d1", "openWhisp:d2"), core.calls)
+    }
+
+    @Test
+    fun `a tap shows the whisp decrypted ahead at once`() = runTest(main.dispatcher) {
+        val vm = viewModel("d1", "d2")
+        advanceUntilIdle()
+
+        vm.next()
+
+        // No Opening state in between: nothing has run since the tap.
+        assertEquals("d2", (vm.state.value as ViewerUiState.Showing).whisp.deliveryId)
+        assertEquals(null, vm.upNext.value)
+    }
+
+    @Test
+    fun `a tap before the next whisp is decrypted waits for it without opening it twice`() = runTest(main.dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        core.onOpenWhisp = { id ->
+            if (id == "d2") gate.await()
+            OpenedWhisp(id, "m-$id", "u1", MediaKind.PHOTO, "/$id.jpg")
+        }
+        val vm = viewModel("d1", "d2")
+        advanceUntilIdle()
+
+        vm.next()
+        assertEquals(ViewerUiState.Opening(ViewerPosition(1, 2)), vm.state.value)
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals("d2", (vm.state.value as ViewerUiState.Showing).whisp.deliveryId)
+        assertEquals(1, core.calls.count { it == "openWhisp:d2" })
+    }
+
+    @Test
+    fun `closing releases the whisp decrypted ahead`() = runTest(main.dispatcher) {
+        val vm = viewModel("d1", "d2")
+        advanceUntilIdle()
+
+        vm.close()
+        advanceUntilIdle()
+
+        assertEquals(1, core.calls.count { it == "releaseWhisp:d2" })
+        assertEquals(0, core.calls.count { it == "acknowledgeViewed:d2" })
+    }
+
+    @Test
+    fun `closing while the next whisp decrypts ahead releases it once it exists`() = runTest(main.dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        var d2Written = false
+        val releasedAfterWrite = mutableListOf<String>()
+        core.onOpenWhisp = { id ->
+            if (id == "d2") {
+                gate.await()
+                d2Written = true
+            }
+            OpenedWhisp(id, "m-$id", "u1", MediaKind.PHOTO, "/$id.jpg")
+        }
+        core.onRelease = { id -> if (id == "d2" && d2Written) releasedAfterWrite += id }
+        val vm = viewModel("d1", "d2")
+        advanceUntilIdle()
+
+        vm.close()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf("d2"), releasedAfterWrite)
     }
 
     @Test
@@ -128,7 +204,7 @@ class ViewerViewModelTest {
         vm.next()
         advanceUntilIdle()
 
-        assertEquals(listOf("openWhisp:d1", "acknowledgeViewed:d1", "releaseWhisp:d1", "openWhisp:d2"), core.calls)
+        assertEquals(listOf("openWhisp:d1", "openWhisp:d2", "acknowledgeViewed:d1", "releaseWhisp:d1"), core.calls)
     }
 
     @Test
@@ -152,7 +228,7 @@ class ViewerViewModelTest {
         vm.next()
         advanceUntilIdle()
 
-        assertEquals(listOf("openWhisp:d1", "releaseWhisp:d1", "openWhisp:d2"), core.calls)
+        assertEquals(listOf("openWhisp:d1", "openWhisp:d2", "releaseWhisp:d1"), core.calls)
     }
 
     @Test

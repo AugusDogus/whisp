@@ -37,6 +37,11 @@ sealed interface ViewerUiState {
  * open (decrypt to a private temp file), acknowledge only after the whisp is
  * actually on screen, and release (delete plaintext) when moving on, closing, the
  * app stopping, or this view model being cleared, whichever comes first.
+ *
+ * While one whisp is on screen the next is decrypted ahead ([upNext]), so a tap
+ * shows it at once while the old one burns (spec 0.2: the burn overlaps the next
+ * decrypt, never delays it). Opening ahead does not acknowledge anything, and its
+ * plaintext is released with everything else when the viewer closes.
  */
 class ViewerViewModel(
     private val core: WhispCoreInterface,
@@ -47,7 +52,16 @@ class ViewerViewModel(
     private val _state = MutableStateFlow<ViewerUiState>(ViewerUiState.Opening(ViewerPosition(0, deliveryIds.size)))
     val state: StateFlow<ViewerUiState> = _state.asStateFlow()
 
+    private val _upNext = MutableStateFlow<OpenedWhisp?>(null)
+
+    /** The next whisp, already decrypted while the current one shows; null until it is. */
+    val upNext: StateFlow<OpenedWhisp?> = _upNext.asStateFlow()
+
     private var index = 0
+
+    /** Opens that finished for a queue position that was not on screen yet. */
+    private val ahead = mutableMapOf<Int, CoreOutcome<OpenedWhisp>>()
+    private val opening = mutableSetOf<Int>()
     private val drawn = mutableSetOf<String>()
     private val acknowledged = mutableSetOf<String>()
     private val released = mutableSetOf<String>()
@@ -84,26 +98,56 @@ class ViewerViewModel(
             return
         }
         index += 1
-        open()
+        _upNext.value = null
+        val ready = ahead.remove(index)
+        if (ready != null) show(ready) else open()
     }
 
-    /** Close the viewer: deletes the current plaintext. Idempotent. */
+    /** Close the viewer: deletes the current plaintext, and any opened ahead. Idempotent. */
     fun close() {
         if (_state.value == ViewerUiState.Closed) return
         _state.value = ViewerUiState.Closed
         finish(deliveryIds[index])
+        releaseAhead()
     }
 
     override fun onCleared() {
-        if (deliveryIds.isNotEmpty()) finish(deliveryIds[index])
+        if (deliveryIds.isNotEmpty()) {
+            finish(deliveryIds[index])
+            releaseAhead()
+        }
+    }
+
+    /** Whatever was opened (or is opening) past the current whisp, released unseen. */
+    private fun releaseAhead() {
+        _upNext.value = null
+        for (i in index + 1 until deliveryIds.size) {
+            if (i in opening || i in ahead) release(deliveryIds[i])
+        }
+        ahead.clear()
     }
 
     private fun position() = ViewerPosition(index, deliveryIds.size)
 
     private fun open() {
-        val id = deliveryIds[index]
+        _state.value = ViewerUiState.Opening(position())
+        load(index)
+    }
+
+    /** Shows [outcome] for the current position, then starts opening the next one. */
+    private fun show(outcome: CoreOutcome<OpenedWhisp>) {
         val position = position()
-        _state.value = ViewerUiState.Opening(position)
+        _state.value = when (outcome) {
+            is CoreOutcome.Success -> ViewerUiState.Showing(outcome.value, position)
+            is CoreOutcome.Failure -> ViewerUiState.Failed(outcome.error, position)
+        }
+        if (!position.isLast) load(index + 1)
+    }
+
+    /** Decrypts the whisp at queue position [at], for now or ahead of time. */
+    private fun load(at: Int) {
+        if (!opening.add(at)) return
+        val id = deliveryIds[at]
         // Not viewModelScope: cancelling the call does not stop the core's blocking
         // decrypt, which would then leave plaintext on disk that nobody releases.
         applicationScope.launch {
@@ -115,15 +159,19 @@ class ViewerViewModel(
                 CoreOutcome.Failure(UiError.from(e))
             }
             withContext(Dispatchers.Main) {
+                opening.remove(at)
                 if (_state.value == ViewerUiState.Closed || id in released) {
                     // Closed, skipped or cleared while decrypting: an earlier release may
                     // have run before the plaintext existed, so release again (idempotent).
                     if (outcome is CoreOutcome.Success) releaseNow(id)
                     return@withContext
                 }
-                _state.value = when (outcome) {
-                    is CoreOutcome.Success -> ViewerUiState.Showing(outcome.value, position)
-                    is CoreOutcome.Failure -> ViewerUiState.Failed(outcome.error, position)
+                when {
+                    at == index -> show(outcome)
+                    at > index -> {
+                        ahead[at] = outcome
+                        if (at == index + 1) _upNext.value = (outcome as? CoreOutcome.Success)?.value
+                    }
                 }
             }
         }
