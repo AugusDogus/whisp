@@ -344,6 +344,9 @@ impl WhispCore {
         let epoch = self.account_epoch();
         let mark = self.forget_mark()?;
         let session = self.active_session().await?;
+        // Shown whisps whose read is not confirmed yet stay hidden.
+        let pending = self.pending_receipts(&session).await?;
+        self.remember_receipts(epoch, pending)?;
         let input = json!({"groupId": group_id});
         let (deliveries, details) = tokio::join!(
             self.api

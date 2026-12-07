@@ -7,7 +7,7 @@ use crate::{
     auth::PendingSignIn,
     config::ValidatedConfig,
     friends::FriendRow,
-    inbox::{Delivery, OpenedRecord},
+    inbox::{Delivery, OpenedRecord, ViewTarget},
     listeners::{
         self, CountsChannel, FriendRequestsChannel, FriendsChannel, GroupsChannel, InboxChannel,
         OutboxChannel, SessionChannel,
@@ -55,6 +55,12 @@ pub struct WhispCore {
     /// Whisps currently handed to a viewer, by delivery ID.
     /// `purge_plaintext` never deletes their plaintext.
     pub(crate) opened: Mutex<HashMap<String, OpenedRecord>>,
+    /// Whisps released before they were acknowledged, by delivery ID, so a
+    /// late `acknowledge_viewed` still marks them read. Lock after `opened`.
+    pub(crate) released: Mutex<HashMap<String, ViewTarget>>,
+    /// Serializes view receipt delivery (`receipts.rs`), so concurrent
+    /// acknowledgments, releases and refreshes never send a step twice.
+    pub(crate) receipt_delivery: tokio::sync::Mutex<()>,
     /// OAuth state cookies between `begin_sign_in` and `complete_sign_in`.
     pub(crate) pending_sign_in: Mutex<Option<PendingSignIn>>,
     /// `(user ID, device ID)` pairs registered with the server in this process.
@@ -119,6 +125,8 @@ impl WhispCore {
             counts: listeners::counts_channel(),
             friend_rows: Mutex::new(None),
             opened: Mutex::new(HashMap::new()),
+            released: Mutex::new(HashMap::new()),
+            receipt_delivery: tokio::sync::Mutex::new(()),
             pending_sign_in: Mutex::new(None),
             registered: Mutex::new(HashSet::new()),
             deliveries: Mutex::new(HashMap::new()),
@@ -304,14 +312,20 @@ impl WhispCore {
         self.open_whisp_impl(delivery_id).await
     }
 
-    /// Marks the delivery read and retires its key. Call once, after the image
-    /// rendered or the video became ready to play.
+    /// Records durably that the whisp was shown, retires its key, and marks
+    /// the delivery read. Call once, after the image rendered or the video
+    /// became ready to play, before or after `release_whisp`. From the moment
+    /// it is recorded the whisp is never opened again on this device. A
+    /// `Network` or `Server` error only means the server has not confirmed it
+    /// yet: the core keeps retrying on every `refresh_inbox`, also after a
+    /// relaunch, so callers need not retry.
     pub async fn acknowledge_viewed(&self, delivery_id: String) -> Result<(), CoreError> {
         self.acknowledge_viewed_impl(delivery_id).await
     }
 
     /// Deletes the plaintext file and, if acknowledged, lets the server clean
-    /// up the message. Idempotent. Call when the viewer closes or the app backgrounds.
+    /// up the message. Idempotent, and never loses an acknowledgment that
+    /// comes after it. Call when the viewer closes or the app backgrounds.
     pub async fn release_whisp(&self, delivery_id: String) -> Result<(), CoreError> {
         self.release_whisp_impl(delivery_id).await
     }
@@ -410,6 +424,9 @@ impl WhispCore {
             }
             if let Ok(mut forgotten) = self.forgotten.lock() {
                 forgotten.clear();
+            }
+            if let Ok(mut released) = self.released.lock() {
+                released.clear();
             }
             if self.outbox.latest().is_some() {
                 self.outbox.publish(Vec::new());

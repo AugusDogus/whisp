@@ -738,3 +738,322 @@ async fn opening_ahead_while_acknowledging_in_the_same_conversation_keeps_both_k
         .expect("release next");
     assert_eq!(plaintext_files(root.path()), 0);
 }
+
+/// A server that remembers which deliveries were marked read, like the real
+/// one: `messages.inbox` stops listing them and `mls.delivery` refuses them.
+/// `messages.markRead` answers with `mark_status` (200 marks the delivery read).
+struct ReadServer {
+    server: MockServer,
+    media: Arc<Mutex<Vec<u8>>>,
+    mark_status: Arc<std::sync::atomic::AtomicU16>,
+}
+
+fn read_server() -> ReadServer {
+    let media = Arc::new(Mutex::new(Vec::new()));
+    let mark_status = Arc::new(std::sync::atomic::AtomicU16::new(200));
+    let read = Arc::new(Mutex::new(HashSet::<String>::new()));
+    let base = Arc::new(Mutex::new(String::new()));
+    let server = {
+        let (media, mark_status, read, base) = (
+            Arc::clone(&media),
+            Arc::clone(&mark_status),
+            Arc::clone(&read),
+            Arc::clone(&base),
+        );
+        MockServer::start_concurrent(move |request| {
+            let read_now = |id: &str| read.lock().expect("read").contains(id);
+            let base = base.lock().expect("base").clone();
+            match request.path.as_str() {
+                "/api/trpc/messages.inbox" => {
+                    let rows: Vec<Value> = [
+                        json!({"deliveryId": "d-legacy", "messageId": LEGACY_MESSAGE, "senderId": "u3",
+                               "groupId": null, "fileUrl": format!("{base}/media/legacy"), "mimeType": "image/jpeg",
+                               "createdAt": "2024-01-01T00:00:00.000Z"}),
+                        json!({"deliveryId": "d-mls", "messageId": MESSAGE, "senderId": "u2",
+                               "groupId": null, "fileUrl": format!("{base}/media/mls"), "mimeType": ENCRYPTED_MIME,
+                               "createdAt": "2024-02-29T12:34:56.789Z", "conversationId": CONVERSATION}),
+                    ]
+                    .into_iter()
+                    .filter(|row| !read_now(row["deliveryId"].as_str().unwrap_or_default()))
+                    .collect();
+                    let meta: serde_json::Map<String, Value> = (0..rows.len())
+                        .map(|i| (format!("{i}.createdAt"), json!(["Date"])))
+                        .collect();
+                    Response::trpc(json!(rows), Some(json!({ "values": meta })))
+                }
+                "/api/trpc/friends.list" => Response::trpc(json!([]), None),
+                "/api/trpc/mls.register" | "/api/trpc/messages.cleanupIfAllRead" => {
+                    Response::trpc(json!({"ok": true}), None)
+                }
+                "/api/trpc/messages.markRead" => {
+                    let status = mark_status.load(std::sync::atomic::Ordering::SeqCst);
+                    if status != 200 {
+                        return Response::trpc_error(status, "the database is unavailable");
+                    }
+                    let id = request.input()["deliveryId"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned();
+                    read.lock().expect("read").insert(id);
+                    Response::trpc(json!({"ok": true}), None)
+                }
+                "/api/trpc/mls.delivery" => {
+                    let id = request.input()["deliveryId"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned();
+                    if read_now(&id) {
+                        Response::trpc_error(
+                            409,
+                            "This whisp has already been viewed on your account.",
+                        )
+                    } else if id == "d-legacy" {
+                        Response::trpc(json!({"kind": "legacy"}), None)
+                    } else {
+                        Response::trpc(
+                            json!({"kind": "mls", "messageId": MESSAGE, "conversationId": CONVERSATION, "groupId": null}),
+                            None,
+                        )
+                    }
+                }
+                "/media/legacy" => Response::bytes(200, b"legacy jpeg"),
+                "/media/mls" => Response::bytes(200, &media.lock().expect("media")),
+                _ => Response::json(404, &Value::Null),
+            }
+        })
+    };
+    *base.lock().expect("base") = server.base_url.clone();
+    ReadServer {
+        server,
+        media,
+        mark_status,
+    }
+}
+
+impl ReadServer {
+    fn fail_mark_read(&self, status: u16) {
+        self.mark_status
+            .store(status, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// A core with a loaded inbox (a fresh process when `store` is reused).
+    async fn core(&self, root: &std::path::Path, store: &MemoryStore) -> Arc<WhispCore> {
+        let core = core_at(&self.server, root, store);
+        core.refresh_inbox().await.expect("refresh");
+        core
+    }
+
+    /// Seeds d-mls's ciphertext and this device's descriptor for it.
+    async fn seed_mls(&self, core: &WhispCore, root: &std::path::Path) -> Device {
+        let (ciphertext, key) = ciphertext_for(root, b"secret jpeg");
+        *self.media.lock().expect("media") = ciphertext;
+        store_descriptor(core, &key, "u2").await
+    }
+}
+
+fn signed_in_store() -> MemoryStore {
+    let store = MemoryStore::default();
+    sign_in(&store);
+    store
+}
+
+fn already_viewed(result: Result<OpenedWhisp, CoreError>) -> bool {
+    matches!(
+        result,
+        Err(CoreError::Server {
+            failure: Some(crate::FailureReason::AlreadyViewed),
+            ..
+        })
+    )
+}
+
+async fn descriptor_retired(core: &WhispCore, device: &Device) -> bool {
+    let config = core.mls_config(&core.active_session().await.expect("session"), device);
+    whisp_mls::read_native_descriptor(config, CONVERSATION.into(), MESSAGE.into())
+        .await
+        .expect("descriptor lookup")
+        .is_none()
+}
+
+fn listed(core: &WhispCore, delivery_id: &str) -> bool {
+    core.inbox
+        .latest()
+        .unwrap_or_default()
+        .iter()
+        .any(|item| item.delivery_id == delivery_id)
+}
+
+#[tokio::test]
+async fn releasing_before_acknowledging_still_marks_the_whisp_read() {
+    let server = read_server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = server.core(root.path(), &signed_in_store()).await;
+    let device = server.seed_mls(&core, root.path()).await;
+    let opened = core.open_whisp("d-mls".into()).await.expect("open");
+
+    // The viewer moved on: release ran before the acknowledgment.
+    core.release_whisp("d-mls".into()).await.expect("release");
+    core.acknowledge_viewed("d-mls".into())
+        .await
+        .expect("acknowledge after release");
+
+    assert!(!std::path::Path::new(&opened.plaintext_path).exists());
+    assert_eq!(
+        paths(&server.server, "/api/trpc/messages.markRead"),
+        [json!({"deliveryId": "d-mls"})]
+    );
+    assert_eq!(
+        paths(&server.server, "/api/trpc/messages.cleanupIfAllRead"),
+        [json!({"messageId": MESSAGE})]
+    );
+    assert!(descriptor_retired(&core, &device).await);
+    assert!(!listed(&core, "d-mls"));
+    core.refresh_inbox().await.expect("refresh");
+    assert!(!listed(&core, "d-mls"));
+}
+
+#[tokio::test]
+async fn a_failed_acknowledgment_never_reopens_and_is_retried_by_the_next_refresh() {
+    let server = read_server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = server.core(root.path(), &signed_in_store()).await;
+    let device = server.seed_mls(&core, root.path()).await;
+    let opened = core.open_whisp("d-mls".into()).await.expect("open");
+    server.fail_mark_read(500);
+
+    assert!(matches!(
+        core.acknowledge_viewed("d-mls".into()).await,
+        Err(CoreError::Server { status: 500, .. })
+    ));
+    // The plaintext is gone; only the server's confirmation is still pending.
+    assert!(matches!(
+        core.release_whisp("d-mls".into()).await,
+        Err(CoreError::Server { status: 500, .. })
+    ));
+    assert!(!std::path::Path::new(&opened.plaintext_path).exists());
+
+    // Shown once: the key is gone and the core refuses it before asking the
+    // server, although the server still lists it unread.
+    assert!(descriptor_retired(&core, &device).await);
+    let authorizations = paths(&server.server, "/api/trpc/mls.delivery").len();
+    assert!(already_viewed(core.open_whisp("d-mls".into()).await));
+    assert_eq!(
+        paths(&server.server, "/api/trpc/mls.delivery").len(),
+        authorizations
+    );
+    core.refresh_inbox()
+        .await
+        .expect("refresh while marking fails");
+    assert!(!listed(&core, "d-mls"));
+    assert!(paths(&server.server, "/api/trpc/messages.cleanupIfAllRead").is_empty());
+
+    server.fail_mark_read(200);
+    core.refresh_inbox().await.expect("refresh");
+    assert_eq!(
+        paths(&server.server, "/api/trpc/messages.markRead").last(),
+        Some(&json!({"deliveryId": "d-mls"}))
+    );
+    assert_eq!(
+        paths(&server.server, "/api/trpc/messages.cleanupIfAllRead"),
+        [json!({"messageId": MESSAGE})]
+    );
+    assert!(!listed(&core, "d-mls"));
+    // Delivered: later refreshes send nothing more.
+    let marks = paths(&server.server, "/api/trpc/messages.markRead").len();
+    core.refresh_inbox().await.expect("refresh");
+    assert_eq!(
+        paths(&server.server, "/api/trpc/messages.markRead").len(),
+        marks
+    );
+}
+
+#[tokio::test]
+async fn an_acknowledgment_the_app_was_killed_during_is_delivered_after_relaunch() {
+    let server = read_server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = signed_in_store();
+    let core = server.core(root.path(), &store).await;
+    let opened = core.open_whisp("d-legacy".into()).await.expect("open");
+    server.fail_mark_read(503);
+    assert!(core.acknowledge_viewed("d-legacy".into()).await.is_err());
+    // Killed before releasing: nothing in memory survives.
+    drop(core);
+
+    let core = server.core(root.path(), &store).await;
+    core.purge_plaintext().expect("purge");
+    assert!(!std::path::Path::new(&opened.plaintext_path).exists());
+    assert!(!listed(&core, "d-legacy"), "still unread on the server");
+    assert!(already_viewed(core.open_whisp("d-legacy".into()).await));
+
+    server.fail_mark_read(200);
+    core.refresh_inbox().await.expect("refresh");
+    assert_eq!(
+        paths(&server.server, "/api/trpc/messages.markRead").last(),
+        Some(&json!({"deliveryId": "d-legacy"}))
+    );
+    assert_eq!(
+        paths(&server.server, "/api/trpc/messages.cleanupIfAllRead"),
+        [json!({"messageId": LEGACY_MESSAGE})]
+    );
+}
+
+#[tokio::test]
+async fn a_whisp_opened_but_never_acknowledged_before_the_app_was_killed_opens_again() {
+    let server = read_server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = signed_in_store();
+    let core = server.core(root.path(), &store).await;
+    let opened = core.open_whisp("d-legacy".into()).await.expect("open");
+    drop(core);
+
+    let core = server.core(root.path(), &store).await;
+    core.purge_plaintext().expect("purge");
+    assert!(!std::path::Path::new(&opened.plaintext_path).exists());
+    assert!(listed(&core, "d-legacy"), "never shown, so still unread");
+    let reopened = core.open_whisp("d-legacy".into()).await.expect("reopen");
+    assert_eq!(
+        fs::read(&reopened.plaintext_path).expect("plaintext"),
+        b"legacy jpeg"
+    );
+    assert!(paths(&server.server, "/api/trpc/messages.markRead").is_empty());
+}
+
+#[tokio::test]
+async fn advancing_and_closing_at_once_mark_only_the_viewed_whisp_read_once() {
+    let server = read_server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = server.core(root.path(), &signed_in_store()).await;
+    server.seed_mls(&core, root.path()).await;
+    core.open_whisp("d-mls".into()).await.expect("open current");
+    core.open_whisp("d-legacy".into())
+        .await
+        .expect("open ahead");
+
+    // Tap then close: the current whisp is acknowledged and released while
+    // the one opened ahead is released unseen, all at once.
+    let (acknowledged, released, released_ahead, released_again) = tokio::join!(
+        core.acknowledge_viewed("d-mls".into()),
+        core.release_whisp("d-mls".into()),
+        core.release_whisp("d-legacy".into()),
+        core.release_whisp("d-mls".into()),
+    );
+    acknowledged.expect("acknowledge");
+    released.expect("release");
+    released_ahead.expect("release ahead");
+    released_again.expect("release again");
+
+    assert_eq!(
+        paths(&server.server, "/api/trpc/messages.markRead"),
+        [json!({"deliveryId": "d-mls"})]
+    );
+    assert_eq!(
+        paths(&server.server, "/api/trpc/messages.cleanupIfAllRead"),
+        [json!({"messageId": MESSAGE})]
+    );
+    assert_eq!(plaintext_files(root.path()), 0);
+    assert!(core.open_whisp("d-mls".into()).await.is_err());
+    // Never shown: it opens again.
+    core.open_whisp("d-legacy".into())
+        .await
+        .expect("reopen the whisp released unseen");
+}

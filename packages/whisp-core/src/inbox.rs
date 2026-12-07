@@ -129,13 +129,20 @@ struct Descriptor {
 #[derive(Clone)]
 pub(crate) struct OpenedRecord {
     pub plaintext: PathBuf,
+    target: ViewTarget,
+}
+
+/// What acknowledging an opened whisp needs. `release_whisp` keeps it (in
+/// `WhispCore::released`) when the whisp was not acknowledged yet, so an
+/// acknowledgment arriving after release still marks it read.
+#[derive(Clone)]
+pub(crate) struct ViewTarget {
     whisp: OpenedWhisp,
     device: Device,
     /// `Some` for MLS whisps: the descriptor to retire after acknowledgment.
     conversation_id: Option<String>,
-    /// Locked for the whole `messages.markRead` exchange, so `release_whisp`
-    /// waits for an in-flight acknowledgment before deciding on cleanup
-    /// (Expo's `dispose` awaits the receipt the same way).
+    /// Locked while the view receipt is recorded, so `release_whisp` waits
+    /// for an acknowledgment in progress before deciding on cleanup.
     view: Arc<tokio::sync::Mutex<ViewState>>,
 }
 
@@ -156,7 +163,7 @@ impl Acknowledged {
         self.next
     }
 
-    /// Record after the server confirmed the acknowledgment.
+    /// Record once the view receipt is on disk (`receipts.rs`).
     pub(crate) fn insert(&mut self, delivery_id: String) {
         self.ids.insert(delivery_id, self.next);
         self.next += 1;
@@ -186,6 +193,7 @@ impl Acknowledged {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ViewState {
     Unacknowledged,
+    /// The view receipt is recorded.
     Acknowledged,
 }
 
@@ -212,6 +220,10 @@ impl WhispCore {
         let mark = self.forget_mark()?;
         let acknowledged_mark = self.acknowledged.lock().map_err(|_| poisoned())?.mark();
         let session = self.active_session().await?;
+        // Acknowledgments not confirmed yet (failed, or the app was killed)
+        // are sent first; whatever is still pending stays hidden.
+        let pending = self.deliver_receipts(&session).await?;
+        self.remember_receipts(epoch, pending)?;
         let (deliveries, friends) = tokio::join!(
             self.api
                 .query::<Vec<Delivery>>(&session.cookie, "messages.inbox", None),
@@ -378,8 +390,8 @@ impl WhispCore {
         let stale = {
             let mut opened = self.opened.lock().map_err(|_| poisoned())?;
             match opened.get(&delivery_id) {
-                Some(open) if open.device.user_id == session.account.id => {
-                    return Ok(open.whisp.clone());
+                Some(open) if open.target.device.user_id == session.account.id => {
+                    return Ok(open.target.whisp.clone());
                 }
                 // Opened under another account: never hand out its plaintext.
                 Some(_) => opened.remove(&delivery_id),
@@ -388,6 +400,14 @@ impl WhispCore {
         };
         if let Some(stale) = stale {
             remove_plaintext(&stale.plaintext).await?;
+        }
+        // Shown before: consumed here even while the server has not
+        // confirmed it read yet.
+        if self
+            .receipt_pending(&session.account.id, &delivery_id)
+            .await?
+        {
+            return Err(crate::receipts::already_viewed());
         }
         let delivery = match self.cached_delivery(&delivery_id)? {
             Some(delivery) => delivery,
@@ -490,19 +510,26 @@ impl WhispCore {
         };
         let record = OpenedRecord {
             plaintext: plaintext.clone(),
-            whisp: whisp.clone(),
-            device,
-            conversation_id,
-            view: Arc::new(tokio::sync::Mutex::new(ViewState::Unacknowledged)),
+            target: ViewTarget {
+                whisp: whisp.clone(),
+                device,
+                conversation_id,
+                view: Arc::new(tokio::sync::Mutex::new(ViewState::Unacknowledged)),
+            },
         };
         let inserted = self.in_account(epoch, "opening a whisp", || {
             let mut opened = self.opened.lock().map_err(|_| poisoned())?;
             Ok(match opened.entry(delivery.delivery_id) {
                 // A concurrent open of the same delivery won: keep one plaintext.
                 std::collections::hash_map::Entry::Occupied(existing) => {
-                    Some(existing.get().whisp.clone())
+                    Some(existing.get().target.whisp.clone())
                 }
                 std::collections::hash_map::Entry::Vacant(slot) => {
+                    // Opened again after an unseen release: this record replaces it.
+                    self.released
+                        .lock()
+                        .map_err(|_| poisoned())?
+                        .remove(slot.key());
                     slot.insert(record);
                     None
                 }
@@ -526,111 +553,138 @@ impl WhispCore {
         delivery_id: String,
     ) -> Result<(), CoreError> {
         let epoch = self.account_epoch();
-        let record = self
-            .opened
-            .lock()
-            .map_err(|_| poisoned())?
-            .get(&delivery_id)
-            .cloned()
+        let target = self
+            .view_target(&delivery_id)?
             .ok_or_else(|| CoreError::NotFound {
                 what: "This opened whisp".into(),
             })?;
-        let mut view = record.view.lock().await;
-        if *view == ViewState::Acknowledged {
-            return Ok(());
-        }
-        self.ensure_device_current(&record.device, "acknowledging a whisp")
-            .await?;
-        let session = self.active_session().await?;
-        let marked = self
-            .api
-            .mutate::<Value>(
-                &session.cookie,
-                "messages.markRead",
-                json!({"deliveryId": delivery_id}),
-            )
-            .await;
-        self.authorized(&session, marked).await?;
-        *view = ViewState::Acknowledged;
-        drop(view);
-        // Under the epoch lock, so the read-modify-write of the snapshots
-        // cannot interleave with a refresh publishing or reach the next
-        // account. After an account switch the server's read still stands;
-        // only the local updates are skipped.
-        let updated = self.in_account(epoch, "acknowledging a whisp", || {
-            // A refresh already in flight filters it out when it publishes.
-            let mut acknowledged = self.acknowledged.lock().map_err(|_| poisoned())?;
-            acknowledged.insert(delivery_id.clone());
-            self.deliveries
-                .lock()
-                .map_err(|_| poisoned())?
-                .remove(&delivery_id);
-            if let Some(items) = self.inbox.latest() {
-                self.inbox.publish(
-                    items
-                        .into_iter()
-                        .filter(|item| item.delivery_id != delivery_id)
-                        .collect(),
+        let first = {
+            let mut view = target.view.lock().await;
+            let first = *view == ViewState::Unacknowledged;
+            if first {
+                // On disk before anything else: from here the whisp is
+                // consumed on this device whatever happens next.
+                let receipt = crate::receipts::Receipt::new(
+                    &delivery_id,
+                    &target.whisp.message_id,
+                    &target.device.device_id,
+                    target.conversation_id.as_deref(),
                 );
+                self.record_receipt(&target.device.user_id, receipt).await?;
+                *view = ViewState::Acknowledged;
             }
-            if let Some(group) = &record.whisp.group_id {
-                self.decrement_group_unread(group);
-                self.update_group_inbox(group, |item| item.delivery_id != delivery_id)?;
+            first
+        };
+        self.released
+            .lock()
+            .map_err(|_| poisoned())?
+            .remove(&delivery_id);
+        if first {
+            // Under the epoch lock, so the read-modify-write of the snapshots
+            // cannot interleave with a refresh publishing or reach the next
+            // account. After an account switch the receipt still stands;
+            // only the local updates are skipped.
+            let updated = self.in_account(epoch, "acknowledging a whisp", || {
+                // A refresh already in flight filters it out when it publishes.
+                let mut acknowledged = self.acknowledged.lock().map_err(|_| poisoned())?;
+                acknowledged.insert(delivery_id.clone());
+                self.deliveries
+                    .lock()
+                    .map_err(|_| poisoned())?
+                    .remove(&delivery_id);
+                if let Some(items) = self.inbox.latest() {
+                    self.inbox.publish(
+                        items
+                            .into_iter()
+                            .filter(|item| item.delivery_id != delivery_id)
+                            .collect(),
+                    );
+                }
+                if let Some(group) = &target.whisp.group_id {
+                    self.decrement_group_unread(group);
+                    self.update_group_inbox(group, |item| item.delivery_id != delivery_id)?;
+                }
+                drop(acknowledged);
+                self.publish_views();
+                Ok(())
+            });
+            match updated {
+                Ok(()) | Err(CoreError::AccountChanged { .. }) => {}
+                Err(error) => return Err(error),
             }
-            drop(acknowledged);
-            self.publish_views();
-            Ok(())
-        });
-        match updated {
-            Ok(()) | Err(CoreError::AccountChanged { .. }) => {}
-            Err(error) => return Err(error),
         }
-        // Retire the consumed media key (README: consumed descriptors are retired locally).
-        if let Some(conversation) = record.conversation_id {
-            let lease = device::lease(&record.device.root).await?;
-            let forgotten = whisp_mls::forget_native_descriptor(
-                self.mls_config(&session, &record.device),
-                conversation,
-                record.whisp.message_id.clone(),
-            )
-            .await;
-            drop(lease);
-            self.authorized(&session, forgotten.map_err(CoreError::from))
-                .await?;
+        let session = self.active_session().await?;
+        if session.account.id != target.device.user_id {
+            // Delivered by a refresh once that account signs in again.
+            return Err(CoreError::AccountChanged {
+                operation: "acknowledging a whisp".into(),
+            });
         }
-        Ok(())
+        self.deliver_receipt(&session, &delivery_id).await
     }
 
     pub(crate) async fn release_whisp_impl(&self, delivery_id: String) -> Result<(), CoreError> {
-        let Some(record) = self
-            .opened
-            .lock()
-            .map_err(|_| poisoned())?
-            .remove(&delivery_id)
-        else {
+        let record = {
+            let mut opened = self.opened.lock().map_err(|_| poisoned())?;
+            let record = opened.remove(&delivery_id);
+            // In the same critical section, so an acknowledgment always finds
+            // the whisp in one of the two registries.
+            if let Some(record) = &record {
+                self.released
+                    .lock()
+                    .map_err(|_| poisoned())?
+                    .insert(delivery_id.clone(), record.target.clone());
+            }
+            record
+        };
+        let Some(record) = record else {
             return Ok(());
         };
         remove_plaintext(&record.plaintext).await?;
-        // An acknowledgment still in flight decides whether the whisp was read.
-        if *record.view.lock().await == ViewState::Unacknowledged {
+        // Waits for an acknowledgment recording its receipt right now.
+        if *record.target.view.lock().await == ViewState::Unacknowledged {
             return Ok(());
         }
+        self.released
+            .lock()
+            .map_err(|_| poisoned())?
+            .remove(&delivery_id);
         let session = self.active_session().await?;
-        if session.account.id != record.device.user_id {
+        if session.account.id != record.target.device.user_id {
             return Err(CoreError::AccountChanged {
                 operation: "whisp cleanup".into(),
             });
         }
-        let cleaned = self
-            .api
-            .mutate::<Value>(
-                &session.cookie,
-                "messages.cleanupIfAllRead",
-                json!({"messageId": record.whisp.message_id}),
-            )
-            .await;
-        self.authorized(&session, cleaned).await?;
-        Ok(())
+        // No viewer holds it now: mark read (if still pending) and clean up.
+        self.deliver_receipt(&session, &delivery_id).await
+    }
+
+    /// The opened or released whisp `delivery_id`, for acknowledging it.
+    fn view_target(&self, delivery_id: &str) -> Result<Option<ViewTarget>, CoreError> {
+        let opened = self.opened.lock().map_err(|_| poisoned())?;
+        if let Some(record) = opened.get(delivery_id) {
+            return Ok(Some(record.target.clone()));
+        }
+        // Lock order: `opened`, then `released` (as in `release_whisp`).
+        let released = self.released.lock().map_err(|_| poisoned())?;
+        Ok(released.get(delivery_id).cloned())
+    }
+
+    /// Hides pending receipts from listings, also those from a previous launch.
+    pub(crate) fn remember_receipts(
+        &self,
+        epoch: u64,
+        pending: Vec<String>,
+    ) -> Result<(), CoreError> {
+        self.in_account(epoch, "loading view receipts", || {
+            let mut acknowledged = self.acknowledged.lock().map_err(|_| poisoned())?;
+            for delivery_id in pending {
+                if !acknowledged.contains(&delivery_id) {
+                    acknowledged.insert(delivery_id);
+                }
+            }
+            Ok(())
+        })
     }
 
     fn cached_delivery(&self, delivery_id: &str) -> Result<Option<Delivery>, CoreError> {
@@ -775,24 +829,26 @@ impl OpenedRecord {
     /// A record that only pins `plaintext` (for purge tests).
     pub(crate) fn pinned(plaintext: PathBuf) -> Self {
         Self {
-            whisp: OpenedWhisp {
-                delivery_id: "delivery".into(),
-                message_id: "message".into(),
-                sender_id: "sender".into(),
-                media_kind: MediaKind::Photo,
-                plaintext_path: plaintext.to_string_lossy().into_owned(),
-                group_id: None,
-                duration_ms: None,
+            target: ViewTarget {
+                whisp: OpenedWhisp {
+                    delivery_id: "delivery".into(),
+                    message_id: "message".into(),
+                    sender_id: "sender".into(),
+                    media_kind: MediaKind::Photo,
+                    plaintext_path: plaintext.to_string_lossy().into_owned(),
+                    group_id: None,
+                    duration_ms: None,
+                },
+                device: Device {
+                    user_id: "user".into(),
+                    device_id: "device".into(),
+                    root: PathBuf::from("/nonexistent"),
+                    storage_key: String::new(),
+                },
+                conversation_id: None,
+                view: Arc::new(tokio::sync::Mutex::new(ViewState::Unacknowledged)),
             },
             plaintext,
-            device: Device {
-                user_id: "user".into(),
-                device_id: "device".into(),
-                root: PathBuf::from("/nonexistent"),
-                storage_key: String::new(),
-            },
-            conversation_id: None,
-            view: Arc::new(tokio::sync::Mutex::new(ViewState::Unacknowledged)),
         }
     }
 }

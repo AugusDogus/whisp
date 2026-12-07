@@ -608,3 +608,43 @@ fn subscribing_to_a_group_inbox_needs_a_group_id() {
         Err(CoreError::InvalidInput { .. })
     ));
 }
+
+#[tokio::test]
+async fn a_group_whisp_shown_before_a_relaunch_stays_hidden_while_its_receipt_is_pending() {
+    let base = Arc::new(Mutex::new(String::new()));
+    let server = {
+        let base = Arc::clone(&base);
+        MockServer::start(move |request| match request.path.as_str() {
+            "/api/trpc/groups.get" => Response::trpc(details(), None),
+            "/api/trpc/groups.inbox" => Response::trpc(
+                json!([{"deliveryId": "gd1", "messageId": "gm1", "senderId": "u2",
+                        "fileUrl": format!("{}/media/photo", base.lock().expect("base")),
+                        "mimeType": "image/jpeg", "createdAt": "2024-03-01T00:00:00.000Z"}]),
+                Some(json!({"values": {"0.createdAt": ["Date"]}})),
+            ),
+            // The server never confirms the read.
+            "/api/trpc/messages.markRead" => Response::trpc_error(503, "unavailable"),
+            "/api/trpc/mls.register" => Response::trpc(json!({"ok": true}), None),
+            "/api/trpc/mls.delivery" => Response::trpc(json!({"kind": "legacy"}), None),
+            "/media/photo" => Response::bytes(200, b"jpeg"),
+            _ => Response::json(404, &Value::Null),
+        })
+    };
+    *base.lock().expect("base") = server.base_url.clone();
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let core = core_at(&server, root.path(), &store);
+    core.group_inbox("g1".into()).await.expect("inbox");
+    core.open_whisp("gd1".into()).await.expect("open");
+    assert!(core.acknowledge_viewed("gd1".into()).await.is_err());
+    drop(core);
+
+    let core = core_at(&server, root.path(), &store);
+    assert!(
+        core.group_inbox("g1".into())
+            .await
+            .expect("inbox")
+            .is_empty()
+    );
+}

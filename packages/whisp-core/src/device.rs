@@ -54,6 +54,9 @@ pub(crate) struct AccountPaths {
     pub root: PathBuf,
     /// `SecureStore` key of the age identity sealing this account's MLS state.
     pub storage_key_name: String,
+    /// `app_data_dir/accounts/<base64url(user id)>/receipts`: pending view
+    /// receipts (`receipts.rs`).
+    pub receipts: PathBuf,
 }
 
 impl AccountPaths {
@@ -62,8 +65,10 @@ impl AccountPaths {
             .replace('/', "_")
             .replace('+', "-")
             .replace('=', "");
+        let directory = app_data_dir.join("accounts").join(&account);
         Self {
-            root: app_data_dir.join("accounts").join(&account).join("mls"),
+            root: directory.join("mls"),
+            receipts: directory.join("receipts"),
             storage_key_name: format!("whisp.core.mls.v1.{account}"),
         }
     }
