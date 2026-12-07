@@ -140,7 +140,8 @@ struct ToastView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    Group {
+    // A stack, not a Group: the haptic needs a view that exists while empty.
+    VStack(spacing: 0) {
       if let toast {
         Label {
           Text(toast.text)

@@ -51,7 +51,8 @@ struct GroupScreen: View {
 
   private var memberNames: String {
     let others = members.filter { $0.id != model.account?.id }.map(\.firstName)
-    let names = RecipientSummary.list(others.isEmpty ? members.map(\.firstName) : others + ["you"])
+    let includesYou = others.count < members.count
+    let names = RecipientSummary.list(includesYou && !others.isEmpty ? others + ["you"] : others)
     let count = details.value.map { $0.members.count } ?? summary.map { Int($0.memberCount) } ?? members.count
     return names.isEmpty ? (count == 1 ? "1 member" : "\(count) members") : names
   }

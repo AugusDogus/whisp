@@ -150,8 +150,10 @@ struct ViewerScreen: View {
     VStack(spacing: 12) {
       // The fuse row keeps its height when there is no fuse, so the chrome
       // never shifts between whisps.
+      let showsFuse = model.request.entries.count > 1 || model.current.item.mediaKind == .video
       Fuse(count: model.request.entries.count, index: model.index, progress: model.progress, burning: !isFailed)
-        .opacity(model.request.entries.count > 1 || model.current.item.mediaKind == .video ? 1 : 0)
+        .opacity(showsFuse ? 1 : 0)
+        .accessibilityHidden(!showsFuse)
       GlassEffectContainer(spacing: 12) {
         HStack(spacing: 12) {
           HStack(spacing: 10) {
