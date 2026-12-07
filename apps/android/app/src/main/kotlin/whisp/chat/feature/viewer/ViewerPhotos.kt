@@ -30,36 +30,25 @@ sealed interface ViewerPhoto {
 /**
  * Decodes the viewer's photos ahead of time: the one on screen and the one decrypted
  * next ([ViewerViewModel.upNext]), so a tap shows the next photo on the same frame
- * the old one starts to burn. Decoded once at screen size; Coil's memory and disk
- * caches are off, so nothing outlives [retain] dropping it or the viewer closing.
+ * the old one starts to burn. A photo stays while [retain] asks for it or while it
+ * is on screen ([hold]): the outgoing photo burns after its plaintext was released,
+ * so it could not be decoded again. Nothing is cached anywhere else ([coil]).
  */
 @Stable
 class ViewerPhotos(
-    private val context: Context,
     private val scope: CoroutineScope,
-    private val width: Int,
-    private val height: Int,
+    private val decode: suspend (path: String) -> ViewerPhoto,
 ) {
     private val photos = mutableStateMapOf<String, ViewerPhoto>()
     private val jobs = mutableMapOf<String, Job>()
+    private var retained = emptySet<String>()
+    private val held = mutableMapOf<String, Int>()
 
     /** Starts decoding [path] unless it already is (or was). */
     fun prepare(path: String) {
         if (path in jobs) return
         photos[path] = ViewerPhoto.Decoding
-        jobs[path] = scope.launch {
-            val request = ImageRequest.Builder(context)
-                .data(java.io.File(path))
-                .size(width, height)
-                .scale(Scale.FILL)
-                .memoryCachePolicy(CachePolicy.DISABLED)
-                .diskCachePolicy(CachePolicy.DISABLED)
-                .build()
-            photos[path] = when (val result = SingletonImageLoader.get(context).execute(request)) {
-                is SuccessResult -> ViewerPhoto.Ready(result.image.toBitmap().asImageBitmap())
-                is ErrorResult -> ViewerPhoto.Unreadable
-            }
-        }
+        jobs[path] = scope.launch { photos[path] = decode(path) }
     }
 
     /** The photo at [path]; starts decoding it if nobody asked yet. */
@@ -68,11 +57,48 @@ class ViewerPhotos(
         return photos[path] ?: ViewerPhoto.Decoding
     }
 
-    /** Drops every photo but [paths] (the burning, current and next ones). */
+    /** Keeps only [paths] (the current and next photos) and whatever is still on screen. */
     fun retain(paths: Set<String>) {
-        for (path in jobs.keys - paths) {
+        retained = paths
+        prune()
+    }
+
+    /** [path] is on screen: kept until [release], whatever [retain] says meanwhile. */
+    fun hold(path: String) {
+        held[path] = (held[path] ?: 0) + 1
+    }
+
+    /** [path] left the screen (once per [hold]). */
+    fun release(path: String) {
+        val count = held[path] ?: return
+        if (count > 1) held[path] = count - 1 else held.remove(path)
+        prune()
+    }
+
+    private fun prune() {
+        for (path in jobs.keys - retained - held.keys) {
             jobs.remove(path)?.cancel()
             photos.remove(path)
+        }
+    }
+
+    companion object {
+        /**
+         * Decodes with Coil, once, at the window's size, with Coil's memory and disk
+         * caches off, so no decrypted photo outlives the viewer.
+         */
+        fun coil(context: Context, scope: CoroutineScope, width: Int, height: Int) = ViewerPhotos(scope) { path ->
+            val request = ImageRequest.Builder(context)
+                .data(java.io.File(path))
+                .size(width, height)
+                .scale(Scale.FILL)
+                .memoryCachePolicy(CachePolicy.DISABLED)
+                .diskCachePolicy(CachePolicy.DISABLED)
+                .build()
+            when (val result = SingletonImageLoader.get(context).execute(request)) {
+                is SuccessResult -> ViewerPhoto.Ready(result.image.toBitmap().asImageBitmap())
+                is ErrorResult -> ViewerPhoto.Unreadable
+            }
         }
     }
 }

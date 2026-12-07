@@ -1,13 +1,23 @@
 package whisp.chat.feature.viewer
 
 import android.app.Application
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -52,5 +62,33 @@ class ViewerScreenTest {
 
         compose.mainClock.advanceTimeBy(2_000)
         assertEquals(1, acknowledged)
+    }
+
+    @Test
+    fun `tapping past a last whisp that is still opening keeps the backdrop while the viewer leaves`() {
+        // Only a photo burns away over the screen beneath; anything else leaves on
+        // its ink backdrop, never a frame of the bare window.
+        var state: ViewerUiState by mutableStateOf(ViewerUiState.Opening(ViewerPosition(0, 1)))
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Box(Modifier.fillMaxSize().background(Color.White)) {
+                ViewerScreen(
+                    state = state,
+                    items = listOf(ViewerItem("d1", "u1", "Avery")),
+                    onDrawn = {},
+                    onDisplayed = {},
+                    onNext = { state = ViewerUiState.Closed },
+                    onClose = {},
+                    onRetry = {},
+                )
+            }
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+
+        compose.onRoot().performClick()
+        compose.mainClock.advanceTimeBy(100)
+
+        val pixels = compose.onRoot().captureToImage().toPixelMap()
+        assertNotEquals(Color.White, pixels[4, pixels.height - 4])
     }
 }

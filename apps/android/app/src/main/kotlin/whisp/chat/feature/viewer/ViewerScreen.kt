@@ -163,6 +163,14 @@ data class ViewerItem(
 )
 
 /**
+ * Whether a tap here leaves by burning over the screen beneath: only past the last
+ * whisp, and only a photo that is on screen (a video, a failure or a whisp still
+ * opening leaves on the viewer's own backdrop).
+ */
+internal fun ViewerUiState.burnsAwayOnNext(reduceMotion: Boolean): Boolean =
+    !reduceMotion && this is ViewerUiState.Showing && position.isLast && whisp.mediaKind == MediaKind.PHOTO
+
+/**
  * How the viewer route leaves, read by its pop transition. [BurnsAway]: tapping
  * past the last photo pops at once, and the photo burns on top of the screen
  * beneath (the burnt holes show it), so the end is never an empty backdrop.
@@ -218,9 +226,7 @@ fun ViewerRoute(
         onDrawn = viewModel::onDrawn,
         onDisplayed = viewModel::onDisplayed,
         onNext = {
-            val current = state
-            burnsAway = !reduceMotion && current is ViewerUiState.Showing && current.position.isLast &&
-                current.whisp.mediaKind == MediaKind.PHOTO
+            burnsAway = state.burnsAwayOnNext(reduceMotion)
             viewModel.next()
         },
         onClose = viewModel::close,
@@ -286,19 +292,24 @@ fun ViewerScreen(
     var videoProgress by remember(position?.index) { mutableFloatStateOf(0f) }
     // Only a tap to advance burns the outgoing photo; Close and Reply leave at once.
     var advancing by remember { mutableStateOf(false) }
+    // The tap past the last photo: the screen beneath shows through its burn.
+    var burnsAway by remember { mutableStateOf(false) }
     val next = {
         haptics.tick()
         advancing = true
+        burnsAway = state.burnsAwayOnNext(reduceMotion)
         onNext()
     }
     val close = {
         advancing = false
+        burnsAway = false
         onClose()
     }
     val reply = item?.replyTo?.let { target ->
         {
             haptics.confirm()
             advancing = false
+            burnsAway = false
             onReply(target)
         }
     }
@@ -307,14 +318,13 @@ fun ViewerScreen(
     val decodeScope = rememberCoroutineScope()
     val window = LocalWindowInfo.current.containerSize
     val photos = remember(context) {
-        ViewerPhotos(context, decodeScope, window.width.coerceAtLeast(1), window.height.coerceAtLeast(1))
+        ViewerPhotos.coil(context, decodeScope, window.width.coerceAtLeast(1), window.height.coerceAtLeast(1))
     }
     val currentPhoto = (state as? ViewerUiState.Showing)?.whisp?.takeIf { it.mediaKind == MediaKind.PHOTO }?.plaintextPath
     val nextPhoto = upNext?.takeIf { it.mediaKind == MediaKind.PHOTO }?.plaintextPath
-    var burningPhoto by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(nextPhoto) { nextPhoto?.let(photos::prepare) }
-    LaunchedEffect(currentPhoto, nextPhoto, burningPhoto) {
-        photos.retain(setOfNotNull(currentPhoto, nextPhoto, burningPhoto))
+    LaunchedEffect(currentPhoto, nextPhoto) {
+        photos.retain(setOfNotNull(currentPhoto, nextPhoto))
     }
     // One turn for the decrypt hero, wherever it is drawn, so it never jumps.
     val ambient = WhispTheme.ambientMotion
@@ -328,7 +338,7 @@ fun ViewerScreen(
     } else {
         null
     }
-    val leaving = state == ViewerUiState.Closed && advancing && !reduceMotion
+    val leaving = state == ViewerUiState.Closed && burnsAway
     // The whisp whose media has drawn: its face moves up into the header then.
     var revealed by remember { mutableStateOf<String?>(null) }
     Box(
@@ -412,10 +422,7 @@ fun ViewerScreen(
                             label = "burn",
                         ) { phase -> if (phase == EnterExitState.PostExit && advancing && !reduceMotion) 1f else 0f }
                         LaunchedEffect(burn > 0f) {
-                            if (burn > 0f) {
-                                haptics.gestureEnd()
-                                if (current.whisp.mediaKind == MediaKind.PHOTO) burningPhoto = current.whisp.plaintextPath
-                            }
+                            if (burn > 0f) haptics.gestureEnd()
                         }
                         val showingItem = items.getOrNull(current.position.index)
                         Showing(
@@ -728,6 +735,13 @@ private suspend fun awaitDrawnFrame() {
 @Composable
 private fun DisplayedImage(file: File, description: String, onDisplayed: () -> Unit) {
     val photos = LocalViewerPhotos.current
+    // On screen, so kept while it burns away after its plaintext is gone.
+    if (photos != null) {
+        DisposableEffect(photos, file.path) {
+            photos.hold(file.path)
+            onDispose { photos.release(file.path) }
+        }
+    }
     when (val photo = photos?.get(file.path)) {
         is ViewerPhoto.Ready -> {
             Image(
