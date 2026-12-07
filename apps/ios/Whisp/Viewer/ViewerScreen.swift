@@ -100,11 +100,18 @@ struct ViewerScreen: View {
       .id(model.current.item.deliveryId)
     case .failed(let problem):
       ProblemCard(problem: problem, systemImage: problem == FailureCopy.alreadyOpened ? "flame" : nil) {
+        // Reply keeps the loop going, so it leads; moving on is secondary.
         HStack(spacing: 12) {
           Button(model.isLast ? "Close" : "Next") { next() }
-            .buttonStyle(.glassProminent)
-          Button("Reply", systemImage: "arrowshape.turn.up.left.fill") { reply() }
+            .font(.headline)
             .buttonStyle(.glass)
+          Button {
+            reply()
+          } label: {
+            Label("Reply", systemImage: "arrowshape.turn.up.left.fill").font(.headline)
+          }
+          .buttonStyle(.glassProminent)
+          .tint(Theme.emberCTA)
         }
         .controlSize(.large)
       }
@@ -131,15 +138,29 @@ struct ViewerScreen: View {
     .accessibilityHidden(true)
   }
 
+  private var isOpening: Bool {
+    if case .opening = model.phase { true } else { false }
+  }
+
+  private var isFailed: Bool {
+    if case .failed = model.phase { true } else { false }
+  }
+
   private var header: some View {
     VStack(spacing: 12) {
-      if model.request.entries.count > 1 || model.current.item.mediaKind == .video {
-        Fuse(count: model.request.entries.count, index: model.index, progress: model.progress)
-      }
+      // The fuse row keeps its height when there is no fuse, so the chrome
+      // never shifts between whisps.
+      Fuse(count: model.request.entries.count, index: model.index, progress: model.progress, burning: !isFailed)
+        .opacity(model.request.entries.count > 1 || model.current.item.mediaKind == .video ? 1 : 0)
       GlassEffectContainer(spacing: 12) {
         HStack(spacing: 12) {
           HStack(spacing: 10) {
+            // While decrypting, the big face in the middle is the sender; the
+            // small one arrives with the whisp.
             Avatar(model.current.sender, size: 32)
+              .scaleEffect(isOpening ? 0.5 : 1)
+              .opacity(isOpening ? 0 : 1)
+              .animation(Motion.reveal(reduceMotion), value: isOpening)
             VStack(alignment: .leading, spacing: 0) {
               Text(model.current.sender.name)
                 .font(.headline)
@@ -196,13 +217,13 @@ struct ViewerScreen: View {
       GlassEffectContainer(spacing: 10) {
         HStack(spacing: 10) {
           if showing {
+            // A hint, not a control: plain text that never competes with Reply.
             Label(model.isLast ? "Viewing once · tap to close" : "Viewing once · tap for next", systemImage: "eye")
               .font(.footnote.weight(.medium))
-              .foregroundStyle(.white.opacity(0.85))
+              .foregroundStyle(.white.opacity(0.8))
+              .shadow(color: .black.opacity(0.5), radius: 4, y: 1)
               .lineLimit(1)
-              .padding(.horizontal, 14)
-              .frame(minHeight: 44)
-              .glassEffect(.regular, in: .capsule)
+              .padding(.leading, 4)
               .accessibilityHidden(true)
           }
           Spacer(minLength: 0)
@@ -217,7 +238,7 @@ struct ViewerScreen: View {
               .contentShape(.capsule)
           }
           .buttonStyle(.plain)
-          .glassEffect(.regular.interactive(), in: .capsule)
+          .glassEffect(.regular.tint(Theme.emberCTA.opacity(0.55)).interactive(), in: .capsule)
           .accessibilityHint("Takes a photo for \(model.current.sender.name)")
         }
       }
@@ -369,6 +390,8 @@ private struct Fuse: View {
   let count: Int
   let index: Int
   let progress: Double
+  /// False on a failed or already-opened whisp: nothing is burning, no spark.
+  var burning = true
 
   var body: some View {
     HStack(spacing: 4) {
@@ -382,7 +405,7 @@ private struct Fuse: View {
                 .fill(.white)
                 .frame(width: proxy.size.width * fill)
                 .overlay(alignment: .trailing) {
-                  if segment == index, fill < 1 { Spark().offset(x: 3) }
+                  if burning, segment == index, fill < 1 { Spark().offset(x: 3) }
                 }
             }
           }
@@ -390,7 +413,7 @@ private struct Fuse: View {
       }
     }
     .accessibilityElement()
-    .accessibilityLabel("Whisp \(index + 1) of \(count)")
+    .accessibilityLabel("whisp \(index + 1) of \(count)")
   }
 }
 

@@ -47,9 +47,9 @@ enum FailureCopy {
     }
     let problem = Problem(error)
     switch problem.kind {
-    case .offline, .signedOut, .locked, .unavailable, .finishingUpdate:
+    case .offline, .signedOut, .locked, .finishingUpdate:
       return problem
-    case .failure:
+    case .failure, .unavailable:
       return Problem(
         kind: .failure, title: "Couldn't open this whisp", message: "Close it and try again. It stays unread.")
     }
