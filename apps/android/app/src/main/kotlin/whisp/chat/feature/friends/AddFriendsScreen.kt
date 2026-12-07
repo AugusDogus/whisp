@@ -66,6 +66,19 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import whisp.chat.R
+import whisp.chat.ui.theme.WhispTheme
+import whisp.chat.ui.components.SkeletonRows
+import androidx.compose.material3.toShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import android.content.Intent
 import whisp.chat.core.FriendRequest
 import whisp.chat.core.Relationship
 import whisp.chat.core.UserSearchResult
@@ -92,7 +105,13 @@ data class AddFriendsActions(
 )
 
 @Composable
-fun AddFriendsRoute(viewModel: AddFriendsViewModel, safety: UserSafetyViewModel, onBack: () -> Unit) {
+fun AddFriendsRoute(
+    viewModel: AddFriendsViewModel,
+    safety: UserSafetyViewModel,
+    onBack: () -> Unit,
+    /** Your own @username, to share; null when the account has none. */
+    username: String? = null,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
@@ -118,6 +137,7 @@ fun AddFriendsRoute(viewModel: AddFriendsViewModel, safety: UserSafetyViewModel,
     AddFriendsScreen(
         state = state,
         snackbarHostState = snackbar,
+        username = username,
         actions = AddFriendsActions(
             onBack = onBack,
             onQueryChange = viewModel::setQuery,
@@ -131,7 +151,12 @@ fun AddFriendsRoute(viewModel: AddFriendsViewModel, safety: UserSafetyViewModel,
 }
 
 @Composable
-fun AddFriendsScreen(state: AddFriendsUiState, snackbarHostState: SnackbarHostState, actions: AddFriendsActions) {
+fun AddFriendsScreen(
+    state: AddFriendsUiState,
+    snackbarHostState: SnackbarHostState,
+    actions: AddFriendsActions,
+    username: String? = null,
+) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -188,9 +213,7 @@ fun AddFriendsScreen(state: AddFriendsUiState, snackbarHostState: SnackbarHostSt
             when (val search = state.search) {
                 UserSearch.Idle -> Unit
                 is UserSearch.Searching -> item(key = "searching") {
-                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                        LoadingIndicator(Modifier.size(56.dp))
-                    }
+                    SkeletonRows(stringResource(R.string.add_friends_searching), count = 2, face = 48.dp, modifier = Modifier.padding(top = 8.dp))
                 }
                 is UserSearch.Failed -> item(key = "search-failed") {
                     ErrorPane(stringResource(R.string.add_friends_search_failed), search.error, actions.onRetry)
@@ -238,18 +261,94 @@ fun AddFriendsScreen(state: AddFriendsUiState, snackbarHostState: SnackbarHostSt
                         modifier = Modifier.animateItem(),
                     )
                 }
-            } else if (state.search == UserSearch.Idle) {
-                item(key = "empty") {
-                    StatusPane(
-                        icon = Icons.Rounded.PersonSearch,
-                        title = stringResource(R.string.add_friends_idle_title),
-                        body = stringResource(R.string.add_friends_idle_body),
-                        heroShape = MaterialShapes.Clover4Leaf,
-                        modifier = Modifier.padding(top = 32.dp),
+            }
+            // Nothing typed: how adding works and your own @username to share, so the
+            // screen is never an empty half (it follows the requests when there are some).
+            if (state.search == UserSearch.Idle) {
+                item(key = "invite") {
+                    InviteCard(
+                        firstTime = state.requests.isEmpty(),
+                        username = username,
+                        modifier = Modifier
+                            .padding(top = 16.dp)
+                            .animateItem(),
                     )
                 }
             }
         }
+        }
+    }
+}
+
+/**
+ * How adding works, and your @username with Share: a Cookie9 hero, a headline, one
+ * sentence and the handle in a pill. [firstTime]: no requests waiting above it.
+ */
+@Composable
+private fun InviteCard(firstTime: Boolean, username: String?, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val shareText = username?.let { stringResource(R.string.add_friends_share_text, it) }
+    val shareLabel = username?.let { stringResource(R.string.add_friends_share_label, it) }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .fillMaxWidth()
+            .background(scheme.surface, MaterialTheme.shapes.extraLarge)
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+    ) {
+        Box(
+            Modifier
+                .size(112.dp)
+                .background(scheme.secondaryContainer, MaterialShapes.Cookie9Sided.toShape()),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.PersonSearch, contentDescription = null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(44.dp))
+        }
+        Text(
+            stringResource(if (firstTime) R.string.add_friends_idle_title else R.string.add_friends_more_title),
+            style = MaterialTheme.typography.headlineSmallEmphasized,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .padding(top = 20.dp)
+                .semantics { heading() },
+        )
+        Text(
+            stringResource(R.string.add_friends_idle_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        if (username != null && shareText != null && shareLabel != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .padding(top = 20.dp)
+                    .widthIn(max = 360.dp)
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .background(scheme.surfaceContainerHigh)
+                    .clickable(onClickLabel = shareLabel) {
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText)
+                        context.startActivity(Intent.createChooser(send, null))
+                    }
+                    .semantics(mergeDescendants = true) { contentDescription = shareLabel }
+                    .padding(start = 24.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.add_friends_your_username), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                    Text("@$username", style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .background(scheme.secondaryContainer, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, tint = scheme.onSecondaryContainer)
+                }
+            }
         }
     }
 }
@@ -289,9 +388,10 @@ private fun ResultRow(
                             },
                             enabled = !busy,
                             shapes = ButtonDefaults.shapes(),
+                            colors = ButtonDefaults.buttonColors(containerColor = WhispTheme.brand.emberCta, contentColor = Color.White),
                         ) {
                             if (busy) {
-                                LoadingIndicator(color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
+                                LoadingIndicator(color = Color.White, modifier = Modifier.size(20.dp))
                             } else {
                                 Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
                             }
@@ -379,6 +479,8 @@ private fun RequestRow(
                         },
                         enabled = !busy,
                         shapes = ButtonDefaults.shapes(ButtonGroupDefaults.connectedLeadingButtonShape, ButtonGroupDefaults.connectedLeadingButtonPressShape),
+                        // The filled CTA is ember (white label on emberCta); Decline is a neutral tone beside it.
+                        colors = ButtonDefaults.buttonColors(containerColor = WhispTheme.brand.emberCta, contentColor = Color.White),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp),
@@ -395,6 +497,10 @@ private fun RequestRow(
                         onClick = onDecline,
                         enabled = !busy,
                         shapes = ButtonDefaults.shapes(ButtonGroupDefaults.connectedTrailingButtonShape, ButtonGroupDefaults.connectedTrailingButtonPressShape),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp),

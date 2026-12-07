@@ -358,6 +358,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     viewModel = viewModel { AddFriendsViewModel(container.core) },
                     safety = viewModel { UserSafetyViewModel(container.core) },
                     onBack = { navigator.pop(Route.AddFriends) },
+                    username = account.discordUsername,
                 )
             }
             entry<Route.Group>(metadata = Panes.friendsDetail) { route ->

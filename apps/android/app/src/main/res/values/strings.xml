@@ -239,11 +239,16 @@
     <!-- Add friends -->
     <string name="add_friends_title">Add friends</string>
     <string name="add_friends_search">username</string>
-    <string name="add_friends_hint">Their exact username, the @name on their profile (the same as their Discord username). Capitals don\'t matter.</string>
+    <string name="add_friends_hint">Their @username, the same as on Discord.</string>
     <string name="add_friends_no_results">No one is @%1$s</string>
     <string name="add_friends_no_results_body">Check the spelling with them. Display names don\'t work here, only the @username.</string>
     <string name="add_friends_idle_title">Find your friends</string>
-    <string name="add_friends_idle_body">Type someone\'s username to send them a friend request.</string>
+    <string name="add_friends_idle_body">Type someone\'s @username to send a request. Once they accept, you can send each other whisps.</string>
+    <string name="add_friends_more_title">Add someone new</string>
+    <string name="add_friends_your_username">Your username</string>
+    <string name="add_friends_share_text">Add me on whisp: @%1$s</string>
+    <string name="add_friends_share_label">Share your username, @%1$s</string>
+    <string name="add_friends_searching">Searching</string>
     <string name="add_friends_requests">Friend requests</string>
     <string name="add_friends_results">Results</string>
     <string name="add_friends_add">Add</string>

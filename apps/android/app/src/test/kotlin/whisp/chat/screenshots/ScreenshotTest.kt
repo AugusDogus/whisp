@@ -754,6 +754,23 @@ class ScreenshotTest {
             AddFriendsUiState(requests = listOf(FriendRequest("r1", "u9", "Zoe"))),
             SnackbarHostState(),
             AddFriendsActions(),
+            username = "augie",
+        )
+    }
+
+    /** Nothing typed and nobody asking: the invitation with your shareable @username fills the page. */
+    @Test
+    fun addFriendsIdle() = capture("add_friends_idle") {
+        AddFriendsScreen(AddFriendsUiState(), SnackbarHostState(), AddFriendsActions(), username = "augie")
+    }
+
+    @Test
+    fun addFriendsRequestsDark() = capture("add_friends_requests_dark", dark = true) {
+        AddFriendsScreen(
+            AddFriendsUiState(requests = listOf(FriendRequest("r1", "u9", "Zoe"), FriendRequest("r2", "u10", "Yan"))),
+            SnackbarHostState(),
+            AddFriendsActions(),
+            username = "augie",
         )
     }
 
