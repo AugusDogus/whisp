@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -58,5 +59,35 @@ class NavigationShellTest {
             val bar = pixels[8, pixels.height - 24]
             assertTrue("bar pixel $bar is light", bar.luminance() < 0.2f)
         }
+    }
+
+    @Test
+    fun `the viewer covering the camera takes the bar away at once, so no tab draws over it`() {
+        var chrome by mutableStateOf(ChromeMode.Floating)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            WhispTheme(darkTheme = false, dynamicColor = false, reduceMotion = false) {
+                NavigationShell(
+                    selected = TopLevel.Camera,
+                    chrome = chrome,
+                    unreadCount = 0,
+                    account = Account("me", "Augie", null, "augie"),
+                    onSelect = {},
+                ) {
+                    Box(Modifier.fillMaxSize().background(Color.Black))
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+
+        chrome = ChromeMode.Covered
+        // The frame that first composes the viewer on top.
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeByFrame()
+        val pixels = compose.onRoot().captureToImage().toPixelMap()
+        val brightest = (pixels.height - 240 until pixels.height).maxOf { y ->
+            (0 until pixels.width).maxOf { x -> pixels[x, y].luminance() }
+        }
+        assertTrue("a tab still draws over the viewer (luminance $brightest)", brightest < 0.05f)
     }
 }

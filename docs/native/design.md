@@ -308,7 +308,7 @@ NavigationSuiteScaffold(
 - Three top-level back stacks (the Nav3 multiple-back-stacks pattern): a `TopLevelBackStack` holds `Route.Camera`, `Route.Friends`, `Route.Profile` roots, each with its own serializable stack, flattened into `NavDisplay`. It survives process death (all keys are already `@Serializable`). `Navigator` keeps its `from`-guarded push semantics; `openCamera(target)` switches the top-level tab to Camera and clears its stack.
 - **No back arrow on any top-level root.** Friends and Profile lose their navigation icon. System back on a top-level root returns to Camera with the predictive-back scale.
 - **On Camera**, the bar floats over the viewfinder: `ShortNavigationBar(containerColor = Transparent, contentColor = White)` over a 160dp bottom scrim (black 0 to 55%). It slides away (`slideOutVertically` + fade, `defaultSpatialSpec`) while recording, in review and when the send sheet is open. The camera's separate Friends button and top-left profile avatar are removed (they are tabs now).
-- Hidden on pushed screens that are full-bleed: `Route.Viewer` (always), and the camera review state. Shown on Friends, Profile and their pushed screens (Group, settings).
+- Hidden on pushed screens that are full-bleed: `Route.Viewer` (always), and the camera review state. Shown on Friends, Profile and their pushed screens (Group, settings). The viewer covers the bar from its first frame (`ChromeMode.Covered`: the bar leaves at once rather than sliding over the viewer); a bar that slides away keeps the look it had, so the camera's floating bar never turns into the light docked one on its way out.
 - `NotificationRoutes.routesFor` results map onto the correct top-level stack: viewer routes push over the current tab, group routes go on the Friends stack.
 - `Screen.of` (observability) keeps reporting the top key.
 - Top-level switch: fade-through (`fadeIn(defaultEffects) + scaleIn(0.96)` / `fadeOut(fastEffects)`), `SegmentTick` haptic.
@@ -615,7 +615,7 @@ iOS:
 
 Android:
 
-- **Arrival**: the sender `EmberAvatar` is a shared element from rail or row into the viewer header (`sharedElement` with `LocalNavAnimatedContentScope`).
+- **Arrival**: the viewer is opaque and dark from its first frame, over the screen it was opened from (no fade, which would show the light window between the two). The sender `EmberAvatar` is a shared element from rail or row into the decrypt hero (`sharedElement` with `LocalNavAnimatedContentScope`). The camera's hearth pill shares no face (its faces are newest first, the queue opens oldest first), so the first sender's face is centered from the first frame.
 - **Decrypting**: 96dp sender avatar on a Cookie9 turning behind it and "Decrypting…" under it; the turning cookie is the loader (no second spinner). The face, not the face and its caption, sits at the screen's center, because the bloom starts there. Every whisp in a queue decrypts under its own sender's face, including one tapped to before it was decrypted ahead, so each bloom opens out of a face, never a bare cookie.
 - **Reveal (bloom)**: when the first frame draws, the media is clipped by `MorphShape(Morph(Cookie9Sided, Circle), p)` whose scale grows from avatar size to the screen diagonal (`slowSpatialSpec`, about 550 ms), `Confirm`. The decrypt hero stays beneath until the bloom has covered it, so the photo opens out of the face rather than as a dark disk beside it. Animations off: instant.
 - **Progress**: fuse segments; video's active segment is `LinearWavyProgressIndicator`.

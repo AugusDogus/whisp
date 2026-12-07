@@ -255,7 +255,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
     val counts by remember(container.core) { container.core.inboxCountSnapshots() }.collectAsStateWithLifecycle(null)
     val unread = counts?.let { (it.directUnread + it.groupUnread).toInt() } ?: 0
     val chrome = when {
-        top is Route.Viewer -> ChromeMode.Hidden
+        top is Route.Viewer -> ChromeMode.Covered
         navigator.topLevel == TopLevel.Camera -> if (cameraImmersive) ChromeMode.Hidden else ChromeMode.Floating
         else -> ChromeMode.Docked
     }
@@ -323,7 +323,9 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     account = account,
                     sendNotices = container.sendNotices.notices,
                     onOpenFriends = { navigator.select(TopLevel.Friends) },
-                    onOpenWhisps = { items -> navigator.push(Route.Camera, Route.Viewer(items, source = HEARTH_SOURCE)) },
+                    // The pill's faces are newest first and the queue opens oldest first, so no
+                    // face flies from it: the viewer opens with the first sender's face centered.
+                    onOpenWhisps = { items -> navigator.push(Route.Camera, Route.Viewer(items)) },
                     onAddFriends = { navigator.openFromFriends(Route.AddFriends) },
                     initialLens = container.preferences.cameraLens,
                     onLensChange = { lens -> container.preferences.cameraLens = lens },
@@ -524,21 +526,20 @@ private fun DetailPlaceholder(text: Int) {
     }
 }
 
-/** The shared-element source key of the camera's hearth pill. */
-const val HEARTH_SOURCE = "hearth"
-
 /** Fade-through between top-level destinations. */
 private fun TopLevelTransition(motion: MotionScheme): ContentTransform =
     (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.96f)) togetherWith
         fadeOut(motion.fastEffectsSpec())
 
 /**
- * The viewer grows up out of the avatar it was opened from (a shared element) and
- * fades away, rather than sliding. Predictive back shrinks the media to 0.88.
+ * The viewer opens dark from its first frame, over the screen it was opened from,
+ * and the sender's face flies in from the avatar it was opened from (a shared
+ * element). Fading it in would show the light window between the two screens.
+ * It fades away rather than sliding; predictive back shrinks the media to 0.88.
  */
-private val ViewerTransitions: Map<String, Any> =
+internal val ViewerTransitions: Map<String, Any> =
     NavDisplay.transitionSpec {
-        ContentTransform(fadeIn() + scaleIn(initialScale = 0.92f), fadeOut())
+        ContentTransform(EnterTransition.None, ExitTransition.KeepUntilTransitionsFinished)
     } + NavDisplay.popTransitionSpec {
         when (ViewerExit.current) {
             // The last photo burns over the screen beneath, which is already in place;

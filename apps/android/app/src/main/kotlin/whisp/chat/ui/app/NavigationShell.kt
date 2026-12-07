@@ -82,8 +82,17 @@ enum class ChromeMode {
     /** Transparent bar floating over full-bleed media (the camera viewfinder). */
     Floating,
 
-    /** No bar: recording, reviewing a capture, or the viewer. */
+    /** No bar: recording or reviewing a capture. It slides away. */
     Hidden,
+
+    /**
+     * No bar: the viewer covers the whole screen, dark from its first frame. The bar
+     * leaves at once rather than sliding away over it.
+     */
+    Covered,
+    ;
+
+    val showsBar: Boolean get() = this == Docked || this == Floating
 }
 
 /**
@@ -109,8 +118,9 @@ fun NavigationShell(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (maxWidth >= 600.dp) {
             Row(Modifier.fillMaxSize()) {
-                AnimatedVisibility(
-                    visible = chrome != ChromeMode.Hidden,
+                // Covered by the viewer, the rail is gone from the viewer's first frame.
+                if (chrome != ChromeMode.Covered) AnimatedVisibility(
+                    visible = chrome.showsBar,
                     enter = slideInHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec()) { -it } + fadeIn(),
                     exit = slideOutHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec()) { -it } + fadeOut(),
                 ) {
@@ -150,7 +160,9 @@ private fun CompactShell(
     val docked = chrome == ChromeMode.Docked
     // Docked content ends above the bar; the inset animates with the bar's slide.
     // An effects spec, not a spatial spring: a spring would overshoot below zero.
-    val contentBottom by animateDpAsState(if (docked) barHeight else 0.dp, motion.defaultEffectsSpec(), label = "bar-space")
+    val barSpace by animateDpAsState(if (docked) barHeight else 0.dp, motion.defaultEffectsSpec(), label = "bar-space")
+    // Covered, the viewer fills the screen at once: no strip of window while the space closes.
+    val contentBottom = if (chrome == ChromeMode.Covered) 0.dp else barSpace
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalNavigationBarSpace provides if (selected == TopLevel.Camera) barHeight else 0.dp) {
             Box(
@@ -163,9 +175,10 @@ private fun CompactShell(
         val bar = updateTransition(chrome, label = "chrome")
         // Leaving, the bar keeps the look it had: hiding for the viewer, the camera's
         // floating bar slides away as itself, never as the light docked bar.
-        val floating = (if (bar.targetState != ChromeMode.Hidden) bar.targetState else bar.currentState) == ChromeMode.Floating
-        bar.AnimatedVisibility(
-            visible = { it != ChromeMode.Hidden },
+        val floating = (if (bar.targetState.showsBar) bar.targetState else bar.currentState) == ChromeMode.Floating
+        // Covered by the viewer, the bar is gone from the viewer's first frame.
+        if (chrome != ChromeMode.Covered) bar.AnimatedVisibility(
+            visible = { it.showsBar },
             enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
             exit = slideOutVertically(motion.defaultSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
             modifier = Modifier.align(Alignment.BottomCenter),

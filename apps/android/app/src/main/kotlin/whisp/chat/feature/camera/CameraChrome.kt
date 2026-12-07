@@ -38,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import whisp.chat.R
 import whisp.chat.feature.send.SendTarget
-import whisp.chat.ui.app.sharedAvatar
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.theme.WhispTheme
 import java.text.NumberFormat
@@ -85,8 +84,7 @@ fun HearthPill(hearth: Hearth, onClick: () -> Unit, modifier: Modifier = Modifie
                             size = HearthFaceSize,
                             modifier = Modifier
                                 .offset(x = (HearthFaceSize - HearthOverlap) * index)
-                                .border(1.5.dp, WhispTheme.brand.ember, CircleShape)
-                                .then(if (index == 0) Modifier.sharedAvatar(whisp.chat.ui.app.HEARTH_SOURCE) else Modifier),
+                                .border(1.5.dp, WhispTheme.brand.ember, CircleShape),
                         )
                     }
                 }
