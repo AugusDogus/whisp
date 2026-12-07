@@ -394,10 +394,12 @@ fun ViewerScreen(
                         // Bloom out of the decrypt hero the first time; after a tap the burn is the transition.
                         val bloomIn = remember { viewer.currentState !is ViewerUiState.Showing }
                         var drawn by remember { mutableStateOf(false) }
-                        if (drawn) {
+                        // The bloom has opened all the way (at once when it does not bloom).
+                        var settled by remember { mutableStateOf(false) }
+                        if (drawn && settled) {
                             LaunchedEffect(Unit) {
                                 // Acknowledging retires the whisp for good: wait until
-                                // it is fully on screen, not just decoded.
+                                // it is fully on screen, not just decoded or still blooming.
                                 snapshotFlow {
                                     contentTransition.isRunning || screenTransition?.isRunning == true
                                 }.first { running -> !running }
@@ -430,6 +432,7 @@ fun ViewerScreen(
                                 onDrawn(deliveryId)
                             },
                             onProgress = { videoProgress = it },
+                            onSettled = { settled = true },
                             waiting = {
                                 if (current.position.index == 0) {
                                     // Until the first photo draws: the same hero, same turn.
@@ -897,6 +900,8 @@ private fun BoxScope.Showing(
     burn: () -> Float,
     onDisplayed: () -> Unit,
     onProgress: (Float) -> Unit,
+    /** The media is fully open: the bloom finished, or there was none. */
+    onSettled: () -> Unit,
     /** Shown under the media until it first draws (the decrypt hero, or a quiet indicator). */
     waiting: @Composable BoxScope.() -> Unit,
 ) {
@@ -917,7 +922,11 @@ private fun BoxScope.Showing(
         }
         onDisplayed()
     }
-    LaunchedEffect(revealed) { if (revealed && bloom.value < 1f) bloom.animateTo(1f, slow) }
+    LaunchedEffect(revealed) {
+        if (!revealed) return@LaunchedEffect
+        if (bloom.value < 1f) bloom.animateTo(1f, slow)
+        onSettled()
+    }
     val startRadius = with(androidx.compose.ui.platform.LocalDensity.current) { 48.dp.toPx() }
     val announcement = stringResource(
         if (whisp.mediaKind == MediaKind.VIDEO) R.string.viewer_announce_video else R.string.viewer_announce_photo,
