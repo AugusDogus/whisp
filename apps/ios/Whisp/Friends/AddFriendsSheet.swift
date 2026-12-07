@@ -13,14 +13,22 @@ struct AddFriendsSheet: View {
   @State private var reporting: SafetySubject?
   @State private var blocking: SafetySubject?
   @State private var accepted = 0
+  @State private var requested = 0
+
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     NavigationStack {
       List {
-        searchSection
-        requestsSection
+        if trimmed.isEmpty {
+          if !model.requests.isEmpty { requestsSection }
+          introSection
+        } else {
+          searchSection
+        }
       }
       .listStyle(.insetGrouped)
+      .animation(.glass(reduceMotion: reduceMotion), value: model.requests.map(\.requestId))
       .navigationTitle("Add Friends")
       .navigationBarTitleDisplayMode(.inline)
       .searchable(
@@ -40,43 +48,90 @@ struct AddFriendsSheet: View {
       Task { await runSearch() }
     }
     .sensoryFeedback(.success, trigger: accepted)
+    .sensoryFeedback(.success, trigger: requested)
     .problemAlert($problem)
+  }
+
+  private var trimmed: String { query.trimmingCharacters(in: .whitespaces) }
+
+  /// Nothing typed yet: how adding works, and your own username to share.
+  private var introSection: some View {
+    Section {
+      VStack(spacing: 4) {
+        EmptyState(
+          systemImage: "person.badge.plus", title: model.requests.isEmpty ? "Find your friends" : "Add someone new",
+          message: "Search for their username exactly as it appears on their profile. Once they accept, you can send each other whisps.",
+          isWarm: true)
+        if let username = model.account?.discordUsername {
+          ShareLink(item: "Add me on whisp: @\(username)") {
+            HStack(spacing: 10) {
+              VStack(alignment: .leading, spacing: 1) {
+                Text("Your username").font(.caption).foregroundStyle(.secondary)
+                Text("@\(username)").font(.body.weight(.semibold)).foregroundStyle(.primary)
+              }
+              Spacer(minLength: 8)
+              Image(systemName: "square.and.arrow.up")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Theme.emberInk)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .frame(maxWidth: 360)
+            .contentShape(.capsule)
+          }
+          .buttonStyle(.plain)
+          .glassEffect(.regular.interactive(), in: .capsule)
+          .accessibilityLabel("Share your username, @\(username)")
+        }
+      }
+      .frame(maxWidth: .infinity)
+      .padding(.bottom, 12)
+    }
+    .listRowBackground(Color.clear)
+    .listRowInsets(EdgeInsets())
   }
 
   @ViewBuilder
   private var searchSection: some View {
-    let trimmed = query.trimmingCharacters(in: .whitespaces)
-    if trimmed.isEmpty {
+    switch search {
+    case nil, .loading?:
       Section {
-        Label(
-          "Enter their username exactly as it appears on their profile.", systemImage: "magnifyingglass"
-        )
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
+        ForEach(0..<2, id: \.self) { _ in
+          SearchResultRow(
+            user: UserSearchResult(id: "-", name: "Placeholder Name", imageUrl: nil, relationship: .none),
+            isSending: false, add: {})
+        }
+        .redacted(reason: .placeholder)
+        .emberShimmer()
+        .accessibilityHidden(true)
+      } header: {
+        Text("Searching")
       }
-    } else {
+    case .failed(let problem)?:
+      Section {
+        EmptyState(systemImage: problem.systemImage, title: problem.title, message: problem.message) {
+          Button("Try Again") { Task { await runSearch() } }.buttonStyle(.glass)
+        }
+      }
+      .listRowBackground(Color.clear)
+    case .loaded(let results)? where results.isEmpty:
+      Section {
+        EmptyState(
+          systemImage: "person.fill.questionmark", title: "No one by that name",
+          message: "Usernames are exact. Check the spelling with them, or ask them to share it from Add Friends.")
+      }
+      .listRowBackground(Color.clear)
+    case .loaded(let results)?:
       Section("Results") {
-        switch search {
-        case nil, .loading?:
-          HStack {
-            ProgressView()
-            Text("Searching…").foregroundStyle(.secondary)
+        ForEach(results, id: \.id) { user in
+          SearchResultRow(user: user, isSending: pending.contains(user.id)) {
+            Task { await sendRequest(to: user) }
           }
-        case .failed(let problem)?:
-          Label(problem.message, systemImage: problem.systemImage).foregroundStyle(.secondary)
-        case .loaded(let results)? where results.isEmpty:
-          Text("No one has that username.").foregroundStyle(.secondary)
-        case .loaded(let results)?:
-          ForEach(results, id: \.id) { user in
-            SearchResultRow(user: user, isSending: pending.contains(user.id)) {
-              Task { await sendRequest(to: user) }
-            }
-            .contextMenu {
-              if user.id != model.account?.id {
-                Button("Report", systemImage: "flag") { reporting = SafetySubject(id: user.id, name: user.name) }
-                Button("Block", systemImage: "hand.raised", role: .destructive) {
-                  blocking = SafetySubject(id: user.id, name: user.name)
-                }
+          .contextMenu {
+            if user.id != model.account?.id {
+              Button("Report", systemImage: "flag") { reporting = SafetySubject(id: user.id, name: user.name) }
+              Button("Block", systemImage: "hand.raised", role: .destructive) {
+                blocking = SafetySubject(id: user.id, name: user.name)
               }
             }
           }
@@ -87,23 +142,23 @@ struct AddFriendsSheet: View {
 
   private var requestsSection: some View {
     Section {
-      if model.requests.isEmpty {
-        Text("No requests right now.").foregroundStyle(.secondary)
-      } else {
-        ForEach(model.requests, id: \.requestId) { request in
-          RequestRow(request: request) {
-            Task { await respond(to: request, accept: true) }
-          } decline: {
-            Task { await respond(to: request, accept: false) }
-          } report: {
-            reporting = SafetySubject(id: request.fromUserId, name: request.fromName)
-          } block: {
-            blocking = SafetySubject(id: request.fromUserId, name: request.fromName)
-          }
+      ForEach(model.requests, id: \.requestId) { request in
+        RequestRow(request: request) {
+          Task { await respond(to: request, accept: true) }
+        } decline: {
+          Task { await respond(to: request, accept: false) }
+        } report: {
+          reporting = SafetySubject(id: request.fromUserId, name: request.fromName)
+        } block: {
+          blocking = SafetySubject(id: request.fromUserId, name: request.fromName)
         }
+        .transition(.asymmetric(insertion: .opacity, removal: .move(edge: .leading).combined(with: .opacity)))
       }
     } header: {
-      Text("Friend requests")
+      HStack(spacing: 6) {
+        Text("Friend requests")
+        CountBadge(count: model.requests.count)
+      }
     }
   }
 
@@ -131,9 +186,10 @@ struct AddFriendsSheet: View {
     defer { pending.remove(user.id) }
     do {
       try await model.core.sendFriendRequest(userId: user.id)
+      requested += 1
       if case .loaded(var results)? = search, let index = results.firstIndex(where: { $0.id == user.id }) {
         results[index].relationship = .requestPending
-        search = .loaded(results)
+        withAnimation(.glass(reduceMotion: reduceMotion)) { search = .loaded(results) }
       }
     } catch {
       problem = Problem(
@@ -159,35 +215,71 @@ struct AddFriendsSheet: View {
   }
 }
 
+/// A person found by username. Add morphs into Requested once the request
+/// is out.
 private struct SearchResultRow: View {
   let user: UserSearchResult
   let isSending: Bool
   let add: () -> Void
+  @Namespace private var glass
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
-    HStack(spacing: 14) {
-      Avatar(name: user.name, imageURL: user.imageUrl.flatMap(URL.init(string:)), size: 52)
-      Text(user.name).font(.headline)
-      Spacer(minLength: 8)
-      switch user.relationship {
-      case .friend:
-        Label("Friends", systemImage: "checkmark").labelStyle(.titleAndIcon).font(.subheadline).foregroundStyle(.secondary)
-      case .requestPending:
-        Text("Requested").font(.subheadline).foregroundStyle(.secondary)
-      case .none:
-        Button(action: add) {
-          if isSending { ProgressView() } else { Text("Add") }
+    let layout =
+      dynamicTypeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))
+    layout {
+      HStack(spacing: 14) {
+        Avatar(name: user.name, imageURL: user.imageUrl.flatMap(URL.init(string:)), size: 52)
+        Text(user.name).font(.body.weight(.semibold))
+      }
+      if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
+      GlassEffectContainer {
+        switch user.relationship {
+        case .friend:
+          Label("Friends", systemImage: "checkmark")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 36)
+            .glassEffect(.regular, in: .capsule)
+            .glassEffectID("state", in: glass)
+        case .requestPending:
+          Label("Requested", systemImage: "clock")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 36)
+            .glassEffect(.regular, in: .capsule)
+            .glassEffectID("state", in: glass)
+            .transition(.opacity)
+        case .none:
+          Button(action: add) {
+            Group {
+              if isSending { ProgressView().tint(.white) } else { Label("Add", systemImage: "person.badge.plus") }
+            }
+            // White on emberCTA needs 17 pt bold (4.29:1).
+            .font(.headline.bold())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 36)
+            .contentShape(.capsule)
+          }
+          .buttonStyle(.plain)
+          .glassEffect(.regular.tint(Theme.emberCTA).interactive(), in: .capsule)
+          .glassEffectID("state", in: glass)
+          .disabled(isSending)
+          .accessibilityLabel("Add \(user.name) as a friend")
         }
-        .font(.headline)
-        .buttonStyle(.glassProminent)
-        .disabled(isSending)
-        .accessibilityLabel("Add \(user.name) as a friend")
       }
     }
     .padding(.vertical, 4)
+    .accessibilityElement(children: .combine)
   }
 }
 
+/// Someone who wants to be friends: Decline and Accept side by side; report
+/// and block from a long press or a swipe.
 private struct RequestRow: View {
   let request: FriendRequest
   let accept: () -> Void
@@ -197,13 +289,20 @@ private struct RequestRow: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
-    let layout = dynamicTypeSize.isAccessibilitySize
+    let layout =
+      dynamicTypeSize.isAccessibilitySize
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
     layout {
       HStack(spacing: 12) {
-        Avatar(name: request.fromName, imageURL: nil, size: 40)
-        Text(request.fromName).font(.body.weight(.semibold))
+        Avatar(name: request.fromName, imageURL: nil, size: 48)
+        VStack(alignment: .leading, spacing: 1) {
+          Text(request.fromName)
+            .font(.body.weight(.semibold))
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+          Text("Wants to be friends").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+        }
       }
+      .accessibilityElement(children: .combine)
       if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 4) }
       HStack(spacing: 8) {
         Button("Decline", systemImage: "xmark", action: decline)
@@ -211,26 +310,28 @@ private struct RequestRow: View {
           .buttonStyle(.glass)
           .buttonBorderShape(.circle)
           .accessibilityLabel("Decline \(request.fromName)")
-        Button("Accept", systemImage: "checkmark", action: accept)
-          .labelStyle(.iconOnly)
-          .font(.headline)
+        Button("Accept", action: accept)
+          // White on emberCTA needs 17 pt bold (4.29:1).
+          .font(.headline.bold())
           .buttonStyle(.glassProminent)
-          .buttonBorderShape(.circle)
+          .tint(Theme.emberCTA)
           .accessibilityLabel("Accept \(request.fromName)")
-        Menu {
-          Button("Report", systemImage: "flag", action: report)
-          Button("Block", systemImage: "hand.raised", role: .destructive, action: block)
-        } label: {
-          Image(systemName: "ellipsis").frame(width: 24, height: 24)
-        }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .accessibilityLabel("More options for \(request.fromName)")
       }
-      .controlSize(.regular)
       .fixedSize()
     }
-    .padding(.vertical, 2)
+    .padding(.vertical, 4)
+    .contextMenu {
+      Button("Report", systemImage: "flag", action: report)
+      Button("Block", systemImage: "hand.raised", role: .destructive, action: block)
+    }
+    .swipeActions {
+      Button("Block", systemImage: "hand.raised", role: .destructive, action: block)
+      Button("Report", systemImage: "flag", action: report).tint(.gray)
+    }
+    .accessibilityActions {
+      Button("Report \(request.fromName)", action: report)
+      Button("Block \(request.fromName)", action: block)
+    }
   }
 }
 
