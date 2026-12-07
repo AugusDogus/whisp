@@ -24,13 +24,28 @@ class HearthTest {
 
         val hearth = Hearth.of(count = 4, inbox = inbox, friends = listOf(maya))
 
-        // "3 new": what a tap opens, not the group whisp it would skip.
-        assertEquals(3, hearth.count)
+        // "4 new", the Friends badge's count: a tap opens the group whisp too.
+        assertEquals(4, hearth.count)
         assertEquals(listOf("u1", "u2"), hearth.faces.map { it.id })
         assertEquals(listOf("d1", "d2", "d3"), hearth.direct.map { it.deliveryId })
         // Reply only where it can be delivered: friends, not strangers.
         assertEquals(SendTarget.Friend("u1", "maya"), hearth.direct[1].replyTo)
         assertEquals(null, hearth.direct[0].replyTo)
+    }
+
+    @Test
+    fun `the count is the Friends badge's, direct and group whisps together`() {
+        // Seen on device: "4 new" in the pill beside a Friends badge of 5.
+        val inbox = listOf(
+            InboxItem("d1", "m1", "u1", "maya", now.minusSeconds(60), MediaKind.PHOTO),
+            InboxItem("d2", "m2", "u1", "maya", now, MediaKind.PHOTO),
+        )
+        val groups = listOf(GroupSummary("g1", "sunday hike", 5u, emptyList(), now, false, 3u))
+
+        val hearth = Hearth.of(count = 5, inbox = inbox, friends = listOf(maya), groups = groups)
+
+        assertEquals(5, hearth.count)
+        assertEquals(listOf(SendTarget.Group("g1", "sunday hike")), hearth.groups)
     }
 
     @Test

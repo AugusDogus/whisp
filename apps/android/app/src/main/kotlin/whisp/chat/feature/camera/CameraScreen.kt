@@ -177,7 +177,7 @@ data class CameraActions(
     val onFlipLens: () -> Unit = {},
     val onCycleFlash: () -> Unit = {},
     val onOpenFriends: () -> Unit = {},
-    /** The hearth pill: the unread direct whisps, or Friends when only groups wait. */
+    /** The hearth pill: every unread whisp, direct and group, or Friends when none can be listed. */
     val onOpenHearth: () -> Unit = {},
     val onZoom: (Float) -> Unit = {},
     /** The empty send sheet's Add friends. */
@@ -214,9 +214,9 @@ fun CameraRoute(
     account: Account,
     /** Background send results, shown here while the camera is on screen. */
     sendNotices: Flow<SendNotice>,
-    /** Only group whisps are waiting: the hearth pill goes to Friends. */
+    /** No waiting whisp could be listed: the hearth pill goes to Friends. */
     onOpenFriends: () -> Unit,
-    /** Opens the viewer on unread direct whisps, oldest first (the hearth pill). */
+    /** Opens the viewer on every unread whisp, direct and group, oldest first (the hearth pill). */
     onOpenWhisps: (List<ViewerItem>) -> Unit = {},
     /** The empty send sheet's Add friends. */
     onAddFriends: () -> Unit = {},
@@ -280,6 +280,8 @@ fun CameraRoute(
     var recordingStartedAt by remember { mutableStateOf(0L) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    // The hearth pill is listing group whisps to open: a second tap waits for it.
+    var openingHearth by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
 
     if (granted && demo == null) {
@@ -446,8 +448,14 @@ fun CameraRoute(
             onCycleFlash = { flash = flash.next() },
             onOpenFriends = onOpenFriends,
             onOpenHearth = {
-                val direct = hearth.direct
-                if (direct.isNotEmpty()) onOpenWhisps(direct) else onOpenFriends()
+                if (!openingHearth) {
+                    openingHearth = true
+                    scope.launch {
+                        val whisps = viewModel.hearthWhisps(hearth)
+                        openingHearth = false
+                        if (whisps.isNotEmpty()) onOpenWhisps(whisps) else onOpenFriends()
+                    }
+                }
             },
             onZoom = { stop ->
                 haptics.tick()

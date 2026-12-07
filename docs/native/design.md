@@ -494,6 +494,7 @@ Android:
 ```
 
 - Hearth pill: `Surface(shape = CircleShape, color = Black 35%)` with the same stacked avatars and count; same tap rule. Faces are the newest direct senders, then groups with unopened whisps (a group's face is its name's monogram), as on iOS, so a group-only wait still shows faces.
+- Hearth count, identical on both platforms: the Friends badge's number, `InboxCounts.directUnread + InboxCounts.groupUnread` from the core (unread direct whisps plus every group's `unreadCount`). The pill never counts a subset. A tap opens every unread whisp, direct and group, oldest first; a group whose whisps cannot be listed right now stays for its own screen, and with nothing to open the pill goes to Friends.
 - Shutter: keep `ShutterButton` (press Cookie9 squish, capture spin, recording morph to Square). Replace the plain arc with `CircularWavyProgressIndicator` (88dp, track white 30%, indicator `WhispTheme.brand.ember`, wavelength 20dp). Haptics: `LongPress` at hold start, `SegmentTick` every 10 s, `Reject` at max, `GestureEnd` on release, `Confirm` on photo.
 - Hold to record: recording starts once the finger has stayed down for the platform's long-press timeout (`ViewConfiguration.longPressTimeoutMillis`) without moving past touch slop; sliding past slop first is neither a photo nor a recording. Once recording, it lasts until the finger lifts, wherever it slides.
 - Recording pill: ember capsule "0:12" (exists) under a 3dp `LinearWavyProgressIndicator` along the top safe area.

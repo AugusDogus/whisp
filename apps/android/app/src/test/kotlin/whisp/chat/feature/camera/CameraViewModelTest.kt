@@ -11,7 +11,10 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertNull
+import whisp.chat.core.CoreException
 import whisp.chat.core.Friend
+import whisp.chat.core.InboxItem
+import java.time.Instant
 import whisp.chat.core.GroupSendRequest
 import whisp.chat.core.GroupSummary
 import whisp.chat.core.SafetyStatus
@@ -323,5 +326,35 @@ class CameraViewModelTest {
         assertEquals(listOf(CameraMessage.SaveFailed), messages)
         assertTrue(photo.exists())
         collecting.cancel()
+    }
+
+    @Test
+    fun `the hearth pill opens every waiting whisp, direct and group, oldest first`() = runTest(main.dispatcher) {
+        val now = Instant.parse("2026-12-05T12:00:00Z")
+        val maya = Friend("u1", "maya", "https://cdn.example/m.png", 0u)
+        val hike = GroupSummary("g1", "sunday hike", 5u, emptyList(), now, false, 1u)
+        val crew = GroupSummary("g2", "crew", 3u, emptyList(), now, false, 2u)
+        core.onGroupInbox = { id ->
+            when (id) {
+                "g1" -> listOf(InboxItem("h1", "mh", "u1", "maya", now.minusSeconds(90), MediaKind.VIDEO, groupId = "g1"))
+                else -> throw CoreException.Network("offline")
+            }
+        }
+        val hearth = Hearth.of(
+            count = 4,
+            inbox = listOf(
+                InboxItem("d2", "m2", "u1", "maya", now, MediaKind.PHOTO),
+                InboxItem("d1", "m1", "u1", "maya", now.minusSeconds(120), MediaKind.PHOTO),
+            ),
+            friends = listOf(maya),
+            groups = listOf(hike, crew),
+        )
+
+        val items = viewModel().hearthWhisps(hearth)
+
+        // crew could not be listed: it stays for its own screen, everything else opens.
+        assertEquals(listOf("d1", "h1", "d2"), items.map { it.deliveryId })
+        assertEquals(SendTarget.Group("g1", "sunday hike"), items[1].replyTo)
+        assertEquals("https://cdn.example/m.png", items[1].senderImageUrl)
     }
 }

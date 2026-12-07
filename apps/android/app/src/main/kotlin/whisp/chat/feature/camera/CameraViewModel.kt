@@ -16,12 +16,14 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import whisp.chat.core.CoreException
 import whisp.chat.core.GroupSendRequest
 import whisp.chat.core.MediaKind
 import whisp.chat.core.SafetyStatus
 import whisp.chat.core.SendRequest
 import whisp.chat.core.WhispCoreInterface
 import whisp.chat.data.CoreOutcome
+import whisp.chat.observability.Observability
 import whisp.chat.data.inboxCountSnapshots
 import whisp.chat.data.groupSnapshots
 import whisp.chat.data.inboxSnapshots
@@ -60,17 +62,35 @@ fun interface MediaGallery {
 data class HearthFace(val id: String, val name: String, val imageUrl: String?)
 
 /**
- * The camera's hearth pill: how many whisps wait, up to three faces of who is
- * waiting (direct senders, newest first, then groups), and the direct whisps to
- * open (oldest first). With only
- * group whisps waiting, [direct] is empty and the pill leads to Friends.
+ * The camera's hearth pill: how many whisps wait (the Friends badge's count,
+ * direct and group whisps together), up to three faces of who is waiting (direct
+ * senders, newest first, then groups), the direct whisps to open, and the groups
+ * whose whisps a tap lists too. With nothing waiting it leads to Friends.
  */
 data class Hearth(
     val count: Int = 0,
     val faces: List<HearthFace> = emptyList(),
     val direct: List<ViewerItem> = emptyList(),
+    /** Groups with unopened whisps, newest first. */
+    val groups: List<SendTarget.Group> = emptyList(),
+    /** Friends by id, for the names and faces of group whisps listed on tap. */
+    private val friends: Map<String, Friend> = emptyMap(),
 ) {
+    /** [item] for the viewer, replying to [replyTo] (a friend for a friend's direct whisp). */
+    fun viewerItem(item: InboxItem, replyTo: SendTarget?): ViewerItem {
+        val friend = friends[item.senderId]
+        return ViewerItem(
+            deliveryId = item.deliveryId,
+            senderId = item.senderId,
+            senderName = friend?.name ?: item.senderName,
+            replyTo = replyTo,
+            senderImageUrl = friend?.imageUrl,
+            receivedAtMillis = item.receivedAt.toEpochMilli(),
+        )
+    }
+
     companion object {
+        /** [count] is the Friends badge's: `directUnread + groupUnread` from the core's inbox counts. */
         fun of(count: Int, inbox: List<InboxItem>, friends: List<Friend>, groups: List<GroupSummary> = emptyList()): Hearth {
             val byId = friends.associateBy { it.id }
             val direct = inbox.filter { it.groupId == null }.sortedBy { it.receivedAt }
@@ -81,21 +101,17 @@ data class Hearth(
             // Then groups, as on iOS: a group's face is its name's monogram.
             val waitingGroups = groups.filter { it.unreadCount > 0u }
                 .sortedByDescending { it.lastMessageAt ?: Instant.MIN }
-                .map { HearthFace(it.id, it.name, imageUrl = null) }
-            val faces = (people + waitingGroups).take(3)
-            val items = direct.map { item ->
-                val friend = byId[item.senderId]
-                ViewerItem(
-                    deliveryId = item.deliveryId,
-                    senderId = item.senderId,
-                    senderName = friend?.name ?: item.senderName,
-                    replyTo = friend?.let { SendTarget.Friend(it.id, it.name) },
-                    senderImageUrl = friend?.imageUrl,
-                    receivedAtMillis = item.receivedAt.toEpochMilli(),
-                )
-            }
-            // Count what a tap opens (direct whisps, as on iOS); group whisps only when nothing direct waits.
-            return Hearth(count = if (direct.isNotEmpty()) direct.size else count, faces = faces, direct = items)
+            val faces = (people + waitingGroups.map { HearthFace(it.id, it.name, imageUrl = null) }).take(3)
+            val hearth = Hearth(
+                count = count,
+                faces = faces,
+                groups = waitingGroups.map { SendTarget.Group(it.id, it.name) },
+                friends = byId,
+            )
+            // Reply only where it can be delivered: friends, not strangers.
+            return hearth.copy(
+                direct = direct.map { hearth.viewerItem(it, byId[it.senderId]?.let { f -> SendTarget.Friend(f.id, f.name) }) },
+            )
         }
     }
 }
@@ -151,6 +167,23 @@ class CameraViewModel(
         core.groupSnapshots().onStart { emit(emptyList()) },
     ) { count, inbox, friends, groups -> Hearth.of(count, inbox, friends, groups) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Hearth())
+
+    /**
+     * Every whisp [hearth] waits on, direct and from groups, oldest first: what
+     * the pill opens (as on iOS). A group whose whisps cannot be listed right now
+     * is left for its own screen; everything else still opens.
+     */
+    suspend fun hearthWhisps(hearth: Hearth): List<ViewerItem> {
+        val fromGroups = hearth.groups.flatMap { group ->
+            try {
+                core.groupInbox(group.id).map { hearth.viewerItem(it, replyTo = group) }
+            } catch (e: CoreException) {
+                Observability.record(e, "list group inbox for the hearth pill")
+                emptyList()
+            }
+        }
+        return (hearth.direct + fromGroups).sortedBy { it.receivedAtMillis }
+    }
 
     private val _messages = Channel<CameraMessage>(Channel.BUFFERED)
     val messages: Flow<CameraMessage> = _messages.receiveAsFlow()
