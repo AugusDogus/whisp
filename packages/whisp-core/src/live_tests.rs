@@ -198,3 +198,49 @@ async fn polling_stops_with_the_subscription_and_never_runs_signed_out() {
     tokio::time::sleep(POLL * 10).await;
     assert_eq!(inbox_polls(&server), polls);
 }
+
+/// MLS conversation syncs the server received.
+fn syncs(server: &MockServer) -> usize {
+    server
+        .requests()
+        .iter()
+        .filter(|request| request.path == "/api/trpc/mls.sync")
+        .count()
+}
+
+#[tokio::test]
+async fn polls_sync_a_whisp_this_device_cannot_verify_once_but_pull_to_refresh_retries() {
+    let server = MockServer::start(|request| match request.path.as_str() {
+        "/api/trpc/messages.inbox" => Response::trpc(
+            json!([{"deliveryId": "d1", "messageId": "m1", "senderId": "u2", "groupId": null,
+                    "fileUrl": "/media/1", "mimeType": "application/vnd.whisp.mls.v1",
+                    "thumbhash": null, "createdAt": "2024-01-01T00:00:00.000Z",
+                    "conversationId": "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b"}]),
+            Some(json!({"values": {"0.createdAt": ["Date"]}})),
+        ),
+        "/api/trpc/friends.list"
+        | "/api/trpc/friends.incomingRequests"
+        | "/api/trpc/groups.list" => Response::trpc(json!([]), None),
+        // No descriptor ever reaches this device (reinstall, new device).
+        _ => Response::json(404, &Value::Null),
+    });
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let core = core_at(&server, root.path(), &store);
+    core.restore_session().await.expect("restore");
+    let session = core.active_session().await.expect("session");
+    core.device(&session, crate::device::DeviceAccess::CreateIfMissing)
+        .await
+        .expect("device");
+
+    for _ in 0..3 {
+        core.poll().await;
+    }
+    assert_eq!(syncs(&server), 1, "polls sync an unverifiable whisp once");
+
+    core.refresh_inbox().await.expect("refresh");
+    assert_eq!(syncs(&server), 2, "pull to refresh retries it");
+    core.poll().await;
+    assert_eq!(syncs(&server), 2);
+}

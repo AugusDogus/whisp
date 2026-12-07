@@ -66,6 +66,9 @@ pub struct WhispCore {
     /// `deliveries`; `refresh_inbox` filters these out while holding it, so a
     /// refresh fetched before `acknowledge_viewed` never republishes them.
     pub(crate) acknowledged: Mutex<crate::inbox::Acknowledged>,
+    /// Listed encrypted direct whisps whose media kind a refresh could not
+    /// verify on this device; foreground polls do not sync them again.
+    pub(crate) unverified: Mutex<HashSet<String>>,
     /// Users blocked or unfriended in this account epoch, in order. Fetches
     /// capture `forget_mark` before their request and drop users forgotten
     /// after it when they publish, so a fetch that raced a block or removal
@@ -120,6 +123,7 @@ impl WhispCore {
             registered: Mutex::new(HashSet::new()),
             deliveries: Mutex::new(HashMap::new()),
             acknowledged: Mutex::new(crate::inbox::Acknowledged::default()),
+            unverified: Mutex::new(HashSet::new()),
             forgotten: Mutex::new(Vec::new()),
             maintenance: tokio::sync::Mutex::new(()),
             account_epoch: Mutex::new(0),
@@ -400,6 +404,9 @@ impl WhispCore {
             }
             if let Ok(mut deliveries) = self.deliveries.lock() {
                 deliveries.clear();
+            }
+            if let Ok(mut unverified) = self.unverified.lock() {
+                unverified.clear();
             }
             if let Ok(mut forgotten) = self.forgotten.lock() {
                 forgotten.clear();

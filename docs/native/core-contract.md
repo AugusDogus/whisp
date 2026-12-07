@@ -850,7 +850,11 @@ the core runs `refreshInbox`, `friendRequests`, and `groups` every 5 seconds
 (never overlapping; the first run comes one interval after the call), so the
 inbox, friends, requests, groups, group inbox, and counts channels update live
 in the foreground. A failed run changes nothing and the next one retries;
-user-initiated refreshes are where failures are shown.
+user-initiated refreshes are where failures are shown. A poll syncs a direct
+conversation for an encrypted whisp's media kind only the first time that whisp
+is listed: one this device cannot verify (no key after a reinstall or on a new
+device) keeps a generic tile until an explicit `refreshInbox` or a notification
+refresh tries again.
 
 Friend rows are derived in Rust (ported from Expo `useFriendRows`): server
 streak and last-activity fields, unread direct whisps from the inbox snapshot,

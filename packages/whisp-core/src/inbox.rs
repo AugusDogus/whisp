@@ -189,8 +189,25 @@ enum ViewState {
     Acknowledged,
 }
 
+/// Which unverified media kinds a refresh syncs conversations for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KindSync {
+    /// Every one, retrying whisps an earlier refresh could not verify.
+    All,
+    /// Only whisps no earlier refresh tried (foreground polls), so a whisp
+    /// this device holds no key for is not synced every poll.
+    Untried,
+}
+
 impl WhispCore {
     pub(crate) async fn refresh_inbox_impl(&self) -> Result<Vec<InboxItem>, CoreError> {
+        self.refresh_inbox_syncing(KindSync::All).await
+    }
+
+    pub(crate) async fn refresh_inbox_syncing(
+        &self,
+        sync: KindSync,
+    ) -> Result<Vec<InboxItem>, CoreError> {
         let epoch = self.account_epoch();
         let mark = self.forget_mark()?;
         let acknowledged_mark = self.acknowledged.lock().map_err(|_| poisoned())?.mark();
@@ -211,7 +228,7 @@ impl WhispCore {
         // The direct inbox lists direct whisps; group whisps are cached for
         // `open_whisp` and listed per group by `group_inbox`.
         let direct: Vec<&Delivery> = deliveries.iter().filter(|d| d.group_id.is_none()).collect();
-        let kinds = self.verified_kinds(&session, &direct).await;
+        let kinds = self.verified_kinds(&session, &direct, sync).await;
         let items: Vec<InboxItem> = direct
             .iter()
             .map(|d| {
@@ -261,13 +278,14 @@ impl WhispCore {
     }
 
     /// Media kinds from authenticated local descriptors, syncing each direct
-    /// conversation at most once (`readWhispMediaKind`). Display metadata only:
-    /// any failure leaves the kind unverified (`None`) rather than failing the
-    /// inbox, and opening always reauthorizes.
+    /// conversation at most once (`readWhispMediaKind`) for whisps `sync`
+    /// allows. Display metadata only: any failure leaves the kind unverified
+    /// (`None`) rather than failing the inbox, and opening always reauthorizes.
     async fn verified_kinds(
         &self,
         session: &ActiveSession,
         deliveries: &[&Delivery],
+        sync: KindSync,
     ) -> HashMap<String, MediaKind> {
         let mut wanted: BTreeMap<&str, Vec<&Delivery>> = BTreeMap::new();
         for delivery in deliveries {
@@ -281,6 +299,14 @@ impl WhispCore {
         if wanted.is_empty() {
             return kinds;
         }
+        let tried = match sync {
+            KindSync::All => HashSet::new(),
+            KindSync::Untried => self
+                .unverified
+                .lock()
+                .map(|u| u.clone())
+                .unwrap_or_default(),
+        };
         let Ok(device) = self.device(session, DeviceAccess::Existing).await else {
             return kinds;
         };
@@ -288,31 +314,35 @@ impl WhispCore {
             return kinds;
         };
         let config = self.mls_config(session, &device);
-        for (conversation, messages) in wanted {
-            let mut synced: Option<BTreeMap<String, Value>> = None;
+        for (conversation, messages) in &wanted {
+            // `Some` once this conversation synced, successfully or not.
+            let mut synced: Option<Option<BTreeMap<String, Value>>> = None;
             for delivery in messages {
                 let mut descriptor = whisp_mls::read_native_descriptor(
                     config.clone(),
-                    conversation.into(),
+                    (*conversation).into(),
                     delivery.message_id.clone(),
                 )
                 .await
                 .ok()
                 .flatten()
                 .and_then(|text| serde_json::from_str::<Descriptor>(&text).ok());
-                if descriptor.is_none() {
+                if descriptor.is_none() && !tried.contains(&delivery.message_id) {
                     if synced.is_none() {
-                        synced = whisp_mls::sync_native_conversation(
-                            config.clone(),
-                            conversation.into(),
-                        )
-                        .await
-                        .ok()
-                        .and_then(|text| serde_json::from_str::<Option<_>>(&text).ok())
-                        .flatten();
+                        synced = Some(
+                            whisp_mls::sync_native_conversation(
+                                config.clone(),
+                                (*conversation).into(),
+                            )
+                            .await
+                            .ok()
+                            .and_then(|text| serde_json::from_str::<Option<_>>(&text).ok())
+                            .flatten(),
+                        );
                     }
                     descriptor = synced
                         .as_ref()
+                        .and_then(|all| all.as_ref())
                         .and_then(|all| all.get(&delivery.message_id))
                         .and_then(|value| serde_json::from_value(value.clone()).ok());
                 }
@@ -327,6 +357,15 @@ impl WhispCore {
             }
         }
         drop(lease);
+        if let Ok(mut unverified) = self.unverified.lock() {
+            *unverified = wanted
+                .values()
+                .flatten()
+                .map(|delivery| &delivery.message_id)
+                .filter(|id| !kinds.contains_key(*id))
+                .cloned()
+                .collect();
+        }
         kinds
     }
 

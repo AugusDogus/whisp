@@ -4,15 +4,16 @@
 //! core polls the lists push would refresh. The removed Expo app did the
 //! same by polling while Friends was visible (`apps/expo/src/app/friends.tsx`
 //! in git history).
-use crate::{SessionState, Subscription, WhispCore};
+use crate::{SessionState, Subscription, WhispCore, inbox::KindSync};
 use std::{sync::Arc, time::Duration};
 use tokio::{
     sync::oneshot,
     time::{Instant, MissedTickBehavior},
 };
 
-/// How often a foreground app polls: four queries per poll, well under the
-/// server's 60 requests per 10 seconds per user.
+/// How often a foreground app polls: four queries per poll, plus one MLS sync
+/// per conversation with a newly listed whisp whose media kind is not yet
+/// verified, well under the server's 60 requests per 10 seconds per user.
 const LIVE_INTERVAL: Duration = Duration::from_secs(5);
 
 #[uniffi::export(async_runtime = "tokio")]
@@ -64,7 +65,7 @@ impl WhispCore {
         // the last snapshot in place for the next poll to replace, and a
         // revoked session signs out inside `authorized`, ending the polls.
         let _ = tokio::join!(
-            self.refresh_inbox_impl(),
+            self.refresh_inbox_syncing(KindSync::Untried),
             self.friend_requests(),
             self.groups()
         );
