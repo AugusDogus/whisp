@@ -128,13 +128,15 @@ struct GroupAvatar: View {
           Avatar(person, size: small)
             .padding(1.5)
             .background(surface, in: .circle)
+            // Three faces sit in a 2 x 2 grid when the fourth corner holds a
+            // badge or the "+N" bubble, so neither covers a face.
             .offset(
-              reservesBadgeCorner && shown.count == 3
+              shown.count == 3 && (reservesBadgeCorner || overflow > 0)
                 ? Self.offset(index: index, count: 4, size: size, small: small)
                 : Self.offset(index: index, count: shown.count, size: size, small: small))
         }
-        if members.count > 4, !reservesBadgeCorner {
-          Text("+\(members.count - 3)")
+        if overflow > 0 {
+          Text("+\(overflow)")
             .font(.system(size: small * 0.36, weight: .bold, design: .rounded))
             .monospacedDigit()
             .frame(width: small, height: small)
@@ -148,6 +150,9 @@ struct GroupAvatar: View {
     .frame(width: size, height: size)
     .accessibilityHidden(true)
   }
+
+  /// Members beyond the three faces shown with a "+N" bubble.
+  private var overflow: Int { members.count > 4 && !reservesBadgeCorner ? members.count - 3 : 0 }
 
   private static func offset(index: Int, count: Int, size: CGFloat, small: CGFloat) -> CGSize {
     let d = (size - small) / 2
