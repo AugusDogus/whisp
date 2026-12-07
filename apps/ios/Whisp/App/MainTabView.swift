@@ -10,32 +10,6 @@ struct MainTabView: View {
   @Namespace private var viewerNamespace
   @Environment(\.horizontalSizeClass) private var sizeClass
 
-  init() {
-    _ = Self.emberBadges
-  }
-
-  /// Tab badges in the unread color: ember with dark digits (never white on
-  /// ember), as count badges are everywhere else. Set once, before the tab
-  /// bar is made.
-  @MainActor private static let emberBadges: Void = {
-    let item = UITabBarItem.appearance()
-    item.badgeColor = UIColor(Theme.ember)
-    for state: UIControl.State in [.normal, .selected] {
-      item.setBadgeTextAttributes([.foregroundColor: UIColor(Theme.onEmber)], for: state)
-    }
-    // The bar's own appearance carries badge colors too, per layout.
-    let appearance = UITabBarAppearance()
-    appearance.configureWithDefaultBackground()
-    for layout in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance, appearance.compactInlineLayoutAppearance] {
-      for state in [layout.normal, layout.selected] {
-        state.badgeBackgroundColor = UIColor(Theme.ember)
-        state.badgeTextAttributes = [.foregroundColor: UIColor(Theme.onEmber)]
-      }
-    }
-    UITabBar.appearance().standardAppearance = appearance
-    UITabBar.appearance().scrollEdgeAppearance = appearance
-  }()
-
   /// Send notices sit just above the tab bar (and the outbox accessory), clear
   /// of the title and toolbar. Over the camera, whose bottom is the shutter,
   /// they come from the top.
@@ -67,6 +41,7 @@ struct MainTabView: View {
       }
     }
     .tabViewStyle(.sidebarAdaptable)
+    .background { EmberTabBadges(refresh: [model.unreadCount, router.tab.hashValue]) }
     .tabBarMinimizeBehavior(.onScrollDown)
     .modifier(OutboxAccessory())
     .environment(\.viewerNamespace, viewerNamespace)
@@ -90,6 +65,64 @@ struct MainTabView: View {
       }
     }
     .sensoryFeedback(.selection, trigger: router.tab)
+  }
+}
+
+/// Tab badges in the unread color: ember with dark digits (never white on
+/// ember), as count badges are everywhere else. SwiftUI has no badge color
+/// and resets the bar's appearance when a tab changes its color scheme (the
+/// camera's dark bar), so each item is tinted directly, after every change.
+private struct EmberTabBadges: UIViewRepresentable {
+  /// Values whose change may have rebuilt the items.
+  let refresh: [Int]
+
+  func makeUIView(context: Context) -> UIView {
+    let view = UIView()
+    view.isUserInteractionEnabled = false
+    view.isAccessibilityElement = false
+    return view
+  }
+
+  func updateUIView(_ view: UIView, context: Context) {
+    // Once after this update, and again after SwiftUI applies a tab's bar
+    // color scheme, which replaces the appearance.
+    Task { @MainActor in
+      for delay in [0, 350] {
+        do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+        guard let root = view.window?.rootViewController else { return }
+        for controller in Self.tabBarControllers(under: root) {
+          let bar = controller.tabBar
+          bar.standardAppearance = Self.tinted(bar.standardAppearance)
+          if let edge = bar.scrollEdgeAppearance { bar.scrollEdgeAppearance = Self.tinted(edge) }
+          for item in bar.items ?? [] {
+            item.badgeColor = UIColor(Theme.ember)
+            item.setBadgeTextAttributes([.foregroundColor: UIColor(Theme.onEmber)], for: .normal)
+            if let own = item.standardAppearance { item.standardAppearance = Self.tinted(own) }
+            if let own = item.scrollEdgeAppearance { item.scrollEdgeAppearance = Self.tinted(own) }
+          }
+        }
+      }
+    }
+  }
+
+  private static func tinted(_ appearance: UITabBarAppearance) -> UITabBarAppearance {
+    let ember = UIColor(Theme.ember)
+    let ink: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor(Theme.onEmber)]
+    let layouts = [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance, appearance.compactInlineLayoutAppearance]
+    guard layouts.contains(where: { $0.normal.badgeBackgroundColor != ember }) else { return appearance }
+    let copy = appearance.copy()
+    for layout in [copy.stackedLayoutAppearance, copy.inlineLayoutAppearance, copy.compactInlineLayoutAppearance] {
+      for state in [layout.normal, layout.selected] {
+        state.badgeBackgroundColor = ember
+        state.badgeTextAttributes = ink
+      }
+    }
+    return copy
+  }
+
+  private static func tabBarControllers(under controller: UIViewController) -> [UITabBarController] {
+    let own = (controller as? UITabBarController).map { [$0] } ?? []
+    return own + controller.children.flatMap(tabBarControllers(under:))
   }
 }
 
