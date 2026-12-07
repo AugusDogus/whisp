@@ -24,6 +24,8 @@ struct FriendsScreen: View {
   /// The rail as it was when the viewer opened. Held until the viewer closes,
   /// so the zoom returns into the same avatar before it leaves the rail.
   @State private var heldRail: [RailEntry]?
+  /// A group whose whisps are loading for the viewer (one at a time).
+  @State private var openingGroup: String?
 
   /// The add menu and the footer card invite more friends below this many.
   static let fewFriends = 8
@@ -157,7 +159,11 @@ struct FriendsScreen: View {
   private func list(_ rows: FriendRows, groups: [GroupSummary]) -> some View {
     let rail = query.isEmpty ? displayedRail : []
     let friendCount = (model.friends.value ?? []).count
+    let inColumn = sizeClass == .regular && Self.sideMargin(width) > 16
     return List {
+      if inColumn {
+        Section { ColumnTitle(title: "Friends") }
+      }
       if !rail.isEmpty {
         railSection(rail)
       }
@@ -241,6 +247,7 @@ struct FriendsScreen: View {
     .scrollContentBackground(.hidden)
     // A readable column on iPad (design.md 2.5): at most 640 pt wide.
     .contentMargins(.horizontal, Self.sideMargin(width), for: .scrollContent)
+    .columnTitleDisplay(inColumn: inColumn)
     .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
     .background {
       ZStack(alignment: .top) {
@@ -313,17 +320,47 @@ struct FriendsScreen: View {
     }
   }
 
+  /// The rail is for what's new: a face, a person's or a group's, opens its
+  /// whisps straight away, zooming out of that face. Rows are for places: a
+  /// group row opens the group (design.md 13).
   private func open(_ entry: RailEntry) {
     switch entry.target {
     case .person:
       model.openWhisps(from: entry.id, source: "rail-\(entry.id)")
     case .group:
-      if let group = model.groups.first(where: { $0.id == entry.id }) { openGroup(group) }
+      openGroupWhisps(entry)
     }
   }
 
+  private func openGroupWhisps(_ entry: RailEntry) {
+    guard openingGroup == nil else { return }
+    openingGroup = entry.id
+    Task {
+      defer { openingGroup = nil }
+      do {
+        let items = try await model.core.groupInbox(groupId: entry.id).sorted { $0.receivedAt < $1.receivedAt }
+        let entries = items.map { ViewerEntry(item: $0, sender: groupSender(of: $0)) }
+        if let request = ViewerRequest(entries: entries) {
+          router.view(request, from: "rail-\(entry.id)")
+        } else if let group = model.groups.first(where: { $0.id == entry.id }) {
+          // Opened elsewhere meanwhile: the group shows what's left.
+          openGroup(group)
+        }
+      } catch {
+        problem = Problem(error)
+      }
+    }
+  }
+
+  /// A group whisp's sender: a friend, or the name the group inbox carries.
+  private func groupSender(of item: InboxItem) -> Person {
+    let known = model.person(for: item.senderId)
+    guard known.isUnknown, let name = item.senderName else { return known }
+    return Person(id: item.senderId, name: name, imageURL: nil)
+  }
+
   private func openGroup(_ group: GroupSummary) {
-    router.autoOpenGroup = group.unreadCount > 0 ? group.id : nil
+    router.autoOpenGroup = nil
     router.friendsPath.append(.group(group.id))
   }
 

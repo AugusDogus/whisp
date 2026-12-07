@@ -172,3 +172,30 @@ struct ToastView: View {
     }
   }
 }
+
+/// A screen's large title inside its readable column. On iPad a list is held
+/// to a centered column, and the navigation bar's large title would sit far
+/// to its left; there the title moves into the column, aligned with the
+/// cards, and the bar keeps only its buttons.
+struct ColumnTitle: View {
+  let title: String
+
+  var body: some View {
+    Text(title)
+      .font(.largeTitle.bold())
+      .accessibilityAddTraits(.isHeader)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.top, 4)
+      .listRowInsets(EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 0))
+      .listRowBackground(Color.clear)
+  }
+}
+
+extension View {
+  /// The navigation bar's title for a screen whose list is a readable column:
+  /// large on a phone, moved into the column (`ColumnTitle`) when `inColumn`.
+  func columnTitleDisplay(inColumn: Bool) -> some View {
+    navigationBarTitleDisplayMode(inColumn ? .inline : .large)
+      .toolbar(removing: inColumn ? .title : nil)
+  }
+}

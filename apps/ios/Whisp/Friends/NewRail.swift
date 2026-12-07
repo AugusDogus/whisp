@@ -153,6 +153,7 @@ private struct RailAvatar: View {
       EmberRing(person, diameter: diameter, state: entry.bareRing).viewerSource("rail-\(entry.id)", cornerRadius: 30)
     case .group(let members):
       EmberRing(state: entry.bareRing, diameter: diameter) { GroupAvatar(members: members, size: diameter) }
+        .viewerSource("rail-\(entry.id)", cornerRadius: 30)
     }
   }
 }
