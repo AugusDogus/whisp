@@ -726,6 +726,26 @@ final class CancellingSubscription: Subscription, @unchecked Sendable {
   }
 }
 
+@Suite struct OutboxAccessoryTests {
+  private func job(_ id: String, _ status: OutboxStatus) -> OutboxItem {
+    OutboxItem(jobId: id, mediaKind: .photo, recipientIds: ["u-maya"], createdAt: .now, status: status)
+  }
+
+  /// The accessory's "Sent" check is only for sends that were delivered.
+  @Test func finishesOnlyWhenEverySendThatWasSendingWasSent() {
+    let sending = [job("j-1", .sending(lastError: nil)), job("j-2", .sending(lastError: nil))]
+    #expect([job("j-1", .sent), job("j-2", .sent)].allSent(after: sending))
+    #expect([job("j-1", .sent)].allSent(after: sending), "a sent job dismissed at once still counts")
+
+    let failed = job("j-2", .failed(reason: "no keys", failure: .recipientUpdateRequired))
+    #expect(![job("j-1", .sent), failed].allSent(after: sending))
+    let paused = job("j-2", .blocked(reason: "signed out", failure: .signedOut))
+    #expect(![job("j-1", .sent), paused].allSent(after: sending))
+    #expect(![job("j-1", .sent), job("j-2", .sending(lastError: nil))].allSent(after: sending))
+    #expect(![job("j-1", .sent)].allSent(after: []), "nothing was sending")
+  }
+}
+
 @Suite struct NewRailEntranceTests {
   /// Nothing shows before the rail exists; everything is in place once the
   /// entrance is over, however late the cell is first drawn.

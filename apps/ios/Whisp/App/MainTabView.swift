@@ -153,8 +153,8 @@ private struct OutboxAccessory: ViewModifier {
         .tabViewBottomAccessory(isEnabled: (model.activeSends > 0 || showsDone || hasPaused) && router.tab != .camera) {
           OutboxAccessoryView(isDone: showsDone && model.activeSends == 0)
         }
-        .onChange(of: model.activeSends) { old, new in
-          if old > 0, new == 0, !model.outbox.contains(where: \.isPaused) { showsDone = true }
+        .onChange(of: model.outbox) { old, new in
+          if new.allSent(after: old) { showsDone = true }
         }
         .task(id: showsDone) {
           guard showsDone else { return }
@@ -247,6 +247,21 @@ private struct OutboxAccessoryView: View {
 extension OutboxItem {
   var isPaused: Bool {
     if case .blocked = status { true } else { false }
+  }
+
+  var isSending: Bool {
+    if case .sending = status { true } else { false }
+  }
+}
+
+extension [OutboxItem] {
+  /// Whether this snapshot finishes `old`'s sends: something was sending,
+  /// and every one of those jobs is now sent (or already dismissed), with
+  /// nothing sending or paused. A failed send never reads as sent.
+  func allSent(after old: [OutboxItem]) -> Bool {
+    let finishing = Set(old.filter(\.isSending).map(\.jobId))
+    guard !finishing.isEmpty, !contains(where: { $0.isSending || $0.isPaused }) else { return false }
+    return allSatisfy { !finishing.contains($0.jobId) || $0.status == .sent }
   }
 }
 
