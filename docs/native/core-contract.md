@@ -183,7 +183,8 @@ What Rust serializes:
 | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Device lease: an OS file lock on `<account dir>.lock`, shared with background workers and processes | Opening the device, KeyPackage generation (not publication), the descriptor lookup and conversation sync in `openWhisp`, key retirement in `acknowledgeViewed`, media-kind checks in `refreshInbox`, send preparation and commit | They wait, never fail. A holder may be waiting on the network (conversation sync, commit), so waits can last that long.     |
 | Send job lease, per job                                                                             | `advanceSend` of that job                                                                                                                                                                                                        | One step of a job runs at a time; other jobs proceed.                                                                       |
-| View state, per opened whisp                                                                        | `acknowledgeViewed` for the whole `messages.markRead` exchange                                                                                                                                                                   | `releaseWhisp` of the same whisp waits for it, then decides whether to request cleanup.                                     |
+| View state, per opened whisp                                                                        | `acknowledgeViewed` while it writes the view receipt                                                                                                                                                                             | `releaseWhisp` of the same whisp waits for it, then decides whether to request cleanup.                                     |
+| View receipt delivery                                                                               | `acknowledgeViewed`, `releaseWhisp` and `refreshInbox` while they send a receipt's next step (`markRead`, cleanup)                                                                                                               | One delivery at a time, so no step is sent twice. A release may wait for an acknowledgment's `markRead` round trip.         |
 | Maintenance                                                                                         | `prepareDevice`                                                                                                                                                                                                                  | A concurrent `prepareDevice` waits, then finds the inventory topped up.                                                     |
 | In-memory snapshots (inbox, deliveries, acknowledgments)                                            | Short, synchronous sections; never across a network request                                                                                                                                                                      | None in practice. A refresh fetched before an acknowledgment never republishes the acknowledged whisp (sequence numbering). |
 
@@ -201,8 +202,12 @@ Guaranteed interleavings (each covered by a test in `inbox_tests.rs`):
   acknowledged whisp again.
 - Concurrent `openWhisp` of the same delivery returns the same whisp and one
   plaintext file.
-- `releaseWhisp` during an in-flight `acknowledgeViewed` waits for it; the whisp
-  counts as read only if the server confirmed it.
+- `acknowledgeViewed` and `releaseWhisp` of the same whisp, in either order or
+  at once (a tap or close during the reveal): the whisp is marked read once and
+  cleaned up once, and its plaintext is deleted without waiting for the server.
+  An acknowledgment after `releaseWhisp` still finds the whisp: release keeps
+  what acknowledging needs (not the plaintext) until it is acknowledged or the
+  account changes.
 - If the account changes while any of these run, they fail with
   `AccountChanged` and no plaintext of the old account is handed out.
 
@@ -399,20 +404,20 @@ sealed classes (`SessionState.SignedIn(account)`, `SendStep.Continue`).
 Every throwing call throws `CoreError` (Swift) / `CoreException` (Kotlin).
 Switch on the case; never parse text.
 
-| Case                                          | Meaning                                                                                                                                                               | Typical handling                                                     |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `NotSignedIn`                                 | No stored session                                                                                                                                                     | Show sign-in; workers stop                                           |
-| `Unauthorized`                                | Server rejected the session; Rust already cleared it and published `SignedOut` (a 401 for a session that was replaced meanwhile is `AccountChanged` instead)          | Show sign-in; outbox preserved                                       |
-| `Network(reason)`                             | No usable response                                                                                                                                                    | Offer retry; workers reschedule                                      |
-| `Server(operation, status, reason, failure?)` | Non-2xx other than 401. `failure` is the server's stable `FailureReason` when it sent one (for example `AlreadyViewed` when opening a whisp viewed on another device) | Word the UI from `failure` when set, else show `reason`; retry later |
-| `SignInFailed(reason)`                        | OAuth callback unusable (provider error, missing cookie)                                                                                                              | Restart sign-in                                                      |
-| `ProtocolFailure(operation, reason)`          | Malformed or unauthenticated data, MLS failure                                                                                                                        | Show message; report                                                 |
-| `Storage(operation, reason)`                  | File system / secure storage failure; data on disk kept                                                                                                               | Show message; check free space                                       |
-| `ProtectedDataUnavailable`                    | Keychain/Keystore locked                                                                                                                                              | Retry after unlock; workers reschedule                               |
-| `AccountChanged(operation)`                   | Account, session, or device changed mid-operation; the stale result was dropped, not published                                                                        | Retry on the current account                                         |
-| `InvalidInput(field, requirement)`            | Caller bug or bad config, rejected before side effects                                                                                                                | Fix the call                                                         |
-| `NotFound(what)`                              | Job, delivery, or opened whisp is gone                                                                                                                                | Refresh the list                                                     |
-| `NotImplemented(operation)`                   | No longer returned (kept for binding stability)                                                                                                                       | Treat like `ProtocolFailure`                                         |
+| Case                                          | Meaning                                                                                                                                                                                                                                                                                                        | Typical handling                                                     |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `NotSignedIn`                                 | No stored session                                                                                                                                                                                                                                                                                              | Show sign-in; workers stop                                           |
+| `Unauthorized`                                | Server rejected the session; Rust already cleared it and published `SignedOut` (a 401 for a session that was replaced meanwhile is `AccountChanged` instead)                                                                                                                                                   | Show sign-in; outbox preserved                                       |
+| `Network(reason)`                             | No usable response                                                                                                                                                                                                                                                                                             | Offer retry; workers reschedule                                      |
+| `Server(operation, status, reason, failure?)` | Non-2xx other than 401. `failure` is the server's stable `FailureReason` when it sent one (for example `AlreadyViewed` when opening a whisp viewed on another device). `openWhisp` also answers `Server(409, AlreadyViewed)` itself for a whisp this device showed whose read the server has not confirmed yet | Word the UI from `failure` when set, else show `reason`; retry later |
+| `SignInFailed(reason)`                        | OAuth callback unusable (provider error, missing cookie)                                                                                                                                                                                                                                                       | Restart sign-in                                                      |
+| `ProtocolFailure(operation, reason)`          | Malformed or unauthenticated data, MLS failure                                                                                                                                                                                                                                                                 | Show message; report                                                 |
+| `Storage(operation, reason)`                  | File system / secure storage failure; data on disk kept                                                                                                                                                                                                                                                        | Show message; check free space                                       |
+| `ProtectedDataUnavailable`                    | Keychain/Keystore locked                                                                                                                                                                                                                                                                                       | Retry after unlock; workers reschedule                               |
+| `AccountChanged(operation)`                   | Account, session, or device changed mid-operation; the stale result was dropped, not published                                                                                                                                                                                                                 | Retry on the current account                                         |
+| `InvalidInput(field, requirement)`            | Caller bug or bad config, rejected before side effects                                                                                                                                                                                                                                                         | Fix the call                                                         |
+| `NotFound(what)`                              | Job, delivery, or opened whisp is gone                                                                                                                                                                                                                                                                         | Refresh the list                                                     |
+| `NotImplemented(operation)`                   | No longer returned (kept for binding stability)                                                                                                                                                                                                                                                                | Treat like `ProtocolFailure`                                         |
 
 Swift error cases keep UniFFI's UpperCamelCase (`CoreError.NotSignedIn`,
 `.Network(reason:)`). `error.localizedDescription` and `"\(error)"` return the
@@ -436,8 +441,9 @@ snapshot if Rust has one, then deliver full snapshots whenever contents change;
 recomputes friend rows;
 `acknowledgeViewed` removes the item from the inbox snapshot, and a
 `refreshInbox` that fetched before the acknowledgment (or a server that still
-lists it) never republishes it in this process (if the account changed while
-it was marked read, it succeeds without touching the new account's snapshots).
+lists it) never republishes it, also after a relaunch while its view receipt
+is pending (if the account changed while it was recorded, the new account's
+snapshots are left alone).
 The set of acknowledged deliveries stays small: the first `refreshInbox`
 fetched after an acknowledgment that no longer lists the delivery retires it. Sign-out, a
 server-rejected session, and switching accounts publish empty snapshots on
@@ -826,9 +832,59 @@ core.releaseWhisp(opened.deliveryId)
 `openWhisp` reauthorizes the delivery with the server, downloads and decrypts the
 ciphertext into `cache_dir/whisp-plaintext`, and does not mark anything read.
 `acknowledgeViewed` marks it read and retires its key; call it once, only after
-successful display. `releaseWhisp` deletes the plaintext and lets the server
-clean up; it is idempotent and must run when the viewer closes or the app
-backgrounds. `purgePlaintext` at launch removes anything a crash left behind.
+successful display, before or after `releaseWhisp`. `releaseWhisp` deletes the
+plaintext and lets the server clean up; it is idempotent and must run when the
+viewer closes or the app backgrounds. `purgePlaintext` at launch removes
+anything a crash left behind.
+
+### View once
+
+A whisp the viewer showed is consumed on this device from the moment
+`acknowledgeViewed` is called, whatever happens to the network or the app
+afterwards:
+
+1. `acknowledgeViewed` first writes a **view receipt** to
+   `app_data_dir/accounts/<account>/receipts/` (fsynced, atomic rename). Then it
+   removes the whisp from the inbox snapshot and group counts, retires the
+   media key, and sends `messages.markRead`.
+2. While the receipt exists, `openWhisp` refuses the delivery locally with
+   `Server(409, AlreadyViewed)` (no request is made) and `refreshInbox` /
+   `groupInbox` never list it, also after a relaunch.
+3. The receipt is deleted only after the server confirmed `markRead` and, once
+   no viewer holds the whisp, `messages.cleanupIfAllRead` (403 or 404 there
+   means nothing is left to clean up). Each step is saved, so a retry resumes
+   where the last attempt stopped.
+4. Every `refreshInbox` (launch, foreground, pull to refresh, and the 5 second
+   live poll) first delivers pending receipts, stopping at the first failure.
+   A receipt belongs to its account: it waits through sign-out and resumes
+   when that account signs in again; deleting the account deletes it.
+
+So a `Network` or `Server` error from `acknowledgeViewed` (or from the
+`releaseWhisp` after it) means only that the server has not confirmed yet. Do
+not retry; the core does. The server's `markRead` is write-once, so a retried
+receipt keeps the first read time.
+
+What the receipt cannot do: until the server has confirmed `markRead`, the
+delivery is still unread **on the server**. Another device of the same account
+that was a member of the conversation when the whisp was sent holds its own
+copy of the media key and can still authorize, download, and decrypt it. Once
+`markRead` lands, `mls.delivery` refuses every device with `AlreadyViewed`, the
+inbox stops listing it, and `cleanupIfAllRead` deletes the file once every
+recipient read it. Keeping that window short is why receipts are retried on
+every refresh.
+
+Before view receipts (the bug this replaced): `acknowledgeViewed` looked up
+the opened whisp in memory and failed with `NotFound` when `releaseWhisp` had
+run first (the Android viewer launched both at once on a tap or close during
+the reveal). Nothing was recorded, so `markRead` was never sent and the key was
+never retired: the delivery stayed unread on the server (the group kept
+showing "1 new whisp"), `mls.delivery` still authorized it, the file was not
+cleaned up, and the descriptor stayed in the device's conversation state
+(conversation sync retains descriptors of unread deliveries). The same device,
+after the next refresh or a relaunch, and every other original recipient
+device of the account could open and decrypt the whisp again. Only a device
+added to the conversation after the whisp was sent could not (it has no key
+for earlier epochs), and the 90 day retention eventually deleted it.
 
 ## Observable state
 
@@ -1295,11 +1351,13 @@ HTTP server (`src/test_server.rs`). Summary of behavior native code can rely on:
   belongs to its account: sign-out or an account switch deletes it, and a whisp
   opened by another account is never returned. Legacy (pre-MLS) plaintext
   whisps are downloaded directly; an encrypted whisp authorized as legacy is
-  refused. `acknowledgeViewed` (idempotent) calls `messages.markRead`, then
-  retires the descriptor. `releaseWhisp` (idempotent) deletes the plaintext,
-  waits for an acknowledgment still in flight, and, only if acknowledged, calls
-  `messages.cleanupIfAllRead`. A delivery that was
-  never acknowledged stays unread on the server.
+  refused. `acknowledgeViewed` (idempotent) records a view receipt, then
+  retires the descriptor and calls `messages.markRead` (`receipts.rs`, see
+  "View once"). `releaseWhisp` (idempotent) deletes the plaintext, waits for an
+  acknowledgment still recording, and, only if acknowledged, finishes the
+  receipt (`markRead` if still pending, then `messages.cleanupIfAllRead`). A
+  delivery that was never acknowledged stays unread on the server and can be
+  opened again.
 
 Not covered by automated tests: a full two-device MLS round trip through these
 APIs (descriptor publication via a real conversation sync). The `whisp_mls`
