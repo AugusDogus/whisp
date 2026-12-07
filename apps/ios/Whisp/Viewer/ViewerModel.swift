@@ -162,7 +162,7 @@ final class ViewerModel {
   }
 
   /// Releases the current whisp and moves to the next, at once when it was
-  /// opened ahead. Returns false when the queue is finished (the caller
+  /// opened ahead; a failed open ahead is opened again. Returns false when the queue is finished (the caller
   /// closes the viewer).
   func advance() async -> Bool {
     guard !isLast else { return false }
@@ -170,10 +170,13 @@ final class ViewerModel {
     opened = nil
     index += 1
     progress = 0
-    if let ready = ahead, ready.index == index {
+    if let ready = ahead, ready.index == index, ready.loaded.opened != nil {
       ahead = nil
       show(ready.loaded)
     } else {
+      // An open ahead that decrypted nothing (offline, server busy) is
+      // retried by `open()` below instead of shown as final.
+      if ahead?.index == index { ahead = nil }
       phase = .opening
     }
     if let previous { await release(previous) }

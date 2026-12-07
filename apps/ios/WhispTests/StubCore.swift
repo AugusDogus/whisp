@@ -153,7 +153,7 @@ final class SafetyCore: StubCore, @unchecked Sendable {
 /// finish opens in any order. Records acknowledgements and releases.
 final class GatedOpenCore: StubCore, @unchecked Sendable {
   private struct State {
-    var pending: [String: CheckedContinuation<OpenedWhisp, Never>] = [:]
+    var pending: [String: CheckedContinuation<OpenedWhisp, any Error>] = [:]
     var acknowledged: [String] = []
     var released: [String] = []
   }
@@ -173,8 +173,14 @@ final class GatedOpenCore: StubCore, @unchecked Sendable {
         plaintextPath: "/dev/null/\(deliveryId).mp4", durationMs: 1000, groupId: nil))
   }
 
+  /// Fails the open of `deliveryId` as a dropped connection does.
+  func fail(_ deliveryId: String) {
+    let continuation = state.withLock { $0.pending.removeValue(forKey: deliveryId) }
+    continuation?.resume(throwing: CoreError.Network(reason: "offline"))
+  }
+
   override func openWhisp(deliveryId: String) async throws -> OpenedWhisp {
-    await withCheckedContinuation { continuation in
+    try await withCheckedThrowingContinuation { continuation in
       state.withLock { $0.pending[deliveryId] = continuation }
     }
   }

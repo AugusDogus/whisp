@@ -314,6 +314,36 @@ import WhispCore
     #expect(Set(core.released) == ["d-1", "d-2"])
   }
 
+  /// A blip while the next whisp opens ahead is not final: the tap opens it
+  /// again instead of showing the stale failure.
+  @Test func aFailedOpenAheadIsRetriedByTheTap() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await first.value
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    core.fail("d-2")
+    try await Task.sleep(for: .milliseconds(50))
+
+    let advancing = Task { await viewer.advance() }
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    #expect(viewer.phase == .opening)
+    core.resolve("d-2")
+    #expect(await advancing.value)
+    guard case .showing = viewer.phase else {
+      Issue.record("expected the retried whisp, got \(viewer.phase)")
+      return
+    }
+    await viewer.close()
+  }
+
   /// Closing while the next whisp waits ahead deletes its plaintext too.
   @Test func closingReleasesTheWhispOpenedAhead() async throws {
     let core = GatedOpenCore()
