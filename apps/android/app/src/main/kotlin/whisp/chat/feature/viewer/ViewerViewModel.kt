@@ -188,7 +188,11 @@ class ViewerViewModel(
         }
     }
 
-    /** Leaving [id]: it counts as viewed once drawn, even if the fade-in was cut short. */
+    /**
+     * Leaving [id]: it counts as viewed once drawn, even if the fade-in was cut short.
+     * Acknowledge and release run concurrently: the core takes them in either order,
+     * so the plaintext is deleted without waiting for the server.
+     */
     private fun finish(id: String) {
         if (id in drawn) acknowledge(id)
         release(id)
@@ -200,8 +204,9 @@ class ViewerViewModel(
             try {
                 core.acknowledgeViewed(id)
             } catch (e: CoreException) {
-                // The whisp was seen; the server just doesn't know yet. It stays
-                // unread there and is retried on the next open. Logged for diagnosis.
+                // Only the server's confirmation is missing: the core recorded the
+                // view first, never opens this whisp again, and retries the receipt
+                // on every inbox refresh. Logged for diagnosis.
                 Log.w(TAG, "acknowledgeViewed failed for delivery $id: ${e.message}")
                 Observability.record(e, "acknowledge whisp")
             }

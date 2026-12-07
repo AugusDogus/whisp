@@ -299,6 +299,42 @@ class ViewerViewModelTest {
     }
 
     @Test
+    fun `closing during the bloom releases at once while the acknowledgment is still in flight`() =
+        runTest(main.dispatcher) {
+            // The core records the view before it answers and accepts the release in
+            // either order, so the plaintext never waits on the network.
+            val acknowledging = CompletableDeferred<Unit>()
+            core.onAcknowledge = { acknowledging.await() }
+            val vm = viewModel("d1")
+            advanceUntilIdle()
+            vm.onDrawn("d1")
+
+            vm.close()
+            advanceUntilIdle()
+
+            assertEquals(listOf("openWhisp:d1", "acknowledgeViewed:d1", "releaseWhisp:d1"), core.calls)
+            acknowledging.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(1, core.calls.count { it == "acknowledgeViewed:d1" })
+        }
+
+    @Test
+    fun `a failed acknowledgment is left to the core and not sent again`() = runTest(main.dispatcher) {
+        core.onAcknowledge = { throw CoreException.Network("offline") }
+        val vm = viewModel("d1", "d2")
+        advanceUntilIdle()
+        vm.onDisplayed("d1")
+        advanceUntilIdle()
+
+        vm.next()
+        vm.close()
+        advanceUntilIdle()
+
+        assertEquals(1, core.calls.count { it == "acknowledgeViewed:d1" })
+        assertEquals(1, core.calls.count { it == "releaseWhisp:d1" })
+    }
+
+    @Test
     fun `skipping a whisp that was never drawn does not acknowledge it`() = runTest(main.dispatcher) {
         val vm = viewModel("d1", "d2")
         advanceUntilIdle()
