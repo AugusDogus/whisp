@@ -570,3 +570,171 @@ fn acknowledgments_are_retired_only_by_listings_fetched_after_them() {
     acknowledged.clear();
     assert!(acknowledged.is_empty());
 }
+
+/// Two encrypted whisps from one sender in one conversation, as the viewer
+/// opens them: the next is opened ahead while the current is acknowledged.
+#[tokio::test]
+async fn opening_ahead_while_acknowledging_in_the_same_conversation_keeps_both_keys_straight() {
+    const NEXT: &str = "0b7c7e9a-4b1e-4bb4-9d0c-2f8f1c8c6a03";
+    let media = Arc::new(Mutex::new(HashMap::<String, Vec<u8>>::new()));
+    // Set once the next whisp's ciphertext was fetched; the current whisp's
+    // acknowledgment is held until then, so both run at once.
+    let fetched_next = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    let server = {
+        let media = Arc::clone(&media);
+        let fetched_next = Arc::clone(&fetched_next);
+        MockServer::start_concurrent(move |request| match request.path.as_str() {
+            "/api/trpc/messages.inbox" => Response::trpc(
+                json!([
+                    {"deliveryId": "d-1", "messageId": MESSAGE, "senderId": "u2", "groupId": null,
+                     "fileUrl": "/media/1", "mimeType": ENCRYPTED_MIME,
+                     "createdAt": "2024-01-01T00:00:00.000Z", "conversationId": CONVERSATION},
+                    {"deliveryId": "d-2", "messageId": NEXT, "senderId": "u2", "groupId": null,
+                     "fileUrl": "/media/2", "mimeType": ENCRYPTED_MIME,
+                     "createdAt": "2024-01-01T00:00:01.000Z", "conversationId": CONVERSATION}
+                ]),
+                Some(json!({"values": {"0.createdAt": ["Date"], "1.createdAt": ["Date"]}})),
+            ),
+            "/api/trpc/friends.list" => Response::trpc(json!([]), None),
+            "/api/trpc/mls.delivery" => {
+                let message = if request.input()["deliveryId"] == "d-1" {
+                    MESSAGE
+                } else {
+                    NEXT
+                };
+                Response::trpc(
+                    json!({"kind": "mls", "messageId": message, "conversationId": CONVERSATION, "groupId": null}),
+                    None,
+                )
+            }
+            "/api/trpc/messages.markRead" if request.input()["deliveryId"] == "d-1" => {
+                let (fetched, changed) = &*fetched_next;
+                let (fetched, timeout) = changed
+                    .wait_timeout_while(
+                        fetched.lock().expect("gate"),
+                        std::time::Duration::from_secs(10),
+                        |fetched| !*fetched,
+                    )
+                    .expect("gate");
+                if timeout.timed_out() && !*fetched {
+                    return Response::trpc_error(
+                        500,
+                        "the next whisp never opened while this acknowledgment was in flight",
+                    );
+                }
+                Response::trpc(json!({"ok": true}), None)
+            }
+            "/api/trpc/mls.register"
+            | "/api/trpc/messages.markRead"
+            | "/api/trpc/messages.cleanupIfAllRead" => Response::trpc(json!({"ok": true}), None),
+            path if path.starts_with("/media/") => {
+                let body = media
+                    .lock()
+                    .expect("media")
+                    .get(path)
+                    .cloned()
+                    .unwrap_or_default();
+                if path == "/media/2" {
+                    let (fetched, changed) = &*fetched_next;
+                    *fetched.lock().expect("gate") = true;
+                    changed.notify_all();
+                }
+                Response::bytes(200, &body)
+            }
+            _ => Response::json(404, &Value::Null),
+        })
+    };
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let core = core_at(&server, root.path(), &store);
+    core.refresh_inbox().await.expect("refresh");
+    for delivery in core.deliveries.lock().expect("deliveries").values_mut() {
+        delivery.file_url = format!("{}{}", server.base_url, delivery.file_url);
+    }
+    let session = core.active_session().await.expect("session");
+    let device = core
+        .device(&session, DeviceAccess::CreateIfMissing)
+        .await
+        .expect("device");
+    let mut descriptors = serde_json::Map::new();
+    for (message, path, plaintext) in [
+        (MESSAGE, "/media/1", b"first"),
+        (NEXT, "/media/2", b"later"),
+    ] {
+        let (ciphertext, key) = ciphertext_for(root.path(), plaintext);
+        media.lock().expect("media").insert(path.into(), ciphertext);
+        descriptors.insert(
+            message.into(),
+            json!({"version": 1, "messageId": message, "senderId": "u2", "groupId": null,
+                   "key": key, "mimeType": "image/jpeg"}),
+        );
+    }
+    let record = json!({
+        "current": {
+            "snapshot": "", "cursor": 1,
+            "members": [{"deviceId": device.device_id, "userId": "user-1", "signatureKey": "k"}],
+            "descriptors": descriptors
+        },
+        "pending": null
+    });
+    let sealed =
+        whisp_mls::seal_local(record.to_string(), device.storage_key.clone()).expect("seal record");
+    fs::write(
+        device
+            .root
+            .join(format!("conversations/{CONVERSATION}.age")),
+        whisp_mls::encode_base64(sealed),
+    )
+    .expect("write record");
+
+    let first = core.open_whisp("d-1".into()).await.expect("open first");
+    assert_eq!(
+        fs::read(&first.plaintext_path).expect("first plaintext"),
+        b"first"
+    );
+    let (acknowledged, next, refreshed) = tokio::join!(
+        core.acknowledge_viewed("d-1".into()),
+        core.open_whisp("d-2".into()),
+        core.refresh_inbox(),
+    );
+    acknowledged.expect("acknowledge the current whisp");
+    let next = next.expect("open the next whisp while acknowledging");
+    refreshed.expect("refresh while opening and acknowledging");
+    assert_eq!(
+        fs::read(&next.plaintext_path).expect("next plaintext"),
+        b"later"
+    );
+
+    let config = core.mls_config(&session, &device);
+    let descriptor = |message: &'static str| {
+        whisp_mls::read_native_descriptor(config.clone(), CONVERSATION.into(), message.into())
+    };
+    assert!(
+        descriptor(MESSAGE).await.expect("lookup").is_none(),
+        "the acknowledged whisp's key is retired"
+    );
+    assert!(
+        descriptor(NEXT).await.expect("lookup").is_some(),
+        "the whisp opened ahead keeps its key until it is acknowledged"
+    );
+    assert!(
+        core.inbox
+            .latest()
+            .expect("snapshot")
+            .iter()
+            .all(|item| item.delivery_id != "d-1"),
+        "the refresh never republishes the acknowledged whisp"
+    );
+    core.release_whisp("d-1".into())
+        .await
+        .expect("release first");
+    core.acknowledge_viewed("d-2".into())
+        .await
+        .expect("acknowledge next");
+    assert!(descriptor(NEXT).await.expect("lookup").is_none());
+    core.release_whisp("d-2".into())
+        .await
+        .expect("release next");
+    assert_eq!(plaintext_files(root.path()), 0);
+}
