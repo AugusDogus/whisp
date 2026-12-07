@@ -123,6 +123,7 @@ struct SendSheet: View {
     case .failed(let problem):
       ProblemCard(problem: problem) {
         Button("Try Again") { Task { await model.refreshFriends() } }
+          .font(.headline)
           .buttonStyle(.glassProminent)
       }
       .padding(24)
@@ -134,6 +135,7 @@ struct SendSheet: View {
         systemImage: "person.2"
       ) {
         Button("Add Friends", systemImage: "person.badge.plus") { addFriends() }
+          .font(.headline)
           .buttonStyle(.glassProminent)
           .controlSize(.large)
       }
@@ -157,19 +159,22 @@ struct SendSheet: View {
           if dynamicTypeSize.isAccessibilitySize {
             ForEach(recent, id: \.id) { friend in friendRow(friend) }
           } else {
+            // A 72 pt pitch from a 16 pt margin: on a phone the sixth face
+            // peeks in by half, which reads as "scroll for more".
             ScrollView(.horizontal) {
               HStack(spacing: 4) {
                 ForEach(recent, id: \.id) { friend in recentItem(friend) }
               }
               .padding(.vertical, 6)
             }
-            .contentMargins(.horizontal, 12, for: .scrollContent)
+            .contentMargins(.horizontal, 16, for: .scrollContent)
             .scrollIndicators(.hidden)
             .scrollClipDisabled()
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
           }
         }
+        .listSectionSeparator(.hidden)
       }
       if !groups.isEmpty {
         Section("Groups") {
@@ -266,10 +271,18 @@ struct SendSheet: View {
           .font(.caption.weight(.semibold))
           .lineLimit(1)
         Group {
-          if friend.streak > 0 {
+          if friend.streak > 0, let expiresAt = friend.streakExpiresAt {
+            // At risk: the flame drains with the hours left, then the hourglass.
             HStack(spacing: 2) {
-              Image(systemName: friend.streakExpiresAt == nil ? "flame.fill" : "hourglass")
-                .foregroundStyle(friend.streakExpiresAt == nil ? Theme.ember : Theme.flare)
+              Image(systemName: "flame", variableValue: min(1, max(0, expiresAt.timeIntervalSinceNow / 3600) / 24))
+                .symbolVariableValueMode(.draw)
+                .foregroundStyle(Theme.ember)
+              Text("\(friend.streak)").font(.number(.caption2))
+              Image(systemName: "hourglass").foregroundStyle(Theme.emberInk)
+            }
+          } else if friend.streak > 0 {
+            HStack(spacing: 2) {
+              Image(systemName: "flame.fill").foregroundStyle(Theme.ember)
               Text("\(friend.streak)").font(.number(.caption2))
             }
           } else {
@@ -278,7 +291,7 @@ struct SendSheet: View {
         }
         .font(.caption2.weight(.bold))
       }
-      .frame(width: 76)
+      .frame(width: 68)
       .contentShape(.rect)
     }
     .buttonStyle(.plain)
@@ -337,11 +350,14 @@ struct SendSheet: View {
       groupId = nil
     } label: {
       HStack(spacing: 6) {
-        Image(systemName: "person.3.fill").font(.caption)
+        GroupAvatar(
+          members: (model.groups.first { $0.id == id }?.memberAvatars ?? []).map(model.person(for:)), size: 28,
+          surface: .clear)
         Text(model.groupName(for: id)).font(.subheadline.weight(.semibold)).lineLimit(1)
         Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
       }
-      .padding(.horizontal, 12)
+      .padding(.leading, 5)
+      .padding(.trailing, 12)
       .frame(minHeight: 38)
       .contentShape(.capsule)
     }
@@ -484,6 +500,7 @@ private struct SelectableRow<Leading: View, Title: View, Subtitle: View, Accesso
       .accessibilityAddTraits(isSelected ? .isSelected : [])
       accessory
     }
+    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
     .listRowBackground(Color.clear)
   }
 }
