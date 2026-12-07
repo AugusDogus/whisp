@@ -492,8 +492,9 @@ Android:
  ── ShortNavigationBar, transparent ──
 ```
 
-- Hearth pill: `Surface(shape = CircleShape, color = Black 35%)` with the same stacked avatars and count; same tap rule.
+- Hearth pill: `Surface(shape = CircleShape, color = Black 35%)` with the same stacked avatars and count; same tap rule. Faces are the newest direct senders, then groups with unopened whisps (a group's face is its name's monogram), as on iOS, so a group-only wait still shows faces.
 - Shutter: keep `ShutterButton` (press Cookie9 squish, capture spin, recording morph to Square). Replace the plain arc with `CircularWavyProgressIndicator` (88dp, track white 30%, indicator `WhispTheme.brand.ember`, wavelength 20dp). Haptics: `LongPress` at hold start, `SegmentTick` every 10 s, `Reject` at max, `GestureEnd` on release, `Confirm` on photo.
+- Hold to record: recording starts once the finger has stayed down for the platform's long-press timeout (`ViewConfiguration.longPressTimeoutMillis`) without moving past touch slop; sliding past slop first is neither a photo nor a recording. Once recording, it lasts until the finger lifts, wherever it slides.
 - Recording pill: ember capsule "0:12" (exists) under a 3dp `LinearWavyProgressIndicator` along the top safe area.
 - Zoom ButtonGroup: selected toggle widens on press; `SegmentTick`.
 - Volume shutter unchanged. Permission screen (exists) gets a Cookie9 hero.
@@ -529,7 +530,7 @@ iOS:
 Android:
 
 - `HorizontalFloatingToolbar` in the dark scope with `FloatingToolbarDefaults.standardFloatingToolbarColors()` (surfaceContainer): Discard, Save, Caption (`IconToggleButton` with shapes). This removes today's ember-toolbar-plus-violet-FAB clash.
-- The toolbar's FAB slot is the send CTA: `FloatingToolbarDefaults.VibrantFloatingActionButton` recolored to `WhispTheme.brand.emberCta` with a white `Send` icon, plus an `ExtendedFloatingActionButton`-style label "Send to" / "Send to maya" that collapses to the icon after 2 s.
+- The toolbar's FAB slot is the send CTA: `FloatingToolbarDefaults.VibrantFloatingActionButton` recolored to `WhispTheme.brand.emberCta` with a white `Send` icon, plus an `ExtendedFloatingActionButton`-style label "Send to" / "Send to maya" that collapses to the icon after 2 s. Addressed, the button takes the rest of the row beside the toolbar and keeps its label; a name too long for one line ("Send to climbing crew") goes on a second line rather than being cut after "Send to".
 - Shutter to FAB: `SharedTransitionLayout` shared bounds between the shutter (88dp circle) and the FAB container, shape morphing Circle to the FAB's rounded square (`defaultSpatialSpec`). Nav bar hidden.
 - Caption bands stay.
 
@@ -615,11 +616,12 @@ iOS:
 Android:
 
 - **Arrival**: the sender `EmberAvatar` is a shared element from rail or row into the viewer header (`sharedElement` with `LocalNavAnimatedContentScope`).
-- **Decrypting**: 96dp sender avatar on a Cookie9 turning behind it plus a contained `LoadingIndicator` (64dp) and "Opening...".
-- **Reveal (bloom)**: when the first frame draws, the media is clipped by `MorphShape(Morph(Cookie9Sided, Circle), p)` whose scale grows from avatar size to the screen diagonal (`slowSpatialSpec`, about 550 ms), `Confirm`. Animations off: instant.
+- **Decrypting**: 96dp sender avatar on a Cookie9 turning behind it and "Decrypting…" under it; the turning cookie is the loader (no second spinner). The face, not the face and its caption, sits at the screen's center, because the bloom starts there. Later whisps in a queue, opened after a tap, show a quiet contained `LoadingIndicator` (64dp) instead.
+- **Reveal (bloom)**: when the first frame draws, the media is clipped by `MorphShape(Morph(Cookie9Sided, Circle), p)` whose scale grows from avatar size to the screen diagonal (`slowSpatialSpec`, about 550 ms), `Confirm`. The decrypt hero stays beneath until the bloom has covered it, so the photo opens out of the face rather than as a dark disk beside it. Animations off: instant.
 - **Progress**: fuse segments; video's active segment is `LinearWavyProgressIndicator`.
 - **Header**: shared avatar, `titleMediumEmphasized` name, relative time, overlay `FilledTonalIconButton` close. Footer: `AssistChip(eye, "Opens once")` and a `FilledTonalButton("Reply")`. Today's header line "Opens once. Tap anywhere to close." moves into the footer chip.
-- **Advance**: tap; photos burn on API 33+ (fallback below), `SegmentTick`.
+- **Advance**: tap; photos burn on API 33+ (fallback below), `SegmentTick`. The outgoing photo's decoded bitmap is kept while it is on screen (its plaintext is already released), so the burn always has something to burn. The next whisp is decrypted ahead once the current one is acknowledged; a tap before that opens it normally, and a failure opening ahead is retried by the tap's normal open, which shows Try again if it fails too. The tapped whisp is on screen before the next-ahead slot clears, so its decoded photo is never dropped in between.
+- **Exit**: tapping past a last whisp that is a photo pops the viewer at once and burns the photo over the screen beneath (the viewer drops its backdrop so the burnt holes show Friends or Camera), then the viewer fades. X, back and Reply leave with a fade and a 0.88 scale. A last whisp that is a video, failed or still opening leaves on the viewer's own backdrop, never a frame of the bare window.
 - **Predictive back**: media scales to 0.88 and rounds to 32dp following the gesture; on commit it shrinks into the shared avatar.
 - **Failed / already viewed** (`viewer_failed`, `viewer_already_viewed`): `StatusPane` with a plain `Circle` hero (a spent ember), Next or Close, and Reply.
 
