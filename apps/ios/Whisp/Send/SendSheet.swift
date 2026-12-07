@@ -26,6 +26,12 @@ struct SendSheet: View {
   @State private var launches = 0
   @State private var explaining: String?
   @State private var problem: Problem?
+  /// Opens tall: Recent, Groups and Friends all in reach above the chips.
+  @State private var detent: PresentationDetent = .large
+  /// Recent and Groups keep the order they opened with. Sending changes
+  /// streaks and activity, and nothing may reshuffle while the sheet leaves.
+  @State private var recentOrder: [String]?
+  @State private var groupOrder: [String]?
 
   /// The Recent row's length.
   nonisolated static let recentLimit = 8
@@ -99,8 +105,12 @@ struct SendSheet: View {
           if hasRecipients { sendBar }
         }
     }
-    .presentationDetents([.medium, .large])
+    // A form sheet on iPad: one height, a readable width.
+    .presentationDetents([.medium, .large], selection: $detent)
+    .presentationSizing(.form)
     .presentationDragIndicator(.visible)
+    .onAppear(perform: freezeOrder)
+    .onChange(of: model.friends.value == nil) { _, _ in freezeOrder() }
     // Matches the camera it covers.
     .preferredColorScheme(.dark)
     .interactiveDismissDisabled(isSending)
@@ -151,8 +161,13 @@ struct SendSheet: View {
     let visible = friends
       .filter { trimmed.isEmpty || $0.name.localizedStandardContains(trimmed) }
       .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    let groups = model.groups.filter { trimmed.isEmpty || $0.name.localizedStandardContains(trimmed) }
-    let recent = trimmed.isEmpty ? Self.recent(friends) : []
+    let groups = Self.ordered(model.groups, by: groupOrder, id: \.id)
+      .filter { trimmed.isEmpty || $0.name.localizedStandardContains(trimmed) }
+    let recent =
+      trimmed.isEmpty
+      ? recentOrder.map { order in
+        Self.ordered(friends.filter(\.encryptionReady), by: order, id: \.id).filter { order.contains($0.id) }
+      } ?? Self.recent(friends) : []
     return List {
       if !recent.isEmpty {
         Section("Recent") {
@@ -209,6 +224,24 @@ struct SendSheet: View {
     .overlay {
       if visible.isEmpty && groups.isEmpty { ContentUnavailableView.search(text: trimmed) }
     }
+  }
+
+  /// Takes the first order it sees and keeps it until the sheet closes.
+  private func freezeOrder() {
+    guard recentOrder == nil, let friends = model.friends.value else { return }
+    recentOrder = Self.recent(friends).map(\.id)
+    groupOrder = model.groups.map(\.id)
+  }
+
+  /// `items` in `order`; anything new goes after, in its own order.
+  nonisolated static func ordered<Item>(_ items: [Item], by order: [String]?, id: (Item) -> String) -> [Item] {
+    guard let order else { return items }
+    let rank = Dictionary(order.enumerated().map { ($1, $0) }) { first, _ in first }
+    return items.enumerated()
+      .sorted { a, b in
+        (rank[id(a.element)] ?? order.count + a.offset, a.offset) < (rank[id(b.element)] ?? order.count + b.offset, b.offset)
+      }
+      .map(\.element)
   }
 
   private func isSelected(_ friend: Friend) -> Bool {
