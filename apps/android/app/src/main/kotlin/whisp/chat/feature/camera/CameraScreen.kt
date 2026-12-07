@@ -43,6 +43,7 @@ import kotlinx.coroutines.withContext
 import whisp.chat.ui.components.BURN_MS
 import whisp.chat.ui.components.burnOut
 import whisp.chat.ui.theme.LocalReduceMotion
+import whisp.chat.dev.DemoMode
 import whisp.chat.ui.theme.WhispDarkScope
 import whisp.chat.ui.theme.WhispTheme
 import androidx.compose.animation.AnimatedVisibility
@@ -244,7 +245,10 @@ fun CameraRoute(
     }
     val target by viewModel.target.collectAsStateWithLifecycle()
     val controller = remember { CameraController(context.applicationContext) }
-    val availability by controller.availability.collectAsStateWithLifecycle()
+    // Debug builds with demo media: real photos and clips stand in for CameraX.
+    val demo = remember { DemoMode.camera(context.applicationContext) }
+    val cameraAvailability by controller.availability.collectAsStateWithLifecycle()
+    val availability = if (demo != null) CameraAvailability.Ready else cameraAvailability
     val surfaceRequest by controller.surfaceRequest.collectAsStateWithLifecycle()
     val zoom by controller.zoom.collectAsStateWithLifecycle()
     // Pinching across half ratios ticks, like detents.
@@ -266,7 +270,7 @@ fun CameraRoute(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
-    if (granted) {
+    if (granted && demo == null) {
         LaunchedEffect(lens, lifecycleOwner) { controller.bind(lifecycleOwner, lens) }
     }
     LaunchedEffect(flash) { controller.setFlash(flash) }
@@ -283,7 +287,7 @@ fun CameraRoute(
         if (review?.captions?.editingId != null) viewModel.finishCaption() else viewModel.discard()
     }
 
-    if (!granted) {
+    if (!granted && demo == null) {
         CameraPermissionScreen(
             permanentlyDenied = permanentlyDenied,
             onRequest = { permission.launch(Manifest.permission.CAMERA) },
@@ -301,7 +305,7 @@ fun CameraRoute(
             shutter = ShutterState.Capturing
             scope.launch {
                 val file = viewModel.newCaptureFile(MediaKind.PHOTO)
-                if (controller.capture(file)) {
+                if (demo?.capture(file) ?: controller.capture(file)) {
                     haptics.confirm()
                     viewModel.onCaptured(file, MediaKind.PHOTO)
                 } else {
@@ -383,7 +387,7 @@ fun CameraRoute(
                         }
                     }
                     recordingJob = scope.launch {
-                        val result = controller.record(file, MAX_RECORDING_MS)
+                        val result = demo?.record(file, MAX_RECORDING_MS) ?: controller.record(file, MAX_RECORDING_MS)
                         ticker.cancel()
                         shutter = ShutterState.Idle
                         recordingJob = null
@@ -400,7 +404,7 @@ fun CameraRoute(
                     scope.launch {
                         val elapsed = System.currentTimeMillis() - recordingStartedAt
                         if (elapsed < MIN_RECORDING_MS) delay(MIN_RECORDING_MS - elapsed)
-                        controller.stopRecording()
+                        if (demo != null) demo.stopRecording() else controller.stopRecording()
                     }
                 }
             },
@@ -442,7 +446,8 @@ fun CameraRoute(
             onSignOut = viewModel::signOut,
         ),
         viewfinder = {
-            surfaceRequest?.let { request ->
+            demo?.Viewfinder(Modifier.fillMaxSize())
+            if (demo == null) surfaceRequest?.let { request ->
                 val transformer = remember { MutableCoordinateTransformer() }
                 CameraXViewfinder(
                     surfaceRequest = request,

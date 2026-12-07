@@ -210,6 +210,36 @@ androidComponents {
     }
 }
 
+// Demo mode (src/debug/.../DemoMode.kt) swaps the camera for files and lets the
+// viewer be recorded. Release builds must not contain it: after R8, fail if any of
+// its classes made it into the release dex.
+abstract class VerifyNoDemoMode : DefaultTask() {
+    @get:InputFile
+    abstract val mapping: RegularFileProperty
+
+    @TaskAction
+    fun verify() {
+        val forbidden = listOf("whisp.chat.dev.FolderDemoCamera", "whisp.chat.dev.DemoMedia", "whisp.chat.dev.DemoModeKt")
+        val leaked = mapping.get().asFile.readLines()
+            .filter { line -> !line.startsWith(" ") && !line.startsWith("#") }
+            .map { it.substringBefore(" -> ") }
+            .filter { name -> forbidden.any { name == it || name.startsWith("$it$") } }
+        check(leaked.isEmpty()) {
+            "The release build contains debug-only demo mode classes: ${leaked.joinToString()}. " +
+                "Demo mode must live in src/debug only; release must keep FLAG_SECURE on view-once media."
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        val verify = tasks.register<VerifyNoDemoMode>("verifyReleaseHasNoDemoMode") {
+            mapping.set(variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.OBFUSCATION_MAPPING_FILE))
+        }
+        tasks.matching { it.name == "assembleRelease" }.configureEach { dependsOn(verify) }
+    }
+}
+
 // A release build without an explicit backend would ship an app that cannot start,
 // and one without push would silently drop notifications for every upgraded user.
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
