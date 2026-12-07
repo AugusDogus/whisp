@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -25,6 +27,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import whisp.chat.core.MediaKind
 import whisp.chat.core.OpenedWhisp
+import whisp.chat.ui.theme.WhispTheme
 
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -90,5 +93,38 @@ class ViewerScreenTest {
 
         val pixels = compose.onRoot().captureToImage().toPixelMap()
         assertNotEquals(Color.White, pixels[4, pixels.height - 4])
+    }
+
+    @Test
+    fun `the photo blooms out of the face, which stays until the bloom has opened`() {
+        // The bloom starts as a face-sized cookie at the screen's center: the face must
+        // be there (not above it, over "Decrypting"), and stay until it is covered.
+        var state: ViewerUiState by mutableStateOf(ViewerUiState.Opening(ViewerPosition(0, 1)))
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            WhispTheme(darkTheme = true, dynamicColor = false, reduceMotion = false) {
+                ViewerScreen(
+                    state = state,
+                    items = listOf(ViewerItem("d1", "u1", "Avery")),
+                    onDrawn = {},
+                    onDisplayed = {},
+                    onNext = {},
+                    onClose = {},
+                    onRetry = {},
+                    image = { _, _, displayed -> LaunchedEffect(Unit) { displayed() } },
+                )
+            }
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val face = compose.onNodeWithTag(DECRYPT_FACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertEquals(root.center.y, face.center.y, 1f)
+
+        state = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/whisp.jpg"), ViewerPosition(0, 1))
+        compose.mainClock.advanceTimeBy(450)
+        assertEquals(true, compose.onAllNodesWithTag(DECRYPT_FACE_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+
+        compose.mainClock.advanceTimeBy(3_000)
+        assertEquals(0, compose.onAllNodesWithTag(DECRYPT_FACE_TAG, useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 }

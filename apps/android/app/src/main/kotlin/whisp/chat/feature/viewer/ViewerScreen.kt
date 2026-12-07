@@ -88,6 +88,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -98,6 +99,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -545,6 +547,12 @@ private fun BoxScope.PendingIndicator() {
     )
 }
 
+/** The decrypt hero's face, for tests: the bloom grows out of exactly where it is. */
+internal const val DECRYPT_FACE_TAG = "decrypt-face"
+
+/** The decrypt hero's halo, which the face is centered in. */
+private val HeroHalo = 200.dp
+
 /** One turn of the decrypt hero's cookie (iOS turns its ring at the same pace). */
 private const val DECRYPT_TURN_MS = 2_600
 
@@ -845,6 +853,12 @@ private fun BoxScope.DecryptingHero(item: ViewerItem?, unknownSender: String, so
     Column(
         modifier = Modifier
             .align(Alignment.Center)
+            // The face, not the face and its caption, at the center: the photo blooms
+            // from a face-sized cookie there.
+            .layout { measurable, constraints ->
+                val hero = measurable.measure(constraints)
+                layout(hero.width, hero.height) { hero.place(0, hero.height / 2 - HeroHalo.roundToPx() / 2) }
+            }
             // Compiles the burn shader while the wait is visible anyway, so the first
             // burn starts on time (an exact pass-through until then).
             .burnOut({ 0f }, warm = WhispTheme.ambientMotion)
@@ -855,7 +869,7 @@ private fun BoxScope.DecryptingHero(item: ViewerItem?, unknownSender: String, so
             // The halo: ember light behind the cookie, so the hero glows rather than sits.
             Box(
                 Modifier
-                    .size(200.dp)
+                    .size(HeroHalo)
                     .background(Brush.radialGradient(listOf(brand.ember.copy(alpha = 0.35f), Color.Transparent))),
             )
             Box(
@@ -873,7 +887,9 @@ private fun BoxScope.DecryptingHero(item: ViewerItem?, unknownSender: String, so
                     id = item.senderId,
                     imageUrl = item.senderImageUrl,
                     size = 96.dp,
-                    modifier = Modifier.sharedAvatar(source),
+                    modifier = Modifier
+                        .sharedAvatar(source)
+                        .testTag(DECRYPT_FACE_TAG),
                 )
             }
         }
@@ -921,7 +937,9 @@ private fun BoxScope.Showing(
 ) {
     val file = File(whisp.plaintextPath)
     var drawn by remember { mutableStateOf(false) }
-    if (!drawn) waiting()
+    var settled by remember { mutableStateOf(false) }
+    // Under the media until it has drawn and, blooming, has covered it.
+    if (!drawn || !settled) waiting()
     val ambient = WhispTheme.ambientMotion && bloomIn
     val haptics = rememberWhispHaptics()
     val bloom = remember { Animatable(if (ambient) 0f else 1f) }
@@ -939,6 +957,7 @@ private fun BoxScope.Showing(
     LaunchedEffect(revealed) {
         if (!revealed) return@LaunchedEffect
         if (bloom.value < 1f) bloom.animateTo(1f, slow)
+        settled = true
         onSettled()
     }
     val startRadius = with(androidx.compose.ui.platform.LocalDensity.current) { 48.dp.toPx() }
