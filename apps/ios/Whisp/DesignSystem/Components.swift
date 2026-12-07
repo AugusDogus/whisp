@@ -172,20 +172,27 @@ struct ToastCard: View {
 extension View {
   /// Announces `toast`, plays its tone's haptic, and clears it after a few
   /// seconds (longer for a warning or failure). For a view that shows the
-  /// toast its own way and exists while it is empty.
-  func toastLifecycle(_ toast: Binding<Toast?>) -> some View {
-    modifier(ToastLifecycle(toast: toast))
+  /// toast its own way and exists while it is empty. The clock starts only
+  /// while `isVisible` (a notice set under a closing sheet waits for it).
+  func toastLifecycle(_ toast: Binding<Toast?>, isVisible: Bool = true) -> some View {
+    modifier(ToastLifecycle(toast: toast, isVisible: isVisible))
   }
 }
 
 private struct ToastLifecycle: ViewModifier {
   @Binding var toast: Toast?
+  let isVisible: Bool
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  private struct Showing: Equatable {
+    let id: UUID?
+    let isVisible: Bool
+  }
 
   func body(content: Content) -> some View {
     content
-      .task(id: toast?.id) {
-        guard let shown = toast else { return }
+      .task(id: Showing(id: toast?.id, isVisible: isVisible)) {
+        guard isVisible, let shown = toast else { return }
         AccessibilityNotification.Announcement(shown.text).post()
         do { try await Task.sleep(for: .seconds(shown.tone == .info ? 2.5 : 4)) } catch { return }
         guard toast?.id == shown.id else { return }

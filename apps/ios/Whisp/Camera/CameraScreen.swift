@@ -102,10 +102,10 @@ struct CameraScreen: View {
     }
     .background {
       // Timers, announcements and haptics for the notices shown here.
-      Color.clear.toastLifecycle($toast)
+      Color.clear.toastLifecycle($toast, isVisible: picking == nil)
       if router.tab == .camera {
         @Bindable var model = model
-        Color.clear.toastLifecycle($model.sendNotice)
+        Color.clear.toastLifecycle($model.sendNotice, isVisible: picking == nil)
       }
     }
     .sheet(item: $picking, onDismiss: {
