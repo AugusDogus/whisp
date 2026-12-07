@@ -16,6 +16,7 @@ struct SignInView: View {
   @State private var showingDeveloperSignIn = false
   /// The mark has lit: it scales up and its halo comes on once.
   @State private var ignited = false
+  @State private var actionsHeight: CGFloat = 0
 
   /// Smoke and dusk with a low ember floor: the only hot spot is the mark's halo.
   static let backdrop: [Color] = [
@@ -34,26 +35,31 @@ struct SignInView: View {
       GeometryReader { proxy in
         ScrollView {
           VStack(spacing: 24) {
+            // At accessibility sizes the hero fills the screen, so what the
+            // person must know comes first.
+            if dynamicTypeSize.isAccessibilitySize { notices }
             Spacer(minLength: 16)
             hero
             Spacer(minLength: 16)
-            notices
+            if !dynamicTypeSize.isAccessibilitySize { notices }
           }
           .padding(.horizontal, 24)
           .padding(.bottom, 8)
           .frame(maxWidth: 520)
-          .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+          .frame(maxWidth: .infinity, minHeight: max(0, proxy.size.height - actionsHeight))
         }
         .scrollBounceBehavior(.basedOnSize)
-      }
-      // The way in stays on screen at every text size; the hero and any
-      // notice scroll above it.
-      .safeAreaInset(edge: .bottom, spacing: 0) {
-        actions
-          .padding(.horizontal, 24)
-          .padding(.top, 12)
-          .padding(.bottom, 8)
-          .frame(maxWidth: 520)
+        // The way in stays on screen at every text size; the hero and any
+        // notice scroll above it, under a soft edge.
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+          actions
+            .padding(.horizontal, 24)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+            .frame(maxWidth: 520)
+            .onGeometryChange(for: CGFloat.self, of: \.size.height) { actionsHeight = $0 }
+        }
+        .scrollEdgeEffectStyle(.hard, for: .bottom)
       }
     }
     // Signed out, this is the root view, so alerts and the web sheet go dark too.
@@ -143,6 +149,7 @@ struct SignInView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .glassEffect(.regular, in: .capsule)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
       discordButton
       #if DEBUG
         if model.allowsDeveloperSignIn {
@@ -150,6 +157,7 @@ struct SignInView: View {
             .buttonStyle(.glass)
             .controlSize(.small)
             .foregroundStyle(.white)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
       #endif
     }

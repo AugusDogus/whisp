@@ -119,7 +119,7 @@ struct GroupScreen: View {
       }
       .listStyle(.insetGrouped)
       .scrollContentBackground(.hidden)
-      .contentMargins(.horizontal, max(0, (width - FriendsScreen.readableWidth) / 2), for: .scrollContent)
+      .contentMargins(.horizontal, FriendsScreen.sideMargin(width), for: .scrollContent)
       .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
       .background {
         ZStack(alignment: .top) {

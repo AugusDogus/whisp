@@ -30,6 +30,10 @@ struct FriendsScreen: View {
   /// The widest the list grows on iPad.
   static let readableWidth: CGFloat = 640
 
+  /// The inset-grouped side margin, widened on iPad to hold the list to
+  /// `readableWidth`.
+  static func sideMargin(_ width: CGFloat) -> CGFloat { max(16, (width - readableWidth) / 2) }
+
   var body: some View {
     @Bindable var router = router
     NavigationStack(path: $router.friendsPath) {
@@ -236,7 +240,7 @@ struct FriendsScreen: View {
     .listStyle(.insetGrouped)
     .scrollContentBackground(.hidden)
     // A readable column on iPad (design.md 2.5): at most 640 pt wide.
-    .contentMargins(.horizontal, max(0, (width - Self.readableWidth) / 2), for: .scrollContent)
+    .contentMargins(.horizontal, Self.sideMargin(width), for: .scrollContent)
     .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
     .background {
       ZStack(alignment: .top) {

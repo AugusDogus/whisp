@@ -100,8 +100,8 @@ struct EmberRing<Content: View>: View {
         .frame(width: outer, height: outer)
       if let badge = state.badge {
         CornerBadge(badge: badge, diameter: diameter, surface: surface)
-          // On the ring at 45 degrees, nudged outward so it never covers the face.
-          .offset(x: outer * 0.36, y: outer * 0.36)
+          // On the ring at 45 degrees, inside the frame (zoom sources clip to it).
+          .offset(x: diameter * 0.36, y: diameter * 0.36)
           .transition(.scale(scale: 0.4).combined(with: .opacity))
       }
     }

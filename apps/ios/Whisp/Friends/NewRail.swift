@@ -113,8 +113,8 @@ private struct RailItem: View {
       // badge never covers a fourth face.
       EmberRing(state: entry.ring, diameter: NewRail.diameter, surface: Color(.systemGroupedBackground)) {
         GroupAvatar(
-          members: entry.count > 0 ? Array(members.prefix(3)) : members, size: NewRail.diameter,
-          surface: Color(.systemGroupedBackground))
+          members: members, size: NewRail.diameter, surface: Color(.systemGroupedBackground),
+          reservesBadgeCorner: entry.count > 0)
       }
     }
   }

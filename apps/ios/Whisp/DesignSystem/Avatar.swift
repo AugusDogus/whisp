@@ -110,9 +110,12 @@ struct GroupAvatar: View {
   var size: CGFloat = 44
   /// Fills the gaps between faces, so they read as cut out of the row.
   var surface: Color = Color(.secondarySystemGroupedBackground)
+  /// A corner badge sits bottom trailing: at most three faces, in the other
+  /// three corners, so the badge never covers one.
+  var reservesBadgeCorner = false
 
   var body: some View {
-    let shown = Array(members.prefix(members.count > 4 ? 3 : 4))
+    let shown = Array(members.prefix(reservesBadgeCorner || members.count > 4 ? 3 : 4))
     let small = size * (shown.count <= 2 ? 0.68 : 0.54)
     ZStack {
       if shown.isEmpty {
@@ -125,9 +128,12 @@ struct GroupAvatar: View {
           Avatar(person, size: small)
             .padding(1.5)
             .background(surface, in: .circle)
-            .offset(Self.offset(index: index, count: shown.count, size: size, small: small))
+            .offset(
+              reservesBadgeCorner && shown.count == 3
+                ? Self.offset(index: index, count: 4, size: size, small: small)
+                : Self.offset(index: index, count: shown.count, size: size, small: small))
         }
-        if members.count > 4 {
+        if members.count > 4, !reservesBadgeCorner {
           Text("+\(members.count - 3)")
             .font(.system(size: small * 0.36, weight: .bold, design: .rounded))
             .monospacedDigit()
