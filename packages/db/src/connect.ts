@@ -1,5 +1,6 @@
 import type { TransactionRetryPolicy } from "./transaction";
 import type { Client } from "@libsql/client";
+import type { Logger } from "drizzle-orm";
 
 import { drizzle } from "drizzle-orm/libsql";
 
@@ -12,12 +13,12 @@ import { Transaction } from "./transaction";
  */
 export function connect(
   client: Client,
-  policy: TransactionRetryPolicy = Transaction.policy,
+  options: { policy?: TransactionRetryPolicy; logger?: Logger } = {},
 ) {
-  const database = drizzle({ client, schema });
+  const database = drizzle({ client, schema, logger: options.logger });
   database.transaction = Transaction.retrying(
     database.transaction.bind(database),
-    policy,
+    options.policy,
   );
   return database;
 }

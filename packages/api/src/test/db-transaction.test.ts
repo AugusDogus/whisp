@@ -1,7 +1,8 @@
-// Runs against a real sqld: its lock stealing is what aborts slow transactions.
+import type { Sqld } from "./sqld";
+// Runs against a real sqld (skipped without one): its lock stealing is what
+// aborts slow transactions. Tests @acme/db/connect, which has no test runner.
 import type { Client } from "@libsql/client";
 
-import { createClient } from "@libsql/client";
 import {
   afterAll,
   beforeAll,
@@ -11,68 +12,28 @@ import {
   test,
 } from "bun:test";
 import { sql } from "drizzle-orm";
-import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
-import { connect } from "./connect";
-import { Transaction, TransactionAborted } from "./transaction";
+import { connect } from "@acme/db/connect";
+import { Transaction, TransactionAborted } from "@acme/db/transaction";
 
-// sqld rolls back a write transaction older than this once another writer waits.
-const SQLD_TXN_TIMEOUT_MS = 5_000;
-const sqld = Bun.which("sqld");
+import {
+  outlastWriteLock,
+  SQLD_TXN_TIMEOUT_MS,
+  sqldBinary,
+  startSqld,
+} from "./sqld";
 
-async function freePort() {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  await new Promise((resolve) => server.close(resolve));
-  if (!address || typeof address === "string")
-    throw new Error("Could not reserve a loopback port for sqld.");
-  return address.port;
-}
-
-describe.skipIf(!sqld)("transactions against sqld", () => {
-  let directory: string;
-  let server: Bun.Subprocess | undefined;
+describe.skipIf(!sqldBinary)("transactions against sqld", () => {
+  let sqld: Sqld;
   let client: Client;
 
   beforeAll(async () => {
-    directory = await mkdtemp(join(tmpdir(), "whisp-db-transaction-"));
-    const port = await freePort();
-    server = Bun.spawn(
-      [
-        sqld ?? "sqld",
-        "--db-path",
-        join(directory, "db"),
-        "--http-listen-addr",
-        `127.0.0.1:${port}`,
-        "--no-welcome",
-      ],
-      { stdout: "ignore", stderr: "ignore" },
-    );
-    const url = `http://127.0.0.1:${port}`;
-    for (let attempt = 0; ; attempt++) {
-      const ready = await fetch(`${url}/health`).then(
-        (response) => response.ok,
-        () => false,
-      );
-      if (ready) break;
-      if (attempt > 100)
-        throw new Error(`sqld did not answer ${url}/health within 10 s.`);
-      await Bun.sleep(100);
-    }
-    client = createClient({ url });
+    sqld = await startSqld(sqldBinary ?? "sqld");
+    client = sqld.client;
     await client.execute("CREATE TABLE entry (label TEXT NOT NULL)");
   });
 
-  afterAll(async () => {
-    client.close();
-    server?.kill();
-    await server?.exited;
-    await rm(directory, { recursive: true, force: true });
-  });
+  afterAll(() => sqld.stop());
 
   beforeEach(() => client.execute("DELETE FROM entry"));
 
@@ -81,14 +42,10 @@ describe.skipIf(!sqld)("transactions against sqld", () => {
       (row) => row.label,
     );
 
-  /** Holds the write lock past the timeout until a waiting writer steals it. */
-  async function outlastLock(label: string) {
-    const waiter = Bun.sleep(200).then(() =>
+  const outlastLock = (label: string) =>
+    outlastWriteLock(() =>
       client.execute({ sql: "INSERT INTO entry VALUES (?)", args: [label] }),
     );
-    await Bun.sleep(SQLD_TXN_TIMEOUT_MS + 500);
-    await waiter;
-  }
 
   test(
     "a transaction sqld rolled back to free its write lock runs again and commits once",
@@ -112,7 +69,7 @@ describe.skipIf(!sqld)("transactions against sqld", () => {
   test(
     "a transaction aborted on every attempt fails as TransactionAborted and saves nothing",
     async () => {
-      const db = connect(client, { attempts: 2, delayMs: () => 0 });
+      const db = connect(client, { policy: { attempts: 2, delayMs: () => 0 } });
       let attempts = 0;
       const failure = await db
         .transaction(async (tx) => {

@@ -17,6 +17,7 @@ import { db } from "@acme/db/client";
 
 import { apiEnv } from "./env";
 import { ContentAccess } from "./services/content-access";
+import { DatabaseFailure } from "./services/database-failure";
 import { MlsFailure } from "./services/mls-failure";
 
 const env = apiEnv();
@@ -121,6 +122,8 @@ export const createTRPCRouter = t.router;
 
 /**
  * Middleware for timing procedure execution and adding an articifial delay in development.
+ * Every procedure starts with it, so it also turns transactions the database
+ * aborted under load into retryable errors.
  *
  * You can remove this if you don't like it, but it can help catch unwanted waterfalls by simulating
  * network latency that would occur in production but not in local development.
@@ -139,7 +142,9 @@ const timingMiddleware = t.middleware(async ({ next, path }) => {
   const end = Date.now();
   console.log(`[TRPC] ${path} took ${end - start}ms to execute`);
 
-  return result;
+  return result.ok
+    ? result
+    : { ...result, error: DatabaseFailure.retryable(result.error) };
 });
 
 const publicRateLimitMiddleware = t.middleware(async ({ ctx, next }) => {
