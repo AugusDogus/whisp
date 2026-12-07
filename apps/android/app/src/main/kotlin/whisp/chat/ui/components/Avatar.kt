@@ -26,7 +26,11 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.remember
+import coil3.PlatformContext
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
 import kotlin.math.absoluteValue
 
 /**
@@ -93,8 +97,9 @@ fun Avatar(
         }
         // Screenshot tests have no network; the monogram is what they render.
         if (imageUrl != null && !LocalInspectionMode.current) {
+            val context = LocalPlatformContext.current
             AsyncImage(
-                model = imageUrl,
+                model = remember(context, imageUrl) { avatarRequest(context, imageUrl) },
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.size(size),
@@ -102,6 +107,22 @@ fun Avatar(
         }
     }
 }
+
+/** Every face decodes at the largest avatar's size (96dp at 3x). */
+private const val AVATAR_DECODE_PX = 288
+
+/**
+ * One request per picture, whatever size the face is drawn at: a face loaded once
+ * (Friends) is in memory for every other place (the send sheet), so it appears at
+ * once instead of behind its monogram while it loads again at another size.
+ */
+private fun avatarRequest(context: PlatformContext, url: String): ImageRequest =
+    ImageRequest.Builder(context)
+        .data(url)
+        .size(AVATAR_DECODE_PX)
+        .memoryCacheKey(url)
+        .placeholderMemoryCacheKey(url)
+        .build()
 
 /**
  * A face's fallback tone: top and bottom of its gradient and its label, for light
