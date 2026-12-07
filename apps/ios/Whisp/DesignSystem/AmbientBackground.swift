@@ -74,7 +74,7 @@ struct EmberGlow: View {
 /// Fine monochrome noise, a few percent strong, laid over smooth dark
 /// gradients so they don't band. One noise pixel per screen pixel.
 struct Grain: View {
-  var opacity: Double = 0.045
+  var opacity: Double = 0.035
   @Environment(\.displayScale) private var displayScale
 
   var body: some View {
@@ -112,7 +112,7 @@ struct Grain: View {
 
 extension View {
   /// Dithers this view's own shape (a radial halo, a glow) with `Grain`.
-  func dithered(_ opacity: Double = 0.045) -> some View {
+  func dithered(_ opacity: Double = 0.035) -> some View {
     overlay { Grain(opacity: opacity).mask { self } }
   }
 }

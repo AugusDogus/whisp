@@ -35,12 +35,13 @@ struct BurnDissolve: ViewModifier, Animatable {
               .mask { BurnNoise.mask(threshold: threshold - 0.018) }
               .blur(radius: 1)
             Color.white
-              .mask { BurnNoise.mask(threshold: threshold - 0.01) }
+              .mask { BurnNoise.mask(threshold: threshold - 0.009) }
               .blur(radius: 0.5)
           }
           .blendMode(.plusLighter)
           Self.char
             .mask { BurnNoise.mask(threshold: threshold - 0.004) }
+            .opacity(0.8)
         }
         .offset(y: lift)
         .opacity(progress > 0 && progress < 1 ? 1 : 0)
@@ -123,7 +124,7 @@ enum BurnNoise {
       .resizable()
       .interpolation(.high)
       .brightness(0.5 - threshold)
-      .contrast(48)
+      .contrast(90)
       .luminanceToAlpha()
   }
 
