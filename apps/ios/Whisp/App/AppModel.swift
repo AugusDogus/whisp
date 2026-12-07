@@ -43,6 +43,9 @@ final class AppModel {
   @ObservationIgnored private let directories: AppDirectories?
   @ObservationIgnored private var observers: [Task<Void, Never>] = []
   @ObservationIgnored private var started = false
+  /// The core's foreground polling (`startLiveUpdates`), held while the app
+  /// is in the foreground so whisps and requests appear without push.
+  @ObservationIgnored private var liveUpdates: LiveUpdates = .stopped
   @ObservationIgnored private var sendFeedback = SendFeedback()
   /// A notification tapped before the session was restored (a cold launch);
   /// opened once signed in.
@@ -84,6 +87,7 @@ final class AppModel {
     guard !started else { return }
     started = true
     observe()
+    await resumeLiveUpdates()
     if let directories {
       do { try directories.prepare() } catch {
         Logger.app.error("Preparing app directories failed: \(error.localizedDescription, privacy: .public)")
@@ -102,12 +106,31 @@ final class AppModel {
   /// not delete because the app was suspended mid-release.
   func activate() async {
     guard started else { return }
+    await resumeLiveUpdates()
     purgePlaintext()
     guard account != nil else { return }
     sends.runNow(jobIds: nil)
     onActive?()
     await prepareDevice()
     await refresh()
+  }
+
+  /// The app left the foreground: stop polling until the next activation.
+  func deactivate() {
+    if case .running(let subscription) = liveUpdates { subscription.cancel() }
+    liveUpdates = .stopped
+  }
+
+  private func resumeLiveUpdates() async {
+    guard case .stopped = liveUpdates else { return }
+    liveUpdates = .starting
+    let subscription = await core.startLiveUpdates()
+    // Backgrounded while starting: `deactivate` already moved on.
+    guard case .starting = liveUpdates else {
+      subscription.cancel()
+      return
+    }
+    liveUpdates = .running(subscription)
   }
 
   /// Retries while the Keychain is locked: after the unlock notification, or
@@ -626,3 +649,10 @@ enum UNUserNotificationCenterBridge {
     }
   }
 #endif
+
+/// Whether `AppModel` holds the core's foreground polling.
+private enum LiveUpdates {
+  case stopped
+  case starting
+  case running(Subscription)
+}

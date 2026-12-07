@@ -406,6 +406,9 @@
       return state.withLock { $0.inbox }
     }
 
+    /// Previews and the demo runtime have nothing arriving to poll for.
+    func startLiveUpdates() async -> Subscription { PreviewSubscription {} }
+
     func inboxCounts() -> InboxCounts {
       state.withLock { Self.counts($0) }
     }

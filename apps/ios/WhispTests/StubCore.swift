@@ -77,6 +77,7 @@ class StubCore: WhispCoreProtocol, @unchecked Sendable {
   }
   func recordTransferResult(transferTag: String, outcome: TransferOutcome) throws {}
   func refreshInbox() async throws -> [InboxItem] { throw stub("refresh_inbox") }
+  func startLiveUpdates() async -> Subscription { Subscription(noHandle: .init()) }
   func openWhisp(deliveryId: String) async throws -> OpenedWhisp { throw stub("open_whisp") }
   func acknowledgeViewed(deliveryId: String) async throws { throw stub("acknowledge_viewed") }
   func releaseWhisp(deliveryId: String) async throws {}

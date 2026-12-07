@@ -24,6 +24,7 @@ struct RootView: View {
     .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.onboardingComplete)
     .task { await model.start() }
     .onChange(of: scenePhase) { old, new in
+      if new == .background { model.deactivate() }
       guard new == .active, old != .active else { return }
       Task { await model.activate() }
     }
