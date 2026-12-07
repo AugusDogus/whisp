@@ -12,6 +12,8 @@ struct Avatar: View {
   /// They need to update whisp: a faded gray face, initials still legible.
   var isDimmed = false
   @Environment(\.redactionReasons) private var redactionReasons
+  /// The photo this face loaded itself (others' loads are read from the cache).
+  @State private var loaded: (url: URL, image: UIImage)?
 
   init(name: String, imageURL: URL?, size: CGFloat = 44, isUnknown: Bool = false, isDimmed: Bool = false) {
     self.name = name
@@ -35,11 +37,13 @@ struct Avatar: View {
   }
 
   var body: some View {
-    AsyncImage(url: imageURL) { phase in
+    // A photo another face already loaded draws on the first frame.
+    let photo = imageURL.flatMap { url in loaded?.url == url ? loaded?.image : AvatarImages.shared.cached(url) }
+    Group {
       if redactionReasons.contains(.placeholder) {
         Circle().fill(.quaternary)
-      } else if let image = phase.image {
-        image.resizable().scaledToFill().saturation(isDimmed ? 0 : 1).opacity(isDimmed ? 0.55 : 1)
+      } else if let photo {
+        Image(uiImage: photo).resizable().scaledToFill().saturation(isDimmed ? 0 : 1).opacity(isDimmed ? 0.55 : 1)
       } else if isUnknown {
         unknown
       } else {
@@ -49,6 +53,10 @@ struct Avatar: View {
     .frame(width: size, height: size)
     .clipShape(.circle)
     .accessibilityHidden(true)
+    .task(id: imageURL) {
+      guard let url = imageURL, AvatarImages.shared.cached(url) == nil else { return }
+      if let image = await AvatarImages.shared.image(for: url) { loaded = (url, image) }
+    }
   }
 
   private var initials: some View {

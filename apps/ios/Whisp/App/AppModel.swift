@@ -24,14 +24,21 @@ final class AppModel {
   private(set) var session: SessionState
   /// Why the session could not be restored (locked Keychain, unreadable record).
   private(set) var startupProblem: Problem?
-  private(set) var friends: Loadable<[Friend]> = .loading
+  private(set) var friends: Loadable<[Friend]> = .loading {
+    // Every face's photo is in memory before a sheet or row shows it.
+    didSet { AvatarImages.shared.prefetch((friends.value ?? []).compactMap { $0.imageUrl.flatMap(URL.init(string:)) }) }
+  }
   private(set) var inbox: [InboxItem] = []
   private(set) var inboxProblem: Problem?
   private(set) var outbox: [OutboxItem] = []
   /// A send that just paused, failed, or skipped friends, announced once.
   var sendNotice: Toast?
   private(set) var requests: [FriendRequest] = []
-  private(set) var groups: [GroupSummary] = []
+  private(set) var groups: [GroupSummary] = [] {
+    didSet {
+      AvatarImages.shared.prefetch(groups.flatMap(\.memberAvatars).compactMap { $0.imageUrl.flatMap(URL.init(string:)) })
+    }
+  }
   private(set) var counts = InboxCounts(directUnread: 0, groupUnread: 0, friendRequests: 0)
   private(set) var isSigningIn = false
   /// False until permissions and terms were offered once on this install.

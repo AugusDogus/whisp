@@ -1,0 +1,72 @@
+import SwiftUI
+import Testing
+import UIKit
+
+@testable import Whisp
+
+@Suite @MainActor struct AvatarImagesTests {
+  /// A solid red square standing in for a profile photo.
+  private static func photo() -> UIImage {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    return UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64), format: format).image { context in
+      UIColor.red.setFill()
+      context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+    }
+  }
+
+  /// The RGB of the center pixel of a rendered view.
+  private static func center(of view: some View) throws -> (red: Int, green: Int, blue: Int) {
+    let renderer = ImageRenderer(content: view)
+    renderer.scale = 1
+    let image = try #require(renderer.cgImage)
+    var pixel = [UInt8](repeating: 0, count: 4)
+    let context = try #require(
+      CGContext(
+        data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.draw(image, in: CGRect(x: -image.width / 2, y: -image.height / 2, width: image.width, height: image.height))
+    return (Int(pixel[0]), Int(pixel[1]), Int(pixel[2]))
+  }
+
+  /// A face whose photo another screen already loaded draws the photo on its
+  /// first frame, not its monogram (the send sheet after Friends).
+  @Test func aLoadedPhotoShowsOnTheFirstFrame() throws {
+    let url = try #require(URL(string: "https://example.invalid/avatars/\(UUID().uuidString).png"))
+    AvatarImages.shared.insert(Self.photo(), for: url)
+
+    let pixel = try Self.center(of: Avatar(name: "Maya Chen", imageURL: url, size: 44))
+
+    #expect(pixel.red > 230 && pixel.green < 30 && pixel.blue < 30, "got \(pixel)")
+  }
+
+  /// A photo loaded once is kept on disk for the next launch.
+  @Test func photosOutliveTheMemoryCache() async throws {
+    let root = URL.temporaryDirectory.appending(path: "avatar-images-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let source = root.appending(path: "maya.png")
+    try #require(Self.photo().pngData()).write(to: source)
+
+    let first = AvatarImages(directory: root.appending(path: "cache"))
+    #expect(await first.image(for: source) != nil)
+    #expect(first.cached(source) != nil)
+    try FileManager.default.removeItem(at: source)
+
+    let relaunched = AvatarImages(directory: root.appending(path: "cache"))
+    #expect(relaunched.cached(source) == nil)
+    let image = try #require(await relaunched.image(for: source))
+    #expect(image.size == CGSize(width: 64, height: 64))
+  }
+
+  /// A photo that cannot be loaded leaves the monogram and caches nothing.
+  @Test func aMissingPhotoIsNotCached() async throws {
+    let root = URL.temporaryDirectory.appending(path: "avatar-images-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let missing = root.appending(path: "nobody.png")
+    let images = AvatarImages(directory: root.appending(path: "cache"))
+
+    #expect(await images.image(for: missing) == nil)
+    #expect(images.cached(missing) == nil)
+  }
+}
