@@ -872,6 +872,6 @@ final class CancellingSubscription: Subscription, @unchecked Sendable {
 
     #expect(NewRail.elapsed(at: onScreen, onScreenSince: nil) == 0)
     #expect(NewRail.elapsed(at: onScreen, onScreenSince: onScreen) == 0)
-    #expect(NewRail.elapsed(at: onScreen.addingTimeInterval(0.1), onScreenSince: onScreen) == 0.1)
+    #expect(abs(NewRail.elapsed(at: onScreen.addingTimeInterval(0.1), onScreenSince: onScreen) - 0.1) < 1e-9)
   }
 }

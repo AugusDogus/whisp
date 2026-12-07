@@ -49,17 +49,19 @@ struct RailEntry: Identifiable, Equatable {
 /// in when the rail is first shown, scale out once viewed, and the rest
 /// close the gap.
 ///
-/// The entrance runs on the clock from when the rail was created, not from
-/// an appearance callback: on iPad the list cell's `task` / `onAppear` came
-/// up to two seconds after the rows were drawn, leaving a blank rail (and,
-/// with the header as a list section header, a header over nothing). A cell
-/// drawn late shows its faces at once. The header is part of the row, in
-/// with the first face.
+/// The entrance runs on a clock started when the rail's cell is first
+/// committed in a window (`OnScreenSince`), not when SwiftUI builds the rail
+/// and not from `task` / `onAppear`, which a list cell on iPad can get late.
+/// A first Friends render on the simulator spends about a second laying out
+/// the list (mostly the Swift runtime's first conformance lookups for each
+/// view type), so a clock started at creation had played the stagger before
+/// the cell was drawn. The header is part of the row, in with the first face.
 struct NewRail: View {
   let entries: [RailEntry]
   let open: (RailEntry) -> Void
   @Environment(\.isStill) private var isStill
-  @State private var shownAt = Date.now
+  /// When the rail was first on screen; `nil` until then.
+  @State private var onScreenSince: Date?
   @State private var settled = false
 
   /// Item metrics, shared with the loading placeholders.
@@ -70,12 +72,12 @@ struct NewRail: View {
   /// The ring's frame around a `diameter` avatar.
   static let ringFrame: CGFloat = diameter + 11
 
-  /// Seconds from the rail's creation to the last face settling.
+  /// Seconds from the rail's first frame on screen to the last face settling.
   static let entranceDuration: Double = 0.4 + 6 * stagger + 0.2
   private static let stagger: Double = 0.04
 
   /// How far item `index` is into its entrance `elapsed` seconds after the
-  /// rail was created: 0 hidden, 1 in place (a bouncy spring, so it may
+  /// rail was first on screen: 0 hidden, 1 in place (a bouncy spring, so it may
   /// overshoot). The header is index 0, with the first face.
   static func entrance(_ elapsed: TimeInterval, index: Int) -> Double {
     let t = elapsed - Double(min(index, 6)) * stagger
@@ -84,18 +86,28 @@ struct NewRail: View {
     return Spring.bouncy(duration: 0.4).value(fromValue: 0.0, toValue: 1.0, initialVelocity: 0.0, time: t)
   }
 
+  /// Seconds into the entrance at `date`: none until the rail is on screen.
+  nonisolated static func elapsed(at date: Date, onScreenSince: Date?) -> TimeInterval {
+    onScreenSince.map { max(0, date.timeIntervalSince($0)) } ?? 0
+  }
+
   var body: some View {
     TimelineView(.animation(paused: isStill || settled)) { context in
-      let elapsed = isStill || settled ? .infinity : context.date.timeIntervalSince(shownAt)
+      let elapsed = isStill || settled ? .infinity : Self.elapsed(at: context.date, onScreenSince: onScreenSince)
       VStack(alignment: .leading, spacing: 0) {
         Header().opacity(min(1, Self.entrance(elapsed, index: 0)))
         faces(elapsed)
       }
     }
-    .task {
-      do { try await Task.sleep(until: .now + .seconds(max(0, Self.entranceDuration + shownAt.timeIntervalSinceNow))) } catch {
-        return
+    .background {
+      OnScreenSince { date in
+        if onScreenSince == nil { onScreenSince = date }
       }
+    }
+    .task(id: onScreenSince) {
+      guard let onScreenSince else { return }
+      let remaining = Self.entranceDuration + onScreenSince.timeIntervalSinceNow
+      do { try await Task.sleep(for: .seconds(max(0, remaining))) } catch { return }
       settled = true
     }
   }
@@ -135,6 +147,41 @@ struct NewRail: View {
         .padding(.top, 12)
         .padding(.bottom, 11)
         .accessibilityAddTraits(.isHeader)
+    }
+  }
+}
+
+/// Reports, once, when this view is first committed in a window: the
+/// moment it can first be seen.
+private struct OnScreenSince: UIViewRepresentable {
+  let action: (Date) -> Void
+
+  func makeUIView(context: Context) -> Probe {
+    let view = Probe()
+    view.isUserInteractionEnabled = false
+    view.isAccessibilityElement = false
+    return view
+  }
+
+  func updateUIView(_ view: Probe, context: Context) {
+    view.action = action
+  }
+
+  final class Probe: UIView {
+    var action: ((Date) -> Void)?
+    private var reported = false
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      guard window != nil, !reported else { return }
+      reported = true
+      // After the commit that adds this view, so the clock starts with the
+      // first frame that shows it.
+      CATransaction.begin()
+      CATransaction.setCompletionBlock { [weak self] in
+        self?.action?(.now)
+      }
+      CATransaction.commit()
     }
   }
 }
