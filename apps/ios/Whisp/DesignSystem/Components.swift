@@ -114,34 +114,60 @@ extension View {
   }
 }
 
-/// A short confirmation shown at the top of the screen.
+/// A short notice in a glass capsule: a confirmation, or a send that paused,
+/// skipped someone, or failed.
 struct Toast: Equatable, Identifiable {
+  /// What the notice reports, which picks its haptic.
+  enum Tone: Equatable {
+    case info
+    /// Paused, or delivered to only some (`.warning`).
+    case warning
+    /// The send failed (`.error`).
+    case failure
+  }
+
   let id = UUID()
   let text: String
   let systemImage: String
+  var tone: Tone = .info
 }
 
-/// Shows `toast` in a glass capsule for a few seconds and announces it.
+/// Shows `toast` in a glass capsule for a few seconds and announces it. It
+/// slides in from `edge`.
 struct ToastView: View {
   @Binding var toast: Toast?
+  var edge: VerticalEdge = .top
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    if let toast {
-      Label(toast.text, systemImage: toast.systemImage)
+    Group {
+      if let toast {
+        Label {
+          Text(toast.text)
+        } icon: {
+          Image(systemName: toast.systemImage).foregroundStyle(Theme.emberInk)
+        }
         .font(.subheadline.weight(.semibold))
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
         // A capsule on one line; longer notices wrap into a rounded card.
         .glassEffect(.regular, in: .rect(cornerRadius: 22))
-        .padding(.top, 8)
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .padding(edge == .top ? .top : .bottom, 8)
+        .transition(.move(edge: edge == .top ? .top : .bottom).combined(with: .opacity))
         .accessibilityAddTraits(.updatesFrequently)
         .onAppear { AccessibilityNotification.Announcement(toast.text).post() }
         .task(id: toast.id) {
-          do { try await Task.sleep(for: .seconds(2.5)) } catch { return }
+          do { try await Task.sleep(for: .seconds(toast.tone == .info ? 2.5 : 4)) } catch { return }
           withAnimation(.glass(reduceMotion: reduceMotion)) { self.toast = nil }
         }
+      }
+    }
+    .sensoryFeedback(trigger: toast?.id) { _, _ in
+      switch toast?.tone {
+      case .warning: .warning
+      case .failure: .error
+      case .info, nil: nil
+      }
     }
   }
 }

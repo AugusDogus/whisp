@@ -8,6 +8,19 @@ struct MainTabView: View {
   @Environment(AppModel.self) private var model
   @Environment(Router.self) private var router
   @Namespace private var viewerNamespace
+  @Environment(\.horizontalSizeClass) private var sizeClass
+
+  /// Send notices sit just above the tab bar (and the outbox accessory), clear
+  /// of the title and toolbar. Over the camera, whose bottom is the shutter,
+  /// they come from the top.
+  private var noticeEdge: VerticalEdge { router.tab == .camera ? .top : .bottom }
+
+  private var noticeBottomClearance: CGFloat {
+    // iPad's tab bar is at the top.
+    guard sizeClass == .compact else { return 16 }
+    let accessory = model.activeSends > 0 || model.outbox.contains(where: \.isPaused)
+    return 70 + (accessory ? 56 : 0)
+  }
 
   var body: some View {
     @Bindable var router = router
@@ -28,7 +41,11 @@ struct MainTabView: View {
     .tabBarMinimizeBehavior(.onScrollDown)
     .modifier(OutboxAccessory())
     .environment(\.viewerNamespace, viewerNamespace)
-    .overlay(alignment: .top) { ToastView(toast: $model.sendNotice).padding(.horizontal, 16) }
+    .overlay(alignment: noticeEdge == .top ? .top : .bottom) {
+      ToastView(toast: $model.sendNotice, edge: noticeEdge)
+        .padding(.horizontal, 16)
+        .padding(.bottom, noticeEdge == .bottom ? noticeBottomClearance : 0)
+    }
     .fullScreenCover(
       item: $router.viewer,
       onDismiss: {
@@ -155,23 +172,53 @@ extension OutboxItem {
   }
 }
 
-/// Up to three overlapping faces, newest first.
+/// Up to three overlapping faces, newest first. Each face behind is cut away
+/// 1.5 pt around the one in front, so overlaps read cleanly on any surface,
+/// glass included.
 struct FacePile: View {
   let people: [Person]
   var size: CGFloat = 24
-  var ringColor: Color = Theme.ember
-  var showsRings = false
+  /// A thin ring per face in this color, or none.
+  var ring: ((Person) -> Color)?
+
+  private var diameter: CGFloat { size + (ring == nil ? 0 : 3) }
+  private static let gap: CGFloat = 1.5
 
   var body: some View {
-    HStack(spacing: -size / 3) {
+    let overlap = diameter / 3
+    HStack(spacing: -overlap) {
       ForEach(Array(people.enumerated()), id: \.element.id) { index, person in
-        Avatar(person, size: size)
-          .padding(showsRings ? 1.5 : 0)
-          .overlay { if showsRings { Circle().strokeBorder(ringColor, lineWidth: 1.5) } }
+        face(person)
+          .mask {
+            if index > 0 {
+              // Knock out the face in front, plus a hairline gap.
+              Rectangle()
+                .overlay {
+                  Circle()
+                    .frame(width: diameter + 2 * Self.gap, height: diameter + 2 * Self.gap)
+                    .offset(x: -(diameter - overlap))
+                    .blendMode(.destinationOut)
+                }
+                .compositingGroup()
+            } else {
+              Rectangle()
+            }
+          }
           .zIndex(Double(people.count - index))
       }
     }
     .accessibilityHidden(true)
+  }
+
+  @ViewBuilder
+  private func face(_ person: Person) -> some View {
+    if let ring {
+      Avatar(person, size: size)
+        .padding(1.5)
+        .overlay { Circle().strokeBorder(ring(person), lineWidth: 1.5) }
+    } else {
+      Avatar(person, size: size)
+    }
   }
 }
 

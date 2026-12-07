@@ -30,13 +30,13 @@ struct SendFeedback {
     case .sent:
       let skipped = item.skippedRecipientIds
       guard !skipped.isEmpty else { return nil }
-      return Toast(text: FailureCopy.needsUpdate(allNames(skipped, names)), systemImage: "exclamationmark.circle")
+      return Toast(text: FailureCopy.needsUpdate(allNames(skipped, names)), systemImage: "exclamationmark.circle", tone: .warning)
     case .blocked(let reason, let failure):
       FailureCopy.log(jobId: item.jobId, "paused: \(reason)")
-      return Toast(text: item.copy(for: failure, paused: true, names: names), systemImage: "pause.circle")
+      return Toast(text: item.copy(for: failure, paused: true, names: names), systemImage: "pause.circle", tone: .warning)
     case .failed(let reason, let failure):
       FailureCopy.log(jobId: item.jobId, "failed: \(reason)")
-      return Toast(text: item.copy(for: failure, paused: false, names: names), systemImage: "exclamationmark.circle")
+      return Toast(text: item.copy(for: failure, paused: false, names: names), systemImage: "exclamationmark.circle", tone: .failure)
     }
   }
 }
