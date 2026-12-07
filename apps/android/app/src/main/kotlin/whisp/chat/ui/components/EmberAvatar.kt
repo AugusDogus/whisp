@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import whisp.chat.core.MediaKind
+import whisp.chat.ui.theme.WhispContrast
 import whisp.chat.ui.theme.WhispTheme
 
 /** Turn time of an unread cookie (spec 2.6). */
@@ -93,6 +95,12 @@ fun EmberAvatar(
     unreadShape: RoundedPolygon = MaterialShapes.Cookie9Sided,
     /** 0..1: an unread cookie relaxing back to [restShape] (rail tap, before the viewer opens). */
     settle: Float = 0f,
+    /**
+     * True when [face] turns with the shape and keeps its own parts upright via
+     * [LocalFaceTurn] (a group's faces ride the clover's leaves). False keeps the
+     * whole face upright while the shape turns behind it.
+     */
+    faceTurns: Boolean = false,
     face: @Composable BoxScope.() -> Unit,
 ) {
     val brand = WhispTheme.brand
@@ -131,6 +139,8 @@ fun EmberAvatar(
     val toBurst = remember(restShape) { Morph(restShape, MaterialShapes.SoftBurst) }
     val unreadOutline = unreadShape.toShape()
     val total = size + EmberAvatarInset * 2
+    // Increased contrast thickens rings into the gap; the outer edge stays put (spec 9.6).
+    val stroke = if (WhispTheme.contrast == WhispContrast.Standard) RingStroke else RingStroke + 1.dp
 
     Box(
         modifier = modifier
@@ -153,7 +163,7 @@ fun EmberAvatar(
                             radius = radius,
                         )
                         // The cookie's outline, a ring's width outside the face.
-                        val outlineScale = (this.size.minDimension - RingStroke.toPx()) / (this.size.minDimension - inset * 2)
+                        val outlineScale = (this.size.minDimension - stroke.toPx()) / (this.size.minDimension - inset * 2)
                         rotate(rotation?.value ?: 0f) {
                             scale(outlineScale) {
                                 val faceSize = androidx.compose.ui.geometry.Size(this.size.width - inset * 2, this.size.height - inset * 2)
@@ -162,7 +172,7 @@ fun EmberAvatar(
                                     drawOutline(
                                         outline,
                                         brush = Brush.sweepGradient(listOf(accent, brand.flare, accent), center = androidx.compose.ui.geometry.Offset(faceSize.width / 2, faceSize.height / 2)),
-                                        style = Stroke(RingStroke.toPx() / outlineScale),
+                                        style = Stroke(stroke.toPx() / outlineScale),
                                     )
                                 }
                             }
@@ -170,17 +180,17 @@ fun EmberAvatar(
                     }
                     AvatarRing.Paused -> drawCircle(
                         color = scheme.onSurfaceVariant.copy(alpha = 0.45f),
-                        radius = this.size.minDimension / 2 - RingStroke.toPx() / 2,
+                        radius = this.size.minDimension / 2 - stroke.toPx() / 2,
                         style = Stroke(2.dp.toPx()),
                     )
                     AvatarRing.Failed -> drawCircle(
                         color = scheme.error,
-                        radius = this.size.minDimension / 2 - RingStroke.toPx() / 2,
-                        style = Stroke(RingStroke.toPx()),
+                        radius = this.size.minDimension / 2 - stroke.toPx() / 2,
+                        style = Stroke(stroke.toPx()),
                     )
                     AvatarRing.Sent -> drawCircle(
                         color = brand.ember,
-                        radius = this.size.minDimension / 2 - RingStroke.toPx() / 2,
+                        radius = this.size.minDimension / 2 - stroke.toPx() / 2,
                         style = Stroke(1.5.dp.toPx()),
                     )
                     // On dark cards a faded gray face needs an edge to stay anchored (3:1).
@@ -220,11 +230,18 @@ fun EmberAvatar(
                 .then(if (desaturate) Modifier.desaturated(alpha = if (darkSurface) 0.75f else 0.55f) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier.graphicsLayer { rotationZ = -(rotation?.value ?: 0f) },
-                contentAlignment = Alignment.Center,
-                content = face,
-            )
+            if (faceTurns) {
+                // The clip turns; the faces orbit with it, each placed by the turn and kept upright.
+                Box(Modifier.graphicsLayer { rotationZ = -(rotation?.value ?: 0f) }, contentAlignment = Alignment.Center) {
+                    CompositionLocalProvider(LocalFaceTurn provides { rotation?.value ?: 0f }) { face() }
+                }
+            } else {
+                Box(
+                    Modifier.graphicsLayer { rotationZ = -(rotation?.value ?: 0f) },
+                    contentAlignment = Alignment.Center,
+                    content = face,
+                )
+            }
         }
         CornerBadge(ring, showCount, Modifier.align(Alignment.TopEnd))
     }

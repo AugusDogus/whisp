@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -31,8 +30,6 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PriorityHigh
-import androidx.compose.material.icons.rounded.SmartDisplay
-import androidx.compose.material.icons.rounded.Square
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
@@ -99,6 +96,8 @@ import whisp.chat.ui.app.sharedAvatar
 import whisp.chat.ui.components.AvatarRing
 import whisp.chat.ui.components.CountBadge
 import whisp.chat.ui.components.GroupEmberAvatar
+import whisp.chat.ui.components.WhispTile
+import whisp.chat.ui.components.moreMembers
 import whisp.chat.ui.components.PersonEmberAvatar
 import whisp.chat.ui.components.StreakBadge
 import whisp.chat.ui.components.relativeToNow
@@ -182,7 +181,7 @@ private fun RailFace(item: RailItem, index: Int, actions: FriendsActions, modifi
                 modifier = faceModifier,
             )
             is RailItem.FromGroup -> GroupEmberAvatar(
-                item.group.name, item.group.memberAvatars,
+                item.group.name, item.group.memberAvatars, more = item.group.moreMembers,
                 ring = AvatarRing.Unread(item.count, null), size = 64.dp, showCount = true, settle = settle,
                 modifier = faceModifier,
             )
@@ -209,7 +208,7 @@ fun NewRow(item: RailItem, index: Int, count: Int, actions: FriendsActions, modi
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
         leadingContent = {
             when (item) {
-                is RailItem.FromGroup -> GroupEmberAvatar(item.group.name, item.group.memberAvatars, AvatarRing.Unread(item.count, null), 52.dp)
+                is RailItem.FromGroup -> GroupEmberAvatar(item.group.name, item.group.memberAvatars, AvatarRing.Unread(item.count, null), 52.dp, more = item.group.moreMembers)
                 is RailItem.FromFriend -> PersonEmberAvatar(item.friend.name, item.friend.id, item.friend.imageUrl, AvatarRing.Unread(item.count, item.kind), 52.dp)
                 is RailItem.FromStranger -> PersonEmberAvatar(name, item.senderId, null, AvatarRing.Unread(item.count, item.kind), 52.dp)
             }
@@ -221,7 +220,7 @@ fun NewRow(item: RailItem, index: Int, count: Int, actions: FriendsActions, modi
                 is RailItem.FromGroup -> null
             }
             StatusRow(
-                leading = { StatusGlyph(if (kind == MediaKind.VIDEO) Icons.Rounded.SmartDisplay else Icons.Rounded.Square, mediaKindColor(kind)) },
+                leading = { WhispTile(kind, seen = false, tint = mediaKindColor(kind)) },
                 text = pluralStringResource(R.plurals.inbox_new_count, item.count, item.count),
                 color = mediaKindColor(kind),
                 bold = true,
@@ -409,12 +408,12 @@ fun GroupRow(
         shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
         leadingContent = {
-            GroupEmberAvatar(group.name, group.memberAvatars, AvatarRing.of(group), size = 52.dp)
+            GroupEmberAvatar(group.name, group.memberAvatars, AvatarRing.of(group), size = 52.dp, more = group.moreMembers)
         },
         supportingContent = {
             if (unread > 0) {
                 StatusRow(
-                    leading = { StatusGlyph(Icons.Rounded.Square, mediaKindColor(null)) },
+                    leading = { WhispTile(null, seen = false, tint = mediaKindColor(null)) },
                     text = stringResource(R.string.activity_new_whisp),
                     time = group.lastMessageAt?.relativeToNow(now),
                     color = mediaKindColor(null),
@@ -521,12 +520,11 @@ fun ActivityLine(
         )
         is FriendActivity.Received -> StatusRow(
             leading = {
-                val icon = when {
-                    !activity.unread -> Icons.Rounded.CropSquare
-                    activity.mediaKind == MediaKind.VIDEO -> Icons.Rounded.SmartDisplay
-                    else -> Icons.Rounded.Square
-                }
-                StatusGlyph(icon, if (activity.unread) mediaKindColor(activity.mediaKind) else ash)
+                WhispTile(
+                    activity.mediaKind,
+                    seen = !activity.unread,
+                    tint = if (activity.unread) mediaKindColor(activity.mediaKind) else ash,
+                )
             },
             text = stringResource(
                 when {

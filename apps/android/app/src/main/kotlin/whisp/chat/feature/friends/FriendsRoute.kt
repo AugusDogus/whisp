@@ -65,6 +65,7 @@ import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.ConfirmDialog
 import whisp.chat.ui.components.EncryptionRow
 import whisp.chat.ui.components.GroupAvatar
+import whisp.chat.ui.components.moreMembers
 
 /** Where the friends list can take the user. */
 data class FriendsNavigation(
@@ -293,7 +294,7 @@ private fun GroupMenu(
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
             ListItem(
-                leadingContent = { GroupAvatar(group.name, group.memberAvatars, size = 48.dp) },
+                leadingContent = { GroupAvatar(group.name, group.memberAvatars, size = 48.dp, more = group.moreMembers) },
                 headlineContent = { Text(group.name, style = MaterialTheme.typography.titleLargeEmphasized) },
                 supportingContent = {
                     Text(pluralStringResource(R.plurals.group_members, group.memberCount.toInt(), group.memberCount.toInt()))
