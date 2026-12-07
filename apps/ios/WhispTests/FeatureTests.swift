@@ -496,6 +496,21 @@ import WhispCore
     #expect(CameraModel(source: .sample).position == .back, "no store, no memory")
   }
 
+  /// The sample camera (Simulator demo) captures the frame its viewfinder
+  /// shows, and shows the next one once the capture is discarded.
+  @Test func aSamplePhotoIsTheFrameTheViewfinderShowed() async throws {
+    let camera = CameraModel(source: .sample)
+    await camera.start()
+
+    for _ in 0..<2 {
+      let shown = try #require(SampleArtwork.photo(seed: camera.sampleSeed))
+      try await camera.shoot()
+      let capture = try #require(camera.capture)
+      #expect(try Data(contentsOf: capture.fileURL) == shown)
+      camera.discard()
+    }
+  }
+
   @Test func zoomStaysWithinTheOfferedRange() {
     let camera = CameraModel(source: .sample)
     camera.setZoom(40)

@@ -175,7 +175,7 @@ struct CameraScreen: View {
             case .denied, .unavailable, .failed: AmbientBackground()
             }
           case .sample:
-            SampleArtwork.Scene(seed: 0)
+            SampleArtwork.Scene(seed: camera.sampleSeed)
               .accessibilityLabel("Sample viewfinder")
           }
         }

@@ -49,6 +49,10 @@ final class CameraModel {
 
   var isRecording: Bool { recordingStarted != nil }
 
+  /// The sample source's frame: what its viewfinder shows and its next
+  /// capture is. Moves on after each capture, as a scene would.
+  private(set) var sampleSeed = 0
+
   init(source: Source, preferences: UserDefaults? = nil) {
     self.source = source
     self.preferences = preferences
@@ -127,10 +131,11 @@ final class CameraModel {
     case .live(let engine):
       data = try await engine.capture(flash: flash, rotation: CameraRotation.current())
     case .sample:
-      guard let sample = SampleArtwork.photo(seed: shutterCount) else {
+      guard let sample = SampleArtwork.photo(seed: sampleSeed) else {
         throw CaptureEngineError.captureFailed("sample rendering failed")
       }
       data = sample
+      sampleSeed += 1
     }
     // The camera encodes HEIC on most devices and JPEG elsewhere.
     guard let fileExtension = CaptureStore.fileExtension(for: data) else {
@@ -173,7 +178,8 @@ final class CameraModel {
       guard pendingStart == .starting else { return }
       let (stop, stopper) = AsyncStream<Void>.makeStream()
       sampleStop = stopper
-      let seed = shutterCount
+      let seed = sampleSeed
+      sampleSeed += 1
       recorded = Task {
         for await _ in stop { break }
         try await SampleArtwork.writeVideo(to: url, seed: seed)
