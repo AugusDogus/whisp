@@ -140,11 +140,14 @@ struct GroupAvatar: View {
                 : Self.offset(index: index, count: shown.count, size: inner, small: small))
         }
         if overflow > 0 {
+          // Lit like the faces beside it, in a neutral slate.
           Text("+\(overflow)")
-            .font(.system(size: small * 0.36, weight: .bold, design: .rounded))
+            .font(.system(size: small * 0.38, weight: .bold, design: .rounded))
             .monospacedDigit()
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.12), radius: 1, y: 1)
             .frame(width: small, height: small)
-            .background(.thinMaterial, in: .circle)
+            .background { Avatar.mesh(Self.overflowPalette).clipShape(.circle) }
             .padding(1.5)
             .background(surface, in: .circle)
             .offset(Self.offset(index: 3, count: 4, size: inner, small: small))
@@ -154,6 +157,9 @@ struct GroupAvatar: View {
     .frame(width: size, height: size)
     .accessibilityHidden(true)
   }
+
+  /// The "+N" bubble's slate (white digits at 5:1 or better).
+  static let overflowPalette = [Color(red: 0.52, green: 0.54, blue: 0.6), Color(red: 0.32, green: 0.33, blue: 0.39)]
 
   /// Members beyond the three faces shown with a "+N" bubble.
   private var overflow: Int { members.count > 4 && !reservesBadgeCorner ? members.count - 3 : 0 }

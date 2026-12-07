@@ -41,3 +41,21 @@ final class GroupInbox {
     }
   }
 }
+
+/// One sender's waiting whisps in a group, oldest first: a group's inbox
+/// reads as people, not a log of every whisp.
+struct GroupInboxSender: Identifiable, Equatable {
+  /// The sender's user ID.
+  let id: String
+  /// Never empty, oldest first.
+  let items: [InboxItem]
+
+  var newest: InboxItem { items[items.count - 1] }
+
+  /// One entry per sender, the most recent sender first.
+  static func grouped(_ items: [InboxItem]) -> [GroupInboxSender] {
+    Dictionary(grouping: items, by: \.senderId)
+      .map { GroupInboxSender(id: $0.key, items: $0.value.sorted { $0.receivedAt < $1.receivedAt }) }
+      .sorted { $0.newest.receivedAt > $1.newest.receivedAt }
+  }
+}

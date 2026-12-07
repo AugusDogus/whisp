@@ -93,35 +93,10 @@ struct GroupScreen: View {
               .listRowBackground(Color.clear)
           }
         } else {
-          Section {
-            ForEach(Array(items.enumerated()), id: \.element.deliveryId) { index, item in
-              Button {
-                open(items, from: index)
-              } label: {
-                HStack(spacing: 14) {
-                  let sender = sender(of: item)
-                  EmberRing(sender, diameter: 52, state: RingState(ring: .unread(item.mediaKind, count: 1)))
-                    .viewerSource("group-item-\(item.deliveryId)", cornerRadius: 30)
-                  VStack(alignment: .leading, spacing: 3) {
-                    Text(sender.name).font(.body.weight(.bold)).lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-                    HStack(spacing: 6) {
-                      StatusGlyph(status: .received(item.mediaKind, at: item.receivedAt, unread: true))
-                      FriendStatus.received(item.mediaKind, at: item.receivedAt, unread: true).line
-                    }
-                    .font(.subheadline)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-                  }
-                  Spacer()
-                }
-                .frame(minHeight: 64)
-                .contentShape(.rect)
-              }
-              .buttonStyle(.plain)
-              .listRowInsets(FriendRowView.insets)
-              .accessibilityHint("Opens the whisp. It can be viewed once.")
+          Section("Waiting for you") {
+            ForEach(GroupInboxSender.grouped(items)) { group in
+              senderRow(group)
             }
-          } header: {
-            Text(items.count == 1 ? "1 unread whisp" : "\(items.count) unread whisps")
           }
         }
       }
@@ -139,15 +114,53 @@ struct GroupScreen: View {
     }
   }
 
+  /// One person's waiting whisps: their ring, what the newest is and when,
+  /// and how many. A tap opens them oldest first.
+  private func senderRow(_ group: GroupInboxSender) -> some View {
+    let person = sender(of: group.newest)
+    let status = FriendStatus.received(group.newest.mediaKind, at: group.newest.receivedAt, unread: true)
+    return Button {
+      open(group)
+    } label: {
+      HStack(spacing: 14) {
+        EmberRing(person, diameter: 52, state: RingState(ring: .unread(group.newest.mediaKind, count: group.items.count)))
+          .viewerSource("group-sender-\(group.id)", cornerRadius: 30)
+        VStack(alignment: .leading, spacing: 3) {
+          Text(person.name).font(.body.weight(.bold)).lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+          HStack(spacing: 6) {
+            StatusGlyph(status: status)
+            status.line
+          }
+          .font(.subheadline)
+          .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+        }
+        Spacer(minLength: 8)
+        CountBadge(count: group.items.count, kind: group.newest.mediaKind)
+      }
+      .frame(minHeight: 64)
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .listRowInsets(FriendRowView.insets)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(
+      "\(person.name), \(group.items.count == 1 ? "1 new whisp" : "\(group.items.count) new whisps"), \(status.text)")
+    .accessibilityAddTraits(.isButton)
+    .accessibilityHint("Opens the whisps. Each can be viewed once.")
+  }
+
   /// The group's faces (lit when something waits), its name, and a strip of
-  /// who is in it. The row's faces zoom into this hero.
+  /// who is in it. The row's faces zoom into this hero. Your own face is only
+  /// in the strip, as in Messages.
   private func header(unread: Int) -> some View {
     VStack(spacing: 14) {
       EmberRing(
         state: RingState(ring: unread > 0 ? .unread(.photo, count: unread) : .none), diameter: 96,
         surface: Color(.systemGroupedBackground)
       ) {
-        GroupAvatar(members: members, size: 96, surface: Color(.systemGroupedBackground), ringed: true)
+        GroupAvatar(
+          members: members.filter { $0.id != model.account?.id }, size: 96, surface: Color(.systemGroupedBackground),
+          ringed: true)
       }
       VStack(spacing: 2) {
         Text(name)
@@ -178,9 +191,8 @@ struct GroupScreen: View {
       if (a.id == me) != (b.id == me) { return a.id == me }
       return a.name.localizedStandardCompare(b.name) == .orderedAscending
     }
-    return ScrollView(.horizontal) {
-      HStack(spacing: 4) {
-        ForEach(sorted) { person in
+    let strip = HStack(spacing: 4) {
+      ForEach(sorted) { person in
           let isFriend = model.friends.value?.contains { $0.id == person.id } == true
           Button {
             router.friendsSheet = .profile(person)
@@ -199,14 +211,17 @@ struct GroupScreen: View {
           .allowsHitTesting(isFriend)
           .accessibilityLabel(person.id == me ? "You" : person.name)
           .accessibilityHint(isFriend ? "Shows their profile" : "")
-        }
       }
-      .padding(.vertical, 4)
     }
-    .contentMargins(.horizontal, 16, for: .scrollContent)
-    .scrollIndicators(.hidden)
-    .scrollClipDisabled()
-    .defaultScrollAnchor(sorted.count <= 5 ? .center : .leading, for: .alignment)
+    .padding(.vertical, 4)
+    // Centered under the hero when everyone fits; a scrolling strip otherwise.
+    return ViewThatFits(in: .horizontal) {
+      strip.padding(.horizontal, 16).frame(maxWidth: .infinity)
+      ScrollView(.horizontal) { strip }
+        .contentMargins(.horizontal, 16, for: .scrollContent)
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+    }
     // Faces are the point here; their names stop growing before they truncate.
     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     .accessibilityElement(children: .contain)
@@ -237,10 +252,18 @@ struct GroupScreen: View {
     return Person(id: item.senderId, name: name, imageURL: nil)
   }
 
-  private func open(_ items: [InboxItem], from index: Int) {
-    let entries = items[index...].map { ViewerEntry(item: $0, sender: sender(of: $0)) }
-    guard let request = ViewerRequest(entries: Array(entries)) else { return }
-    router.view(request, from: "group-item-\(items[index].deliveryId)")
+  private func open(_ group: GroupInboxSender) {
+    let entries = group.items.map { ViewerEntry(item: $0, sender: sender(of: $0)) }
+    guard let request = ViewerRequest(entries: entries) else { return }
+    router.view(request, from: "group-sender-\(group.id)")
+  }
+
+  /// Everything waiting, oldest first, with no zoom source (the auto-open
+  /// from a push or the rail's face).
+  private func openAll(_ items: [InboxItem]) {
+    let entries = items.sorted { $0.receivedAt < $1.receivedAt }.map { ViewerEntry(item: $0, sender: sender(of: $0)) }
+    guard let request = ViewerRequest(entries: entries) else { return }
+    router.view(request, from: nil)
   }
 
   private func load() async {
@@ -249,7 +272,7 @@ struct GroupScreen: View {
     let (_, items) = await (details, inbox)
     if router.autoOpenGroup == groupId, let items, !items.isEmpty {
       router.autoOpenGroup = nil
-      open(items, from: 0)
+      openAll(items)
     }
   }
 
@@ -576,6 +599,8 @@ struct CreateGroupSheet: View {
             .controlSize(.large)
           }
           .frame(maxHeight: .infinity)
+          // The same grouped surface as Add Friends, its sibling sheet.
+          .background(Color(.systemGroupedBackground))
         } else {
           FriendPicker(friends: friends, selection: $selection) {
             GroupPreview(
@@ -589,7 +614,8 @@ struct CreateGroupSheet: View {
         }
       }
       .navigationTitle("New Group")
-      .navigationSubtitle(selection.isEmpty ? "Step 1 of 2" : "\(selection.count) selected")
+      // No steps to count while there is no one to pick.
+      .navigationSubtitle(all.isEmpty ? "" : selection.isEmpty ? "Step 1 of 2" : "\(selection.count) selected")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } }
@@ -621,7 +647,7 @@ private struct GroupPreview: View {
 
   var body: some View {
     VStack(spacing: 10) {
-      GroupAvatar(members: members, size: 72, surface: Color(.systemBackground))
+      GroupAvatar(members: members, size: 72, surface: Color(.systemGroupedBackground))
         .animation(Motion.pop(reduceMotion), value: members.map(\.id))
       Text(caption)
         .font(.subheadline.weight(.semibold))

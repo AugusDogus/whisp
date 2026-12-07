@@ -540,6 +540,23 @@ import WhispCore
     deliveryId: "gd-1", messageId: "gm-1", senderId: "u-theo", senderName: "Theo Park", receivedAt: .now,
     mediaKind: .photo, groupId: "g-climb")
 
+  /// The inbox reads as people: one entry per sender, each opening oldest
+  /// first, the most recent sender on top.
+  @Test func groupsWhispsBySender() {
+    let now = Date(timeIntervalSince1970: 1_000_000)
+    func item(_ id: String, _ sender: String, _ minutesAgo: Double) -> InboxItem {
+      InboxItem(
+        deliveryId: id, messageId: "m-\(id)", senderId: sender, senderName: nil,
+        receivedAt: now.addingTimeInterval(-minutesAgo * 60), mediaKind: .photo, groupId: "g")
+    }
+    let senders = GroupInboxSender.grouped([
+      item("a", "theo", 60), item("b", "maya", 30), item("c", "theo", 240), item("d", "theo", 5),
+    ])
+    #expect(senders.map(\.id) == ["theo", "maya"])
+    #expect(senders[0].items.map(\.deliveryId) == ["c", "a", "d"])
+    #expect(senders[0].newest.deliveryId == "d")
+  }
+
   @Test func followsTheCoreListenerInsteadOfReloading() async throws {
     let core = GroupInboxCore(items: [Self.first])
     let inbox = GroupInbox(groupId: "g-climb")
