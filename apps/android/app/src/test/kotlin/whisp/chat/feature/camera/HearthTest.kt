@@ -3,6 +3,7 @@ package whisp.chat.feature.camera
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import whisp.chat.core.Friend
+import whisp.chat.core.GroupSummary
 import whisp.chat.core.InboxItem
 import whisp.chat.core.MediaKind
 import whisp.chat.feature.send.SendTarget
@@ -40,5 +41,21 @@ class HearthTest {
 
         assertEquals(1, hearth.count)
         assertEquals(emptyList<Any>(), hearth.direct)
+    }
+
+    @Test
+    fun `groups with unopened whisps show after the people, newest first`() {
+        // Only group whisps waiting used to leave a bare ember dot beside "2 new" (spec 5.4).
+        val inbox = listOf(InboxItem("d1", "m1", "u1", "maya", now.minusSeconds(60), MediaKind.PHOTO))
+        val groups = listOf(
+            GroupSummary("g1", "crew", 3u, emptyList(), now.minusSeconds(600), false, 2u),
+            GroupSummary("g2", "quiet", 3u, emptyList(), now, false, 0u),
+            GroupSummary("g3", "sunday hike", 5u, emptyList(), now.minusSeconds(30), false, 1u),
+        )
+
+        val hearth = Hearth.of(count = 4, inbox = inbox, friends = listOf(maya), groups = groups)
+
+        assertEquals(listOf("u1", "g3", "g1"), hearth.faces.map { it.id })
+        assertEquals("sunday hike", hearth.faces[1].name)
     }
 }
