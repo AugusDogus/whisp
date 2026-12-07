@@ -12,12 +12,38 @@ struct AccountScreen: View {
   var body: some View {
     Form {
       if let account = model.account {
+        Section {
+          HStack(spacing: 16) {
+            Avatar(name: account.name, imageURL: account.imageUrl.flatMap(URL.init(string:)), size: 60)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(account.name).font(.system(.title3, design: .rounded, weight: .bold))
+              if let username = account.discordUsername {
+                Text("@\(username)").font(.subheadline).foregroundStyle(.secondary)
+              }
+            }
+          }
+          .padding(.vertical, 6)
+          .accessibilityElement(children: .combine)
+        }
         Section("Account information") {
           LabeledContent("Display name", value: account.name)
           if let username = account.discordUsername {
             LabeledContent("Username", value: "@\(username)")
           }
-          LabeledContent("Signed in with", value: "Discord")
+          LabeledContent {
+            HStack(spacing: 6) {
+              Image("DiscordMark")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 18, height: 18)
+                .foregroundStyle(Theme.discord)
+                .accessibilityHidden(true)
+              Text("Discord")
+            }
+            .fixedSize()
+          } label: {
+            Text("Signed in with")
+          }
         }
       }
       Section {
@@ -73,33 +99,31 @@ struct BlockedAccountsScreen: View {
     Group {
       switch users {
       case .loading:
-        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        List {
+          ForEach(0..<3, id: \.self) { _ in
+            BlockedRow(name: "Placeholder Name", imageURL: nil) {}
+          }
+        }
+        .redacted(reason: .placeholder)
+        .disabled(true)
+        .accessibilityLabel("Loading blocked accounts")
       case .failed(let problem):
-        ContentUnavailableView {
-          Label("Couldn't load blocked accounts", systemImage: problem.systemImage)
-        } description: {
-          Text(problem.message)
-        } actions: {
+        EmptyState(systemImage: problem.systemImage, title: "Couldn't load blocked accounts", message: problem.message) {
           Button("Try Again") { Task { await load() } }.buttonStyle(.glass)
         }
         .refreshablePlaceholder()
+        .background(Color(.systemGroupedBackground))
       case .loaded(let list) where list.isEmpty:
-        ContentUnavailableView(
-          "No blocked accounts", systemImage: "hand.raised",
-          description: Text("Block someone from their profile, a whisp, or a friend request."))
+        EmptyState(
+          systemImage: "hand.raised", title: "No blocked accounts",
+          message: "Block someone from their profile, a whisp, or a friend request. They won't be able to reach you.")
           .refreshablePlaceholder()
+          .background(Color(.systemGroupedBackground))
       case .loaded(let list):
         List {
           Section {
             ForEach(list, id: \.id) { user in
-              HStack(spacing: 12) {
-                Avatar(name: user.name, imageURL: user.imageUrl.flatMap(URL.init(string:)), size: 36)
-                Text(user.name)
-                Spacer()
-                Button("Unblock") { unblocking = user }
-                  .buttonStyle(.glass)
-                  .controlSize(.small)
-              }
+              BlockedRow(name: user.name, imageURL: user.imageUrl.flatMap(URL.init(string:))) { unblocking = user }
             }
           } footer: {
             Text("Unblocking lets them send you friend requests again. It won't restore your friendship or old whisps.")
@@ -134,6 +158,31 @@ struct BlockedAccountsScreen: View {
     } catch {
       problem = Problem(error)
     }
+  }
+}
+
+/// A blocked account: a quiet, dimmed face and an Unblock button.
+private struct BlockedRow: View {
+  let name: String
+  let imageURL: URL?
+  let unblock: () -> Void
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+  var body: some View {
+    let layout =
+      dynamicTypeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))
+    layout {
+      HStack(spacing: 14) {
+        Avatar(name: name, imageURL: imageURL, size: 44, isDimmed: true)
+        Text(name).font(.body.weight(.semibold))
+      }
+      if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
+      Button("Unblock", action: unblock)
+        .buttonStyle(.glass)
+        .accessibilityLabel("Unblock \(name)")
+    }
+    .padding(.vertical, 4)
   }
 }
 
@@ -218,28 +267,40 @@ private struct DeviceRow: View {
   let device: RegisteredDevice
 
   var body: some View {
-    HStack(spacing: 12) {
-      Image(systemName: device.isCurrent ? "iphone.gen3" : "iphone")
-        .font(.title2)
-        .foregroundStyle(device.isCurrent ? Theme.ember : .secondary)
-        .frame(width: 32)
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(device.displayName).font(.body.weight(.semibold))
-        if device.isCurrent, device.name != nil {
-          Text("This device").font(.subheadline).foregroundStyle(Theme.ember)
+    HStack(spacing: 14) {
+      SettingsTile(systemImage: device.symbol, color: device.isCurrent ? Theme.emberCTA : Color(.systemGray))
+      VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 8) {
+          Text(device.displayName).font(.body.weight(.semibold))
+          if device.isCurrent, device.name != nil {
+            Text("This device")
+              .font(.caption.weight(.bold))
+              .foregroundStyle(Theme.emberInk)
+              .padding(.horizontal, 8)
+              .padding(.vertical, 2)
+              .background(Theme.ember.opacity(0.14), in: .capsule)
+          }
         }
-        Text("Added \(device.createdAt.formatted(date: .abbreviated, time: .shortened))")
-          .font(.caption)
+        Text("Added \(device.createdAt.formatted(date: .abbreviated, time: .omitted))")
+          .font(.subheadline)
           .foregroundStyle(.secondary)
       }
     }
+    .padding(.vertical, 4)
     .accessibilityElement(children: .combine)
   }
 }
 
 extension RegisteredDevice {
   var displayName: String { name ?? (isCurrent ? "This device" : "Unnamed device") }
+
+  /// The device's kind, from its model name.
+  var symbol: String {
+    let name = (name ?? "").lowercased()
+    if name.contains("ipad") { return "ipad" }
+    if name.contains("pixel") || name.contains("android") || name.contains("galaxy") { return "smartphone" }
+    return "iphone.gen3"
+  }
 }
 
 /// Two-step local encryption reset (Expo `encryption-recovery.tsx`): preview
@@ -260,36 +321,64 @@ struct EncryptionRecoveryScreen: View {
   var body: some View {
     Form {
       Section {
-        VStack(alignment: .leading, spacing: 10) {
-          Label("Reset encryption keys", systemImage: "key.fill").font(.headline)
-          Text(
-            "If whisp says your encryption keys are missing or damaged, resetting gives this iPhone new keys so you can send and receive whisps again."
-          )
-          Text("whisps you received before the reset won't open on this iPhone. Your other devices aren't affected.")
+        VStack(spacing: 14) {
+          Image(systemName: phase == .done ? "checkmark.seal.fill" : "key.fill")
+            .font(.system(size: 34, weight: .semibold))
+            .foregroundStyle(phase == .done ? AnyShapeStyle(.green) : AnyShapeStyle(.white))
+            .contentTransition(.symbolEffect(.replace))
+            .frame(width: 72, height: 72)
+            .background(
+              (phase == .done ? Color.green.opacity(0.15) : Color.green).gradient, in: .rect(cornerRadius: 20, style: .continuous)
+            )
+            .accessibilityHidden(true)
+          VStack(spacing: 6) {
+            Text(phase == .done ? "New keys are ready" : "Reset encryption keys")
+              .font(.system(.title3, design: .rounded, weight: .bold))
+              .accessibilityAddTraits(.isHeader)
+            Text(
+              phase == .done
+                ? "This iPhone has new keys and can send and receive whisps again."
+                : "If whisp says your encryption keys are missing or damaged, resetting gives this iPhone new keys so you can send and receive whisps again."
+            )
+            .font(.subheadline)
             .foregroundStyle(.secondary)
+          }
+          .multilineTextAlignment(.center)
         }
-        .font(.subheadline)
-        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .animation(.smooth, value: phase)
       }
-      if phase == .done {
+      if phase != .done {
         Section {
-          Label("Done. This iPhone has new keys and is ready to go.", systemImage: "checkmark.seal.fill")
-            .foregroundStyle(.green)
-        }
-      }
-      Section {
-        Button(role: .destructive) {
-          Task { await startReset() }
-        } label: {
-          HStack {
-            Text("Reset Keys")
-            if phase == .previewing || phase == .resetting {
-              Spacer()
-              ProgressView()
-            }
+          Label {
+            Text("whisps you received before the reset won't open on this iPhone.")
+          } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+          }
+          Label {
+            Text("Your other devices, friends and groups aren't affected.")
+          } icon: {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
           }
         }
-        .disabled(phase == .previewing || phase == .resetting)
+        .font(.subheadline)
+        Section {
+          Button(role: .destructive) {
+            Task { await startReset() }
+          } label: {
+            HStack {
+              Spacer()
+              if phase == .previewing || phase == .resetting {
+                ProgressView()
+              } else {
+                Text("Reset Keys").font(.headline)
+              }
+              Spacer()
+            }
+          }
+          .disabled(phase == .previewing || phase == .resetting)
+        }
       }
     }
     .navigationTitle("Encryption Recovery")
@@ -360,23 +449,30 @@ struct NotificationSettingsScreen: View {
     Form {
       if let permission, !PushCoordinator.isAllowed(permission) {
         Section {
-          VStack(alignment: .leading, spacing: 10) {
-            Label("Notifications are off", systemImage: "bell.slash.fill").font(.headline)
-            Text("Turn them on to know when friends send you whisps or accept your requests.")
-              .font(.subheadline)
-              .foregroundStyle(.secondary)
-            Button(permission == .notDetermined ? "Turn On Notifications" : "Open Settings") {
+          EmptyState(
+            systemImage: "bell.slash.fill", title: "Notifications are off",
+            message: "Turn them on to know when friends send you whisps or accept your requests.", isWarm: true
+          ) {
+            Button {
               Task { await enable(permission) }
+            } label: {
+              Text(permission == .notDetermined ? "Turn On Notifications" : "Open Settings").font(.headline)
             }
-            .font(.headline)
             .buttonStyle(.glassProminent)
+            .tint(Theme.emberCTA)
+            .controlSize(.large)
           }
-          .padding(.vertical, 4)
+          .padding(.horizontal, -12)
         }
+        .listRowBackground(Color.clear)
       }
       Section {
-        Toggle("New whisps", isOn: binding(\.messages))
-        Toggle("Friend requests", isOn: binding(\.friendActivity))
+        Toggle(isOn: binding(\.messages)) {
+          TileLabel("New whisps", systemImage: "flame.fill", color: Theme.emberCTA)
+        }
+        Toggle(isOn: binding(\.friendActivity)) {
+          TileLabel("Friend requests", systemImage: "person.badge.plus", color: .blue)
+        }
       } header: {
         Text("Push notifications")
       } footer: {
@@ -446,7 +542,8 @@ struct OutboxScreen: View {
     List {
       ForEach(model.outbox, id: \.jobId) { item in
         OutboxRow(
-          item: item, recipients: model.recipients(of: item), status: item.statusText(names: model.knownName(for:)))
+          item: item, recipients: model.recipients(of: item), status: item.statusText(names: model.knownName(for:)),
+          faces: faces(of: item))
           .swipeActions {
             if item.canDismiss {
               Button("Dismiss", systemImage: "xmark") { perform { try await model.dismissSend(item) } }
@@ -468,7 +565,9 @@ struct OutboxScreen: View {
     }
     .overlay {
       if model.outbox.isEmpty {
-        ContentUnavailableView("Nothing sending", systemImage: "paperplane", description: Text("whisps you send show up here until they're delivered."))
+        EmptyState(
+          systemImage: "paperplane", title: "Nothing sending",
+          message: "whisps you send show up here until they're delivered.")
       }
     }
     .navigationTitle("Sending")
@@ -480,46 +579,105 @@ struct OutboxScreen: View {
       do { try await action() } catch { problem = Problem(error) }
     }
   }
+
+  /// A group's faces, or the people it went to.
+  private func faces(of item: OutboxItem) -> OutboxRow.Faces {
+    if let groupId = item.groupId {
+      let members = model.groups.first { $0.id == groupId }?.memberAvatars.map(model.person(for:)) ?? []
+      return .group(members)
+    }
+    return .people(item.recipientIds.map { model.person(for: $0) })
+  }
 }
 
+/// A send: who it went to, ringed by where it stands (sending, paused,
+/// failed; nothing once sent), what kind it is, and when.
 private struct OutboxRow: View {
+  enum Faces {
+    case people([Person])
+    case group([Person])
+  }
+
   let item: OutboxItem
   let recipients: String
   let status: String
+  let faces: Faces
 
   var body: some View {
-    HStack(spacing: 12) {
-      icon
-        .font(.title3)
-        .frame(width: 32)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(item.mediaKind == .photo ? "Photo to \(recipients)" : "Video to \(recipients)")
-          .font(.subheadline.weight(.semibold))
-        Text(status)
-          .font(.footnote)
-          .foregroundStyle(.secondary)
-          .lineLimit(3)
+    HStack(spacing: 14) {
+      avatar
+      VStack(alignment: .leading, spacing: 3) {
+        Text(item.mediaKind == .video ? "Video to \(recipients)" : "Photo to \(recipients)")
+          .font(.body.weight(.semibold))
+          .lineLimit(2)
+        HStack(spacing: 6) {
+          glyph
+          Text(status)
+            .foregroundStyle(item.isFailed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+        }
+        .font(.subheadline)
+        .lineLimit(3)
       }
-      Spacer()
+      Spacer(minLength: 8)
       Text(RelativeTime.short(item.createdAt))
         .font(.caption)
-        .foregroundStyle(.tertiary)
+        .foregroundStyle(.secondary)
     }
+    .padding(.vertical, 4)
     .accessibilityElement(children: .combine)
   }
 
-  @ViewBuilder
-  private var icon: some View {
+  private var ring: RingState {
     switch item.status {
-    case .sending: ProgressView()
+    case .sending: RingState(ring: .sending)
+    case .blocked: RingState(ring: .paused, badge: .paused)
+    case .failed: RingState(ring: .failed, badge: .failed)
+    case .sent: .none
+    }
+  }
+
+  @ViewBuilder
+  private var avatar: some View {
+    switch faces {
+    case .group(let members):
+      EmberRing(state: ring, diameter: 44) { GroupAvatar(members: members, size: 44) }
+    case .people(let people):
+      if let first = people.first {
+        EmberRing(first, diameter: 44, state: ring)
+          .overlay(alignment: .topTrailing) {
+            if people.count > 1 {
+              Text("+\(people.count - 1)")
+                .font(.number(.caption2))
+                .padding(.horizontal, 5)
+                .frame(minHeight: 18)
+                .background(.thinMaterial, in: .capsule)
+                .offset(x: 4, y: -2)
+                .accessibilityHidden(true)
+            }
+          }
+      } else {
+        EmberRing(state: ring, diameter: 44) { GroupAvatar(members: [], size: 44) }
+      }
+    }
+  }
+
+  @ViewBuilder
+  private var glyph: some View {
+    switch item.status {
+    case .sending:
+      Image(systemName: "arrow.up.circle.dotted").foregroundStyle(Theme.ember).symbolEffect(.variableColor.iterative)
     case .sent: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-    case .blocked: Image(systemName: "pause.circle.fill").foregroundStyle(.orange)
+    case .blocked: Image(systemName: "pause.circle").foregroundStyle(Theme.ash)
     case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
     }
   }
 }
 
 extension OutboxItem {
+  var isFailed: Bool {
+    if case .failed = status { true } else { false }
+  }
+
   var canRetry: Bool {
     if case .blocked = status { true } else { false }
   }

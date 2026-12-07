@@ -11,15 +11,22 @@ struct ProfileScreen: View {
   @State private var showingEnvironment = false
   @State private var problem: Problem?
 
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @State private var width: CGFloat = 0
+
   var body: some View {
     @Bindable var router = router
     NavigationStack(path: $router.profilePath) {
       List {
-        if let account = model.account, let profile {
+        if let account = model.account {
           Section {
-            DiscordProfileCard(
+            ProfileHero(
               person: Person(id: account.id, name: account.name, imageURL: account.imageUrl.flatMap(URL.init(string:))),
-              model: profile)
+              model: profile
+            ) {
+              stats.padding(.top, 10)
+            }
+            .padding(.bottom, 4)
           }
           .listRowInsets(EdgeInsets())
           .listRowBackground(Color.clear)
@@ -30,30 +37,48 @@ struct ProfileScreen: View {
         if !model.outbox.isEmpty {
           Section {
             NavigationLink(value: ProfileRoute.outbox) {
-              Label {
-                LabeledContent("Sending", value: outboxSummary)
-              } icon: {
-                Image(systemName: "paperplane")
+              HStack(spacing: 8) {
+                TileLabel("Sending", systemImage: "paperplane.fill", color: Theme.emberCTA)
+                Spacer(minLength: 4)
+                if outbox.sending > 0 { SpinnerRing(size: 14) }
+                Text(outbox.text)
+                  .foregroundStyle(outbox.failed > 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                  .contentTransition(.numericText())
               }
             }
+            .accessibilityElement(children: .combine)
           }
         }
 
         Section("Account") {
-          NavigationLink(value: ProfileRoute.account) { Label("Account", systemImage: "person.crop.circle") }
-          NavigationLink(value: ProfileRoute.blocked) { Label("Blocked Accounts", systemImage: "hand.raised") }
-          NavigationLink(value: ProfileRoute.devices) { Label("Devices", systemImage: "iphone") }
-          NavigationLink(value: ProfileRoute.encryption) { Label("Encryption Recovery", systemImage: "key") }
+          NavigationLink(value: ProfileRoute.account) {
+            TileLabel("Account", systemImage: "person.crop.circle.fill", color: .gray)
+          }
+          NavigationLink(value: ProfileRoute.blocked) {
+            TileLabel("Blocked Accounts", systemImage: "hand.raised.fill", color: .red)
+          }
+          NavigationLink(value: ProfileRoute.devices) {
+            TileLabel("Devices", systemImage: "iphone.gen3", color: .blue)
+          }
+          NavigationLink(value: ProfileRoute.encryption) {
+            TileLabel("Encryption Recovery", systemImage: "key.fill", color: .green)
+          }
         }
 
         Section("App") {
-          NavigationLink(value: ProfileRoute.notifications) { Label("Notifications", systemImage: "bell") }
+          NavigationLink(value: ProfileRoute.notifications) {
+            TileLabel("Notifications", systemImage: "bell.badge.fill", color: Theme.emberCTA)
+          }
         }
 
         Section("Support") {
-          if let url = Links.discord { ExternalLink("Join our Discord", systemImage: "bubble.left.and.bubble.right", url: url) }
-          if let url = Links.terms { ExternalLink("Terms of Service", systemImage: "doc.text", url: url) }
-          if let url = Links.privacy { ExternalLink("Privacy Policy", systemImage: "hand.raised.square", url: url) }
+          if let url = Links.discord {
+            ExternalLink("Join our Discord", systemImage: "bubble.left.and.bubble.right.fill", color: Theme.discord, url: url)
+          }
+          if let url = Links.terms { ExternalLink("Terms of Service", systemImage: "doc.text.fill", color: .gray, url: url) }
+          if let url = Links.privacy {
+            ExternalLink("Privacy Policy", systemImage: "hand.raised.square.fill", color: .indigo, url: url)
+          }
         }
 
         Section {
@@ -73,11 +98,16 @@ struct ProfileScreen: View {
         } header: {
           Text("Build")
         } footer: {
-          Text("Photos and videos are end-to-end encrypted with MLS. Only your friends' devices can open them.")
+          Label(
+            "Photos and videos are end-to-end encrypted with MLS. Only your friends' devices can open them.",
+            systemImage: "lock.fill")
         }
       }
       .listStyle(.insetGrouped)
+      .contentMargins(.horizontal, FriendsScreen.sideMargin(width), for: .scrollContent)
+      .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
       .navigationTitle("Profile")
+      .navigationBarTitleDisplayMode(.inline)
       .navigationDestination(for: ProfileRoute.self) { route in
         switch route {
         case .account: AccountScreen()
@@ -109,33 +139,96 @@ struct ProfileScreen: View {
     .problemAlert($problem)
   }
 
-  private var outboxSummary: String {
-    let active = model.activeSends
-    if active > 0 { return active == 1 ? "1 whisp" : "\(active) whisps" }
-    return model.outbox.count == 1 ? "1 item" : "\(model.outbox.count) items"
+  private var outbox: OutboxSummary { OutboxSummary(model.outbox) }
+
+  /// Friends, groups and the longest streak going, at a glance. Friends and
+  /// Groups open the Friends tab.
+  private var stats: some View {
+    let friends = model.friends.value ?? []
+    let topStreak = friends.map(\.streak).max() ?? 0
+    let layout =
+      dynamicTypeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+    return layout {
+      Button {
+        router.tab = .friends
+      } label: {
+        StatTile(value: "\(friends.count)", label: friends.count == 1 ? "Friend" : "Friends", systemImage: "person.2.fill")
+      }
+      .accessibilityHint("Opens Friends")
+      Button {
+        router.tab = .friends
+      } label: {
+        StatTile(
+          value: "\(model.groups.count)", label: model.groups.count == 1 ? "Group" : "Groups", systemImage: "person.3.fill")
+      }
+      .accessibilityHint("Opens Friends")
+      StatTile(
+        value: "\(topStreak)", label: "Top streak", systemImage: "flame.fill",
+        tint: topStreak > 0 ? Theme.ember : .secondary)
+    }
+    .buttonStyle(.plain)
+  }
+
+  private var outboxSummary: String { OutboxSummary(model.outbox).text }
+}
+
+/// What still needs the person's attention in the outbox: sends in flight,
+/// paused ones, failures. Delivered sends are history and are not counted.
+struct OutboxSummary: Equatable {
+  let sending: Int
+  let paused: Int
+  let failed: Int
+
+  init(_ outbox: [OutboxItem]) {
+    var sending = 0
+    var paused = 0
+    var failed = 0
+    for item in outbox {
+      switch item.status {
+      case .sending: sending += 1
+      case .blocked: paused += 1
+      case .failed: failed += 1
+      case .sent: break
+      }
+    }
+    self.sending = sending
+    self.paused = paused
+    self.failed = failed
+  }
+
+  var isSettled: Bool { sending + paused + failed == 0 }
+
+  /// "2 sending, 1 paused", or "All sent" when nothing is pending.
+  var text: String {
+    let parts = [(sending, "sending"), (paused, "paused"), (failed, "failed")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }
+    return parts.isEmpty ? "All sent" : parts.joined(separator: ", ")
   }
 }
 
 private struct ExternalLink: View {
   let title: String
   let systemImage: String
+  let color: Color
   let url: URL
 
-  init(_ title: String, systemImage: String, url: URL) {
+  init(_ title: String, systemImage: String, color: Color, url: URL) {
     self.title = title
     self.systemImage = systemImage
+    self.color = color
     self.url = url
   }
 
   var body: some View {
     Link(destination: url) {
       HStack {
-        Label(title, systemImage: systemImage)
+        TileLabel(title, systemImage: systemImage, color: color)
         Spacer()
         Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
       }
     }
     .foregroundStyle(.primary)
+    .accessibilityHint("Opens in Safari")
   }
 }
 

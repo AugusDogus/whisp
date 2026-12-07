@@ -574,3 +574,30 @@ final class CancellingSubscription: Subscription, @unchecked Sendable {
 
   override func cancel() { onCancel() }
 }
+
+@Suite struct SendSheetOrderTests {
+  /// Sending changes streaks and activity; the sheet keeps the order it
+  /// opened with while it dismisses.
+  @Test func keepsTheOrderItOpenedWithAndPutsNewcomersLast() {
+    let items = ["c", "a", "d", "b"]
+    let ordered = SendSheet.ordered(items, by: ["a", "b", "c"], id: { $0 })
+    #expect(ordered == ["a", "b", "c", "d"])
+  }
+
+  @Test func withoutAFrozenOrderKeepsTheLiveOne() {
+    #expect(SendSheet.ordered(["b", "a"], by: nil, id: { $0 }) == ["b", "a"])
+  }
+}
+
+@Suite struct OutboxSummaryTests {
+  @Test func countsOnlyPendingWork() {
+    let summary = OutboxSummary(PreviewData.outbox())
+    #expect(summary.text == "1 sending, 1 paused")
+  }
+
+  @Test func deliveredSendsReadAsAllSent() {
+    let sent = PreviewData.outbox().filter { if case .sent = $0.status { true } else { false } }
+    #expect(OutboxSummary(sent).text == "All sent")
+    #expect(OutboxSummary(sent).isSettled)
+  }
+}

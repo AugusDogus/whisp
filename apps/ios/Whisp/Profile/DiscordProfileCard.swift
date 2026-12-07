@@ -196,37 +196,101 @@ struct FriendProfileSheet: View {
   @State private var encryption: ConversationEncryption?
 
   private var friend: Friend? { model.friends.value?.first { $0.id == person.id } }
+  private var unread: Int { model.inbox.count { $0.senderId == person.id && $0.groupId == nil } }
+
+  private var ring: RingState {
+    guard let friend else { return .none }
+    return RingState(FriendStatus(friend), unreadCount: unread)
+  }
+
+  /// The streak and where things stand, under the name.
+  @ViewBuilder
+  private var summary: some View {
+    if let friend {
+      let status = FriendStatus(friend)
+      VStack(spacing: 6) {
+        if friend.streak > 0 { StreakBadge(friend: friend).font(.subheadline) }
+        HStack(spacing: 6) {
+          StatusGlyph(status: status)
+          status.line
+        }
+        .font(.subheadline)
+      }
+      .accessibilityElement(children: .combine)
+    }
+  }
+
+  /// Send (or open what's waiting) first, Discord beside it.
+  private var actions: some View {
+    HStack(spacing: 10) {
+      if unread > 0 {
+        Button {
+          dismiss()
+          model.openWhisps(from: person.id)
+        } label: {
+          Label(unread == 1 ? "Open 1 whisp" : "Open \(unread) whisps", systemImage: "eye.fill")
+            .font(.headline)
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.glassProminent)
+        .tint(Theme.emberCTA)
+      } else {
+        Button {
+          router.compose(to: .friends([person.id]))
+        } label: {
+          Label("Send whisp", systemImage: "camera.fill")
+            .font(.headline)
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.glassProminent)
+        .tint(Theme.emberCTA)
+      }
+      if let discordId = friend?.discordId, let url = Links.discordProfile(discordId) {
+        Link(destination: url) {
+          Image("DiscordMark")
+            .resizable()
+            .scaledToFit()
+            .frame(width: 22, height: 22)
+            .foregroundStyle(Theme.discord)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .accessibilityLabel("Open in Discord")
+      }
+    }
+    .controlSize(.large)
+    .frame(maxWidth: 420)
+  }
 
   var body: some View {
     NavigationStack {
       List {
         Section {
-          if let profile {
-            DiscordProfileCard(person: person, model: profile)
+          ProfileHero(person: person, model: profile, ring: ring) {
+            summary
+            actions.padding(.top, 6)
           }
+          .padding(.bottom, 4)
         }
         .listRowInsets(EdgeInsets())
         .listRowBackground(Color.clear)
 
-        Section {
-          Button("Send whisp", systemImage: "camera") { router.compose(to: .friends([person.id])) }
-          if let discordId = friend?.discordId, let url = Links.discordProfile(discordId) {
-            Link(destination: url) { Label("Open in Discord", systemImage: "arrow.up.right.square") }
-          }
-        }
         EncryptionSection(encryption: encryption) { id in
           id == model.account?.id ? "you" : id == person.id ? person.name : model.knownName(for: id)
         }
         Section {
           Button("Remove Friend", systemImage: "person.badge.minus", role: .destructive) { confirmingRemove = true }
           Button("Report", systemImage: "flag") { reporting = SafetySubject(id: person.id, name: person.name) }
+            .foregroundStyle(.primary)
           Button("Block", systemImage: "hand.raised", role: .destructive) {
             blocking = SafetySubject(id: person.id, name: person.name)
           }
         }
       }
+      .listStyle(.insetGrouped)
       .navigationTitle(person.name)
       .navigationBarTitleDisplayMode(.inline)
+      .toolbar(removing: .title)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } }
       }
