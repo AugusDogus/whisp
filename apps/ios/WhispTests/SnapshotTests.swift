@@ -545,8 +545,25 @@ import WhispCore
     }
   }
 
+  /// iPad, landscape: a landscape photo fits over a blurred fill of itself
+  /// instead of black bars.
+  @Test func viewerLandscapePhoto() async throws {
+    guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+    try await render("viewer-landscape", landscape: true, settle: .seconds(2)) {
+      let item = PreviewData.inbox()[0]
+      let request = ViewerRequest(ViewerEntry(item: item, sender: Person(id: "u-maya", name: "Maya Chen", imageURL: nil)))
+      return ViewerScreen(model: ViewerModel(request: request, core: LandscapePhotoCore())).previewEnvironment(.signedIn)
+    }
+  }
+
+  /// iPad, landscape: the camera with the adaptable tab bar.
+  @Test func cameraLandscape() async throws {
+    guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+    try await render("camera-landscape", landscape: true) { MainTabView().previewEnvironment(.signedIn) }
+  }
+
   private func render(
-    _ name: String, style: UIUserInterfaceStyle = .light, settle: Duration = .seconds(1),
+    _ name: String, style: UIUserInterfaceStyle = .light, landscape: Bool = false, settle: Duration = .seconds(1),
     @ViewBuilder _ content: () -> some View
   ) async throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -554,7 +571,11 @@ import WhispCore
     // On an iPad host, render at its full screen (whisp runs full screen there)
     // into Snapshots/iPad, so iPad layouts can be reviewed beside the iPhone ones.
     let isPad = scene.traitCollection.userInterfaceIdiom == .pad
-    window.frame = CGRect(origin: .zero, size: isPad ? scene.screen.bounds.size : Self.phoneSize)
+    let screen = scene.screen.bounds.size
+    let padSize =
+      landscape
+      ? CGSize(width: max(screen.width, screen.height), height: min(screen.width, screen.height)) : screen
+    window.frame = CGRect(origin: .zero, size: isPad ? padSize : Self.phoneSize)
     window.overrideUserInterfaceStyle = style
     // A bare hosting controller reports `.background`; screens here are on screen.
     // Ambient motion (rings, glows, sparks) holds still so renders are stable.
@@ -586,6 +607,24 @@ import WhispCore
 private final class AlreadyViewedCore: StubCore, @unchecked Sendable {
   override func openWhisp(deliveryId: String) async throws -> OpenedWhisp {
     throw CoreError.Server(operation: "open_whisp", status: 409, reason: "already viewed", failure: .alreadyViewed)
+  }
+}
+
+/// Every open returns a landscape crop of a demo photo (a drawn sample
+/// without demo media).
+private final class LandscapePhotoCore: StubCore, @unchecked Sendable {
+  override func openWhisp(deliveryId: String) async throws -> OpenedWhisp {
+    let data = try #require(await MainActor.run { SampleArtwork.photo(seed: 4) })
+    let image = try #require(UIImage(data: data)?.cgImage)
+    let height = image.width * 9 / 16
+    let crop = try #require(
+      image.cropping(to: CGRect(x: 0, y: (image.height - height) / 2, width: image.width, height: height)))
+    let jpeg = try #require(UIImage(cgImage: crop).jpegData(compressionQuality: 0.9))
+    let file = URL.temporaryDirectory.appending(path: "\(deliveryId)-landscape.jpg")
+    try jpeg.write(to: file, options: .atomic)
+    return OpenedWhisp(
+      deliveryId: deliveryId, messageId: "m-\(deliveryId)", senderId: "u-maya", mediaKind: .photo,
+      plaintextPath: file.path(percentEncoded: false), durationMs: nil, groupId: nil)
   }
 }
 
