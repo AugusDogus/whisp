@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.clickable
 import whisp.chat.R
+import whisp.chat.ui.components.rememberWhispHaptics
 import whisp.chat.core.Account
 import whisp.chat.core.ConversationEncryption
 import whisp.chat.core.Friend
@@ -142,8 +143,13 @@ fun FriendsRoute(
             )
         }
     }
+    val haptics = rememberWhispHaptics()
     LaunchedEffect(sendNotices) {
-        sendNotices.collect { snackbar.showSnackbar(it.message(resources)) }
+        sendNotices.collect { notice ->
+            // Paused, partly delivered or failed: each is a setback the user should feel (spec 8).
+            haptics.reject()
+            snackbar.showSnackbar(notice.message(resources))
+        }
     }
     SafetyPrompts(safety) { message ->
         val text = when (message) {

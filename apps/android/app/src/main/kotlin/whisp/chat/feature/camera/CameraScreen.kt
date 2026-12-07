@@ -284,12 +284,24 @@ fun CameraRoute(
     }
     LaunchedEffect(flash) { controller.setFlash(flash) }
     val messages = cameraMessageText()
+    val routeHaptics = rememberWhispHaptics()
     LaunchedEffect(viewModel) {
-        viewModel.messages.collect { snackbar.showSnackbar(messages(it)) }
+        viewModel.messages.collect { message ->
+            when (message) {
+                CameraMessage.Saved -> routeHaptics.confirm()
+                CameraMessage.SaveFailed, CameraMessage.CaptureFailed, CameraMessage.CaptionFailed -> routeHaptics.reject()
+                // Queued sends confirm on the button that sent them.
+                is CameraMessage.Queued, is CameraMessage.QueuedToGroup -> Unit
+            }
+            snackbar.showSnackbar(messages(message))
+        }
     }
     val resources = LocalResources.current
     LaunchedEffect(sendNotices) {
-        sendNotices.collect { snackbar.showSnackbar(it.message(resources)) }
+        sendNotices.collect { notice ->
+            routeHaptics.reject()
+            snackbar.showSnackbar(notice.message(resources))
+        }
     }
     BackHandler(enabled = stage is CaptureStage.Review) {
         val review = stage as? CaptureStage.Review

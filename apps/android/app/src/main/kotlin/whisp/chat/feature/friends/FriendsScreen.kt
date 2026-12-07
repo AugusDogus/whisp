@@ -250,7 +250,6 @@ fun FriendsScreen(
 @Composable
 private fun AddMenu(requestCount: Int, onAddFriends: () -> Unit, onNewGroup: () -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
-    val haptics = rememberWhispHaptics()
     val label = if (requestCount > 0) {
         pluralStringResource(R.plurals.friends_add_menu_requests, requestCount, requestCount)
     } else {
@@ -260,10 +259,8 @@ private fun AddMenu(requestCount: Int, onAddFriends: () -> Unit, onNewGroup: () 
         Tooltipped(stringResource(R.string.friends_add_menu)) {
             BadgedBox(badge = { if (requestCount > 0) EmberBadge(requestCount) }) {
                 FilledTonalIconButton(
-                    onClick = {
-                        haptics.contextClick()
-                        open = true
-                    },
+                    // A menu opening needs no haptic (ContextClick is for a whisp arriving on camera).
+                    onClick = { open = true },
                     shapes = IconButtonDefaults.shapes(),
                     modifier = Modifier.semantics { contentDescription = label },
                 ) {
