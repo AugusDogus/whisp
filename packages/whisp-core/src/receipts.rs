@@ -107,7 +107,8 @@ fn remove(path: &Path) -> Result<(), CoreError> {
     }
 }
 
-/// Every receipt of the account; temp files of interrupted writes are skipped.
+/// Every receipt of the account, by delivery ID; temp files of interrupted
+/// writes are skipped.
 fn list(directory: &Path) -> Result<Vec<Receipt>, CoreError> {
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
@@ -127,6 +128,7 @@ fn list(directory: &Path) -> Result<Vec<Receipt>, CoreError> {
             receipts.push(receipt);
         }
     }
+    receipts.sort_by(|a, b| a.delivery_id.cmp(&b.delivery_id));
     Ok(receipts)
 }
 
@@ -181,15 +183,23 @@ impl WhispCore {
         Ok(receipts.into_iter().map(|r| r.delivery_id).collect())
     }
 
-    /// Delivers every pending receipt of the session account, stopping at the
-    /// first one that fails (usually offline): the rest wait for the next
-    /// refresh. Returns the delivery IDs still pending.
+    /// Delivers every pending receipt of the session account. A receipt that
+    /// fails waits for the next refresh without holding back the others;
+    /// failures that would stop them all (offline, session gone) end the
+    /// round. Returns the delivery IDs still pending.
     pub(crate) async fn deliver_receipts(
         &self,
         session: &ActiveSession,
     ) -> Result<Vec<String>, CoreError> {
         for delivery_id in self.pending_receipts(session).await? {
-            if self.deliver_receipt(session, &delivery_id).await.is_err() {
+            if let Err(
+                CoreError::Network { .. }
+                | CoreError::Unauthorized
+                | CoreError::NotSignedIn
+                | CoreError::AccountChanged { .. }
+                | CoreError::ProtectedDataUnavailable,
+            ) = self.deliver_receipt(session, &delivery_id).await
+            {
                 break;
             }
         }
@@ -222,9 +232,7 @@ impl WhispCore {
         // First, so the key is gone even while the server is unreachable.
         let retired = match receipt.retire.clone() {
             Some(conversation) => {
-                let retired = self
-                    .retire_media_key(session, &receipt, conversation)
-                    .await;
+                let retired = self.retire_media_key(session, &receipt, conversation).await;
                 if retired.is_ok() {
                     receipt.retire = None;
                     self.save_receipt(&directory, &receipt).await?;

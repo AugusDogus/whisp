@@ -1097,3 +1097,43 @@ async fn a_media_key_that_cannot_be_retired_never_holds_back_marking_whisps_read
     assert!(already_viewed(core.open_whisp("d-mls".into()).await));
     assert!(!listed(&core, "d-mls"));
 }
+
+#[tokio::test]
+async fn a_receipt_that_keeps_failing_never_holds_back_the_others() {
+    let server = read_server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = server.core(root.path(), &signed_in_store()).await;
+    let device = server.seed_mls(&core, root.path()).await;
+    // Delivered first, and fails on every attempt: its conversation's
+    // encryption state is unreadable.
+    let stuck = "7c2f3a1e-0000-4bb4-9d0c-2f8f1c8c6a03";
+    fs::write(
+        device.root.join(format!("conversations/{stuck}.age")),
+        "unreadable",
+    )
+    .expect("corrupt record");
+    core.record_receipt(
+        &device.user_id,
+        crate::receipts::Receipt::new("d-0-stuck", MESSAGE, &device.device_id, Some(stuck)),
+    )
+    .await
+    .expect("record");
+    core.open_whisp("d-legacy".into()).await.expect("open");
+    server.fail_mark_read(503);
+    assert!(core.acknowledge_viewed("d-legacy".into()).await.is_err());
+    assert!(core.release_whisp("d-legacy".into()).await.is_err());
+
+    server.fail_mark_read(200);
+    core.refresh_inbox().await.expect("refresh");
+
+    assert_eq!(
+        paths(&server.server, "/api/trpc/messages.markRead").last(),
+        Some(&json!({"deliveryId": "d-legacy"}))
+    );
+    assert_eq!(
+        core.pending_receipts(&core.active_session().await.expect("session"))
+            .await
+            .expect("pending"),
+        ["d-0-stuck"]
+    );
+}
