@@ -695,3 +695,25 @@ final class CancellingSubscription: Subscription, @unchecked Sendable {
     #expect(OutboxSummary(sent).isSettled)
   }
 }
+
+@Suite struct NewRailEntranceTests {
+  /// Nothing shows before the rail exists; everything is in place once the
+  /// entrance is over, however late the cell is first drawn.
+  @Test func runsFromHiddenToInPlace() {
+    for index in 0..<10 {
+      #expect(NewRail.entrance(0, index: index) == 0)
+      #expect(NewRail.entrance(NewRail.entranceDuration, index: index) == 1)
+      #expect(NewRail.entrance(.infinity, index: index) == 1)
+    }
+  }
+
+  /// Faces stagger by 40 ms, at most six deep; the header (index 0) comes in
+  /// with the first face, never ahead of it.
+  @Test func staggersTheFirstSixFaces() {
+    let t = 0.1
+    #expect(NewRail.entrance(t, index: 0) > NewRail.entrance(t, index: 1))
+    #expect(NewRail.entrance(t, index: 1) > NewRail.entrance(t, index: 2))
+    #expect(NewRail.entrance(t + 0.04, index: 1) == NewRail.entrance(t, index: 0))
+    #expect(NewRail.entrance(t, index: 6) == NewRail.entrance(t, index: 9))
+  }
+}

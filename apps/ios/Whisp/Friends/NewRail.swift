@@ -45,15 +45,22 @@ struct RailEntry: Identifiable, Equatable {
   }
 }
 
-/// A horizontal rail of ringed faces. Items stagger in the first time it
-/// appears, scale out once viewed, and the rest close the gap.
+/// A horizontal rail of ringed faces under its "New" header. Items stagger
+/// in when the rail is first shown, scale out once viewed, and the rest
+/// close the gap.
+///
+/// The entrance runs on the clock from when the rail was created, not from
+/// an appearance callback: on iPad the list cell's `task` / `onAppear` came
+/// up to two seconds after the rows were drawn, leaving a blank rail (and,
+/// with the header as a list section header, a header over nothing). A cell
+/// drawn late shows its faces at once. The header is part of the row, in
+/// with the first face.
 struct NewRail: View {
   let entries: [RailEntry]
-  /// Set once the faces start to come in; the section header shows with them
-  /// (`header(appeared:)`), never over an empty rail.
-  @Binding var appeared: Bool
   let open: (RailEntry) -> Void
   @Environment(\.isStill) private var isStill
+  @State private var shownAt = Date.now
+  @State private var settled = false
 
   /// Item metrics, shared with the loading placeholders.
   static let spacing: CGFloat = 4
@@ -63,15 +70,45 @@ struct NewRail: View {
   /// The ring's frame around a `diameter` avatar.
   static let ringFrame: CGFloat = diameter + 11
 
+  /// Seconds from the rail's creation to the last face settling.
+  static let entranceDuration: Double = 0.4 + 6 * stagger + 0.2
+  private static let stagger: Double = 0.04
+
+  /// How far item `index` is into its entrance `elapsed` seconds after the
+  /// rail was created: 0 hidden, 1 in place (a bouncy spring, so it may
+  /// overshoot). The header is index 0, with the first face.
+  static func entrance(_ elapsed: TimeInterval, index: Int) -> Double {
+    let t = elapsed - Double(min(index, 6)) * stagger
+    guard t > 0 else { return 0 }
+    guard t < 0.4 + 0.2 else { return 1 }
+    return Spring.bouncy(duration: 0.4).value(fromValue: 0.0, toValue: 1.0, initialVelocity: 0.0, time: t)
+  }
+
   var body: some View {
+    TimelineView(.animation(paused: isStill || settled)) { context in
+      let elapsed = isStill || settled ? .infinity : context.date.timeIntervalSince(shownAt)
+      VStack(alignment: .leading, spacing: 0) {
+        Header().opacity(min(1, Self.entrance(elapsed, index: 0)))
+        faces(elapsed)
+      }
+    }
+    .task {
+      do { try await Task.sleep(until: .now + .seconds(max(0, Self.entranceDuration + shownAt.timeIntervalSinceNow))) } catch {
+        return
+      }
+      settled = true
+    }
+  }
+
+  private func faces(_ elapsed: TimeInterval) -> some View {
     ScrollView(.horizontal) {
       LazyHStack(spacing: Self.spacing) {
         ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+          let entrance = Self.entrance(elapsed, index: index)
           Button { open(entry) } label: { RailItem(entry: entry) }
             .buttonStyle(RailButtonStyle())
-            .offset(y: appeared || isStill ? 0 : 12)
-            .opacity(appeared || isStill ? 1 : 0)
-            .animation(Motion.rail(isStill, index: index), value: appeared)
+            .offset(y: 12 * (1 - entrance))
+            .opacity(min(1, entrance))
             .transition(.scale(scale: 0.6).combined(with: .opacity))
             .accessibilityLabel(entry.accessibilityLabel)
             .accessibilityHint("Opens the whisps. Each can be viewed once.")
@@ -85,14 +122,20 @@ struct NewRail: View {
     .scrollIndicators(.hidden)
     .scrollClipDisabled()
     .animation(isStill ? .easeInOut(duration: 0.2) : .snappy, value: entries.map(\.id))
-    .task { appeared = true }
   }
 
-  /// The rail's "New" header, in with the first face.
-  static func header(appeared: Bool, isStill: Bool) -> some View {
-    Text("New")
-      .opacity(appeared || isStill ? 1 : 0)
-      .animation(Motion.rail(isStill), value: appeared)
+  /// "New", set like the list's section headers.
+  struct Header: View {
+    var body: some View {
+      Text("New")
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(.secondary)
+        // Where a section header would sit, so nothing moves.
+        .padding(.leading, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 11)
+        .accessibilityAddTraits(.isHeader)
+    }
   }
 }
 

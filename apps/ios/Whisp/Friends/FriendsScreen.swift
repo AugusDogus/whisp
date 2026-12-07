@@ -26,8 +26,6 @@ struct FriendsScreen: View {
   @State private var heldRail: [RailEntry]?
   /// A group whose whisps are loading for the viewer (one at a time).
   @State private var openingGroup: String?
-  /// The rail's faces have started to come in (its header waits for them).
-  @State private var railAppeared = false
 
   /// The add menu and the footer card invite more friends below this many.
   static let fewFriends = 8
@@ -104,10 +102,6 @@ struct FriendsScreen: View {
       } else if heldRail == nil {
         heldRail = liveRail
       }
-    }
-    // A rail that comes back later staggers in again, header and all.
-    .onChange(of: displayedRail.isEmpty) { _, empty in
-      if empty { railAppeared = false }
     }
     .sensoryFeedback(.impact(weight: .light), trigger: refreshes)
     .safetyActions(reporting: $reporting, blocking: $blocking)
@@ -336,9 +330,10 @@ struct FriendsScreen: View {
     }
   }
 
+  @ViewBuilder
   private func railSection(_ rail: [RailEntry]) -> some View {
-    Section {
-      if dynamicTypeSize.isAccessibilitySize {
+    if dynamicTypeSize.isAccessibilitySize {
+      Section {
         ForEach(rail) { entry in
           Button { open(entry) } label: { RailRow(entry: entry) }
             .buttonStyle(.plain)
@@ -350,13 +345,16 @@ struct FriendsScreen: View {
               Button("Send whisp") { router.compose(to: entry.replyTarget) }
             }
         }
-      } else {
-        NewRail(entries: rail, appeared: $railAppeared, open: open)
+      } header: {
+        Text("New")
+      }
+    } else {
+      // The rail draws its own header, so it comes in with the faces.
+      Section {
+        NewRail(entries: rail, open: open)
           .listRowInsets(EdgeInsets())
           .listRowBackground(Color.clear)
       }
-    } header: {
-      NewRail.header(appeared: railAppeared || dynamicTypeSize.isAccessibilitySize, isStill: isStill)
     }
   }
 
@@ -1043,24 +1041,25 @@ private struct LoadingFriends: View {
   var body: some View {
     List {
       Section {
-        HStack(spacing: NewRail.spacing) {
-          ForEach(0..<3, id: \.self) { _ in
-            VStack(spacing: 6) {
-              Circle().fill(.quaternary)
-                .frame(width: NewRail.diameter, height: NewRail.diameter)
-                .frame(width: NewRail.ringFrame, height: NewRail.ringFrame)
-              Capsule().fill(.quaternary).frame(width: 44, height: 12)
+        VStack(alignment: .leading, spacing: 0) {
+          NewRail.Header()
+          HStack(spacing: NewRail.spacing) {
+            ForEach(0..<3, id: \.self) { _ in
+              VStack(spacing: 6) {
+                Circle().fill(.quaternary)
+                  .frame(width: NewRail.diameter, height: NewRail.diameter)
+                  .frame(width: NewRail.ringFrame, height: NewRail.ringFrame)
+                Capsule().fill(.quaternary).frame(width: 44, height: 12)
+              }
+              .frame(width: NewRail.itemWidth)
             }
-            .frame(width: NewRail.itemWidth)
           }
+          .padding(.horizontal, NewRail.margin)
+          .padding(.vertical, 6)
         }
-        .padding(.horizontal, NewRail.margin)
-        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets())
-      } header: {
-        Text("New")
       }
       Section("Friends") {
         ForEach(Friend.placeholders, id: \.id) { friend in

@@ -23,11 +23,6 @@ enum Motion {
     reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.45)
   }
 
-  /// New rail entry; `index` staggers the first six by 40 ms.
-  static func rail(_ reduceMotion: Bool, index: Int = 0) -> Animation {
-    reduceMotion ? .easeInOut(duration: 0.2) : .bouncy(duration: 0.4).delay(Double(min(index, 6)) * 0.04)
-  }
-
   /// Duration of the burn shader.
   static func burnDuration(_ reduceMotion: Bool) -> Double { reduceMotion ? 0.2 : 0.6 }
 
