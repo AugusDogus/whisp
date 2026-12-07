@@ -126,3 +126,10 @@ cargo test --manifest-path tooling/native-e2e/Cargo.toml       # needs `up`
 
 The E2E suite skips with a message when the stack is down; set
 `NATIVE_E2E_REQUIRE_STACK=1` to make that a failure instead.
+
+Every wait in the suite (a delivery after `Sent`, a live update, an
+unconfirmed upload) polls with backoff for up to `NATIVE_E2E_TIMEOUT_SECS`
+(default 90) and then fails with what it expected and what it last saw. Busy
+responses (connection failures, timeouts, HTTP 408/425/429/5xx) are retried
+within that time; any other error fails at once. On a heavily loaded machine,
+raise the limit rather than adding sleeps.

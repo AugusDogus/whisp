@@ -6,23 +6,154 @@
 //! - `NATIVE_E2E_API_URL` (default `http://localhost:3000`)
 //! - `NATIVE_E2E_CA_CERT` (default `tooling/native-dev/.data/tls/ca.pem`)
 //! - `NATIVE_E2E_REQUIRE_STACK=1` fails instead of skipping when the stack is down.
+//! - `NATIVE_E2E_TIMEOUT_SECS` (default 90): how long any one eventual outcome
+//!   (a delivery, a live update, a confirmed upload) may take. See [`patience`].
+//!
+//! Waiting is never a fixed number of tries: [`eventually`] polls with backoff
+//! until [`patience`] runs out, so a loaded machine only makes tests slower.
+//! Errors that cannot be load (anything but [`transient`] ones) fail at once.
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
+    future::Future,
     path::{Path, PathBuf},
     process::Command,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tempfile::TempDir;
 use whisp_core::{
-    CoreConfig, MediaKind, Platform, SecureStore, SecureStoreError, SendRequest, SendStep,
-    TransferOutcome, TransportSecurity, UploadTransfer, WhispCore,
+    CoreConfig, CoreError, MediaKind, Platform, SecureStore, SecureStoreError, SendRequest,
+    SendStep, TransferOutcome, TransportSecurity, UploadTransfer, WhispCore,
 };
 
 pub fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// Default for [`patience`]. Under heavy machine load the local stack has
+/// answered single requests after 20+ s (the dev server queues requests and
+/// sqld makes writers wait up to 5 s for its write lock), so an outcome that
+/// takes several requests gets a generous bound. Real bugs fail long before:
+/// non-transient errors fail immediately.
+pub const DEFAULT_PATIENCE: Duration = Duration::from_secs(90);
+
+/// How long one eventual outcome may take: `NATIVE_E2E_TIMEOUT_SECS`, or
+/// [`DEFAULT_PATIENCE`].
+pub fn patience() -> Duration {
+    std::env::var("NATIVE_E2E_TIMEOUT_SECS")
+        .ok()
+        .and_then(|secs| secs.parse::<u64>().ok())
+        .filter(|secs| *secs > 0)
+        .map_or(DEFAULT_PATIENCE, Duration::from_secs)
+}
+
+/// One HTTP request of the harness itself (seeding helpers, tRPC, uploads).
+fn request_timeout() -> Duration {
+    patience()
+}
+
+/// Failures a loaded but correct stack produces: the connection failed or
+/// timed out, or the server was busy (HTTP 408/425/429/5xx, including 503 when
+/// the database rolled back a transaction and nothing was saved). Everything
+/// else is a bug and must fail the test at once.
+pub fn transient(error: &CoreError) -> bool {
+    match error {
+        CoreError::Network { .. } => true,
+        CoreError::Server { status, .. } => {
+            matches!(status, 408 | 425 | 429 | 500..=599)
+        }
+        _ => false,
+    }
+}
+
+/// What a poll of [`eventually`] saw.
+pub enum Check<T> {
+    Done(T),
+    /// Not yet; the text says what was observed instead, for the failure message.
+    NotYet(String),
+}
+
+/// Backoff for one wait: 100 ms doubling to 2 s between polls, failing once
+/// [`patience`] passes without the outcome.
+pub struct Backoff {
+    limit: Duration,
+    since: Instant,
+    delay: Duration,
+    polls: u32,
+}
+
+impl Default for Backoff {
+    fn default() -> Self {
+        Self {
+            limit: patience(),
+            since: Instant::now(),
+            delay: Duration::from_millis(100),
+            polls: 0,
+        }
+    }
+}
+
+impl Backoff {
+    /// Sleeps before the next poll, or panics with what was `expected` and
+    /// last `observed` once the wait has lasted [`patience`].
+    pub async fn wait(&mut self, expected: &str, observed: &str) {
+        self.polls += 1;
+        let elapsed = self.since.elapsed();
+        if elapsed >= self.limit {
+            panic!(
+                "Timed out after {:.1} s ({} checks) waiting until {expected}. Last observed: {observed}. If the machine is heavily loaded, raise NATIVE_E2E_TIMEOUT_SECS (now {} s).",
+                elapsed.as_secs_f64(),
+                self.polls,
+                self.limit.as_secs()
+            );
+        }
+        tokio::time::sleep(self.delay.min(self.limit - elapsed)).await;
+        self.delay = (self.delay * 2).min(Duration::from_secs(2));
+    }
+
+    /// Something moved forward: the next wait starts over.
+    pub fn progressed(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// Polls `check` with [`Backoff`] until it is done.
+pub async fn eventually<T, F, Fut>(expected: &str, mut check: F) -> T
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Check<T>>,
+{
+    let mut backoff = Backoff::default();
+    loop {
+        match check().await {
+            Check::Done(value) => return value,
+            Check::NotYet(observed) => backoff.wait(expected, &observed).await,
+        }
+    }
+}
+
+/// Runs a core call, retrying [`transient`] failures with backoff until
+/// [`patience`] runs out; any other failure panics immediately with `what`.
+pub async fn retrying<T, F, Fut>(what: &str, mut call: F) -> T
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, CoreError>>,
+{
+    eventually(&format!("{what} succeeds"), || {
+        let attempt = call();
+        async move {
+            match attempt.await {
+                Ok(value) => Check::Done(value),
+                Err(error) if transient(&error) => {
+                    Check::NotYet(format!("transient failure {error:?}"))
+                }
+                Err(error) => panic!("{what} failed with a non-transient error: {error:?}"),
+            }
+        }
+    })
+    .await
 }
 
 /// Better Auth's session cookie name for an `http://` origin.
@@ -40,12 +171,13 @@ impl Stack {
         let api_url =
             std::env::var("NATIVE_E2E_API_URL").unwrap_or_else(|_| "http://localhost:3000".into());
         let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(60))
+            .timeout(request_timeout())
             .build()
             .expect("HTTP client");
         let healthy = http
             .get(format!("{api_url}/api/health"))
-            .timeout(Duration::from_secs(5))
+            // A loaded stack answers slowly; it must not be mistaken for a stopped one.
+            .timeout(request_timeout())
             .send()
             .await
             .is_ok_and(|response| response.status().is_success());
@@ -72,7 +204,7 @@ impl Stack {
         let uploads = reqwest::Client::builder()
             .add_root_certificate(reqwest::Certificate::from_pem(&ca).expect("CA certificate PEM"))
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(120))
+            .timeout(request_timeout())
             .build()
             .expect("upload client");
         Some(Arc::new(Stack {
@@ -116,24 +248,42 @@ impl Stack {
 
     /// Calls a tRPC procedure as `user`, the way the server's own clients do.
     /// Used for flows `whisp_core` does not wrap (friend requests, blocking).
+    /// Retries HTTP 503 (the server saved nothing) and, for queries, transport
+    /// failures; any other failure panics at once.
     pub async fn trpc(&self, user: &SeededUser, path: &str, mutation: bool, input: Value) -> Value {
         let url = format!("{}/api/trpc/{path}", self.api_url);
-        let request = if mutation {
-            self.http.post(url).json(&json!({ "json": input }))
-        } else {
-            self.http
-                .get(url)
-                .query(&[("input", json!({ "json": input }).to_string())])
-        };
-        let response = request
-            .header("Cookie", format!("{SESSION_COOKIE}={}", user.session_token))
-            .send()
-            .await
-            .unwrap_or_else(|error| panic!("{path}: request failed: {error}"));
-        let status = response.status();
-        let body: Value = response.json().await.unwrap_or(Value::Null);
-        assert!(status.is_success(), "{path} returned HTTP {status}: {body}");
-        body["result"]["data"]["json"].clone()
+        eventually(&format!("{path} succeeds"), || {
+            let request = if mutation {
+                self.http.post(&url).json(&json!({ "json": input }))
+            } else {
+                self.http
+                    .get(&url)
+                    .query(&[("input", json!({ "json": input }).to_string())])
+            };
+            let request =
+                request.header("Cookie", format!("{SESSION_COOKIE}={}", user.session_token));
+            async move {
+                let response = match request.send().await {
+                    Ok(response) => response,
+                    Err(error) if !mutation => {
+                        return Check::NotYet(format!("request failed: {error}"));
+                    }
+                    Err(error) => panic!(
+                        "{path}: request failed and the mutation may have run, so it is not retried: {error}"
+                    ),
+                };
+                let status = response.status();
+                let body: Value = response.json().await.unwrap_or(Value::Null);
+                if status.is_success() {
+                    Check::Done(body["result"]["data"]["json"].clone())
+                } else if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
+                    Check::NotYet(format!("HTTP {status}: {body}"))
+                } else {
+                    panic!("{path} returned HTTP {status}: {body}")
+                }
+            }
+        })
+        .await
     }
 
     /// `from` sends a friend request and `to` accepts it.
@@ -236,14 +386,15 @@ impl Device {
             transport_security: TransportSecurity::AllowCleartextForDevelopment,
         };
         let core = WhispCore::new(config, Box::new(MemoryStore::default())).expect("core config");
-        let account = core
-            .sign_in_with_dev_session(user.session_token.clone())
-            .await
-            .unwrap_or_else(|error| panic!("{label}: dev sign-in failed: {error:?}"));
+        let account = retrying(&format!("{label}: dev sign-in"), || {
+            core.sign_in_with_dev_session(user.session_token.clone())
+        })
+        .await;
         assert_eq!(account.id, user.id, "{label}: signed in as the seeded user");
-        core.prepare_device()
-            .await
-            .unwrap_or_else(|error| panic!("{label}: prepare_device failed: {error:?}"));
+        retrying(&format!("{label}: prepare_device"), || {
+            core.prepare_device()
+        })
+        .await;
         Device {
             core,
             user: user.clone(),
@@ -271,17 +422,22 @@ impl Device {
     /// Drives `advance_send` the way the native worker loop does, performing
     /// compression (a byte copy, so the decrypted result must equal the
     /// capture) and the HTTP transfer itself. Returns the terminal step:
-    /// `Sent`, `Blocked`, or `Failed`. Transient `RetryLater` steps are retried
-    /// with a pause, as OS scheduling would.
+    /// `Sent`, `Blocked`, or `Failed`. `RetryLater`, unconfirmed deliveries,
+    /// and transient errors are retried with [`Backoff`], as OS scheduling
+    /// would; the wait starts over after every step that made progress.
     pub async fn drive_send(&self, stack: &Stack, job_id: &str) -> SendStep {
-        let mut retries = 0;
-        let mut confirmations = 0;
-        for _ in 0..200 {
-            let step = self
-                .core
-                .advance_send(job_id.to_owned())
-                .await
-                .unwrap_or_else(|error| panic!("advance_send failed: {error:?}"));
+        let expected = format!("send {job_id} makes progress");
+        let mut backoff = Backoff::default();
+        for _ in 0..500 {
+            let step = match self.core.advance_send(job_id.to_owned()).await {
+                Ok(step) => step,
+                Err(error) if transient(&error) => {
+                    let observed = format!("advance_send failed transiently: {error:?}");
+                    backoff.wait(&expected, &observed).await;
+                    continue;
+                }
+                Err(error) => panic!("advance_send failed: {error:?}"),
+            };
             match step {
                 SendStep::Compress {
                     source_path,
@@ -294,24 +450,26 @@ impl Device {
                         .and_then(|file| file.sync_all())
                         .expect("fsync");
                     std::fs::rename(&partial, &output_path).expect("rename compressed output");
+                    backoff.progressed();
                 }
                 SendStep::Upload { transfer } => {
                     let outcome = stack.transfer(&transfer).await;
                     self.core
                         .record_transfer_result(transfer.tag.clone(), outcome)
                         .expect("record_transfer_result");
+                    backoff.progressed();
                 }
+                SendStep::Continue => backoff.progressed(),
                 SendStep::AwaitDeliveryConfirmation => {
-                    confirmations += 1;
-                    assert!(confirmations <= 40, "delivery was never confirmed");
-                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    backoff
+                        .wait(&expected, "the server had not confirmed delivery")
+                        .await;
                 }
-                SendStep::Continue => {}
                 SendStep::RetryLater { reason } => {
-                    retries += 1;
-                    assert!(retries <= 5, "send kept failing transiently: {reason}");
-                    eprintln!("RetryLater ({retries}): {reason}");
-                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    eprintln!("send {job_id}: RetryLater: {reason}");
+                    backoff
+                        .wait(&expected, &format!("RetryLater: {reason}"))
+                        .await;
                 }
                 terminal
                 @ (SendStep::Sent | SendStep::Blocked { .. } | SendStep::Failed { .. }) => {
@@ -319,32 +477,39 @@ impl Device {
                 }
             }
         }
-        panic!("send {job_id} did not finish within 200 steps");
+        panic!("send {job_id} did not finish within 500 steps; advance_send is likely looping");
     }
 }
 
 /// Polls `refresh_inbox` until a whisp from `sender` with an ID not in `seen`
-/// arrives. Delivery is created by the upload callback, so it can trail `Sent`
-/// by a moment.
+/// arrives. Delivery is created by the upload callback, so it can trail `Sent`.
 pub async fn wait_for_whisp(
     device: &Device,
     sender: &SeededUser,
     seen: &[String],
 ) -> whisp_core::InboxItem {
-    for _ in 0..30 {
-        let inbox = device.core.refresh_inbox().await.expect("refresh_inbox");
-        if let Some(item) = inbox
-            .into_iter()
-            .find(|item| item.sender_id == sender.id && !seen.contains(&item.message_id))
-        {
-            return item;
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
-    panic!(
-        "{} never received a whisp from {}",
-        device.user.name, sender.name
-    );
+    eventually(
+        &format!(
+            "{} lists a new whisp from {} (already seen: {seen:?})",
+            device.user.name, sender.name
+        ),
+        || async {
+            match device.core.refresh_inbox().await {
+                Ok(inbox) => match inbox
+                    .iter()
+                    .find(|item| item.sender_id == sender.id && !seen.contains(&item.message_id))
+                {
+                    Some(item) => Check::Done(item.clone()),
+                    None => Check::NotYet(format!("inbox {inbox:?}")),
+                },
+                Err(error) if transient(&error) => {
+                    Check::NotYet(format!("refresh_inbox failed transiently: {error:?}"))
+                }
+                Err(error) => panic!("refresh_inbox failed: {error:?}"),
+            }
+        },
+    )
+    .await
 }
 
 /// Bytes with JPEG markers and random content, unique per call.

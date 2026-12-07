@@ -2,32 +2,32 @@
 //! the local server stack. Skipped (with a message) when the stack is down.
 use serde_json::json;
 use whisp_core::{
-    FailureReason, FriendActivity, MediaKind, OutboxStatus, RecipientStatus, SendStep,
+    CoreError, FailureReason, FriendActivity, MediaKind, OutboxStatus, RecipientStatus, SendStep,
 };
-use whisp_native_e2e::{Device, Stack, photo_bytes, wait_for_whisp};
+use whisp_native_e2e::{
+    Check, Device, Stack, eventually, photo_bytes, retrying, transient, wait_for_whisp,
+};
 
 async fn open_and_check(device: &Device, delivery_id: &str, expected: &[u8]) {
-    let opened = device
-        .core
-        .open_whisp(delivery_id.to_owned())
-        .await
-        .unwrap_or_else(|error| panic!("{}: open_whisp failed: {error:?}", device.user.name));
+    let name = &device.user.name;
+    let opened = retrying(&format!("{name}: open_whisp"), || {
+        device.core.open_whisp(delivery_id.to_owned())
+    })
+    .await;
     assert_eq!(opened.media_kind, MediaKind::Photo);
     let plaintext = std::fs::read(&opened.plaintext_path).expect("read plaintext");
     assert!(
         plaintext == expected,
         "decrypted bytes differ from the original capture"
     );
-    device
-        .core
-        .acknowledge_viewed(delivery_id.to_owned())
-        .await
-        .expect("acknowledge_viewed");
-    device
-        .core
-        .release_whisp(delivery_id.to_owned())
-        .await
-        .expect("release_whisp");
+    retrying(&format!("{name}: acknowledge_viewed"), || {
+        device.core.acknowledge_viewed(delivery_id.to_owned())
+    })
+    .await;
+    retrying(&format!("{name}: release_whisp"), || {
+        device.core.release_whisp(delivery_id.to_owned())
+    })
+    .await;
     assert!(
         !std::path::Path::new(&opened.plaintext_path).exists(),
         "release_whisp deletes the plaintext"
@@ -45,7 +45,7 @@ async fn photo_round_trip_between_two_accounts() {
     let bob = Device::sign_in(&stack, bob_user, "bob phone").await;
 
     stack.befriend(alice_user, bob_user).await;
-    let friends = alice.core.friends().await.expect("friends");
+    let friends = retrying("alice: friends", || alice.core.friends()).await;
     assert!(
         friends.iter().any(|friend| friend.id == bob_user.id),
         "bob is alice's friend"
@@ -59,7 +59,7 @@ async fn photo_round_trip_between_two_accounts() {
     assert_eq!(item.sender_name.as_deref(), Some(alice_user.name.as_str()));
     open_and_check(&bob, &item.delivery_id, &photo).await;
 
-    let inbox = bob.core.refresh_inbox().await.expect("refresh_inbox");
+    let inbox = retrying("bob: refresh_inbox", || bob.core.refresh_inbox()).await;
     assert!(inbox.is_empty(), "inbox is empty after viewing: {inbox:?}");
 }
 
@@ -117,7 +117,7 @@ async fn sends_to_a_user_who_blocked_the_sender_are_refused() {
             json!({ "userId": alice_user.id }),
         )
         .await;
-    let friends = alice.core.friends().await.expect("friends");
+    let friends = retrying("alice: friends", || alice.core.friends()).await;
     assert!(
         friends.iter().all(|friend| friend.id != bob_user.id),
         "the block removed the friendship"
@@ -130,7 +130,7 @@ async fn sends_to_a_user_who_blocked_the_sender_are_refused() {
         "a send to a user who blocked the sender must be refused, got {step:?}"
     );
 
-    let inbox = bob.core.refresh_inbox().await.expect("refresh_inbox");
+    let inbox = retrying("bob: refresh_inbox", || bob.core.refresh_inbox()).await;
     assert!(
         inbox.iter().all(|item| item.sender_id != alice_user.id),
         "nothing from alice reached bob"
@@ -149,7 +149,7 @@ async fn friends_who_cannot_receive_yet_are_skipped_while_the_rest_get_the_whisp
     let bob = Device::sign_in(&stack, bob_user, "bob phone").await;
     stack.befriend(alice_user, bob_user).await;
     stack.befriend(alice_user, carol_user).await;
-    let friends = alice.core.friends().await.expect("friends");
+    let friends = retrying("alice: friends", || alice.core.friends()).await;
     let ready = |id: &str| {
         friends
             .iter()
@@ -162,7 +162,7 @@ async fn friends_who_cannot_receive_yet_are_skipped_while_the_rest_get_the_whisp
     let photo = photo_bytes();
     let job = alice.enqueue_photo(&photo, &[bob_user, carol_user]).await;
     assert_eq!(alice.drive_send(&stack, &job).await, SendStep::Sent);
-    let outbox = alice.core.outbox().await.expect("outbox");
+    let outbox = retrying("alice: outbox", || alice.core.outbox()).await;
     let item = outbox
         .iter()
         .find(|item| item.job_id == job)
@@ -176,7 +176,7 @@ async fn friends_who_cannot_receive_yet_are_skipped_while_the_rest_get_the_whisp
     };
     assert_eq!(status(&bob_user.id), Some(RecipientStatus::Delivered));
     assert_eq!(status(&carol_user.id), Some(RecipientStatus::Skipped));
-    let friends = alice.core.friends().await.expect("friends");
+    let friends = retrying("alice: friends", || alice.core.friends()).await;
     assert!(matches!(
         friends
             .iter()
@@ -196,7 +196,7 @@ async fn friends_who_cannot_receive_yet_are_skipped_while_the_rest_get_the_whisp
         alice.drive_send(&stack, &job).await,
         SendStep::Failed { .. }
     ));
-    let outbox = alice.core.outbox().await.expect("outbox");
+    let outbox = retrying("alice: outbox", || alice.core.outbox()).await;
     assert!(matches!(
         outbox
             .iter()
@@ -261,21 +261,110 @@ async fn a_foregrounded_app_sees_new_whisps_and_requests_without_refreshing() {
         )
         .await;
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
-    loop {
-        let whisp = inbox
-            .get()
-            .is_some_and(|items| items.iter().any(|item| item.sender_id == alice_user.id));
-        let request = requests
-            .get()
-            .is_some_and(|rows| rows.iter().any(|row| row.from_user_id == carol_user.id));
-        if whisp && request {
-            break;
+    eventually(
+        "bob's open app shows alice's whisp and carol's friend request without a refresh",
+        || async {
+            let whisp = inbox
+                .get()
+                .is_some_and(|items| items.iter().any(|item| item.sender_id == alice_user.id));
+            let request = requests
+                .get()
+                .is_some_and(|rows| rows.iter().any(|row| row.from_user_id == carol_user.id));
+            if whisp && request {
+                Check::Done(())
+            } else {
+                Check::NotYet(format!(
+                    "whisp from alice listed: {whisp}, request from carol listed: {request}"
+                ))
+            }
+        },
+    )
+    .await;
+}
+
+/// The value of a call that ran concurrently with others, or `None` after a
+/// [`transient`] failure (load), which the caller retries on its own. Any other
+/// failure is a bug and fails the test.
+fn settle<T>(what: &str, result: Result<T, CoreError>) -> Option<T> {
+    match result {
+        Ok(value) => Some(value),
+        Err(error) if transient(&error) => {
+            eprintln!("{what} failed transiently, retrying alone: {error:?}");
+            None
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "bob's open app never showed alice's whisp ({whisp}) or carol's request ({request})"
-        );
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        Err(error) => panic!("{what} failed: {error:?}"),
     }
+}
+
+/// The viewer opens the next whisp ahead while it acknowledges the one on
+/// screen; both are from the same sender, so they share an MLS conversation.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_next_whisp_opens_while_the_current_one_is_acknowledged() {
+    let Some(stack) = Stack::connect().await else {
+        return;
+    };
+    let users = stack.seed(&["alice", "bob"]);
+    let (alice_user, bob_user) = (&users[0], &users[1]);
+    let alice = Device::sign_in(&stack, alice_user, "alice phone").await;
+    let bob = Device::sign_in(&stack, bob_user, "bob phone").await;
+    stack.befriend(alice_user, bob_user).await;
+    let mut photos = Vec::new();
+    let mut items: Vec<whisp_core::InboxItem> = Vec::new();
+    for _ in 0..2 {
+        let photo = photo_bytes();
+        let job = alice.enqueue_photo(&photo, &[bob_user]).await;
+        assert_eq!(alice.drive_send(&stack, &job).await, SendStep::Sent);
+        let seen: Vec<String> = items.iter().map(|item| item.message_id.clone()).collect();
+        items.push(wait_for_whisp(&bob, alice_user, &seen).await);
+        photos.push(photo);
+    }
+    let (current, next) = (&items[0].delivery_id, &items[1].delivery_id);
+    let opened = retrying("bob: open the current whisp", || {
+        bob.core.open_whisp(current.clone())
+    })
+    .await;
+    assert!(std::fs::read(&opened.plaintext_path).expect("plaintext") == photos[0]);
+
+    let (acknowledged, ahead, refreshed) = tokio::join!(
+        bob.core.acknowledge_viewed(current.clone()),
+        bob.core.open_whisp(next.clone()),
+        bob.core.refresh_inbox(),
+    );
+    // Running at once must not cause failures; load may (a request timing
+    // out), and such a call is retried on its own afterwards.
+    if settle(
+        "acknowledging the current whisp while the next opens",
+        acknowledged,
+    )
+    .is_none()
+    {
+        retrying("bob: acknowledge the current whisp", || {
+            bob.core.acknowledge_viewed(current.clone())
+        })
+        .await;
+    }
+    let ahead = match settle(
+        "opening the next whisp while the current is acknowledged",
+        ahead,
+    ) {
+        Some(ahead) => ahead,
+        None => {
+            retrying("bob: open the next whisp", || {
+                bob.core.open_whisp(next.clone())
+            })
+            .await
+        }
+    };
+    settle("refreshing while opening and acknowledging", refreshed);
+    assert!(
+        std::fs::read(&ahead.plaintext_path).expect("plaintext") == photos[1],
+        "the whisp opened ahead decrypts to its own capture"
+    );
+    retrying("bob: release the current whisp", || {
+        bob.core.release_whisp(current.clone())
+    })
+    .await;
+    open_and_check(&bob, next, &photos[1]).await;
+    let inbox = retrying("bob: refresh_inbox", || bob.core.refresh_inbox()).await;
+    assert!(inbox.is_empty(), "both whisps were read: {inbox:?}");
 }
