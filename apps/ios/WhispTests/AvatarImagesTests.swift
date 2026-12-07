@@ -41,6 +41,36 @@ import WhispCore
     #expect(pixel.red > 230 && pixel.green < 30 && pixel.blue < 30, "got \(pixel)")
   }
 
+  /// A face on screen keeps its photo when the shared cache drops it (memory
+  /// pressure, or more faces than the cache holds) and the face redraws.
+  @Test func aShownPhotoOutlivesTheCacheDroppingIt() async throws {
+    let url = try #require(URL(string: "https://example.invalid/avatars/\(UUID().uuidString).png"))
+    AvatarImages.shared.insert(Self.photo(), for: url)
+    let host = UIHostingController(rootView: Avatar(name: "Maya Chen", imageURL: url, size: 200))
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.frame = scene.screen.bounds
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    defer {
+      window.isHidden = true
+      window.rootViewController = nil
+    }
+    try await Task.sleep(for: .seconds(1))
+
+    AvatarImages.shared.removeAll()
+    host.rootView = Avatar(name: "Maya C", imageURL: url, size: 200)
+    try await Task.sleep(for: .seconds(1))
+
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let shot = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+      _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+    }
+    let pixel = try Self.center(of: Image(uiImage: shot))
+    #expect(pixel.red > 230 && pixel.green < 30 && pixel.blue < 30, "got \(pixel)")
+  }
+
   /// A profile banner made of the person's photo draws it, blurred, on its
   /// first frame when the photo is already loaded, instead of the mesh.
   @Test func aBlurredPhotoBannerShowsOnTheFirstFrame() throws {

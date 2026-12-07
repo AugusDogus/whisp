@@ -146,7 +146,8 @@ struct CachedImage<Content: View, Placeholder: View>: View {
   let url: URL
   @ViewBuilder let content: (Image) -> Content
   @ViewBuilder let placeholder: () -> Placeholder
-  /// The image this view loaded itself (others' loads are read from the cache).
+  /// The image this view shows, held so it stays when the shared cache drops
+  /// it. Until the view's first load, an image already cached draws directly.
   @State private var loaded: (url: URL, image: UIImage)?
 
   var body: some View {
@@ -159,7 +160,6 @@ struct CachedImage<Content: View, Placeholder: View>: View {
       }
     }
     .task(id: url) {
-      guard AvatarImages.shared.cached(url) == nil else { return }
       if let image = await AvatarImages.shared.image(for: url) { loaded = (url, image) }
     }
   }

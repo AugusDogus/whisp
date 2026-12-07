@@ -12,7 +12,8 @@ struct Avatar: View {
   /// They need to update whisp: a faded gray face, initials still legible.
   var isDimmed = false
   @Environment(\.redactionReasons) private var redactionReasons
-  /// The photo this face loaded itself (others' loads are read from the cache).
+  /// The photo this face shows, held so it stays when the shared cache drops
+  /// it. Until the face's first load, a photo already cached draws directly.
   @State private var loaded: (url: URL, image: UIImage)?
 
   init(name: String, imageURL: URL?, size: CGFloat = 44, isUnknown: Bool = false, isDimmed: Bool = false) {
@@ -54,7 +55,7 @@ struct Avatar: View {
     .clipShape(.circle)
     .accessibilityHidden(true)
     .task(id: imageURL) {
-      guard let url = imageURL, AvatarImages.shared.cached(url) == nil else { return }
+      guard let url = imageURL else { return }
       if let image = await AvatarImages.shared.image(for: url) { loaded = (url, image) }
     }
   }
