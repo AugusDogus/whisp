@@ -9,13 +9,16 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-/** A section title inside a lazy list of segmented items. */
+/**
+ * A section title inside a lazy list of segmented items. Neutral on purpose:
+ * ember is for what waits, so headings never compete with an unread row.
+ */
 fun LazyListScope.sectionHeader(key: String, title: String) {
     item(key = "section-$key", contentType = "section") {
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmallEmphasized,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .padding(start = 8.dp, top = 20.dp, bottom = 8.dp)
                 .semantics { heading() }

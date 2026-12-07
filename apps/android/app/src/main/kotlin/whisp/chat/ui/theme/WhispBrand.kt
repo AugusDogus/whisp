@@ -35,6 +35,9 @@ data class WhispBrand(
 
 internal val LocalWhispBrand = staticCompositionLocalOf { WhispBrand() }
 
+/** The system contrast step; rings thicken above standard (spec 9.6). */
+internal val LocalWhispContrast = staticCompositionLocalOf { WhispContrast.Standard }
+
 /**
  * True when the system turned animations off (animator duration scale 0) or a
  * screenshot test asked for a frozen frame: infinite transitions stop, morphs
@@ -52,6 +55,10 @@ object WhispTheme {
     val ambientMotion: Boolean
         @Composable @ReadOnlyComposable
         get() = !LocalReduceMotion.current && !LocalInspectionMode.current
+
+    val contrast: WhispContrast
+        @Composable @ReadOnlyComposable
+        get() = LocalWhispContrast.current
 }
 
 /** Animations off in developer options / accessibility (remove animations). */
@@ -69,7 +76,7 @@ internal fun systemReduceMotion(): Boolean {
 @Composable
 fun WhispDarkScope(content: @Composable () -> Unit) {
     MaterialExpressiveTheme(
-        colorScheme = WhispDarkColors,
+        colorScheme = whispColorScheme(dark = true, contrast = LocalWhispContrast.current),
         motionScheme = MotionScheme.expressive(),
         typography = MaterialTheme.typography,
         content = content,
@@ -77,10 +84,11 @@ fun WhispDarkScope(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun ProvideWhispLocals(reduceMotion: Boolean, content: @Composable () -> Unit) {
+internal fun ProvideWhispLocals(reduceMotion: Boolean, contrast: WhispContrast, content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalWhispBrand provides WhispBrand(),
         LocalReduceMotion provides reduceMotion,
+        LocalWhispContrast provides contrast,
         content = content,
     )
 }
