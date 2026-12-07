@@ -272,6 +272,7 @@
     <string name="group_renamed">Group renamed</string>
     <string name="group_add_members">Add members</string>
     <string name="group_you">You</string>
+    <string name="group_creator">Creator</string>
     <string name="group_created_by">Created the group</string>
     <string name="group_create_title">New group</string>
     <string name="group_create">Create group</string>
@@ -333,6 +334,15 @@
     <string name="profile_sign_out">Sign out</string>
     <string name="profile_sign_out_title">Sign out of whisp?</string>
     <string name="profile_sign_out_body">Whisps still sending stay on this phone and finish when you sign back in.</string>
+    <plurals name="profile_stat_friends">
+        <item quantity="one">friend</item>
+        <item quantity="other">friends</item>
+    </plurals>
+    <plurals name="profile_stat_groups">
+        <item quantity="one">group</item>
+        <item quantity="other">groups</item>
+    </plurals>
+    <string name="profile_stat_streak">best streak</string>
     <string name="profile_refresh">Refresh from Discord</string>
     <string name="build_version">Version</string>
     <string name="build_core">whisp-core</string>

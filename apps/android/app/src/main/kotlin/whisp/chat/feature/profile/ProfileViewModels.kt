@@ -7,11 +7,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import whisp.chat.core.BlockedUser
 import whisp.chat.core.DiscordProfile
+import whisp.chat.core.Friend
+import whisp.chat.core.GroupSummary
 import whisp.chat.core.NotificationPreferences
 import whisp.chat.core.ProfileRefresh
 import whisp.chat.core.RegisteredDevice
@@ -19,6 +22,8 @@ import whisp.chat.core.SafetyStatus
 import whisp.chat.core.WhispCoreInterface
 import whisp.chat.data.CoreOutcome
 import whisp.chat.data.UiError
+import whisp.chat.data.friendSnapshots
+import whisp.chat.data.groupSnapshots
 import whisp.chat.feature.groups.Load
 
 // ---------------------------------------------------------------- Profile
@@ -31,7 +36,17 @@ data class ProfileUiState(
     val acceptingTerms: Boolean = false,
     val termsError: UiError? = null,
     val signingOut: Boolean = false,
+    /** Friends, groups and the best running streak; null until the core has lists. */
+    val stats: ProfileStats? = null,
 )
+
+/** The numbers on Profile's tiles. */
+data class ProfileStats(val friends: Int, val groups: Int, val bestStreak: Int) {
+    companion object {
+        fun of(friends: List<Friend>, groups: List<GroupSummary>) =
+            ProfileStats(friends.size, groups.size, friends.maxOfOrNull { it.streak.toInt() } ?: 0)
+    }
+}
 
 sealed interface ProfileMessage {
     data class Failed(val error: UiError) : ProfileMessage
@@ -50,6 +65,10 @@ class ProfileViewModel(private val core: WhispCoreInterface, private val userId:
     init {
         load()
         loadSafety()
+        viewModelScope.launch {
+            combine(core.friendSnapshots(), core.groupSnapshots(), ProfileStats::of)
+                .collect { stats -> _state.update { it.copy(stats = stats) } }
+        }
     }
 
     fun load() {

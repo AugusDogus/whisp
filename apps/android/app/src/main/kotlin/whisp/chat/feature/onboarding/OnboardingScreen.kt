@@ -8,6 +8,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -25,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Mic
@@ -44,11 +51,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -71,6 +80,7 @@ import whisp.chat.feature.send.PRIVACY_URL
 import whisp.chat.feature.send.TERMS_URL
 import whisp.chat.feature.send.openUrl
 import whisp.chat.ui.components.MorphShape
+import whisp.chat.ui.theme.WhispTheme
 
 /** Permissions still missing on this device, in the order onboarding asks for them. */
 fun missingPermissions(context: Context): List<PermissionStep> = buildList {
@@ -116,11 +126,11 @@ private data class StepContent(val icon: ImageVector, val title: Int, val body: 
 
 private fun PermissionStep.content() = when (this) {
     PermissionStep.Camera -> StepContent(Icons.Rounded.PhotoCamera, R.string.onboarding_camera_title, R.string.onboarding_camera_body, MaterialShapes.Cookie9Sided)
-    PermissionStep.Microphone -> StepContent(Icons.Rounded.Mic, R.string.onboarding_mic_title, R.string.onboarding_mic_body, MaterialShapes.Clover4Leaf)
+    PermissionStep.Microphone -> StepContent(Icons.Rounded.Mic, R.string.onboarding_mic_title, R.string.onboarding_mic_body, MaterialShapes.Clover8Leaf)
     PermissionStep.Notifications -> StepContent(Icons.Rounded.Notifications, R.string.onboarding_notifications_title, R.string.onboarding_notifications_body, MaterialShapes.Sunny)
 }
 
-private val PolicyContent = StepContent(Icons.Rounded.Gavel, R.string.terms_title, R.string.terms_body, MaterialShapes.SoftBurst)
+private val PolicyContent = StepContent(Icons.Rounded.Gavel, R.string.terms_title, R.string.terms_body, MaterialShapes.Cookie12Sided)
 
 @Composable
 fun OnboardingScreen(
@@ -145,19 +155,36 @@ fun OnboardingScreen(
         ) {
             if (state is OnboardingState.Permission && state.count > 1) {
                 val description = pluralStringResource(R.plurals.onboarding_step, state.count, state.index + 1, state.count)
-                LinearWavyProgressIndicator(
-                    progress = { (state.index + 1f) / state.count },
+                val progress by animateFloatAsState((state.index + 1f) / state.count, MaterialTheme.motionScheme.slowSpatialSpec(), label = "step")
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 16.dp)
+                        .padding(top = 12.dp, bottom = 8.dp)
                         .clearAndSetSemantics { contentDescription = description },
-                )
+                ) {
+                    LinearWavyProgressIndicator(
+                        progress = { progress },
+                        color = WhispTheme.brand.ember,
+                        modifier = Modifier.width(160.dp),
+                    )
+                    Text(
+                        description,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+                }
             } else {
                 Spacer(Modifier.height(40.dp))
             }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                    StepMark(content)
+                    // The ember grows brighter with each step taken (spec 11.2).
+                    val warmth = when (state) {
+                        is OnboardingState.Permission -> (state.index + 1f) / (state.count + 1f)
+                        else -> 1f
+                    }
+                    StepMark(content, warmth)
                     AnimatedContent(
                         targetState = content,
                         transitionSpec = {
@@ -240,9 +267,13 @@ fun OnboardingScreen(
     }
 }
 
-/** The step's icon on an expressive shape that morphs into the next step's shape. */
+/**
+ * The step's icon on an expressive shape that morphs into the next step's shape
+ * and turns slowly; its fill warms from a neutral tone to ember as steps are
+ * taken ([warmth] 0..1).
+ */
 @Composable
-private fun StepMark(content: StepContent) {
+private fun StepMark(content: StepContent, warmth: Float) {
     val progress = remember { Animatable(1f) }
     var from by remember { mutableStateOf(content.shape) }
     var to by remember { mutableStateOf(content.shape) }
@@ -256,15 +287,33 @@ private fun StepMark(content: StepContent) {
         }
     }
     val morph = remember(from, to) { Morph(from, to) }
-    Box(
-        Modifier
-            .size(160.dp)
-            .clip(MorphShape(morph, progress.value))
-            .background(MaterialTheme.colorScheme.primaryContainer),
-        contentAlignment = Alignment.Center,
-    ) {
+    val heat by animateFloatAsState(warmth, motion.slowEffectsSpec(), label = "warmth")
+    val scheme = MaterialTheme.colorScheme
+    val fill = lerp(scheme.secondaryContainer, scheme.primaryContainer, heat)
+    val glyph = lerp(scheme.onSecondaryContainer, scheme.onPrimaryContainer, heat)
+    val turn = if (WhispTheme.ambientMotion) {
+        rememberInfiniteTransition(label = "onboarding-turn").animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing)),
+            label = "turn",
+        )
+    } else {
+        null
+    }
+    Box(Modifier.size(200.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(200.dp)
+                .graphicsLayer {
+                    rotationZ = turn?.value ?: 0f
+                    shape = MorphShape(morph, progress.value)
+                    clip = true
+                }
+                .background(fill),
+        )
         AnimatedContent(targetState = content.icon, label = "onboarding-icon") { icon ->
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(64.dp))
+            Icon(icon, contentDescription = null, tint = glyph, modifier = Modifier.size(72.dp))
         }
     }
 }

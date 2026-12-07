@@ -1,7 +1,9 @@
 package whisp.chat.feature.safety
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -19,12 +21,15 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -37,9 +42,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -95,23 +99,31 @@ fun SafetyMenuButton(user: SafetyUser, viewModel: UserSafetyViewModel, modifier:
                 tint = if (tint == Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else tint,
             )
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.report_action)) },
-                leadingIcon = { Icon(Icons.Rounded.Flag, contentDescription = null) },
-                onClick = {
-                    expanded = false
-                    viewModel.requestReport(user)
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.safety_block), color = MaterialTheme.colorScheme.error) },
-                leadingIcon = { Icon(Icons.Rounded.Block, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                onClick = {
-                    expanded = false
-                    viewModel.requestBlock(user)
-                },
-            )
+        // Expressive grouped menu: reporting first, blocking set apart in error.
+        DropdownMenuPopup(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuGroup(shapes = MenuDefaults.groupShape(index = 0, count = 2)) {
+                DropdownMenuItem(
+                    onClick = {
+                        expanded = false
+                        viewModel.requestReport(user)
+                    },
+                    text = { Text(stringResource(R.string.report_action)) },
+                    shape = MenuDefaults.standaloneItemShape,
+                    leadingIcon = { Icon(Icons.Rounded.Flag, contentDescription = null) },
+                )
+            }
+            Spacer(Modifier.height(MenuDefaults.GroupSpacing))
+            DropdownMenuGroup(shapes = MenuDefaults.groupShape(index = 1, count = 2)) {
+                DropdownMenuItem(
+                    onClick = {
+                        expanded = false
+                        viewModel.requestBlock(user)
+                    },
+                    text = { Text(stringResource(R.string.safety_block), color = MaterialTheme.colorScheme.error) },
+                    shape = MenuDefaults.standaloneItemShape,
+                    leadingIcon = { Icon(Icons.Rounded.Block, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                )
+            }
         }
     }
 }

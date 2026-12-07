@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,8 +15,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -37,6 +41,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -77,22 +82,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
-import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -100,6 +106,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import java.time.Instant
 import whisp.chat.R
 import whisp.chat.core.Account
 import whisp.chat.core.BlockedUser
@@ -113,12 +120,13 @@ import whisp.chat.feature.send.PRIVACY_URL
 import whisp.chat.feature.send.TERMS_URL
 import whisp.chat.feature.send.openUrl
 import whisp.chat.ui.components.Avatar
+import whisp.chat.ui.components.AvatarTone
 import whisp.chat.ui.components.ConfirmDialog
 import whisp.chat.ui.components.ErrorPane
 import whisp.chat.ui.components.StatusPane
 import whisp.chat.ui.components.relativeToNow
 import whisp.chat.ui.components.sectionHeader
-import java.time.Instant
+import whisp.chat.ui.theme.WhispTheme
 
 private const val DISCORD_INVITE = "https://discord.gg/DkFmaDDqgW"
 
@@ -283,7 +291,6 @@ fun ProfileScreen(
     val accountTitle = stringResource(R.string.profile_account_settings)
     val appTitle = stringResource(R.string.profile_app_settings)
     val supportTitle = stringResource(R.string.profile_support)
-    val buildTitle = stringResource(R.string.profile_developer)
     SettingsScaffold(stringResource(R.string.profile_title), onBack = null, snackbarHostState) {
         item(key = "card") {
             val profile = (state.profile as? Load.Loaded)?.value
@@ -293,6 +300,9 @@ fun ProfileScreen(
                 refreshing = state.refreshing,
                 onRefresh = onRefresh,
             )
+        }
+        state.stats?.let { stats ->
+            item(key = "stats") { StatTiles(stats, Modifier.padding(top = 8.dp)) }
         }
         if (state.safety is SafetyStatus.AcceptanceRequired || state.termsError != null) {
             item(key = "terms") { TermsCallout(state.acceptingTerms, state.termsError, onAcceptTerms) }
@@ -327,11 +337,18 @@ fun ProfileScreen(
                 )
             }
         }
-        sectionHeader("build", buildTitle)
-        item(key = "version") { SettingsRow(Icons.Rounded.Smartphone, stringResource(R.string.build_version), 0, 4, supporting = build.version) }
-        item(key = "core") { SettingsRow(Icons.Rounded.Key, stringResource(R.string.build_core), 1, 4, supporting = build.coreVersion) }
-        item(key = "server") { SettingsRow(Icons.Rounded.Forum, stringResource(R.string.build_server), 2, 4, supporting = build.server) }
-        item(key = "type") { SettingsRow(Icons.Rounded.Description, stringResource(R.string.build_type), 3, 4, supporting = build.buildType) }
+        item(key = "build") {
+            Text(
+                listOf("whisp ${build.version}", "${stringResource(R.string.build_core)} ${build.coreVersion}", build.buildType, build.server)
+                    .joinToString("  ·  "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 28.dp, start = 16.dp, end = 16.dp),
+            )
+        }
     }
     if (confirmSignOut) {
         ConfirmDialog(
@@ -397,7 +414,7 @@ fun DiscordProfileCard(profile: DiscordProfile?, account: Account, refreshing: B
                     .height(120.dp)
                     .background(
                         accent?.let { Brush.linearGradient(listOf(it, it)) }
-                            ?: Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.tertiaryContainer)),
+                            ?: fallbackBanner(account.id),
                     ),
             ) {
                 cosmetics?.bannerUrl?.let { banner ->
@@ -500,6 +517,57 @@ fun DiscordProfileCard(profile: DiscordProfile?, account: Account, refreshing: B
         } else {
             Box(Modifier.height(8.dp))
         }
+    }
+}
+
+/**
+ * No Discord banner or accent: the person's own avatar tone, deepened, so the
+ * header is theirs and never borrows whisp's meaning colors.
+ */
+@Composable
+private fun fallbackBanner(id: String): Brush {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val tone = AvatarTone.of(id)
+    val (top, bottom, _) = if (dark) tone.dark else tone.light
+    return Brush.linearGradient(listOf(top, bottom, if (dark) bottom else tone.dark.first))
+}
+
+/** Friends, groups and the best streak: three quiet tiles with rounded numbers. */
+@Composable
+private fun StatTiles(stats: ProfileStats, modifier: Modifier = Modifier) {
+    Row(horizontalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap), modifier = modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        // A horizontal segmented group: outer ends round fully, inner edges stay tight.
+        val outer = 24.dp
+        val inner = 4.dp
+        StatTile(stats.friends, pluralStringResource(R.plurals.profile_stat_friends, stats.friends), null, RoundedCornerShape(outer, inner, inner, outer), Modifier.weight(1f))
+        StatTile(stats.groups, pluralStringResource(R.plurals.profile_stat_groups, stats.groups), null, RoundedCornerShape(inner), Modifier.weight(1f))
+        StatTile(stats.bestStreak, stringResource(R.string.profile_stat_streak), Icons.Rounded.LocalFireDepartment, RoundedCornerShape(inner, outer, outer, inner), Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun StatTile(value: Int, label: String, icon: ImageVector?, shape: androidx.compose.ui.graphics.Shape, modifier: Modifier) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .fillMaxHeight()
+            .background(MaterialTheme.colorScheme.surface, shape)
+            .padding(vertical = 16.dp, horizontal = 8.dp)
+            .semantics(mergeDescendants = true) {},
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) Icon(icon, contentDescription = null, tint = WhispTheme.brand.ember, modifier = Modifier.size(24.dp))
+            Text(
+                value.toString(),
+                style = MaterialTheme.typography.headlineMediumEmphasized.copy(fontFeatureSettings = "tnum"),
+            )
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -746,9 +814,9 @@ fun EncryptionRecoveryScreen(
                         Modifier
                             .size(64.dp)
                             .clip(MaterialShapes.Cookie7Sided.toShape())
-                            .background(MaterialTheme.colorScheme.primaryContainer),
+                            .background(MaterialTheme.colorScheme.secondaryContainer),
                         contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Rounded.Key, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+                    ) { Icon(Icons.Rounded.Key, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer) }
                     Text(stringResource(R.string.encryption_heading), style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.semantics { heading() })
                     Text(stringResource(R.string.encryption_body), style = MaterialTheme.typography.bodyMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -916,16 +984,38 @@ fun NotificationSettingsScreen(
     SettingsScaffold(stringResource(R.string.notifications_title), onBack) {
         if (!permitted) {
             item(key = "permission") {
-                Card(
-                    shape = MaterialTheme.shapes.extraLarge,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
+                // Off is a state to fix, not an alarm: a Sunny tile, one sentence, one action.
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier
+                        .padding(top = 8.dp, bottom = 12.dp)
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.extraLarge)
+                        .padding(20.dp),
                 ) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.NotificationsOff, contentDescription = null)
-                        Text(stringResource(R.string.notifications_permission_off), style = MaterialTheme.typography.titleMediumEmphasized)
-                        Text(stringResource(R.string.notifications_permission_body), style = MaterialTheme.typography.bodyMedium)
-                        Button(onClick = onTurnOn, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.notifications_turn_on)) }
+                    Box(
+                        Modifier
+                            .size(56.dp)
+                            .clip(MaterialShapes.Sunny.toShape())
+                            .background(MaterialTheme.colorScheme.secondaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.NotificationsOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            stringResource(R.string.notifications_permission_off),
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        Text(
+                            stringResource(R.string.notifications_permission_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(onClick = onTurnOn, shapes = ButtonDefaults.shapes(), modifier = Modifier.padding(top = 6.dp)) {
+                            Text(stringResource(R.string.notifications_turn_on))
+                        }
                     }
                 }
             }

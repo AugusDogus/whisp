@@ -102,6 +102,7 @@ import whisp.chat.feature.profile.NotificationSettingsScreen
 import whisp.chat.feature.profile.NotificationsUiState
 import whisp.chat.feature.profile.ProfileNavigation
 import whisp.chat.feature.profile.ProfileScreen
+import whisp.chat.feature.profile.ProfileStats
 import whisp.chat.feature.profile.ProfileUiState
 import whisp.chat.feature.safety.ReportForm
 import whisp.chat.feature.safety.SafetyPrompt
@@ -647,6 +648,66 @@ class ScreenshotTest {
     }
 
     @Test
+    fun addFriendsDarkLargeText() = capture("add_friends_dark_large_text", dark = true, fontScale = 2f) {
+        AddFriendsScreen(
+            AddFriendsUiState(requests = listOf(FriendRequest("r1", "u9", "Zoe"))),
+            SnackbarHostState(),
+            AddFriendsActions(),
+        )
+    }
+
+    @Test
+    fun addFriendsNoResults() = capture("add_friends_no_results") {
+        AddFriendsScreen(
+            AddFriendsUiState(query = "mayaa", search = UserSearch.Results("mayaa", emptyList())),
+            SnackbarHostState(),
+            AddFriendsActions(),
+        )
+    }
+
+    @Test
+    fun groupNothingNewDark() = capture("group_nothing_new_dark", dark = true) {
+        Shell(TopLevel.Friends) {
+            GroupScreen(
+                state = GroupUiState(details = Load.Loaded(GroupDetailsSample)),
+                initialName = "climbing crew",
+                myId = "me",
+                onBack = {}, onRefresh = {}, onOpen = {}, onSend = {}, onSettings = {},
+                now = Now,
+            )
+        }
+    }
+
+    @Test
+    fun groupSettingsDark() = capture("group_settings_dark", dark = true) {
+        GroupSettingsScreen(
+            GroupSettingsUiState(
+                details = Load.Loaded(GroupDetailsSample),
+                name = "climbing crew at dawn",
+                encryption = ConversationEncryption.PostQuantum,
+            ),
+            myId = "me",
+            snackbarHostState = SnackbarHostState(),
+            onBack = {}, onNameChange = {}, onRename = {}, onAddMembers = {}, onLeave = {}, onRetry = {},
+        )
+    }
+
+    @Test
+    fun createGroupEmptyDark() = capture("create_group_empty_dark", dark = true) {
+        MemberPickerScreen(
+            MemberPickerUiState(friends = Load.Loaded(Friends)),
+            creating = true,
+            canSubmit = false,
+            onBack = {}, onName = {}, onQuery = {}, onToggle = {}, onSubmit = {}, onRetry = {},
+        )
+    }
+
+    @Test
+    fun onboardingNotificationsDark() = capture("onboarding_notifications_dark", dark = true) {
+        OnboardingScreen(OnboardingState.Permission(PermissionStep.Notifications, 2, 3), {}, {}, {}, {}, {})
+    }
+
+    @Test
     fun group() = capture("group") {
         GroupScreen(
             state = GroupUiState(
@@ -722,7 +783,11 @@ class ScreenshotTest {
     @Test
     fun profileDark() = capture("profile_dark", dark = true) {
         ProfileScreen(
-            state = ProfileUiState(profile = Load.Loaded(DiscordProfile("Augie", "augie", null, null, false)), safety = SafetyStatus.Allowed),
+            state = ProfileUiState(
+                profile = Load.Loaded(DiscordProfile("Augie", "augie", null, null, false)),
+                safety = SafetyStatus.Allowed,
+                stats = ProfileStats(friends = 12, groups = 3, bestStreak = 41),
+            ),
             account = Account,
             build = BuildInfo("0.1.0 (1)", "0.1.0", "http://10.0.2.2:3000", "debug"),
             snackbarHostState = SnackbarHostState(),

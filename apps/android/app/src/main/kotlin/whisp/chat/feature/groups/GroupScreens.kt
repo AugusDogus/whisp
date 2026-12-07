@@ -1,5 +1,6 @@
 package whisp.chat.feature.groups
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -103,6 +104,7 @@ import whisp.chat.data.UiError
 import whisp.chat.data.message
 import whisp.chat.feature.friends.SearchField
 import whisp.chat.feature.friends.mediaKindColor
+import whisp.chat.feature.profile.SettingsRow
 import whisp.chat.feature.safety.SafetyMenuButton
 import whisp.chat.feature.safety.SafetyMessage
 import whisp.chat.feature.safety.SafetyPrompts
@@ -173,6 +175,7 @@ fun GroupScreen(
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .hearthGlow(unread),
         containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         topBar = {
             TopAppBar(
                 title = {},
@@ -455,7 +458,7 @@ fun GroupSettingsScreen(
             is Load.Loaded -> {
                 val group = load.value
                 val membersTitle = stringResource(R.string.group_members_title)
-                val nameTitle = stringResource(R.string.group_name)
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
                     contentPadding = PaddingValues(
                         start = 16.dp,
@@ -464,52 +467,39 @@ fun GroupSettingsScreen(
                         bottom = padding.calculateBottomPadding() + 24.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-                    modifier = Modifier.fillMaxSize().imePadding(),
+                    modifier = Modifier
+                        .widthIn(max = 640.dp)
+                        .fillMaxSize()
+                        .imePadding(),
                 ) {
-                    sectionHeader("name", nameTitle)
                     item(key = "name") {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = state.name,
-                                onValueChange = onNameChange,
-                                singleLine = true,
-                                isError = state.name.isNotEmpty() && !GroupName.isValid(state.name),
-                                supportingText = { Text("${state.name.trim().length} / ${GroupName.MAX}") },
-                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(onDone = { onRename() }),
-                                modifier = Modifier.weight(1f),
-                            )
-                            FilledTonalButton(onClick = onRename, enabled = state.canRename, shapes = ButtonDefaults.shapes()) {
-                                Text(stringResource(R.string.group_rename))
-                            }
-                        }
+                        GroupNameCard(
+                            group = group,
+                            name = state.name,
+                            canRename = state.canRename,
+                            saving = state.saving,
+                            onNameChange = onNameChange,
+                            onRename = onRename,
+                        )
                     }
-                    sectionHeader("members", membersTitle)
+                    sectionHeader("members", "$membersTitle · ${group.members.size}")
                     val rows = group.members.size + 1
                     item(key = "add") {
-                        SegmentedListItem(
-                            onClick = onAddMembers,
-                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = rows),
-                            colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
-                            leadingContent = { Icon(Icons.Rounded.PersonAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                        ) { Text(stringResource(R.string.group_add_members), color = MaterialTheme.colorScheme.primary) }
+                        SettingsRow(Icons.Rounded.PersonAdd, stringResource(R.string.group_add_members), 0, rows, onAddMembers)
                     }
-                    itemsIndexed(group.members, key = { _, member -> member.id }) { index, member ->
-                        SegmentedListItem(
-                            shapes = ListItemDefaults.segmentedShapes(index = index + 1, count = rows),
-                            colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
-                            leadingContent = { Avatar(member.name, member.id, member.imageUrl, size = 40.dp, shape = CircleShape) },
-                            supportingContent = if (member.id == group.createdById) {
-                                { Text(stringResource(R.string.group_created_by)) }
-                            } else {
-                                null
-                            },
-                            trailingContent = if (member.id == myId) {
-                                null
-                            } else {
-                                { safetyMenu(SafetyUser(member.id, member.name)) }
-                            },
-                        ) { Text(if (member.id == myId) "${member.name} (${stringResource(R.string.group_you)})" else member.name) }
+                    // You first, then the creator, then everyone else by name.
+                    val ordered = group.members.sortedWith(
+                        compareBy<GroupMember>({ it.id != myId }, { it.id != group.createdById }, { it.name.lowercase() }),
+                    )
+                    itemsIndexed(ordered, key = { _, member -> member.id }) { index, member ->
+                        MemberRow(
+                            member = member,
+                            you = member.id == myId,
+                            creator = member.id == group.createdById,
+                            index = index + 1,
+                            count = rows,
+                            menu = { safetyMenu(SafetyUser(member.id, member.name)) },
+                        )
                     }
                     state.encryption?.let { encryption ->
                         item(key = "encryption") {
@@ -517,28 +507,28 @@ fun GroupSettingsScreen(
                                 encryption = encryption,
                                 nameOf = { id -> group.members.firstOrNull { it.id == id }?.name },
                                 myId = myId,
-                                modifier = Modifier.padding(top = 8.dp),
+                                modifier = Modifier.padding(top = 20.dp),
                             )
                         }
                     }
                     item(key = "leave") {
-                        Button(
-                            onClick = { confirmLeave = true },
-                            enabled = !state.leaving,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                            ),
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 24.dp)
-                                .height(ButtonDefaults.MediumContainerHeight),
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.ExitToApp, contentDescription = null)
-                            Text(stringResource(R.string.group_leave), modifier = Modifier.padding(start = 8.dp))
+                        Box(Modifier.padding(top = 20.dp)) {
+                            SettingsRow(
+                                Icons.AutoMirrored.Rounded.ExitToApp,
+                                stringResource(R.string.group_leave),
+                                0,
+                                1,
+                                onClick = { if (!state.leaving) confirmLeave = true },
+                                destructive = true,
+                                trailing = if (state.leaving) {
+                                    { LoadingIndicator(Modifier.size(28.dp)) }
+                                } else {
+                                    null
+                                },
+                            )
                         }
                     }
+                }
                 }
                 if (confirmLeave) {
                     ConfirmDialog(
@@ -556,6 +546,101 @@ fun GroupSettingsScreen(
             }
         }
     }
+}
+
+/**
+ * The group's name, edited in place over its clover. Save appears only when the
+ * name changed and is valid; the counter only near the limit.
+ */
+@Composable
+private fun GroupNameCard(
+    group: GroupDetails,
+    name: String,
+    canRename: Boolean,
+    saving: Boolean,
+    onNameChange: (String) -> Unit,
+    onRename: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val near = name.length >= GroupName.MAX - 12
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp)
+            .background(scheme.surface, MaterialTheme.shapes.extraLarge)
+            .padding(start = 16.dp, end = 12.dp, top = 16.dp, bottom = 12.dp),
+    ) {
+        GroupAvatar(
+            name = group.name,
+            members = group.members.take(4).map { GroupMemberAvatar(it.id, it.imageUrl, it.name) },
+            more = (group.members.size - 4).coerceAtLeast(0),
+            size = 72.dp,
+        )
+        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+            TextField(
+                value = name,
+                onValueChange = onNameChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.headlineSmallEmphasized,
+                label = { Text(stringResource(R.string.group_name)) },
+                supportingText = if (near) {
+                    { Text("${name.trim().length} / ${GroupName.MAX}") }
+                } else {
+                    null
+                },
+                isError = name.isNotEmpty() && !GroupName.isValid(name),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (canRename) onRename() }),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    errorContainerColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            AnimatedVisibility(visible = canRename || saving) {
+                FilledTonalButton(
+                    onClick = onRename,
+                    enabled = canRename,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.padding(start = 16.dp, top = 4.dp),
+                ) {
+                    if (saving) LoadingIndicator(Modifier.size(20.dp)) else Text(stringResource(R.string.group_rename))
+                }
+            }
+        }
+    }
+}
+
+/** A member: face, name, and quiet tags for you and whoever made the group. */
+@Composable
+private fun MemberRow(member: GroupMember, you: Boolean, creator: Boolean, index: Int, count: Int, menu: @Composable () -> Unit) {
+    SegmentedListItem(
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
+        leadingContent = { Avatar(member.name, member.id, member.imageUrl, size = 44.dp) },
+        trailingContent = if (you) null else menu,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(member.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (you) Tag(stringResource(R.string.group_you))
+            if (creator) Tag(stringResource(R.string.group_creator))
+        }
+    }
+}
+
+@Composable
+private fun Tag(label: String) {
+    Text(
+        label,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier
+            .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    )
 }
 
 // ---------------------------------------------------------------- Create / add members
