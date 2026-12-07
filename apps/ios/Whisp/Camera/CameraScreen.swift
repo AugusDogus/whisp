@@ -291,7 +291,18 @@ struct CameraScreen: View {
     return model.groups.filter { $0.unreadCount > 0 }.prefix(3).map { Person(id: $0.id, name: $0.name, imageURL: nil) }
   }
 
-  private var hasDirectUnread: Bool { model.inbox.contains { $0.groupId == nil } }
+  private var directUnread: Int { model.inbox.filter { $0.groupId == nil }.count }
+  private var hasDirectUnread: Bool { directUnread > 0 }
+
+  /// What a tap on the pill opens: every direct whisp, or (with only group
+  /// whisps waiting) the groups on Friends.
+  private var pillCount: Int { hasDirectUnread ? directUnread : model.unreadCount }
+
+  /// Each face's ring follows the newest whisp it sent: violet for a video.
+  private func ringColor(_ person: Person) -> Color {
+    let newest = model.inbox.filter { $0.senderId == person.id && $0.groupId == nil }.max { $0.receivedAt < $1.receivedAt }
+    return EmberRing<EmptyView>.colors(newest?.mediaKind).0
+  }
 
   /// The camera's hearth: faces of who's waiting. Opens every unread direct
   /// whisp, oldest first; with only group whisps waiting, opens Friends.
@@ -306,11 +317,11 @@ struct CameraScreen: View {
       }
     } label: {
       HStack(spacing: 8) {
-        FacePile(people: faces, size: 24, showsRings: true)
-        Text("\(model.unreadCount) new")
+        FacePile(people: faces, size: 24, ring: ringColor)
+        Text("\(pillCount) new")
           .font(.system(.subheadline, design: .rounded, weight: .semibold))
           .monospacedDigit()
-          .contentTransition(.numericText(value: Double(model.unreadCount)))
+          .contentTransition(.numericText(value: Double(pillCount)))
       }
       .foregroundStyle(.white)
       .padding(.leading, 8)
@@ -322,8 +333,7 @@ struct CameraScreen: View {
     .glassEffect(.regular.interactive(), in: .capsule)
     // Outside the glass: a transition source inside glass hides its content.
     .viewerSource("camera-hearth", cornerRadius: 22)
-    .accessibilityLabel(
-      model.unreadCount == 1 ? "1 new whisp from \(names)" : "\(model.unreadCount) new whisps from \(names)")
+    .accessibilityLabel(pillCount == 1 ? "1 new whisp from \(names)" : "\(pillCount) new whisps from \(names)")
     .accessibilityHint(hasDirectUnread ? "Opens the whisps. Each can be viewed once." : "Opens your friends list")
   }
 
@@ -340,6 +350,7 @@ struct CameraScreen: View {
         Button("Open Settings") {
           if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
         }
+        .font(.headline)
         .buttonStyle(.glassProminent)
       }
     case .unavailable:
@@ -376,6 +387,7 @@ struct CameraScreen: View {
                 captions.removeAll(where: \.isEmpty)
                 editingCaption = nil
               }
+              .font(.headline)
               .buttonStyle(.glassProminent)
               .controlSize(.large)
               .glassEffectID("primary", in: glass)
@@ -395,6 +407,11 @@ struct CameraScreen: View {
         .frame(maxWidth: .infinity, minHeight: ShutterButton.size)
       }
     }
+    // The send sheet is translucent glass: the review's own Send must not
+    // show through it as a second send button.
+    .opacity(picking == nil ? 1 : 0)
+    .allowsHitTesting(picking == nil)
+    .animation(.glass(reduceMotion: reduceMotion), value: picking == nil)
   }
 
   /// 1x and 2x (the camera has no ultra wide lens here), the live value on
@@ -638,18 +655,18 @@ private struct ShutterButton: View {
               AngularGradient(
                 colors: [Theme.ember, Theme.flare, .white, Theme.ember], center: .center,
                 angle: .radians(t / 8 * 2 * .pi)),
-              lineWidth: 5)
+              lineWidth: 4)
         }
-        .padding(9)
+        .padding(4)
         .shadow(color: Theme.ember.opacity(0.5), radius: 8)
       } else {
-        Circle().strokeBorder(.white, lineWidth: 5).padding(9)
+        Circle().strokeBorder(.white, lineWidth: 4).padding(4)
       }
-      // Morphs from a disc into a rounded stop square while recording.
-      RoundedRectangle(cornerRadius: camera.isRecording ? 8 : 33, style: .continuous)
-        .fill(.red)
-        .frame(width: camera.isRecording ? 26 : 66, height: camera.isRecording ? 26 : 66)
-        .opacity(camera.recordingStarted == nil ? 0 : 1)
+      // The brightest thing on screen: a white disc inside the ring, which
+      // morphs into a red rounded stop square while recording.
+      RoundedRectangle(cornerRadius: camera.isRecording ? 8 : 30, style: .continuous)
+        .fill(camera.isRecording ? Color.red : .white.opacity(0.95))
+        .frame(width: camera.isRecording ? 26 : 60, height: camera.isRecording ? 26 : 60)
         .animation(reduceMotion ? nil : .bouncy(duration: 0.35), value: camera.isRecording)
     }
     .frame(width: Self.size, height: Self.size)
