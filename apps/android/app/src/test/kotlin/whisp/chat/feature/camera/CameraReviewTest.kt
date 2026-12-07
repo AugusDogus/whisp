@@ -4,6 +4,11 @@ import android.app.Application
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.TextLayoutResult
@@ -17,6 +22,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import whisp.chat.core.Account
 import whisp.chat.core.MediaKind
+import whisp.chat.feature.send.RecipientPicker
+import whisp.chat.feature.send.SendStatus
 import whisp.chat.feature.send.SendTarget
 
 @RunWith(AndroidJUnit4::class)
@@ -70,5 +77,41 @@ class CameraReviewTest {
         val layout = layouts.single()
         assertEquals(false, layout.didOverflowHeight)
         assertEquals(layout.layoutInput.text.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
+    }
+
+    @Test
+    fun `a capture taken while the sent check shows does not reopen the sheet stuck on that check`() {
+        // The confirm effect was cancelled by the new review before it reset: the sheet
+        // came back for the next capture showing "Sent", and could not be dismissed.
+        var stage: CaptureStage by mutableStateOf(
+            CaptureStage.Review(CapturedMedia(File("/one"), MediaKind.PHOTO), picker = RecipientPicker(send = SendStatus.Enqueueing)),
+        )
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CameraScreen(
+                stage = stage,
+                account = Account("me", "Avery", null, "avery"),
+                target = null,
+                hearth = Hearth(),
+                lens = Lens.Back,
+                flash = FlashMode.Off,
+                availability = CameraAvailability.Ready,
+                shutter = ShutterState.Idle,
+                snackbarHostState = SnackbarHostState(),
+                actions = CameraActions(),
+                viewfinder = { FakeViewfinder() },
+                reviewMedia = { FakeViewfinder() },
+                initialSheetOpen = true,
+            )
+        }
+        compose.mainClock.advanceTimeBy(500)
+
+        stage = CaptureStage.Viewfinder
+        compose.mainClock.advanceTimeBy(200)
+        stage = CaptureStage.Review(CapturedMedia(File("/two"), MediaKind.PHOTO))
+        compose.mainClock.advanceTimeBy(3_000)
+
+        val sent = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Sent")
+        assertEquals(0, compose.onAllNodes(sent, useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 }

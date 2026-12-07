@@ -676,15 +676,20 @@ fun CameraScreen(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     LaunchedEffect(review == null) {
         if (review != null) return@LaunchedEffect
-        if (lastReview?.picker?.busy == true) {
-            if (sheetOpen) sentFlash = true else fabSent = true
-            haptics.confirm()
-            delay(SEND_CONFIRM_MS)
-            if (sentFlash) sheetState.hide()
+        try {
+            if (lastReview?.picker?.busy == true) {
+                if (sheetOpen) sentFlash = true else fabSent = true
+                haptics.confirm()
+                delay(SEND_CONFIRM_MS)
+                if (sentFlash) sheetState.hide()
+            }
+        } finally {
+            // However the beat ends (a new capture cancels it, a drag interrupts the
+            // hide), the sheet goes and nothing is left showing "Sent".
             sentFlash = false
             fabSent = false
+            sheetOpen = false
         }
-        sheetOpen = false
     }
     // A direct send the server turned away, or that failed: the sheet says why.
     val refusal = review?.picker?.send
