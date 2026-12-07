@@ -766,6 +766,7 @@ fun MemberPickerScreen(
                                 when {
                                     // Disabled, it says what is missing rather than what it would do.
                                     count == 0 -> stringResource(R.string.group_pick_at_least_one)
+                                    creating && !GroupName.isValid(state.name) -> stringResource(R.string.group_name_first)
                                     !creating -> pluralStringResource(R.plurals.group_add_button, count, count)
                                     else -> pluralStringResource(R.plurals.group_create_with, count, count)
                                 },

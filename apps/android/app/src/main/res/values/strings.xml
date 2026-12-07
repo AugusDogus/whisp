@@ -298,6 +298,7 @@
     </plurals>
     <string name="group_people_just_you">Just you so far</string>
     <string name="group_pick_at_least_one">Pick at least 1 friend</string>
+    <string name="group_name_first">Name the group to create it</string>
     <string name="group_search_friends">Search friends</string>
     <plurals name="group_people_count">
         <item quantity="one">You and %d friend</item>
