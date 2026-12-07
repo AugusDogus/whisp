@@ -13,6 +13,14 @@ struct ProfileScreen: View {
 
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var width: CGFloat = 0
+  /// How far the list has scrolled from its resting top (negative when pulled
+  /// down), and where its content starts under the bar.
+  @State private var scroll = ScrollPosition()
+
+  private struct ScrollPosition: Equatable {
+    var offset: CGFloat = 0
+    var contentTop: CGFloat = 0
+  }
 
   var body: some View {
     @Bindable var router = router
@@ -20,18 +28,14 @@ struct ProfileScreen: View {
       List {
         if let account = model.account {
           Section {
-            ProfileHero(
-              person: Person(id: account.id, name: account.name, imageURL: account.imageUrl.flatMap(URL.init(string:))),
-              model: profile
-            ) {
+            ProfileHero(person: person(account), model: profile, bannerBehind: true) {
               stats.padding(.top, 10)
             }
             .padding(.bottom, 4)
           }
           .listRowInsets(EdgeInsets())
           .listRowBackground(Color.clear)
-          // The banner starts just under the bar, without a header's gap.
-          .listSectionMargins(.top, 4)
+          .listSectionMargins(.top, 0)
         }
 
         TermsAcceptanceSection()
@@ -52,12 +56,12 @@ struct ProfileScreen: View {
           }
         }
 
-        Section("Account") {
+        Section("You") {
           NavigationLink(value: ProfileRoute.account) {
             TileLabel("Account", systemImage: "person.crop.circle.fill", color: .gray)
           }
           NavigationLink(value: ProfileRoute.blocked) {
-            TileLabel("Blocked Accounts", systemImage: "hand.raised.fill", color: .red)
+            TileLabel("Blocked Accounts", systemImage: "person.crop.circle.badge.xmark", color: .red)
           }
           NavigationLink(value: ProfileRoute.devices) {
             TileLabel("Devices", systemImage: "iphone.gen3", color: .blue)
@@ -108,8 +112,38 @@ struct ProfileScreen: View {
       .listStyle(.insetGrouped)
       .contentMargins(.horizontal, FriendsScreen.sideMargin(width), for: .scrollContent)
       .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+      .onScrollGeometryChange(for: ScrollPosition.self) { geometry in
+        ScrollPosition(offset: geometry.contentOffset.y + geometry.contentInsets.top, contentTop: geometry.contentInsets.top)
+      } action: { _, position in
+        scroll = position
+      }
+      // The banner runs from the top edge, under a bar with no background,
+      // and stretches when pulled; the title arrives once it scrolls away.
+      .scrollContentBackground(.hidden)
+      .background(alignment: .top) {
+        if let account = model.account {
+          let height = scroll.contentTop + ProfileHero<EmptyView>.behindHeight
+          ProfileBanner(person: person(account), cosmetics: profile?.profile.value?.cosmetics)
+            .frame(height: height + max(0, -scroll.offset))
+            .offset(y: min(0, -scroll.offset))
+            .frame(maxHeight: .infinity, alignment: .top)
+            .ignoresSafeArea()
+        }
+      }
+      .background(Color(.systemGroupedBackground))
+      .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
       .navigationTitle("Profile")
       .navigationBarTitleDisplayMode(.inline)
+      .toolbar(removing: .title)
+      .toolbar {
+        ToolbarItem(placement: .principal) {
+          Text("Profile")
+            .font(.headline)
+            .opacity(scroll.offset > ProfileHero<EmptyView>.behindHeight + 60 ? 1 : 0)
+            .animation(.smooth(duration: 0.2), value: scroll.offset > ProfileHero<EmptyView>.behindHeight + 60)
+            .accessibilityAddTraits(.isHeader)
+        }
+      }
       .navigationDestination(for: ProfileRoute.self) { route in
         switch route {
         case .account: AccountScreen()
@@ -143,6 +177,10 @@ struct ProfileScreen: View {
 
   private var outbox: OutboxSummary { OutboxSummary(model.outbox) }
 
+  private func person(_ account: Account) -> Person {
+    Person(id: account.id, name: account.name, imageURL: account.imageUrl.flatMap(URL.init(string:)))
+  }
+
   /// Friends, groups and the longest streak going, at a glance. Friends and
   /// Groups open the Friends tab.
   private var stats: some View {
@@ -165,10 +203,12 @@ struct ProfileScreen: View {
           value: "\(model.groups.count)", label: model.groups.count == 1 ? "Group" : "Groups", systemImage: "person.3.fill")
       }
       .accessibilityHint("Opens Friends")
-      StatTile(
-        value: "\(topStreak)", label: "Top streak", systemImage: "flame.fill",
-        tint: topStreak > 0 ? Theme.ember : .secondary)
+      // No streak yet is nothing to show off: the tile waits for one.
+      if topStreak > 0 {
+        StatTile(value: "\(topStreak)", label: "Top streak", systemImage: "flame.fill", tint: Theme.ember)
+      }
     }
+    .fixedSize(horizontal: false, vertical: true)
     .buttonStyle(.plain)
   }
 

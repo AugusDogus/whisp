@@ -9,11 +9,17 @@ struct ProfileHero<Below: View>: View {
   let person: Person
   let model: DiscordProfileModel?
   var ring: RingState = .none
+  /// The screen draws the banner itself, full bleed behind the bar
+  /// (`ProfileBanner`); the hero leaves `behindHeight` of room for its lower
+  /// edge.
+  var bannerBehind = false
   @ViewBuilder var below: Below
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @ScaledMetric(relativeTo: .largeTitle) private var scaledAvatar: CGFloat = 96
 
   static var bannerHeight: CGFloat { 136 }
+  /// How far a banner drawn behind reaches below the top of the list.
+  static var behindHeight: CGFloat { 84 }
 
   private var profile: DiscordProfile? { model?.profile.value }
   private var cosmetics: DiscordCosmetics? { profile?.cosmetics }
@@ -27,14 +33,18 @@ struct ProfileHero<Below: View>: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      banner
-        .frame(height: Self.bannerHeight)
-        .clipShape(.rect(cornerRadius: 28, style: .continuous))
-        // Pulled down, the banner grows upward instead of leaving a gap.
-        .visualEffect { content, proxy in
-          let pull = max(0, proxy.frame(in: .scrollView).minY)
-          return content.scaleEffect(1 + pull / Self.bannerHeight, anchor: .bottom)
-        }
+      if bannerBehind {
+        Color.clear.frame(height: Self.behindHeight)
+      } else {
+        ProfileBanner(person: face, cosmetics: cosmetics)
+          .frame(height: Self.bannerHeight)
+          .clipShape(.rect(cornerRadius: 28, style: .continuous))
+          // Pulled down, the banner grows upward instead of leaving a gap.
+          .visualEffect { content, proxy in
+            let pull = max(0, proxy.frame(in: .scrollView).minY)
+            return content.scaleEffect(1 + pull / Self.bannerHeight, anchor: .bottom)
+          }
+      }
       VStack(spacing: 10) {
         EmberRing(face, diameter: avatar, state: ring, surface: Color(.systemGroupedBackground))
           .overlay {
@@ -69,49 +79,6 @@ struct ProfileHero<Below: View>: View {
     .accessibilityElement(children: .contain)
   }
 
-  @ViewBuilder
-  private var banner: some View {
-    if let url = cosmetics?.bannerUrl.flatMap(URL.init(string:)) {
-      Color.clear
-        .overlay {
-          AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { fallbackBanner }
-        }
-        .accessibilityLabel("\(name)'s Discord banner")
-    } else if let accent = cosmetics?.accentColor {
-      LinearGradient(
-        colors: [Color(rgb: accent).mix(with: .white, by: 0.15), Color(rgb: accent).mix(with: .black, by: 0.2)],
-        startPoint: .topLeading, endPoint: .bottomTrailing
-      )
-      .accessibilityHidden(true)
-    } else {
-      fallbackBanner.accessibilityHidden(true)
-    }
-  }
-
-  /// Their own colors: a blurred photo, or the avatar's mesh with a soft vignette.
-  @ViewBuilder
-  private var fallbackBanner: some View {
-    if let url = face.imageURL {
-      Color.clear
-        .overlay {
-          AsyncImage(url: url) { image in
-            image.resizable().scaledToFill().blur(radius: 30).saturation(1.2)
-          } placeholder: {
-            meshBanner
-          }
-        }
-        .clipped()
-    } else {
-      meshBanner
-    }
-  }
-
-  private var meshBanner: some View {
-    Avatar.mesh(Avatar.palettes[Avatar.stableIndex(name, count: Avatar.palettes.count)])
-      .overlay(LinearGradient(colors: [.clear, .black.opacity(0.18)], startPoint: .top, endPoint: .bottom))
-      .overlay { Grain(opacity: 0.05) }
-  }
-
   private var flair: some View {
     HStack(spacing: 8) {
       if let url = cosmetics?.nameplateUrl.flatMap(URL.init(string:)) {
@@ -142,6 +109,55 @@ struct ProfileHero<Below: View>: View {
   }
 }
 
+/// A profile's banner: the Discord banner or accent color, else the person's
+/// own colors (their photo blurred, or their avatar's lit mesh).
+struct ProfileBanner: View {
+  let person: Person
+  let cosmetics: DiscordCosmetics?
+
+  var body: some View {
+    if let url = cosmetics?.bannerUrl.flatMap(URL.init(string:)) {
+      Color.clear
+        .overlay {
+          AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { fallback }
+        }
+        .clipped()
+        .accessibilityLabel("\(person.name)'s Discord banner")
+    } else if let accent = cosmetics?.accentColor {
+      LinearGradient(
+        colors: [Color(rgb: accent).mix(with: .white, by: 0.15), Color(rgb: accent).mix(with: .black, by: 0.2)],
+        startPoint: .topLeading, endPoint: .bottomTrailing
+      )
+      .accessibilityHidden(true)
+    } else {
+      fallback.accessibilityHidden(true)
+    }
+  }
+
+  @ViewBuilder
+  private var fallback: some View {
+    if let url = person.imageURL {
+      Color.clear
+        .overlay {
+          AsyncImage(url: url) { image in
+            image.resizable().scaledToFill().blur(radius: 30).saturation(1.2)
+          } placeholder: {
+            mesh
+          }
+        }
+        .clipped()
+    } else {
+      mesh
+    }
+  }
+
+  private var mesh: some View {
+    Avatar.mesh(Avatar.palettes[Avatar.stableIndex(person.name, count: Avatar.palettes.count)])
+      .overlay(LinearGradient(colors: [.clear, .black.opacity(0.18)], startPoint: .top, endPoint: .bottom))
+      .overlay { Grain(opacity: 0.05) }
+  }
+}
+
 extension ProfileHero where Below == EmptyView {
   init(person: Person, model: DiscordProfileModel?, ring: RingState = .none) {
     self.init(person: person, model: model, ring: ring) { EmptyView() }
@@ -157,10 +173,12 @@ struct StatTile: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
+      // A fixed symbol box, so every tile's number and label line up.
       Image(systemName: systemImage)
         .font(.subheadline.weight(.semibold))
         .symbolRenderingMode(.hierarchical)
         .foregroundStyle(tint)
+        .frame(height: 22, alignment: .leading)
       Text(value)
         .font(.number(.title2))
         .contentTransition(.numericText())
@@ -169,7 +187,7 @@ struct StatTile: View {
         .foregroundStyle(.secondary)
         .lineLimit(2)
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     .padding(14)
     .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22, style: .continuous))
     .accessibilityElement(children: .ignore)
