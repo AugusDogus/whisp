@@ -128,6 +128,9 @@ import whisp.chat.ui.components.sectionHeader
 import whisp.chat.ui.theme.WhispTheme
 import java.time.Instant
 
+/** The capture's thumbnail beside the sheet's title. */
+val SendSheetThumbnailSize = 56.dp
+
 /** At most this many faces in the Recent row. */
 private const val RECENT_MAX = 8
 
@@ -199,7 +202,7 @@ fun ColumnScope.SendSheetContent(
             val description = stringResource(R.string.send_capture_preview)
             Box(
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(SendSheetThumbnailSize)
                     .clip(MaterialTheme.shapes.large)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     .semantics { contentDescription = description },

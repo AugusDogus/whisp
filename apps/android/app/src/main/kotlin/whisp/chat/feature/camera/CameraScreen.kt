@@ -49,8 +49,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import whisp.chat.ui.components.BURN_MS
 import whisp.chat.ui.components.burnOut
 import whisp.chat.ui.theme.LocalReduceMotion
@@ -132,6 +130,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -158,10 +157,12 @@ import whisp.chat.core.Account
 import whisp.chat.core.MediaKind
 import whisp.chat.feature.send.SendNotice
 import whisp.chat.feature.send.SendSheetContent
+import whisp.chat.feature.send.SendSheetThumbnailSize
 import whisp.chat.feature.send.SendStatus
 import whisp.chat.feature.send.SendTarget
 import whisp.chat.feature.send.TermsDialog
 import whisp.chat.feature.viewer.ViewerItem
+import whisp.chat.media.VideoPoster
 import whisp.chat.media.WhispPlayer
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.rememberWhispHaptics
@@ -556,7 +557,9 @@ fun CameraScreen(
     /** The capture was just saved to Photos: the save button shows a check. */
     saved: Boolean = false,
     /** The send sheet's thumbnail of the capture (a test can pass a stand-in). */
-    captureThumbnail: @Composable (CapturedMedia) -> Unit = { media -> CaptureThumbnail(media) },
+    captureThumbnail: @Composable (media: CapturedMedia, poster: VideoPosterState) -> Unit = { media, poster ->
+        CaptureThumbnail(media, poster)
+    },
     /** Starts with the send sheet open (screenshots). */
     initialSheetOpen: Boolean = false,
 ) = WhispDarkScope {
@@ -730,6 +733,9 @@ fun CameraScreen(
         TermsDialog(terms = gate, onAccept = actions.onAcceptTerms, onDismiss = actions.onDismissTerms)
     }
     val sheet = review ?: lastReview.takeIf { sentFlash }
+    // A video's first frame is read as its review starts, so the send sheet's thumbnail is
+    // there when the sheet opens (reading it can take seconds while the review plays it).
+    val poster = rememberVideoPoster(lastReview?.media)
     if (sheet != null && sheetOpen) {
         ModalBottomSheet(
             onDismissRequest = { if (!sheet.picker.busy && !sentFlash) sheetOpen = false },
@@ -745,7 +751,7 @@ fun CameraScreen(
                     onRetryFriends = actions.onRetryFriends,
                     onSend = actions.onSend,
                     sent = sentFlash,
-                    thumbnail = { captureThumbnail(sheet.media) },
+                    thumbnail = { captureThumbnail(sheet.media, poster) },
                     onAddFriends = {
                         sheetOpen = false
                         actions.onAddFriends()
@@ -1120,9 +1126,27 @@ private fun SendFab(target: SendTarget?, send: SendFace, onClick: () -> Unit, mo
     }
 }
 
+/** A video capture's first frame for the send sheet, keyed by the capture it was read from. */
+data class VideoPosterState(val file: File? = null, val frame: android.graphics.Bitmap? = null)
+
+/**
+ * Reads [media]'s first frame when it is a video, from the moment it is under review.
+ * Empty for a photo, while reading, and when the frame cannot be read.
+ */
+@Composable
+fun rememberVideoPoster(media: CapturedMedia?): VideoPosterState {
+    val video = media?.file?.takeIf { media.kind == MediaKind.VIDEO }
+    val sizePx = with(LocalDensity.current) { SendSheetThumbnailSize.roundToPx() }
+    val state by produceState(VideoPosterState(), video, sizePx) {
+        value = VideoPosterState()
+        if (video != null) value = VideoPosterState(video, VideoPoster.firstFrame(video, sizePx))
+    }
+    return state
+}
+
 /** A small preview of the capture for the send sheet: the photo, or a video's first frame. */
 @Composable
-fun CaptureThumbnail(media: CapturedMedia) {
+fun CaptureThumbnail(media: CapturedMedia, poster: VideoPosterState) {
     when (media.kind) {
         MediaKind.PHOTO -> AsyncImage(
             model = media.file,
@@ -1130,28 +1154,14 @@ fun CaptureThumbnail(media: CapturedMedia) {
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
-        MediaKind.VIDEO -> {
-            val frame by produceState<android.graphics.Bitmap?>(null, media.file) {
-                value = withContext(Dispatchers.IO) {
-                    try {
-                        android.media.MediaMetadataRetriever().use { retriever ->
-                            retriever.setDataSource(media.file.absolutePath)
-                            retriever.getFrameAtTime(0)
-                        }
-                    } catch (e: RuntimeException) {
-                        // An unreadable frame only costs the preview: the tile stays dark.
-                        null
-                    }
-                }
-            }
-            frame?.let {
-                androidx.compose.foundation.Image(
-                    bitmap = it.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+        // Until the frame is read (or when it cannot be), the tile stays dark.
+        MediaKind.VIDEO -> poster.frame?.takeIf { poster.file == media.file }?.let {
+            androidx.compose.foundation.Image(
+                bitmap = it.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }
