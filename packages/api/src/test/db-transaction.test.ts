@@ -4,7 +4,6 @@ import type { Sqld } from "./sqld";
 import type { Client } from "@libsql/client";
 
 import { createClient } from "@libsql/client";
-
 import {
   afterAll,
   beforeAll,
