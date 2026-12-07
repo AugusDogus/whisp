@@ -90,7 +90,8 @@ targets:
         # iPhone stays portrait. iPad supports every orientation, which iPad
         # multitasking (Split View, Slide Over, windows) requires, so it no
         # longer opts out with UIRequiresFullScreen.
-        UISupportedInterfaceOrientations~iphone: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~iphone:
+          [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown
