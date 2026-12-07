@@ -733,14 +733,20 @@ import WhispCore
   /// iPad, landscape: the camera with the adaptable tab bar.
   @Test func cameraLandscape() async throws {
     guard UIDevice.current.userInterfaceIdiom == .pad else { return }
-    try await render("camera-landscape", landscape: true) { MainTabView().previewEnvironment(.signedIn) }
+    try await render(
+      "camera-landscape", landscape: true,
+      check: { #expect(Self.sidebarIsHidden(in: $0) == false, "the idle camera keeps the tab sidebar") }
+    ) { MainTabView().previewEnvironment(.signedIn) }
   }
 
-  /// iPad, landscape review: Send takes the shutter's place at the trailing
-  /// edge.
+  /// iPad, landscape review: full bleed, as on iPhone (no tab sidebar over
+  /// the photo), with Send in the shutter's place at the trailing edge.
   @Test func cameraReviewLandscape() async throws {
     guard UIDevice.current.userInterfaceIdiom == .pad else { return }
-    try await render("camera-review-landscape", landscape: true, settle: .seconds(1.5)) {
+    try await render(
+      "camera-review-landscape", landscape: true, settle: .seconds(1.5),
+      check: { #expect(Self.sidebarIsHidden(in: $0) == true, "review hides the tab sidebar") }
+    ) {
       let model = PreviewEnvironment.signedIn.makeModel()
       model.router.target = .friends(["u-maya", "u-theo"])
       presentCaptureSoon(model)
@@ -748,9 +754,17 @@ import WhispCore
     }
   }
 
+  /// Whether every tab sidebar in `window` is hidden; `nil` with no tab bar
+  /// controller.
+  private static func sidebarIsHidden(in window: UIWindow) -> Bool? {
+    guard let root = window.rootViewController else { return nil }
+    let controllers = UITabBarController.all(under: root)
+    return controllers.isEmpty ? nil : controllers.allSatisfy(\.sidebar.isHidden)
+  }
+
   private func render(
     _ name: String, style: UIUserInterfaceStyle = .light, landscape: Bool = false, phoneHeight: CGFloat? = nil,
-    settle: Duration = .seconds(1), @ViewBuilder _ content: () -> some View
+    settle: Duration = .seconds(1), check: (UIWindow) -> Void = { _ in }, @ViewBuilder _ content: () -> some View
   ) async throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let window = UIWindow(windowScene: scene)
@@ -774,6 +788,7 @@ import WhispCore
       window.rootViewController = nil
     }
     try await Task.sleep(for: settle)
+    check(window)
 
     let format = UIGraphicsImageRendererFormat()
     format.scale = 2

@@ -11,6 +11,12 @@ struct MainTabView: View {
   @Environment(\.horizontalSizeClass) private var sizeClass
   @State private var isLandscape = false
 
+  /// Capture review and recording are full bleed: the camera hides the tab
+  /// bar itself, and the iPad sidebar with it (`TabSidebarHidden`).
+  private var cameraIsFullBleed: Bool {
+    router.tab == .camera && (model.camera.capture != nil || model.camera.isRecording)
+  }
+
   /// Send notices sit just above the tab bar (and the outbox accessory), clear
   /// of the title and toolbar. The camera shows them itself, in the hearth
   /// pill's place.
@@ -43,6 +49,7 @@ struct MainTabView: View {
     // iPad in landscape starts with the sidebar; portrait keeps the bar.
     .defaultAdaptableTabBarPlacement(isLandscape ? .sidebar : .tabBar)
     .onGeometryChange(for: Bool.self, of: { $0.size.width > $0.size.height }) { isLandscape = $0 }
+    .background { TabSidebarHidden(isHidden: cameraIsFullBleed, isLandscape: isLandscape) }
     .background {
       EmberTabBadges(refresh: [
         model.unreadCount, router.tab.hashValue, model.activeSends, router.viewer == nil ? 0 : 1,
@@ -102,7 +109,7 @@ private struct EmberTabBadges: UIViewRepresentable {
       for delay in [0, 300, 600] {
         do { try await Task.sleep(for: .milliseconds(delay == 0 ? 0 : 300)) } catch { return }
         guard let root = view.window?.rootViewController else { return }
-        for controller in Self.tabBarControllers(under: root) {
+        for controller in UITabBarController.all(under: root) {
           let bar = controller.tabBar
           bar.standardAppearance = Self.tinted(bar.standardAppearance)
           if let edge = bar.scrollEdgeAppearance { bar.scrollEdgeAppearance = Self.tinted(edge) }
@@ -131,10 +138,56 @@ private struct EmberTabBadges: UIViewRepresentable {
     }
     return copy
   }
+}
 
-  private static func tabBarControllers(under controller: UIViewController) -> [UITabBarController] {
+extension UITabBarController {
+  /// The tab bar controllers SwiftUI's `TabView` built, at or under `controller`.
+  static func all(under controller: UIViewController) -> [UITabBarController] {
     let own = (controller as? UITabBarController).map { [$0] } ?? []
-    return own + controller.children.flatMap(tabBarControllers(under:))
+    return own + controller.children.flatMap(all(under:))
+  }
+}
+
+/// Hides iPad's tab sidebar while `isHidden`, and shows it again after, if
+/// this hid it (a sidebar the person closed stays closed). The sidebar
+/// ignores `toolbarVisibility(.hidden, for: .tabBar)`, which hides only the
+/// bar, so without this a capture review or recording in landscape kept the
+/// sidebar over the photo.
+private struct TabSidebarHidden: UIViewRepresentable {
+  let isHidden: Bool
+  /// Rotation can bring the sidebar back: hide it again.
+  let isLandscape: Bool
+
+  final class Coordinator {
+    var hid: Set<ObjectIdentifier> = []
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+
+  func makeUIView(context: Context) -> UIView {
+    let view = UIView()
+    view.isUserInteractionEnabled = false
+    view.isAccessibilityElement = false
+    return view
+  }
+
+  func updateUIView(_ view: UIView, context: Context) {
+    let coordinator = context.coordinator
+    let isHidden = isHidden
+    // After this update, once SwiftUI has applied the placement for the
+    // current orientation.
+    Task { @MainActor in
+      guard let root = view.window?.rootViewController else { return }
+      for controller in UITabBarController.all(under: root) {
+        let id = ObjectIdentifier(controller)
+        if isHidden, !controller.sidebar.isHidden {
+          controller.sidebar.isHidden = true
+          coordinator.hid.insert(id)
+        } else if !isHidden, coordinator.hid.remove(id) != nil {
+          controller.sidebar.isHidden = false
+        }
+      }
+    }
   }
 }
 
