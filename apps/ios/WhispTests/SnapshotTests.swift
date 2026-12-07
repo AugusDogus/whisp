@@ -694,6 +694,42 @@ import WhispCore
     }
   }
 
+  /// iPad, landscape: Friends with nothing open beside it; the detail says
+  /// what's waiting and opens it.
+  @Test func friendsDetailWaiting() async throws {
+    guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+    try await render("friends-detail-waiting", landscape: true, settle: .seconds(3)) {
+      let model = PreviewEnvironment.signedIn.makeModel()
+      model.router.tab = .friends
+      return MainTabView().environment(model).environment(model.router)
+    }
+  }
+
+  /// iPad, landscape: nothing waiting; the detail offers the camera.
+  @Test func friendsDetailCaughtUp() async throws {
+    guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+    try await render("friends-detail-caught-up", landscape: true, settle: .seconds(3)) {
+      let model = PreviewEnvironment.signedIn.makeModel()
+      let friends = PreviewData.friends().map { friend in
+        var friend = friend
+        friend.unreadCount = 0
+        if case .received(let kind, let at, true)? = friend.activity {
+          friend.activity = .received(mediaKind: kind, at: at, unread: false)
+        }
+        return friend
+      }
+      model.seedForPreview(
+        session: .signedIn(account: PreviewData.account), friends: .loaded(friends),
+        groups: PreviewData.groups().map { group in
+          var group = group
+          group.unreadCount = 0
+          return group
+        })
+      model.router.tab = .friends
+      return MainTabView().environment(model).environment(model.router)
+    }
+  }
+
   /// iPad, landscape: the camera with the adaptable tab bar.
   @Test func cameraLandscape() async throws {
     guard UIDevice.current.userInterfaceIdiom == .pad else { return }

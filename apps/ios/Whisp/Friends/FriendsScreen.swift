@@ -930,14 +930,109 @@ extension View {
   }
 }
 
-/// iPad's detail column before anything is open.
+/// iPad's detail column before a group is open: what's waiting, under the
+/// same hearth as the list, with the way to open it; or, when nothing is,
+/// the way to send something.
 private struct NothingChosen: View {
+  @Environment(AppModel.self) private var model
+  @Environment(Router.self) private var router
+  @Environment(\.isStill) private var isStill
+  @State private var opening = false
+
   var body: some View {
-    EmptyState(
-      systemImage: "person.3", title: "Pick a group",
-      message: "Its whisps, members and settings open here. Tap a friend to view their whisps or send them one.")
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .background { Color(.systemGroupedBackground).ignoresSafeArea() }
+    let faces = model.waitingFaces
+    let count = model.unreadCount
+    VStack(spacing: 22) {
+      if count > 0, !faces.isEmpty {
+        FacePile(people: faces, size: 64, ring: model.waitingRingColor)
+          .viewerSource("detail-waiting", cornerRadius: 32)
+          .frame(height: 96)
+          .accessibilityHidden(true)
+        text(
+          title: count == 1 ? "1 new whisp" : "\(count) new whisps",
+          message: "From \(model.waitingNames). Each can be viewed once.")
+        VStack(spacing: 12) {
+          Button {
+            guard !opening else { return }
+            opening = true
+            Task {
+              await model.openAllWhisps(source: "detail-waiting")
+              opening = false
+            }
+          } label: {
+            Label("View Whisps", systemImage: "eye.fill").font(.headline).frame(minWidth: 200)
+          }
+          .buttonStyle(.glassProminent)
+          .tint(Theme.emberCTA)
+          .controlSize(.large)
+          .accessibilityHint("Opens every new whisp, oldest first. Each can be viewed once.")
+          cameraButton(prominent: false)
+        }
+      } else {
+        mark
+        text(
+          title: "All caught up",
+          message: "Nothing new right now. Send someone a whisp, or pick a group to see its members and settings.")
+        cameraButton(prominent: true)
+      }
+    }
+    .padding(32)
+    .frame(maxWidth: 440)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background {
+      ZStack(alignment: .top) {
+        Color(.systemGroupedBackground)
+        EmberGlow(unread: count, height: 520)
+      }
+      .ignoresSafeArea()
+    }
+    .animation(isStill ? nil : .smooth(duration: 0.4), value: count == 0)
+  }
+
+  private func text(title: String, message: String) -> some View {
+    VStack(spacing: 8) {
+      Text(title)
+        .font(.system(.title, design: .rounded, weight: .bold))
+        .contentTransition(.numericText())
+        .accessibilityAddTraits(.isHeader)
+      Text(message)
+        .font(.body)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    .multilineTextAlignment(.center)
+  }
+
+  @ViewBuilder
+  private func cameraButton(prominent: Bool) -> some View {
+    let button = Button {
+      router.tab = .camera
+    } label: {
+      Label("Open Camera", systemImage: "camera.fill").font(.headline).frame(minWidth: 200)
+    }
+    .controlSize(.large)
+    if prominent {
+      button.buttonStyle(.glassProminent).tint(Theme.emberCTA)
+    } else {
+      button.buttonStyle(.glass)
+    }
+  }
+
+  /// The mark over a small breathing ember halo, as on the few-friends card.
+  private var mark: some View {
+    ZStack {
+      AmbientClock { t in
+        let breath = isStill ? 1 : 0.85 + 0.15 * sin(t / Motion.breathePeriod * 2 * .pi)
+        Circle()
+          .fill(RadialGradient(colors: [Theme.ember.opacity(0.4), .clear], center: .center, startRadius: 0, endRadius: 60))
+          .frame(width: 120, height: 120)
+          .scaleEffect(breath)
+          .dithered()
+      }
+      WhispMark().foregroundStyle(Theme.ember).frame(height: 52)
+    }
+    .frame(height: 96)
+    .accessibilityHidden(true)
   }
 }
 

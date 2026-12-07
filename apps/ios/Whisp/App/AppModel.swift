@@ -2,6 +2,7 @@ import AuthenticationServices
 import Foundation
 import Observation
 import os
+import SwiftUI
 import UIKit
 import UserNotifications
 import WhispCore
@@ -441,6 +442,36 @@ final class AppModel {
     } else {
       router.tab = .friends
     }
+  }
+
+  /// Who's waiting, newest first: people with direct whisps, then groups.
+  var waitingPeople: [Person] {
+    var seen = Set<String>()
+    let senders = inbox.filter { $0.groupId == nil }.sorted { $0.receivedAt > $1.receivedAt }
+      .filter { seen.insert($0.senderId).inserted }
+      .map { person(for: $0.senderId) }
+    let groups = groups.filter { $0.unreadCount > 0 }
+      .sorted { ($0.lastMessageAt ?? .distantPast) > ($1.lastMessageAt ?? .distantPast) }
+      .map { Person(id: $0.id, name: $0.name, imageURL: nil) }
+    return senders + groups
+  }
+
+  /// Up to three faces of who's waiting (the camera's hearth pill, iPad's
+  /// empty detail).
+  var waitingFaces: [Person] { Array(waitingPeople.prefix(3)) }
+
+  /// "maya, theo and sam", or "maya, theo and 3 others": a person's first
+  /// name, a group's whole name.
+  var waitingNames: String {
+    let names = waitingPeople.map { person in groups.contains { $0.id == person.id } ? person.name : person.firstName }
+    guard names.count > 3 else { return RecipientSummary.list(names) }
+    return "\(names[0]), \(names[1]) and \(names.count - 2) others"
+  }
+
+  /// A waiting face's ring follows the newest whisp it sent: violet for a video.
+  func waitingRingColor(_ person: Person) -> Color {
+    let newest = inbox.filter { $0.senderId == person.id && $0.groupId == nil }.max { $0.receivedAt < $1.receivedAt }
+    return EmberRing<EmptyView>.colors(newest?.mediaKind).0
   }
 
   /// Tapping a friend: open their unread whisps, or reply with the camera.

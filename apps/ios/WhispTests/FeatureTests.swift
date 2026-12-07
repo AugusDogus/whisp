@@ -145,6 +145,18 @@ import WhispCore
     #expect(model.router.viewerSource == "camera-hearth")
   }
 
+  /// Who's waiting names people by first name and groups whole, newest
+  /// person first (the hearth pill's label, iPad's empty detail).
+  @Test func waitingNamesKeepGroupNamesWhole() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    try await waitUntil { !model.inbox.isEmpty && model.groups.contains { $0.unreadCount > 0 } }
+
+    #expect(model.waitingNames == "Maya, Priya and Climbing crew")
+    #expect(model.waitingFaces.map(\.id) == ["u-maya", "u-priya", "g-climb"])
+  }
+
   /// A tap that cold-launches the app arrives before the session is restored.
   @Test func notificationTappedBeforeRestoreOpensOnceSignedIn() async throws {
     let core = PreviewCore(latency: .zero)

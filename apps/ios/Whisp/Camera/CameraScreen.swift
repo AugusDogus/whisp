@@ -317,30 +317,11 @@ struct CameraScreen: View {
     .padding(.top, 8)
   }
 
-  /// Up to three faces of who's waiting, newest first: people with direct
-  /// whisps, then groups.
-  private var unreadFaces: [Person] {
-    var seen = Set<String>()
-    let senders = model.inbox.filter { $0.groupId == nil }.sorted { $0.receivedAt > $1.receivedAt }
-      .filter { seen.insert($0.senderId).inserted }
-      .map { model.person(for: $0.senderId) }
-    let groups = model.groups.filter { $0.unreadCount > 0 }
-      .sorted { ($0.lastMessageAt ?? .distantPast) > ($1.lastMessageAt ?? .distantPast) }
-      .map { Person(id: $0.id, name: $0.name, imageURL: nil) }
-    return Array((senders + groups).prefix(3))
-  }
-
-  /// Each face's ring follows the newest whisp it sent: violet for a video.
-  private func ringColor(_ person: Person) -> Color {
-    let newest = model.inbox.filter { $0.senderId == person.id && $0.groupId == nil }.max { $0.receivedAt < $1.receivedAt }
-    return EmberRing<EmptyView>.colors(newest?.mediaKind).0
-  }
-
   /// The camera's hearth: faces of who's waiting, and the same count as the
   /// Friends badge. A tap opens every unread whisp, oldest first.
   private var hearthPill: some View {
-    let faces = unreadFaces
-    let names = RecipientSummary.list(faces.map(\.firstName))
+    let faces = model.waitingFaces
+    let names = model.waitingNames
     let count = model.unreadCount
     return Button {
       guard !openingAll else { return }
@@ -351,7 +332,7 @@ struct CameraScreen: View {
       }
     } label: {
       HStack(spacing: 8) {
-        FacePile(people: faces, size: 24, ring: ringColor)
+        FacePile(people: faces, size: 24, ring: model.waitingRingColor)
         Text("\(count) new")
           .font(.system(.subheadline, design: .rounded, weight: .semibold))
           .monospacedDigit()
