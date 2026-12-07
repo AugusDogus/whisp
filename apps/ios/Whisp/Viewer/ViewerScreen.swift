@@ -334,8 +334,13 @@ private struct ViewerPhoto: View {
       let screenIsWide = proxy.size.width > proxy.size.height
       let photoIsWide = image.size.width > image.size.height
       if sizeClass == .regular || screenIsWide != photoIsWide {
+        // The fill copy is an overlay of a clear frame, so its larger size
+        // never widens the stack and pushes the fitted photo out of view.
         ZStack {
-          Image(uiImage: image).resizable().scaledToFill().blur(radius: 60).brightness(-0.2)
+          Color.clear.overlay {
+            Image(uiImage: image).resizable().scaledToFill().blur(radius: 60).brightness(-0.2)
+          }
+          .clipped()
           Image(uiImage: image).resizable().scaledToFit()
         }
         .frame(width: proxy.size.width, height: proxy.size.height)
