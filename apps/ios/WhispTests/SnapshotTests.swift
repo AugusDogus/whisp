@@ -496,6 +496,88 @@ import WhispCore
     try await render("outbox") { NavigationStack { OutboxScreen() }.previewEnvironment(.signedIn) }
   }
 
+  /// The search tab, before and while typing.
+  @Test func search() async throws {
+    for (name, style) in [("search", UIUserInterfaceStyle.light), ("search-dark", .dark)] {
+      try await render(name, style: style, settle: .seconds(1.5)) {
+        let model = PreviewEnvironment.signedIn.makeModel()
+        model.router.tab = .search
+        return MainTabView().environment(model).environment(model.router)
+      }
+    }
+  }
+
+  /// Add Friends with no requests: the invitation and your username.
+  @Test func addFriendsEmpty() async throws {
+    let model = PreviewEnvironment.signedIn.makeModel()
+    model.seedForPreview(
+      session: .signedIn(account: PreviewData.account), friends: .loaded(PreviewData.friends()), inbox: PreviewData.inbox(),
+      groups: PreviewData.groups())
+    try await render("add-friends-empty", settle: .seconds(1.5)) {
+      Color(.systemBackground)
+        .sheet(isPresented: .constant(true)) { AddFriendsSheet() }
+        .environment(model)
+        .environment(model.router)
+    }
+  }
+
+  /// New Group with no friends yet: a way to add some instead of a blank list.
+  @Test func createGroupEmpty() async throws {
+    try await render("create-group-empty", settle: .seconds(1.5)) {
+      Color(.systemBackground)
+        .sheet(isPresented: .constant(true)) { CreateGroupSheet() }
+        .previewEnvironment(.empty)
+    }
+  }
+
+  /// The rollout screens in dark.
+  @Test func rolloutScreensDark() async throws {
+    try await render("group-dark", style: .dark, settle: .seconds(2)) {
+      NavigationStack { GroupScreen(groupId: "g-climb") }.previewEnvironment(.signedIn)
+    }
+    try await render("group-empty-dark", style: .dark, settle: .seconds(2)) {
+      NavigationStack { GroupScreen(groupId: "g-fam") }.previewEnvironment(.signedIn)
+    }
+    try await render("group-settings-dark", style: .dark, settle: .seconds(2)) {
+      NavigationStack { GroupSettingsScreen(groupId: "g-climb") }.previewEnvironment(.signedIn)
+    }
+    try await render("group-add-members-dark", style: .dark, settle: .seconds(2)) {
+      NavigationStack { AddMembersScreen(groupId: "g-climb") }.previewEnvironment(.signedIn)
+    }
+    try await render("create-group-dark", style: .dark, settle: .seconds(1.5)) {
+      Color(.systemBackground).sheet(isPresented: .constant(true)) { CreateGroupSheet() }.previewEnvironment(.signedIn)
+    }
+    try await render("add-friends-dark", style: .dark, settle: .seconds(1.5)) {
+      Color(.systemBackground).sheet(isPresented: .constant(true)) { AddFriendsSheet() }.previewEnvironment(.signedIn)
+    }
+    try await render("friend-profile-dark", style: .dark, settle: .seconds(2)) {
+      Color(.systemBackground)
+        .sheet(isPresented: .constant(true)) {
+          FriendProfileSheet(person: Person(id: "u-maya", name: "Maya Chen", imageURL: nil)).presentationDetents([.large])
+        }
+        .previewEnvironment(.signedIn)
+    }
+    try await render("report-dark", style: .dark, settle: .seconds(1.5)) {
+      Color(.systemBackground)
+        .sheet(isPresented: .constant(true)) { ReportSheet(subject: SafetySubject(id: "u-sam", name: "Sam Okafor")) }
+        .previewEnvironment(.signedIn)
+    }
+    try await render("account-dark", style: .dark) { NavigationStack { AccountScreen() }.previewEnvironment(.signedIn) }
+    try await render("blocked-accounts-dark", style: .dark, settle: .seconds(1.5)) {
+      NavigationStack { BlockedAccountsScreen() }.previewEnvironment(.signedIn)
+    }
+    try await render("devices-dark", style: .dark, settle: .seconds(2)) {
+      NavigationStack { DevicesScreen() }.previewEnvironment(.signedIn)
+    }
+    try await render("encryption-recovery-dark", style: .dark) {
+      NavigationStack { EncryptionRecoveryScreen() }.previewEnvironment(.signedIn)
+    }
+    try await render("notifications-dark", style: .dark, settle: .seconds(1.5)) {
+      NavigationStack { NotificationSettingsScreen() }.previewEnvironment(.signedIn)
+    }
+    try await render("outbox-dark", style: .dark) { NavigationStack { OutboxScreen() }.previewEnvironment(.signedIn) }
+  }
+
   @Test func viewer() async throws {
     try await render("viewer", settle: .seconds(1.5)) {
       ViewerScreen(model: PreviewEnvironment.signedIn.viewerModel()).previewEnvironment(.signedIn)
