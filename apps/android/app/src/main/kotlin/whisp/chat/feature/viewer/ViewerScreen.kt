@@ -201,7 +201,7 @@ fun ViewerRoute(
     // Tapping past the last photo burns it over the screen the viewer returns to.
     var burnsAway by remember { mutableStateOf(false) }
     // Back, X and Reply leave plainly unless this viewer decides otherwise.
-    remember { ViewerExit.current = ViewerExit.Plain }
+    LaunchedEffect(Unit) { ViewerExit.current = ViewerExit.Plain }
     LaunchedEffect(state) {
         if (state == ViewerUiState.Closed) {
             ViewerExit.current = if (burnsAway) ViewerExit.BurnsAway else ViewerExit.Plain
