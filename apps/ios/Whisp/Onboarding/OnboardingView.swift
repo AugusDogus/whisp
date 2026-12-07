@@ -14,17 +14,24 @@ struct OnboardingView: View {
   @Environment(AppModel.self) private var model
   @Environment(\.push) private var push
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var step: Step?
   @State private var isRequesting = false
+  /// Permissions given so far: each one brightens the ember below.
+  @State private var granted: Set<Step>
+  @State private var grants = 0
 
-  /// `initialStep` skips the permission check (previews and snapshots).
+  /// `initialStep` skips the permission check (previews and snapshots); the
+  /// steps before it count as granted.
   init(initialStep: Step? = nil) {
     _step = State(initialValue: initialStep)
+    _granted = State(initialValue: Set(Step.permissions.filter { $0.rawValue < (initialStep?.rawValue ?? 0) }))
   }
 
   var body: some View {
     ZStack {
       AmbientBackground()
+      EmberFloor(strength: Double(granted.count) / Double(Step.permissions.count))
       switch step {
       case nil:
         ProgressView().tint(.white)
@@ -33,71 +40,63 @@ struct OnboardingView: View {
           .transition(.opacity)
       case let step?:
         permission(step)
-          .id(step)
-          .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)).combined(with: .opacity))
       }
     }
     .preferredColorScheme(.dark)
-    .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.4), value: step)
-    .task { if step == nil { step = await Self.firstStep(after: nil) } }
+    .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.5), value: step)
+    .animation(reduceMotion ? nil : .smooth(duration: 1.2), value: granted)
+    .sensoryFeedback(.success, trigger: grants)
+    .task {
+      guard step == nil else { return }
+      granted = await Self.alreadyGranted()
+      step = await Self.firstStep(after: nil)
+    }
   }
 
   private func permission(_ step: Step) -> some View {
     VStack(spacing: 0) {
-      HStack(spacing: 8) {
-        ForEach([Step.camera, .microphone, .notifications], id: \.self) { dot in
-          Capsule()
-            .fill(dot == step ? Color.white : Color.white.opacity(0.3))
-            .frame(width: dot == step ? 22 : 8, height: 8)
-        }
-      }
-      .padding(.top, 24)
-      .accessibilityElement()
-      .accessibilityLabel("Step \(step.rawValue + 1) of 3")
+      StepTrack(current: step, granted: granted)
+        .padding(.top, 20)
 
-      Spacer()
-      VStack(spacing: 20) {
-        Image(systemName: step.symbol)
-          .font(.system(size: 52, weight: .semibold))
-          .foregroundStyle(.white)
-          .frame(width: 112, height: 112)
-          .glassEffect(.regular.tint(Theme.ember.opacity(0.35)), in: .circle)
-          .accessibilityHidden(true)
-        Text(step.title)
-          .font(.largeTitle.weight(.bold))
-          .multilineTextAlignment(.center)
-          .accessibilityAddTraits(.isHeader)
-        Text(step.message)
-          .font(.title3)
-          .foregroundStyle(.white.opacity(0.75))
-          .multilineTextAlignment(.center)
+      Spacer(minLength: 16)
+      ScrollView {
+        StepCard(step: step)
+          .id(step)
+          .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace).combined(with: .scale(scale: 0.96)))
+          .padding(.horizontal, 24)
+          .frame(maxWidth: 520)
+          .frame(maxWidth: .infinity)
       }
-      .foregroundStyle(.white)
-      .padding(.horizontal, 28)
-      Spacer()
+      .scrollBounceBehavior(.basedOnSize)
+      .defaultScrollAnchor(.center, for: .alignment)
+      Spacer(minLength: 16)
 
       GlassEffectContainer {
         VStack(spacing: 12) {
           Button {
             Task { await request(step) }
           } label: {
-            Text(isRequesting ? "One moment…" : "Allow")
-              .font(.headline)
+            Text(isRequesting ? "One moment…" : step.allowTitle)
+              .font(.headline.bold())
               .frame(maxWidth: .infinity)
           }
           .buttonStyle(.glassProminent)
+          .tint(Theme.emberCTA)
           .controlSize(.extraLarge)
           .disabled(isRequesting)
           if step == .notifications {
             Button("Maybe Later") { self.step = .terms }
               .buttonStyle(.glass)
               .controlSize(.large)
+              .foregroundStyle(.white)
               .disabled(isRequesting)
           }
         }
       }
+      .frame(maxWidth: 520)
       .padding(.horizontal, 24)
       .padding(.bottom, 12)
+      .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }
     .sensoryFeedback(.selection, trigger: step)
   }
@@ -112,7 +111,20 @@ struct OnboardingView: View {
       if let push { await push.requestAuthorization() }
     case .terms: break
     }
+    let now = await Self.alreadyGranted()
+    if now.contains(current), !granted.contains(current) { grants += 1 }
+    granted = now
     step = await Self.firstStep(after: current)
+  }
+
+  /// The permissions this install already has.
+  static func alreadyGranted() async -> Set<Step> {
+    var granted: Set<Step> = []
+    if AVCaptureDevice.authorizationStatus(for: .video) == .authorized { granted.insert(.camera) }
+    if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized { granted.insert(.microphone) }
+    let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    if PushCoordinator.isAllowed(status) { granted.insert(.notifications) }
+    return granted
   }
 
   /// The next step that still needs the user, after `current`.
@@ -134,6 +146,18 @@ struct OnboardingView: View {
 }
 
 extension OnboardingView.Step {
+  /// The steps that ask for a permission, in order.
+  static let permissions: [Self] = [.camera, .microphone, .notifications]
+
+  var allowTitle: String {
+    switch self {
+    case .camera: "Allow Camera"
+    case .microphone: "Allow Microphone"
+    case .notifications: "Turn On Notifications"
+    case .terms: "Continue"
+    }
+  }
+
   var symbol: String {
     switch self {
     case .camera: "camera.fill"
@@ -145,20 +169,123 @@ extension OnboardingView.Step {
 
   var title: String {
     switch self {
-    case .camera: "Camera Access"
-    case .microphone: "Microphone Access"
-    case .notifications: "Stay Updated"
+    case .camera: "Snap for your friends"
+    case .microphone: "Add your voice"
+    case .notifications: "Know when they send"
     case .terms: "Before You Share"
     }
   }
 
   var message: String {
     switch self {
-    case .camera: "whisp needs your camera to capture photos and videos for your friends."
-    case .microphone: "Allow the microphone to record videos with sound."
-    case .notifications: "Get notified when friends send you whisps or accept your friend requests."
+    case .camera: "whisp opens to the camera. Take a photo or hold to record, then send it to friends."
+    case .microphone: "Record videos with sound. The microphone is only on while you hold the shutter."
+    case .notifications: "Get a heads-up when friends send you whisps or accept your friend requests. Notifications never show the photo."
     case .terms: "By continuing, you confirm you're 13 or older and agree to whisp's terms."
     }
+  }
+}
+
+/// What a step asks for, on a glass card: its symbol drawing on, a title,
+/// and why whisp needs it.
+private struct StepCard: View {
+  let step: OnboardingView.Step
+  @Environment(\.isStill) private var isStill
+  @State private var drawn = false
+
+  var body: some View {
+    VStack(spacing: 22) {
+      Image(systemName: step.symbol)
+        .font(.system(size: 46, weight: .semibold))
+        .symbolRenderingMode(.hierarchical)
+        .foregroundStyle(.white)
+        .symbolEffect(.drawOn, isActive: !drawn && !isStill)
+        .frame(width: 104, height: 104)
+        .background {
+          Circle()
+            .fill(RadialGradient(colors: [Theme.ember.opacity(0.55), Theme.ember.opacity(0)], center: .center, startRadius: 0, endRadius: 70))
+            .frame(width: 150, height: 150)
+            .dithered()
+        }
+        .glassEffect(.regular.tint(Theme.ember.opacity(0.25)), in: .circle)
+        .accessibilityHidden(true)
+      VStack(spacing: 10) {
+        Text(step.title)
+          .font(.system(.title, design: .rounded, weight: .bold))
+          .multilineTextAlignment(.center)
+          .accessibilityAddTraits(.isHeader)
+        Text(step.message)
+          .font(.body)
+          .foregroundStyle(.white.opacity(0.75))
+          .multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+    .foregroundStyle(.white)
+    .padding(.horizontal, 24)
+    .padding(.vertical, 32)
+    .frame(maxWidth: .infinity)
+    .glassEffect(.regular, in: .rect(cornerRadius: 32))
+    .task {
+      do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+      drawn = true
+    }
+  }
+}
+
+/// The three permissions as small glass discs: granted ones lit ember with
+/// a check, the current one outlined, the rest dim.
+private struct StepTrack: View {
+  let current: OnboardingView.Step
+  let granted: Set<OnboardingView.Step>
+
+  var body: some View {
+    HStack(spacing: 10) {
+      ForEach(OnboardingView.Step.permissions, id: \.self) { step in
+        let done = granted.contains(step)
+        Image(systemName: done ? "checkmark" : step.symbol)
+          .font(.system(size: 13, weight: .bold))
+          .foregroundStyle(done ? Theme.onEmber : .white.opacity(step == current ? 1 : 0.45))
+          .contentTransition(.symbolEffect(.replace))
+          .frame(width: 34, height: 34)
+          .background(done ? Theme.ember : .clear, in: .circle)
+          .overlay { if step == current, !done { Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1.5) } }
+          .glassEffect(.regular, in: .circle)
+        if step != OnboardingView.Step.permissions.last {
+          Capsule()
+            .fill(done ? Theme.ember.opacity(0.8) : .white.opacity(0.2))
+            .frame(width: 18, height: 2)
+        }
+      }
+    }
+    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    .accessibilityElement()
+    .accessibilityLabel("Step \(current.rawValue + 1) of 3, \(granted.count) allowed")
+  }
+}
+
+/// The ember below the onboarding cards: faint at first, brighter with
+/// every permission given.
+private struct EmberFloor: View {
+  /// 0 to 1.
+  let strength: Double
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+  var body: some View {
+    LinearGradient(
+      stops: [
+        .init(color: Theme.ember.opacity(0.5), location: 0),
+        .init(color: Theme.Ink.emberGlow.opacity(0.28), location: 0.3),
+        .init(color: Theme.Ink.emberDeep.opacity(0), location: 0.7),
+      ], startPoint: .bottom, endPoint: .top
+    )
+    // Blend in extended range, then dither, so the dark ramp doesn't band.
+    .drawingGroup(colorMode: .extendedLinear)
+    .overlay { Grain(opacity: 0.04) }
+    .opacity(reduceTransparency ? 0 : 0.15 + 0.85 * strength)
+    .ignoresSafeArea()
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
   }
 }
 
@@ -180,15 +307,15 @@ struct ContentPolicyView: View {
       case .loaded, .failed:
         VStack(spacing: 20) {
           Image(systemName: "hand.raised.fill")
-            .font(.system(size: 52, weight: .semibold))
-            .frame(width: 112, height: 112)
-            .glassEffect(.regular.tint(Theme.ember.opacity(0.35)), in: .circle)
+            .font(.system(size: 46, weight: .semibold))
+            .frame(width: 104, height: 104)
+            .glassEffect(.regular.tint(Theme.ember.opacity(0.25)), in: .circle)
             .accessibilityHidden(true)
-          Text("Before You Share")
-            .font(.largeTitle.weight(.bold))
+          Text("Before you share")
+            .font(.system(.title, design: .rounded, weight: .bold))
             .accessibilityAddTraits(.isHeader)
-          Text("By continuing, you confirm you're 13 or older and agree to whisp's terms.")
-            .font(.title3)
+          Text("By continuing, you confirm you're 13 or older and agree to whisp's terms. Be kind: every whisp is seen once, by real friends.")
+            .font(.body)
             .foregroundStyle(.white.opacity(0.75))
             .multilineTextAlignment(.center)
           TermsLinks().tint(.white)
@@ -200,7 +327,11 @@ struct ContentPolicyView: View {
           }
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 28)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 32)
+        .glassEffect(.regular, in: .rect(cornerRadius: 32))
+        .padding(.horizontal, 24)
+        .frame(maxWidth: 520)
       }
       Spacer()
       GlassEffectContainer {
@@ -209,9 +340,10 @@ struct ContentPolicyView: View {
             Button {
               Task { await accept() }
             } label: {
-              Text(isSaving ? "Saving…" : "Agree and Continue").font(.headline).frame(maxWidth: .infinity)
+              Text(isSaving ? "Saving…" : "Agree and Continue").font(.headline.bold()).frame(maxWidth: .infinity)
             }
             .buttonStyle(.glassProminent)
+            .tint(Theme.emberCTA)
             .controlSize(.extraLarge)
             .disabled(isSaving)
           } else if status.problem != nil {
