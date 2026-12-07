@@ -1058,3 +1058,42 @@ async fn advancing_and_closing_at_once_mark_only_the_viewed_whisp_read_once() {
         .await
         .expect("reopen the whisp released unseen");
 }
+
+#[tokio::test]
+async fn a_media_key_that_cannot_be_retired_never_holds_back_marking_whisps_read() {
+    let server = read_server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = server.core(root.path(), &signed_in_store()).await;
+    let device = server.seed_mls(&core, root.path()).await;
+    core.open_whisp("d-mls".into()).await.expect("open mls");
+    core.open_whisp("d-legacy".into())
+        .await
+        .expect("open legacy");
+    // The conversation's encryption state became unreadable: retiring d-mls's
+    // key fails on every attempt.
+    fs::write(
+        device
+            .root
+            .join(format!("conversations/{CONVERSATION}.age")),
+        "unreadable",
+    )
+    .expect("corrupt record");
+    server.fail_mark_read(503);
+    for delivery in ["d-mls", "d-legacy"] {
+        assert!(core.acknowledge_viewed(delivery.into()).await.is_err());
+        assert!(core.release_whisp(delivery.into()).await.is_err());
+    }
+
+    server.fail_mark_read(200);
+    core.refresh_inbox().await.expect("refresh");
+
+    let marked = paths(&server.server, "/api/trpc/messages.markRead");
+    assert!(marked.contains(&json!({"deliveryId": "d-mls"})));
+    assert!(marked.contains(&json!({"deliveryId": "d-legacy"})));
+    let cleaned = paths(&server.server, "/api/trpc/messages.cleanupIfAllRead");
+    assert!(cleaned.contains(&json!({"messageId": MESSAGE})));
+    assert!(cleaned.contains(&json!({"messageId": LEGACY_MESSAGE})));
+    // Still consumed here while its key waits to be retired.
+    assert!(already_viewed(core.open_whisp("d-mls".into()).await));
+    assert!(!listed(&core, "d-mls"));
+}

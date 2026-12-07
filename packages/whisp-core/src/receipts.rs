@@ -28,6 +28,8 @@ enum Stage {
     Unread,
     /// Marked read; `messages.cleanupIfAllRead` follows once no viewer holds it.
     Read,
+    /// Cleaned up; only retiring the media key is left.
+    Cleaned,
 }
 
 /// One shown whisp whose acknowledgment is not fully delivered.
@@ -197,8 +199,10 @@ impl WhispCore {
     /// Advances one receipt as far as it can: retires the media key, marks
     /// the delivery read, and, once no viewer holds the whisp, asks the
     /// server to clean it up, then deletes the receipt. Each step is saved, so
-    /// a failure resumes at that step. Deliveries run one at a time, so
-    /// concurrent callers never send a step twice.
+    /// a failure resumes at that step. A key that cannot be retired never
+    /// holds back the server steps: its error is returned after them and the
+    /// receipt stays until retirement succeeds. Deliveries run one at a time,
+    /// so concurrent callers never send a step twice.
     pub(crate) async fn deliver_receipt(
         &self,
         session: &ActiveSession,
@@ -215,11 +219,20 @@ impl WhispCore {
         else {
             return Ok(());
         };
-        if let Some(conversation) = receipt.retire.take() {
-            self.retire_media_key(session, &receipt, conversation)
-                .await?;
-            self.save_receipt(&directory, &receipt).await?;
-        }
+        // First, so the key is gone even while the server is unreachable.
+        let retired = match receipt.retire.clone() {
+            Some(conversation) => {
+                let retired = self
+                    .retire_media_key(session, &receipt, conversation)
+                    .await;
+                if retired.is_ok() {
+                    receipt.retire = None;
+                    self.save_receipt(&directory, &receipt).await?;
+                }
+                retired
+            }
+            None => Ok(()),
+        };
         if receipt.stage == Stage::Unread {
             let marked = self
                 .api
@@ -235,23 +248,30 @@ impl WhispCore {
         }
         if self.is_open(delivery_id)? {
             // `release_whisp` delivers the rest.
-            return Ok(());
+            return retired;
         }
-        let cleaned = self
-            .api
-            .mutate::<Value>(
-                &session.cookie,
-                "messages.cleanupIfAllRead",
-                json!({"messageId": receipt.message_id}),
-            )
-            .await;
-        match self.authorized(session, cleaned).await {
-            // 403/404: no longer a recipient (blocked, expired); nothing to clean up.
-            Ok(_)
-            | Err(CoreError::Server {
-                status: 403 | 404, ..
-            }) => {}
-            Err(error) => return Err(error),
+        if receipt.stage == Stage::Read {
+            let cleaned = self
+                .api
+                .mutate::<Value>(
+                    &session.cookie,
+                    "messages.cleanupIfAllRead",
+                    json!({"messageId": receipt.message_id}),
+                )
+                .await;
+            match self.authorized(session, cleaned).await {
+                // 403/404: no longer a recipient (blocked, expired); nothing to clean up.
+                Ok(_)
+                | Err(CoreError::Server {
+                    status: 403 | 404, ..
+                }) => {}
+                Err(error) => return Err(error),
+            }
+            receipt.stage = Stage::Cleaned;
+        }
+        if let Err(error) = retired {
+            self.save_receipt(&directory, &receipt).await?;
+            return Err(error);
         }
         blocking(move || remove(&path)).await
     }
