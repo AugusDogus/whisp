@@ -237,7 +237,8 @@ androidComponents {
         val verify = tasks.register<VerifyNoDemoMode>("verifyReleaseHasNoDemoMode") {
             mapping.set(variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.OBFUSCATION_MAPPING_FILE))
         }
-        tasks.matching { it.name == "assembleRelease" }.configureEach { dependsOn(verify) }
+        // Every release artifact: APKs (assemble) and the Play AAB (bundle).
+        tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach { dependsOn(verify) }
     }
 }
 
