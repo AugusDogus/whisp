@@ -498,7 +498,7 @@ Android:
 - Recording pill: ember capsule "0:12" (exists) under a 3dp `LinearWavyProgressIndicator` along the top safe area.
 - Zoom ButtonGroup: selected toggle widens on press; `SegmentTick`.
 - Volume shutter unchanged. Permission screen (exists) gets a Cookie9 hero.
-- Notices (`CameraNotice`: a send queued, saved to Photos, a send paused or failed): never at the bottom by the shutter and Send. On the viewfinder a notice takes the hearth pill's place at the top leading corner: the same dark capsule morphs to the notice (glyph tinted by tone: plane, check, or ember error) and back (`SizeTransform`, `defaultSpatialSpec`). In review, where the top is free, it drops in at the top center. `SnackbarHostState` queues and times them; the clock starts only once the send sheet is gone. While recording the timer has the top and notices wait.
+- Notices (`CameraNotice`: a send queued, saved to Photos, a send paused or failed): never at the bottom by the shutter and Send. On the viewfinder a notice takes the hearth pill's place at the top leading corner: the same dark capsule morphs to the notice (glyph tinted by tone: plane, check, or ember error) and back (`SizeTransform`, `defaultSpatialSpec`). In review, where the top is free, it drops in at the top center. `SnackbarHostState` queues and times them; the clock starts only once the send sheet is gone. While recording the timer has the top: a notice waits, and gets its full time once recording ends.
 
 AC:
 

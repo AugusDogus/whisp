@@ -3,6 +3,9 @@ package whisp.chat.feature.camera
 import android.app.Application
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -31,6 +34,8 @@ class CameraNoticeTest {
     private val hearth = Hearth(count = 2, faces = listOf(HearthFace("u1", "maya", null), HearthFace("u2", "theo", null)))
     private val hearthLabel = "2 new whisps from maya, theo"
 
+    private var shutter: ShutterState by mutableStateOf(ShutterState.Idle)
+
     private fun camera(stage: CaptureStage, notice: String) {
         val snackbar = SnackbarHostState()
         compose.mainClock.autoAdvance = false
@@ -44,7 +49,7 @@ class CameraNoticeTest {
                 lens = Lens.Back,
                 flash = FlashMode.Off,
                 availability = CameraAvailability.Ready,
-                shutter = ShutterState.Idle,
+                shutter = shutter,
                 snackbarHostState = snackbar,
                 actions = CameraActions(),
                 viewfinder = { FakeViewfinder() },
@@ -78,5 +83,17 @@ class CameraNoticeTest {
         val notice = compose.onNodeWithText("Saved to Photos").fetchSemanticsNode().boundsInRoot
         assertTrue("notice at $notice is not at the top", notice.bottom < root.height * 0.2f)
         assertEquals(root.center.x, notice.center.x, 2f)
+    }
+
+    @Test
+    fun `a notice raised while recording waits for the timer to leave the top, then gets its full time`() {
+        shutter = ShutterState.Recording(0.2f)
+        camera(CaptureStage.Viewfinder, "Sending to theo")
+        assertEquals(0, compose.onAllNodesWithText("Sending to theo", useUnmergedTree = true).fetchSemanticsNodes().size)
+
+        compose.mainClock.advanceTimeBy(8_000)
+        shutter = ShutterState.Idle
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(1, compose.onAllNodesWithText("Sending to theo", useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 }

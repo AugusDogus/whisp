@@ -686,8 +686,9 @@ fun CameraScreen(
             reviewNotice?.let { NoticePill(it) }
         }
         // Times the notices shown above (it draws nothing itself). Its clock starts only
-        // once the send sheet is gone, so a notice raised as it closes gets its full time.
-        if (!sheetOpen) SnackbarHost(hostState = snackbarHostState, snackbar = {})
+        // once the send sheet is gone, so a notice raised as it closes gets its full time,
+        // and restarts after recording, which hides notices.
+        if (!sheetOpen && shutter !is ShutterState.Recording) SnackbarHost(hostState = snackbarHostState, snackbar = {})
     }
 
     // After a send, the button that sent it holds a check burst for a beat: the
