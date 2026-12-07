@@ -38,10 +38,11 @@ sealed interface ViewerUiState {
  * actually on screen, and release (delete plaintext) when moving on, closing, the
  * app stopping, or this view model being cleared, whichever comes first.
  *
- * While one whisp is on screen the next is decrypted ahead ([upNext]), so a tap
- * shows it at once while the old one burns (spec 0.2: the burn overlaps the next
- * decrypt, never delays it). Opening ahead does not acknowledge anything, and its
- * plaintext is released with everything else when the viewer closes.
+ * Once a whisp is on screen and acknowledged, the next is decrypted ahead
+ * ([upNext]), so a tap shows it at once while the old one burns (spec 0.2: the
+ * burn overlaps the next decrypt, never delays it). Opening ahead waits for that
+ * acknowledgement so the core never runs the two at once, acknowledges nothing
+ * itself, and its plaintext is released with everything else when the viewer closes.
  */
 class ViewerViewModel(
     private val core: WhispCoreInterface,
@@ -134,14 +135,22 @@ class ViewerViewModel(
         load(index)
     }
 
-    /** Shows [outcome] for the current position, then starts opening the next one. */
+    /**
+     * Shows [outcome] for the current position. A failure starts opening the next one
+     * right away; a whisp opens the next once it has been acknowledged ([acknowledge]).
+     */
     private fun show(outcome: CoreOutcome<OpenedWhisp>) {
         val position = position()
         _state.value = when (outcome) {
             is CoreOutcome.Success -> ViewerUiState.Showing(outcome.value, position)
             is CoreOutcome.Failure -> ViewerUiState.Failed(outcome.error, position)
         }
-        if (!position.isLast) load(index + 1)
+        if (outcome is CoreOutcome.Failure) openAhead()
+    }
+
+    /** Starts decrypting the whisp after the current one, unless there is none or the viewer closed. */
+    private fun openAhead() {
+        if (_state.value != ViewerUiState.Closed && index + 1 < deliveryIds.size) load(index + 1)
     }
 
     /** Decrypts the whisp at queue position [at], for now or ahead of time. */
@@ -194,6 +203,8 @@ class ViewerViewModel(
                 Log.w(TAG, "acknowledgeViewed failed for delivery $id: ${e.message}")
                 Observability.record(e, "acknowledge whisp")
             }
+            // Still on screen: now open the next one ahead of its tap.
+            withContext(Dispatchers.Main) { if (deliveryIds.getOrNull(index) == id) openAhead() }
         }
     }
 
