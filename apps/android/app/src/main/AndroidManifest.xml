@@ -38,6 +38,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:configChanges="uiMode"
             android:screenOrientation="portrait"
             android:theme="@style/Theme.Whisp.Starting"
             android:windowSoftInputMode="adjustResize"

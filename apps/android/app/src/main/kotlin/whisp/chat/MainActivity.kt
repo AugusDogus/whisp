@@ -1,6 +1,7 @@
 package whisp.chat
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -24,6 +25,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             WhispTheme { WhispApp(appContainer) }
         }
+    }
+
+    /**
+     * Light and dark switch in place (the manifest handles uiMode): Compose
+     * recomposes from the new configuration instead of the activity being torn
+     * down and redrawn through a black frame. The bar scrims follow here.
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        enableEdgeToEdge()
     }
 
     override fun onNewIntent(intent: Intent) {
