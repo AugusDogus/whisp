@@ -96,6 +96,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import whisp.chat.R
+import whisp.chat.ui.theme.WhispTheme
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import whisp.chat.ui.components.skeletonPulse
 import whisp.chat.ui.components.SkeletonBar
 import whisp.chat.ui.components.SkeletonRows
@@ -713,13 +715,20 @@ fun MemberPickerScreen(
     onRetry: () -> Unit,
 ) {
     val haptics = rememberWhispHaptics()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         topBar = {
-            TopAppBar(
+            // The same flexible title as Add friends and Profile.
+            MediumFlexibleTopAppBar(
                 title = { Text(stringResource(if (creating) R.string.group_create_title else R.string.group_add_members)) },
                 navigationIcon = { BackButton(onBack) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                scrollBehavior = scrollBehavior,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
             )
         },
         bottomBar = {
@@ -740,18 +749,24 @@ fun MemberPickerScreen(
                         },
                         enabled = canSubmit,
                         shapes = ButtonDefaults.shapesFor(height),
+                        // A filled CTA with a white label: emberCta, as Send is (spec 2.2).
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = WhispTheme.brand.emberCta,
+                            contentColor = Color.White,
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = height),
                     ) {
                         if (state.submitting) {
-                            LoadingIndicator(color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(32.dp))
+                            LoadingIndicator(color = Color.White, modifier = Modifier.size(32.dp))
                         } else {
                             Icon(if (creating) Icons.Rounded.GroupAdd else Icons.Rounded.PersonAdd, contentDescription = null)
                             Text(
                                 when {
-                                    !creating -> pluralStringResource(R.plurals.group_add_button, count.coerceAtLeast(1), count)
-                                    count == 0 -> stringResource(R.string.group_create)
+                                    // Disabled, it says what is missing rather than what it would do.
+                                    count == 0 -> stringResource(R.string.group_pick_at_least_one)
+                                    !creating -> pluralStringResource(R.plurals.group_add_button, count, count)
                                     else -> pluralStringResource(R.plurals.group_create_with, count, count)
                                 },
                                 style = ButtonDefaults.textStyleFor(height),
@@ -763,7 +778,6 @@ fun MemberPickerScreen(
             }
         },
     ) { padding ->
-        val friendsTitle = stringResource(R.string.group_pick_members)
         val friends = (state.friends as? Load.Loaded)?.value.orEmpty()
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -782,7 +796,14 @@ fun MemberPickerScreen(
                     )
                 }
             }
-            item(key = "search") { SearchField(query = state.query, onQueryChange = onQuery, modifier = Modifier.padding(top = 8.dp)) }
+            item(key = "search") {
+                SearchField(
+                    query = state.query,
+                    onQueryChange = onQuery,
+                    placeholder = stringResource(R.string.group_search_friends),
+                    modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
+                )
+            }
             when (val load = state.friends) {
                 Load.Loading -> item(key = "loading") {
                     SkeletonRows(stringResource(R.string.friends_loading), Modifier.padding(top = 16.dp))
@@ -798,7 +819,6 @@ fun MemberPickerScreen(
                             )
                         }
                     } else {
-                        sectionHeader("friends", friendsTitle)
                         itemsIndexed(candidates, key = { _, friend -> friend.id }) { index, friend ->
                             PickRow(friend, friend.id in state.selected, index, candidates.size) {
                                 haptics.toggle(friend.id !in state.selected)
@@ -849,6 +869,7 @@ private fun NewGroupCard(name: String, onName: (String) -> Unit, members: List<F
                     )
                 },
                 supportingText = {
+                    // Live state only: who is in so far, or the limit when it is close.
                     Text(
                         when {
                             near -> "${name.trim().length} / ${GroupName.MAX}"
@@ -885,15 +906,34 @@ private fun PickRow(friend: Friend, checked: Boolean, index: Int, count: Int, on
             selectedContentColor = MaterialTheme.colorScheme.onSurface,
         ),
         leadingContent = {
-            SelectableFace(selected = checked, size = 44.dp, background = MaterialTheme.colorScheme.surface) {
-                Avatar(friend.name, friend.id, friend.imageUrl, size = 44.dp, shape = RectangleShape)
+            SelectableFace(selected = checked, size = 40.dp, background = MaterialTheme.colorScheme.surface) {
+                Avatar(friend.name, friend.id, friend.imageUrl, size = 40.dp, shape = RectangleShape)
             }
+        },
+        supportingContent = if (friend.streak > 0u) {
+            { StreakLine(friend.streak.toInt()) }
+        } else {
+            null
         },
     ) {
         Text(
             friend.name,
             style = if (checked) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium,
         )
+    }
+}
+
+/** "41 day streak" under a friend's name, the flame in ember. */
+@Composable
+private fun StreakLine(days: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(
+            Icons.Rounded.LocalFireDepartment,
+            contentDescription = null,
+            tint = WhispTheme.brand.ember,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(pluralStringResource(R.plurals.send_streak, days, days))
     }
 }
 

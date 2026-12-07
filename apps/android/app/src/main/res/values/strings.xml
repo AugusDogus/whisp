@@ -287,13 +287,14 @@
     <string name="group_created_by">Created the group</string>
     <string name="group_create_title">New group</string>
     <string name="group_create">Create group</string>
-    <string name="group_pick_members">Pick friends</string>
     <string name="group_name_placeholder">Name your group</string>
     <plurals name="group_create_with">
         <item quantity="one">Create with %d friend</item>
         <item quantity="other">Create with %d friends</item>
     </plurals>
-    <string name="group_people_just_you">Pick friends below</string>
+    <string name="group_people_just_you">Just you so far</string>
+    <string name="group_pick_at_least_one">Pick at least 1 friend</string>
+    <string name="group_search_friends">Search friends</string>
     <plurals name="group_people_count">
         <item quantity="one">You and %d friend</item>
         <item quantity="other">You and %d friends</item>
