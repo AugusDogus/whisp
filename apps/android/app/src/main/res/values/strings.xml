@@ -411,6 +411,10 @@
     <string name="notifications_permission_off">Notifications are off for whisp</string>
     <string name="notifications_permission_body">Turn them on to know when friends send you whisps.</string>
     <string name="notifications_turn_on">Turn on</string>
+    <string name="notifications_on_title">Know when a whisp waits</string>
+    <string name="notifications_on_body">A notification says who sent a whisp. What\'s in it stays sealed until you open it.</string>
+    <string name="notifications_section">Notify me about</string>
+    <string name="notifications_loading">Loading notification settings</string>
     <string name="notifications_messages">New whisps</string>
     <string name="notifications_messages_body">When a friend or group sends you a whisp</string>
     <string name="notifications_friends">Friend activity</string>

@@ -108,6 +108,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import java.time.Instant
 import whisp.chat.R
+import androidx.compose.foundation.layout.heightIn
+import whisp.chat.BuildConfig
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.NotificationsActive
 import whisp.chat.ui.components.SkeletonRows
 import whisp.chat.core.Account
 import whisp.chat.core.BlockedUser
@@ -982,48 +989,13 @@ fun NotificationSettingsScreen(
     onFriendActivity: (Boolean) -> Unit,
     onRetry: () -> Unit,
 ) {
+    val notifyTitle = stringResource(R.string.notifications_section)
     SettingsScaffold(stringResource(R.string.notifications_title), onBack) {
-        if (!permitted) {
-            item(key = "permission") {
-                // Off is a state to fix, not an alarm: a Sunny tile, one sentence, one action.
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier
-                        .padding(top = 8.dp, bottom = 12.dp)
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.extraLarge)
-                        .padding(20.dp),
-                ) {
-                    Box(
-                        Modifier
-                            .size(56.dp)
-                            .clip(MaterialShapes.Sunny.toShape())
-                            .background(MaterialTheme.colorScheme.secondaryContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Rounded.NotificationsOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            stringResource(R.string.notifications_permission_off),
-                            style = MaterialTheme.typography.titleMediumEmphasized,
-                            modifier = Modifier.semantics { heading() },
-                        )
-                        Text(
-                            stringResource(R.string.notifications_permission_body),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Button(onClick = onTurnOn, shapes = ButtonDefaults.shapes(), modifier = Modifier.padding(top = 6.dp)) {
-                            Text(stringResource(R.string.notifications_turn_on))
-                        }
-                    }
-                }
-            }
-        }
+        item(key = "hero") { NotificationsHero(permitted = permitted, onTurnOn = onTurnOn, modifier = Modifier.animateItem()) }
+        sectionHeader("notify", notifyTitle)
         when (val load = state.preferences) {
             Load.Loading -> item(key = "loading") {
-                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(56.dp)) }
+                SkeletonRows(stringResource(R.string.notifications_loading), count = 2, faceShape = MaterialShapes.Cookie4Sided.toShape())
             }
             is Load.Failed -> item(key = "failed") { ErrorPane(stringResource(R.string.notifications_failed), load.error, onRetry) }
             is Load.Loaded -> {
@@ -1036,7 +1008,7 @@ fun NotificationSettingsScreen(
                         2,
                         onClick = { onMessages(!prefs.messages) },
                         supporting = stringResource(R.string.notifications_messages_body),
-                        trailing = { Switch(checked = prefs.messages, onCheckedChange = null) },
+                        trailing = { ExpressiveSwitch(checked = prefs.messages) },
                     )
                 }
                 item(key = "friends") {
@@ -1047,7 +1019,7 @@ fun NotificationSettingsScreen(
                         2,
                         onClick = { onFriendActivity(!prefs.friendActivity) },
                         supporting = stringResource(R.string.notifications_friends_body),
-                        trailing = { Switch(checked = prefs.friendActivity, onCheckedChange = null) },
+                        trailing = { ExpressiveSwitch(checked = prefs.friendActivity) },
                     )
                 }
             }
@@ -1057,7 +1029,8 @@ fun NotificationSettingsScreen(
                 Text(error.message(), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite })
             }
         }
-        if (!pushConfigured) {
+        // A developer note: release builds always have push configured.
+        if (!pushConfigured && BuildConfig.DEBUG) {
             item(key = "unavailable") {
                 Text(
                     stringResource(R.string.notifications_push_unavailable),
@@ -1068,4 +1041,79 @@ fun NotificationSettingsScreen(
             }
         }
     }
+}
+
+/**
+ * The page's hero. On: what a notification shows (who, never what). Off: a state to
+ * fix, not an alarm (spec 6): a Sunny tile, one sentence and Turn on.
+ */
+@Composable
+private fun NotificationsHero(permitted: Boolean, onTurnOn: () -> Unit, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .padding(top = 8.dp, bottom = 8.dp)
+            .fillMaxWidth()
+            .background(scheme.surface, MaterialTheme.shapes.extraLarge)
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+    ) {
+        Box(
+            Modifier
+                .size(96.dp)
+                .clip((if (permitted) MaterialShapes.Cookie9Sided else MaterialShapes.Sunny).toShape())
+                .background(scheme.secondaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (permitted) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
+                contentDescription = null,
+                tint = scheme.onSecondaryContainer,
+                modifier = Modifier.size(40.dp),
+            )
+        }
+        Text(
+            stringResource(if (permitted) R.string.notifications_on_title else R.string.notifications_permission_off),
+            style = MaterialTheme.typography.headlineSmallEmphasized,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .padding(top = 20.dp)
+                .semantics { heading() },
+        )
+        Text(
+            stringResource(if (permitted) R.string.notifications_on_body else R.string.notifications_permission_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        if (!permitted) {
+            Button(
+                onClick = onTurnOn,
+                shapes = ButtonDefaults.shapes(),
+                colors = ButtonDefaults.buttonColors(containerColor = WhispTheme.brand.emberCta, contentColor = Color.White),
+                modifier = Modifier
+                    .padding(top = 20.dp)
+                    .heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.notifications_turn_on), fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** A read-only switch for a row that toggles on click, with a check or a cross on its thumb. */
+@Composable
+private fun ExpressiveSwitch(checked: Boolean) {
+    Switch(
+        checked = checked,
+        onCheckedChange = null,
+        thumbContent = {
+            Icon(
+                if (checked) Icons.Rounded.Check else Icons.Rounded.Close,
+                contentDescription = null,
+                modifier = Modifier.size(SwitchDefaults.IconSize),
+            )
+        },
+    )
 }

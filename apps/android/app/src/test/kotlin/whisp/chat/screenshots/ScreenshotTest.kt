@@ -1015,6 +1015,16 @@ class ScreenshotTest {
     }
 
     @Test
+    fun notificationsOnDark() = capture("notifications_on_dark", dark = true) {
+        NotificationSettingsScreen(
+            NotificationsUiState(preferences = Load.Loaded(NotificationPreferences(messages = true, friendActivity = false))),
+            permitted = true,
+            pushConfigured = true,
+            onBack = {}, onTurnOn = {}, onMessages = {}, onFriendActivity = {}, onRetry = {},
+        )
+    }
+
+    @Test
     fun onboardingCamera() = capture("onboarding_camera") {
         OnboardingScreen(OnboardingState.Permission(PermissionStep.Camera, 0, 3), {}, {}, {}, {}, {})
     }
