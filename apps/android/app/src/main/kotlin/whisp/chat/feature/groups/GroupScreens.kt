@@ -1,5 +1,7 @@
 package whisp.chat.feature.groups
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,10 +10,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -32,10 +36,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.OutlinedTextField
@@ -45,9 +52,13 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,41 +68,63 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.Instant
 import whisp.chat.R
 import whisp.chat.core.Friend
 import whisp.chat.core.GroupDetails
 import whisp.chat.core.GroupMember
+import whisp.chat.core.GroupMemberAvatar
 import whisp.chat.core.MediaKind
 import whisp.chat.data.UiError
 import whisp.chat.data.message
 import whisp.chat.feature.friends.SearchField
+import whisp.chat.feature.friends.mediaKindColor
 import whisp.chat.feature.safety.SafetyMenuButton
 import whisp.chat.feature.safety.SafetyMessage
 import whisp.chat.feature.safety.SafetyPrompts
 import whisp.chat.feature.safety.SafetyUser
 import whisp.chat.feature.safety.UserSafetyViewModel
 import whisp.chat.ui.components.Avatar
+import whisp.chat.ui.components.AvatarRing
 import whisp.chat.ui.components.ConfirmDialog
+import whisp.chat.ui.components.CountBadge
+import whisp.chat.ui.components.EmberCtaButton
 import whisp.chat.ui.components.EncryptionRow
 import whisp.chat.ui.components.ErrorPane
+import whisp.chat.ui.components.GroupAvatar
+import whisp.chat.ui.components.GroupEmberAvatar
+import whisp.chat.ui.components.PersonEmberAvatar
+import whisp.chat.ui.components.SelectableFace
 import whisp.chat.ui.components.StatusPane
+import whisp.chat.ui.components.WhispTile
+import whisp.chat.ui.components.hearthGlow
 import whisp.chat.ui.components.relativeToNow
+import whisp.chat.ui.components.rememberWhispHaptics
 import whisp.chat.ui.components.sectionHeader
-import java.time.Instant
 
 // ---------------------------------------------------------------- Group
 
@@ -134,35 +167,40 @@ fun GroupScreen(
     now: Instant = Instant.now(),
 ) {
     val details = (state.details as? Load.Loaded)?.value
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    val unread = state.unread.size
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .hearthGlow(unread),
+        containerColor = Color.Transparent,
         topBar = {
-            MediumFlexibleTopAppBar(
-                title = { Text(details?.name ?: initialName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                subtitle = details?.let { group ->
-                    { Text(pluralStringResource(R.plurals.group_members, group.members.size, group.members.size)) }
-                },
+            TopAppBar(
+                title = {},
                 navigationIcon = { BackButton(onBack) },
                 actions = {
-                    IconButton(onClick = onSettings) {
+                    FilledTonalIconButton(onClick = onSettings, shapes = IconButtonDefaults.shapes(), modifier = Modifier.padding(end = 8.dp)) {
                         Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.group_settings))
                     }
                 },
-                scrollBehavior = scrollBehavior,
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             )
         },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onSend,
-                icon = { Icon(Icons.Rounded.PhotoCamera, contentDescription = null) },
-                text = { Text(stringResource(R.string.group_send)) },
-            )
+        bottomBar = {
+            // Pinned where the thumb is: the one thing to do here is send to the group.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                EmberCtaButton(
+                    label = stringResource(R.string.group_send),
+                    icon = Icons.Rounded.PhotoCamera,
+                    onClick = onSend,
+                    modifier = Modifier.widthIn(max = 640.dp),
+                )
+            }
         },
     ) { padding ->
         PullToRefreshBox(
@@ -175,83 +213,157 @@ fun GroupScreen(
             when (val load = state.details) {
                 Load.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(72.dp)) }
                 is Load.Failed -> ErrorPane(stringResource(R.string.group_failed), load.error, onRefresh, Modifier.padding(top = 48.dp))
-                is Load.Loaded -> GroupContent(load.value, state.bySender, myId, onOpen, now)
+                is Load.Loaded -> GroupContent(load.value, state.bySender, unread, myId, onOpen, now, bottom = padding.calculateBottomPadding())
             }
         }
     }
 }
 
 @Composable
-private fun GroupContent(group: GroupDetails, senders: List<SenderWhisps>, myId: String, onOpen: (SenderWhisps) -> Unit, now: Instant) {
+private fun GroupContent(
+    group: GroupDetails,
+    senders: List<SenderWhisps>,
+    unread: Int,
+    myId: String,
+    onOpen: (SenderWhisps) -> Unit,
+    now: Instant,
+    bottom: Dp,
+) {
     val unreadTitle = stringResource(R.string.group_unread)
-    val membersTitle = stringResource(R.string.group_members_title)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = bottom + 16.dp),
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .widthIn(max = 640.dp)
+            .fillMaxSize(),
     ) {
-        sectionHeader("members", membersTitle)
-        item(key = "member-row") { MemberStrip(group.members, myId) }
-        sectionHeader("unread", unreadTitle)
+        item(key = "hero") { GroupHero(group, unread, myId) }
         if (senders.isEmpty()) {
-            item(key = "none") {
-                StatusPane(
-                    icon = Icons.Rounded.Inbox,
-                    title = stringResource(R.string.group_no_unread),
-                    body = stringResource(R.string.group_no_unread_body),
-                )
-            }
+            item(key = "none") { NothingNewCard(group.name, Modifier.padding(top = 16.dp).animateItem()) }
+        } else {
+            sectionHeader("unread", unreadTitle)
         }
         itemsIndexed(senders, key = { _, sender -> "sender-${sender.senderId}" }) { index, sender ->
             val count = sender.items.size
-            val video = sender.items.any { it.mediaKind == MediaKind.VIDEO }
+            val newest = sender.items.last()
+            val kind = newest.mediaKind
+            val label = pluralStringResource(R.plurals.friends_rail_label, count, sender.name, count)
             SegmentedListItem(
                 onClick = { onOpen(sender) },
                 shapes = ListItemDefaults.segmentedShapes(index = index, count = senders.size),
                 colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
-                leadingContent = { Avatar(sender.name, sender.senderId, sender.imageUrl, size = 44.dp, shape = CircleShape) },
-                supportingContent = {
-                    Text(
-                        "${stringResource(if (video) R.string.activity_new_video else R.string.activity_new_whisp)} · " +
-                            sender.items.last().receivedAt.relativeToNow(now),
-                        color = if (video) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-                    )
+                leadingContent = {
+                    PersonEmberAvatar(sender.name, sender.senderId, sender.imageUrl, AvatarRing.Unread(count, kind), size = 52.dp)
                 },
-                trailingContent = {
-                    Surface(color = MaterialTheme.colorScheme.primary, shape = CircleShape) {
+                supportingContent = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        WhispTile(kind, seen = false, tint = mediaKindColor(kind))
                         Text(
-                            count.toString(),
-                            style = MaterialTheme.typography.labelLargeEmphasized,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            "${stringResource(if (kind == MediaKind.VIDEO) R.string.activity_new_video else R.string.activity_new_whisp)} · " +
+                                newest.receivedAt.relativeToNow(now),
+                            color = mediaKindColor(kind),
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.bodyMedium,
                         )
                     }
                 },
-                modifier = Modifier.animateItem(),
+                trailingContent = { CountBadge(count, kind) },
+                modifier = Modifier
+                    .animateItem()
+                    .semantics(mergeDescendants = true) { contentDescription = label },
             ) { Text(sender.name, style = MaterialTheme.typography.titleMediumEmphasized) }
         }
     }
+    }
 }
 
+/**
+ * The group's face: its clover of members (turning in ember while whisps wait),
+ * its name, and who is in it, so the screen says whose whisps these are.
+ */
 @Composable
-private fun MemberStrip(members: List<GroupMember>, myId: String) {
-    val you = stringResource(R.string.group_you)
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
-        items(members, key = { it.id }) { member ->
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.semantics(mergeDescendants = true) {},
-            ) {
-                Avatar(member.name, member.id, member.imageUrl, size = 52.dp)
-                Text(
-                    if (member.id == myId) you else member.name,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 2.dp),
-                )
-            }
+private fun GroupHero(group: GroupDetails, unread: Int, myId: String) {
+    val you = stringResource(R.string.group_you).lowercase()
+    val others = group.members.filter { it.id != myId }
+    val avatars = (others.take(3) + group.members.filter { it.id == myId }).take(4)
+        .map { GroupMemberAvatar(it.id, it.imageUrl, it.name) }
+    val names = others.map { it.name } + you
+    val ring = if (unread > 0) AvatarRing.Unread(unread, null) else AvatarRing.None
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 12.dp),
+    ) {
+        GroupEmberAvatar(group.name, avatars, ring, size = 112.dp, more = (group.members.size - avatars.size).coerceAtLeast(0))
+        Text(
+            group.name,
+            style = MaterialTheme.typography.headlineMediumEmphasized,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+                .semantics { heading() },
+        )
+        Text(
+            joinNames(names),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 4.dp, start = 24.dp, end = 24.dp),
+        )
+    }
+}
+
+/** "a, b and c": names in reading order. */
+@Composable
+private fun joinNames(names: List<String>): String = when (names.size) {
+    0 -> ""
+    1 -> names.single()
+    else -> stringResource(R.string.list_and, names.dropLast(1).joinToString(", "), names.last())
+}
+
+/** Nothing waiting: a calm card, not an empty list. */
+@Composable
+private fun NothingNewCard(groupName: String, modifier: Modifier = Modifier) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.extraLarge)
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+    ) {
+        Box(
+            Modifier
+                .size(64.dp)
+                .clip(MaterialShapes.Cookie9Sided.toShape())
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.whisp_flame),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant),
+                modifier = Modifier.height(40.dp),
+            )
         }
+        Text(
+            stringResource(R.string.group_no_unread),
+            style = MaterialTheme.typography.titleLargeEmphasized,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .padding(top = 16.dp)
+                .semantics { heading() },
+        )
+        Text(
+            stringResource(R.string.group_no_unread_body_named, groupName),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 
@@ -481,10 +593,11 @@ fun MemberPickerScreen(
     onSubmit: () -> Unit,
     onRetry: () -> Unit,
 ) {
+    val haptics = rememberWhispHaptics()
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         topBar = {
-            MediumFlexibleTopAppBar(
+            TopAppBar(
                 title = { Text(stringResource(if (creating) R.string.group_create_title else R.string.group_add_members)) },
                 navigationIcon = { BackButton(onBack) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -492,24 +605,35 @@ fun MemberPickerScreen(
         },
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-                Column(Modifier.navigationBarsPadding().imePadding().padding(16.dp)) {
+                Column(
+                    Modifier
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
                     state.error?.let { ErrorLine(it) }
                     val height = ButtonDefaults.MediumContainerHeight
+                    val count = state.selected.size
                     Button(
-                        onClick = onSubmit,
+                        onClick = {
+                            haptics.confirm()
+                            onSubmit()
+                        },
                         enabled = canSubmit,
                         shapes = ButtonDefaults.shapesFor(height),
-                        modifier = Modifier.fillMaxWidth().height(height),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = height),
                     ) {
                         if (state.submitting) {
                             LoadingIndicator(color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(32.dp))
                         } else {
                             Icon(if (creating) Icons.Rounded.GroupAdd else Icons.Rounded.PersonAdd, contentDescription = null)
                             Text(
-                                if (creating) {
-                                    stringResource(R.string.group_create)
-                                } else {
-                                    pluralStringResource(R.plurals.group_add_button, state.selected.size.coerceAtLeast(1), state.selected.size)
+                                when {
+                                    !creating -> pluralStringResource(R.plurals.group_add_button, count.coerceAtLeast(1), count)
+                                    count == 0 -> stringResource(R.string.group_create)
+                                    else -> pluralStringResource(R.plurals.group_create_with, count, count)
                                 },
                                 style = ButtonDefaults.textStyleFor(height),
                                 modifier = Modifier.padding(start = 12.dp),
@@ -521,26 +645,25 @@ fun MemberPickerScreen(
         },
     ) { padding ->
         val friendsTitle = stringResource(R.string.group_pick_members)
+        val friends = (state.friends as? Load.Loaded)?.value.orEmpty()
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 16.dp),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxSize(),
         ) {
             if (creating) {
-                item(key = "name") {
-                    OutlinedTextField(
-                        value = state.name,
-                        onValueChange = onName,
-                        singleLine = true,
-                        label = { Text(stringResource(R.string.group_name)) },
-                        placeholder = { Text(stringResource(R.string.group_name_hint)) },
-                        supportingText = { Text("${state.name.trim().length} / ${GroupName.MAX}") },
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
-                        modifier = Modifier.fillMaxWidth(),
+                item(key = "hero") {
+                    NewGroupCard(
+                        name = state.name,
+                        onName = onName,
+                        members = state.selected.mapNotNull { id -> friends.firstOrNull { it.id == id } },
                     )
                 }
             }
-            item(key = "search") { SearchField(query = state.query, onQueryChange = onQuery) }
+            item(key = "search") { SearchField(query = state.query, onQueryChange = onQuery, modifier = Modifier.padding(top = 8.dp)) }
             when (val load = state.friends) {
                 Load.Loading -> item(key = "loading") {
                     Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(56.dp)) }
@@ -558,11 +681,75 @@ fun MemberPickerScreen(
                     } else {
                         sectionHeader("friends", friendsTitle)
                         itemsIndexed(candidates, key = { _, friend -> friend.id }) { index, friend ->
-                            PickRow(friend, friend.id in state.selected, index, candidates.size) { onToggle(friend.id) }
+                            PickRow(friend, friend.id in state.selected, index, candidates.size) {
+                                haptics.toggle(friend.id !in state.selected)
+                                onToggle(friend.id)
+                            }
                         }
                     }
                 }
             }
+        }
+        }
+    }
+}
+
+/**
+ * The group taking shape: a live clover of the friends picked so far beside the
+ * name, typed straight into the card in a headline style. The counter appears
+ * only near the limit, so an empty name never looks filled in.
+ */
+@Composable
+private fun NewGroupCard(name: String, onName: (String) -> Unit, members: List<Friend>) {
+    val scheme = MaterialTheme.colorScheme
+    val near = name.length >= GroupName.MAX - 12
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 4.dp)
+            .background(scheme.surface, MaterialTheme.shapes.extraLarge)
+            .padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 16.dp),
+    ) {
+        GroupAvatar(
+            name = name,
+            members = members.map { GroupMemberAvatar(it.id, it.imageUrl, it.name) },
+            size = 72.dp,
+        )
+        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+            TextField(
+                value = name,
+                onValueChange = onName,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.headlineSmallEmphasized,
+                placeholder = {
+                    Text(
+                        stringResource(R.string.group_name_placeholder),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                },
+                supportingText = {
+                    Text(
+                        when {
+                            near -> "${name.trim().length} / ${GroupName.MAX}"
+                            members.isEmpty() -> stringResource(R.string.group_people_just_you)
+                            else -> pluralStringResource(R.plurals.group_people_count, members.size, members.size)
+                        },
+                        color = scheme.onSurfaceVariant,
+                    )
+                },
+                isError = name.isNotEmpty() && !GroupName.isValid(name),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    errorContainerColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    focusedIndicatorColor = scheme.primary,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -573,11 +760,22 @@ private fun PickRow(friend: Friend, checked: Boolean, index: Int, count: Int, on
         checked = checked,
         onCheckedChange = { onToggle() },
         shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
-        leadingContent = { Avatar(friend.name, friend.id, friend.imageUrl, size = 44.dp) },
-        trailingContent = {
-            if (checked) Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        colors = ListItemDefaults.segmentedColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            selectedContainerColor = MaterialTheme.colorScheme.surface,
+            selectedContentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        leadingContent = {
+            SelectableFace(selected = checked, size = 44.dp, background = MaterialTheme.colorScheme.surface) {
+                Avatar(friend.name, friend.id, friend.imageUrl, size = 44.dp, shape = RectangleShape)
+            }
         },
-    ) { Text(friend.name, style = MaterialTheme.typography.titleMedium) }
+    ) {
+        Text(
+            friend.name,
+            style = if (checked) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium,
+        )
+    }
 }
 
 @Composable

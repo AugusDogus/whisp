@@ -1,19 +1,29 @@
 package whisp.chat.screenshots
 
 import android.app.Application
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import java.io.File
+import java.time.Instant
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,13 +31,29 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import whisp.chat.core.Account
 import whisp.chat.core.ConversationEncryption
+import whisp.chat.core.DiscordCosmetics
+import whisp.chat.core.DiscordProfile
 import whisp.chat.core.FailureReason
 import whisp.chat.core.Friend
+import whisp.chat.core.FriendActivity
+import whisp.chat.core.FriendRequest
+import whisp.chat.core.GroupDetails
+import whisp.chat.core.GroupMember
+import whisp.chat.core.GroupMemberAvatar
+import whisp.chat.core.GroupSummary
+import whisp.chat.core.GuildTag
 import whisp.chat.core.InboxItem
 import whisp.chat.core.MediaKind
+import whisp.chat.core.NotificationPreferences
 import whisp.chat.core.OpenedWhisp
 import whisp.chat.core.OutboxItem
 import whisp.chat.core.OutboxStatus
+import whisp.chat.core.PendingSendState
+import whisp.chat.core.RegisteredDevice
+import whisp.chat.core.Relationship
+import whisp.chat.core.ReportReason
+import whisp.chat.core.SafetyStatus
+import whisp.chat.core.UserSearchResult
 import whisp.chat.data.UiError
 import whisp.chat.feature.auth.SignInProblem
 import whisp.chat.feature.auth.SignInScreen
@@ -35,30 +61,31 @@ import whisp.chat.feature.auth.SignInUiState
 import whisp.chat.feature.camera.CameraActions
 import whisp.chat.feature.camera.CameraAvailability
 import whisp.chat.feature.camera.CameraScreen
-import whisp.chat.feature.camera.CaptureStage
-import whisp.chat.feature.camera.FakeViewfinder
-import whisp.chat.feature.camera.FlashMode
-import whisp.chat.feature.camera.Lens
 import whisp.chat.feature.camera.Caption
 import whisp.chat.feature.camera.Captions
+import whisp.chat.feature.camera.CaptureStage
 import whisp.chat.feature.camera.CapturedMedia
+import whisp.chat.feature.camera.FakeViewfinder
+import whisp.chat.feature.camera.FlashMode
+import whisp.chat.feature.camera.Hearth
+import whisp.chat.feature.camera.HearthFace
+import whisp.chat.feature.camera.Lens
 import whisp.chat.feature.camera.ShutterState
+import whisp.chat.feature.camera.ZoomState
+import whisp.chat.feature.friends.AddFriendsActions
+import whisp.chat.feature.friends.AddFriendsScreen
+import whisp.chat.feature.friends.AddFriendsUiState
 import whisp.chat.feature.friends.FriendsActions
 import whisp.chat.feature.friends.FriendsScreen
 import whisp.chat.feature.friends.FriendsUiState
-import whisp.chat.feature.send.SendRefusal
-import whisp.chat.feature.send.SendStatus
-import whisp.chat.feature.send.SendTarget
-import whisp.chat.feature.send.TermsDialog
-import whisp.chat.feature.viewer.ViewerPosition
-import whisp.chat.core.FriendActivity
-import whisp.chat.core.DiscordCosmetics
-import whisp.chat.core.DiscordProfile
-import whisp.chat.core.GuildTag
-import whisp.chat.core.NotificationPreferences
-import whisp.chat.core.RegisteredDevice
-import whisp.chat.core.ReportReason
-import whisp.chat.core.SafetyStatus
+import whisp.chat.feature.friends.UserSearch
+import whisp.chat.feature.groups.GroupScreen
+import whisp.chat.feature.groups.GroupSettingsScreen
+import whisp.chat.feature.groups.GroupSettingsUiState
+import whisp.chat.feature.groups.GroupUiState
+import whisp.chat.feature.groups.Load
+import whisp.chat.feature.groups.MemberPickerScreen
+import whisp.chat.feature.groups.MemberPickerUiState
 import whisp.chat.feature.onboarding.OnboardingScreen
 import whisp.chat.feature.onboarding.OnboardingState
 import whisp.chat.feature.onboarding.PermissionStep
@@ -79,47 +106,27 @@ import whisp.chat.feature.profile.ProfileUiState
 import whisp.chat.feature.safety.ReportForm
 import whisp.chat.feature.safety.SafetyPrompt
 import whisp.chat.feature.safety.SafetyUser
-import whisp.chat.core.FriendRequest
-import whisp.chat.core.GroupDetails
-import whisp.chat.core.GroupMember
-import whisp.chat.core.Relationship
-import whisp.chat.core.UserSearchResult
-import whisp.chat.feature.friends.AddFriendsActions
-import whisp.chat.feature.friends.AddFriendsScreen
-import whisp.chat.feature.friends.AddFriendsUiState
-import whisp.chat.feature.friends.UserSearch
-import whisp.chat.feature.groups.GroupScreen
-import whisp.chat.feature.groups.GroupSettingsScreen
-import whisp.chat.feature.groups.GroupSettingsUiState
-import whisp.chat.feature.groups.GroupUiState
-import whisp.chat.feature.groups.Load
-import whisp.chat.feature.groups.MemberPickerScreen
-import whisp.chat.feature.groups.MemberPickerUiState
-import whisp.chat.core.GroupMemberAvatar
-import whisp.chat.core.GroupSummary
-import whisp.chat.core.PendingSendState
 import whisp.chat.feature.send.FriendsState
 import whisp.chat.feature.send.RecipientPicker
+import whisp.chat.feature.send.SendRefusal
 import whisp.chat.feature.send.SendSheetContent
-import whisp.chat.feature.viewer.ViewerScreen
+import whisp.chat.feature.send.SendStatus
+import whisp.chat.feature.send.SendTarget
+import whisp.chat.feature.send.TermsDialog
 import whisp.chat.feature.viewer.ViewerItem
+import whisp.chat.feature.viewer.ViewerPosition
+import whisp.chat.feature.viewer.ViewerScreen
 import whisp.chat.feature.viewer.ViewerUiState
 import whisp.chat.migration.MigrationNotice
-import whisp.chat.ui.theme.WhispTheme
-import whisp.chat.ui.theme.WhispDarkScope
-import whisp.chat.ui.components.burnOut
-import androidx.compose.foundation.background
-import whisp.chat.feature.camera.Hearth
-import whisp.chat.feature.camera.HearthFace
-import whisp.chat.feature.camera.ZoomState
+import whisp.chat.testing.WallpaperBlueLight
+import whisp.chat.testing.WallpaperGreenDark
 import whisp.chat.ui.app.ChromeMode
 import whisp.chat.ui.app.NavigationShell
 import whisp.chat.ui.app.TopLevel
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
-import java.io.File
-import java.time.Instant
+import whisp.chat.ui.components.burnOut
+import whisp.chat.ui.theme.WhispContrast
+import whisp.chat.ui.theme.WhispDarkScope
+import whisp.chat.ui.theme.WhispTheme
 
 /**
  * JVM screenshots of the key screens with fake data. Record with
@@ -135,9 +142,16 @@ class ScreenshotTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private fun capture(name: String, dark: Boolean = false, fontScale: Float? = null, content: @Composable () -> Unit) {
+    private fun capture(
+        name: String,
+        dark: Boolean = false,
+        fontScale: Float? = null,
+        wallpaper: ColorScheme? = null,
+        contrast: WhispContrast = WhispContrast.Standard,
+        content: @Composable () -> Unit,
+    ) {
         compose.setContent {
-            WhispTheme(darkTheme = dark, dynamicColor = false, reduceMotion = true) {
+            WhispTheme(darkTheme = dark, dynamicColor = false, reduceMotion = true, contrast = contrast, wallpaper = wallpaper) {
                 if (fontScale == null) {
                     content()
                 } else {
@@ -422,6 +436,39 @@ class ScreenshotTest {
         Shell(TopLevel.Friends, unread = RailState.totalUnread) {
             FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
         }
+    }
+
+    /** Dynamic color from a blue wallpaper: surfaces turn cool, every meaning stays ember. */
+    @Test
+    fun friendsRailBlueWallpaper() = capture("friends_rail_wallpaper_blue", wallpaper = WallpaperBlueLight) {
+        Shell(TopLevel.Friends, unread = RailState.totalUnread) {
+            FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+        }
+    }
+
+    @Test
+    fun friendsRailGreenWallpaperDark() = capture("friends_rail_wallpaper_green_dark", dark = true, wallpaper = WallpaperGreenDark) {
+        Shell(TopLevel.Friends, unread = RailState.totalUnread) {
+            FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+        }
+    }
+
+    @Test
+    fun friendsHighContrast() = capture("friends_high_contrast", contrast = WhispContrast.High) {
+        FriendsScreen(FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now)
+    }
+
+    /** The one add action, open: both choices named, the request count on Add friends. */
+    @Test
+    fun friendsAddMenu() {
+        compose.setContent {
+            WhispTheme(darkTheme = false, dynamicColor = false, reduceMotion = true, contrast = WhispContrast.Standard) {
+                FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+            }
+        }
+        compose.onNodeWithContentDescription("Add, 2 friend requests").performClick()
+        compose.waitForIdle()
+        captureScreenRoboImage("src/test/screenshots/friends_add_menu.png", ScreenshotOptions.compare)
     }
 
     /** Medium/expanded widths: a collapsed wide rail, and the list capped at a readable width. */

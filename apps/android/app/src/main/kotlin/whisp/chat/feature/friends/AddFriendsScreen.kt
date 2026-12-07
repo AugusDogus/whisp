@@ -1,5 +1,19 @@
 package whisp.chat.feature.friends
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.ui.text.input.KeyboardType
+import whisp.chat.ui.components.rememberWhispHaptics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,16 +37,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumFlexibleTopAppBar
-import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarHost
@@ -144,6 +155,7 @@ fun AddFriendsScreen(state: AddFriendsUiState, snackbarHostState: SnackbarHostSt
     ) { padding ->
         val requestsTitle = stringResource(R.string.add_friends_requests)
         val resultsTitle = stringResource(R.string.add_friends_results)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -152,13 +164,17 @@ fun AddFriendsScreen(state: AddFriendsUiState, snackbarHostState: SnackbarHostSt
                 bottom = padding.calculateBottomPadding() + 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxSize(),
         ) {
             item(key = "search") {
                 SearchField(
                     query = state.query,
                     onQueryChange = actions.onQueryChange,
                     placeholder = stringResource(R.string.add_friends_search),
+                    leading = { Text("@", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    keyboardType = KeyboardType.Ascii,
                 )
             }
             item(key = "hint") {
@@ -166,7 +182,7 @@ fun AddFriendsScreen(state: AddFriendsUiState, snackbarHostState: SnackbarHostSt
                     stringResource(R.string.add_friends_hint),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 4.dp),
                 )
             }
             when (val search = state.search) {
@@ -180,18 +196,21 @@ fun AddFriendsScreen(state: AddFriendsUiState, snackbarHostState: SnackbarHostSt
                     ErrorPane(stringResource(R.string.add_friends_search_failed), search.error, actions.onRetry)
                 }
                 is UserSearch.Results -> {
-                    sectionHeader("results", resultsTitle)
                     if (search.users.isEmpty()) {
                         item(key = "no-results") {
-                            Text(
-                                stringResource(R.string.add_friends_no_results, search.query),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            StatusPane(
+                                icon = Icons.Rounded.SearchOff,
+                                title = stringResource(R.string.add_friends_no_results, search.query),
+                                body = stringResource(R.string.add_friends_no_results_body),
+                                heroShape = MaterialShapes.Cookie6Sided,
+                                heroSize = 96.dp,
                                 modifier = Modifier
-                                    .padding(16.dp)
+                                    .padding(top = 8.dp)
                                     .semantics { liveRegion = LiveRegionMode.Polite },
                             )
                         }
+                    } else {
+                        sectionHeader("results", resultsTitle)
                     }
                     itemsIndexed(search.users, key = { _, user -> "user-${user.id}" }) { index, user ->
                         ResultRow(
@@ -223,16 +242,19 @@ fun AddFriendsScreen(state: AddFriendsUiState, snackbarHostState: SnackbarHostSt
                 item(key = "empty") {
                     StatusPane(
                         icon = Icons.Rounded.PersonSearch,
-                        title = stringResource(R.string.add_friends_title),
-                        body = stringResource(R.string.friends_empty_body),
+                        title = stringResource(R.string.add_friends_idle_title),
+                        body = stringResource(R.string.add_friends_idle_body),
+                        heroShape = MaterialShapes.Clover4Leaf,
                         modifier = Modifier.padding(top = 32.dp),
                     )
                 }
             }
         }
+        }
     }
 }
 
+/** A search match: Add becomes Requested in place, then Friends once they accept. */
 @Composable
 private fun ResultRow(
     user: UserSearchResult,
@@ -242,32 +264,69 @@ private fun ResultRow(
     onAdd: () -> Unit,
     menu: @Composable () -> Unit,
 ) {
+    val haptics = rememberWhispHaptics()
+    val motion = MaterialTheme.motionScheme
     SegmentedListItem(
         shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
-        leadingContent = { Avatar(user.name, user.id, user.imageUrl, size = 44.dp, shape = CircleShape) },
+        leadingContent = { Avatar(user.name, user.id, user.imageUrl, size = 48.dp) },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-            when (user.relationship) {
-                Relationship.NONE -> Button(onClick = onAdd, enabled = !busy, shapes = ButtonDefaults.shapes()) {
-                    Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(stringResource(R.string.add_friends_add), modifier = Modifier.padding(start = 8.dp))
+                AnimatedContent(
+                    targetState = user.relationship,
+                    transitionSpec = {
+                        (fadeIn(motion.defaultEffectsSpec()) + scaleIn(initialScale = 0.9f)) togetherWith
+                            fadeOut(motion.fastEffectsSpec()) using
+                            SizeTransform(clip = false) { _, _ -> motion.defaultSpatialSpec() }
+                    },
+                    label = "relationship",
+                ) { relationship ->
+                    when (relationship) {
+                        Relationship.NONE -> Button(
+                            onClick = {
+                                haptics.confirm()
+                                onAdd()
+                            },
+                            enabled = !busy,
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            if (busy) {
+                                LoadingIndicator(color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
+                            } else {
+                                Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                            }
+                            Text(stringResource(R.string.add_friends_add), modifier = Modifier.padding(start = ButtonDefaults.IconSpacing))
+                        }
+                        Relationship.REQUEST_PENDING -> StatusChip(Icons.Rounded.Schedule, stringResource(R.string.add_friends_requested))
+                        Relationship.FRIEND -> StatusChip(Icons.Rounded.HowToReg, stringResource(R.string.add_friends_friends))
+                    }
                 }
-                Relationship.REQUEST_PENDING -> FilledTonalButton(onClick = {}, enabled = false) {
-                    Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(stringResource(R.string.add_friends_requested), modifier = Modifier.padding(start = 8.dp))
-                }
-                Relationship.FRIEND -> FilledTonalButton(onClick = {}, enabled = false) {
-                    Icon(Icons.Rounded.HowToReg, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(stringResource(R.string.add_friends_friends), modifier = Modifier.padding(start = 8.dp))
-                }
-            }
-            menu()
+                menu()
             }
         },
     ) { Text(user.name, style = MaterialTheme.typography.titleMedium) }
 }
 
+/** A settled state where a button was: tonal, not pressable, and read as text. */
+@Composable
+private fun StatusChip(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .heightIn(min = 40.dp)
+            .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
+            .padding(horizontal = 14.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(18.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
+    }
+}
+
+/**
+ * Someone asking to be friends: their face and name, then Accept and Decline as a
+ * connected button group spanning the card, so both labels fit at any text size.
+ */
 @Composable
 private fun RequestRow(
     request: FriendRequest,
@@ -279,44 +338,73 @@ private fun RequestRow(
     menu: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    SegmentedListItem(
-        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
-        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
-        leadingContent = { Avatar(request.fromName, request.fromUserId, null, size = 44.dp, shape = CircleShape) },
-        supportingContent = { Text(stringResource(R.string.add_friends_wants)) },
-        trailingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-            // Connected icon buttons: accept leads, decline trails.
-            ButtonGroup(
-                overflowIndicator = {},
-                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    val haptics = rememberWhispHaptics()
+    val shape = ListItemDefaults.segmentedShapes(index = index, count = count).shape
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface, shape)
+            .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Avatar(request.fromName, request.fromUserId, null, size = 48.dp)
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(start = 16.dp)
+                    .semantics(mergeDescendants = true) {},
             ) {
-                customItem(
-                    buttonGroupContent = {
-                        FilledIconButton(
-                            onClick = onAccept,
-                            enabled = !busy,
-                            shapes = IconButtonDefaults.shapes(),
-                            modifier = Modifier.size(width = 56.dp, height = 40.dp),
-                        ) { Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.add_friends_accept)) }
-                    },
-                    menuContent = {},
-                )
-                customItem(
-                    buttonGroupContent = {
-                        OutlinedIconButton(
-                            onClick = onDecline,
-                            enabled = !busy,
-                            shapes = IconButtonDefaults.shapes(),
-                            modifier = Modifier.size(width = 48.dp, height = 40.dp),
-                        ) { Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.add_friends_decline)) }
-                    },
-                    menuContent = {},
+                Text(request.fromName, style = MaterialTheme.typography.titleMediumEmphasized)
+                Text(
+                    stringResource(R.string.add_friends_wants),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             menu()
-            }
-        },
-        modifier = modifier,
-    ) { Text(request.fromName, style = MaterialTheme.typography.titleMedium) }
+        }
+        ButtonGroup(
+            overflowIndicator = {},
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp, end = 12.dp),
+        ) {
+            customItem(
+                buttonGroupContent = {
+                    Button(
+                        onClick = {
+                            haptics.confirm()
+                            onAccept()
+                        },
+                        enabled = !busy,
+                        shapes = ButtonDefaults.shapes(ButtonGroupDefaults.connectedLeadingButtonShape, ButtonGroupDefaults.connectedLeadingButtonPressShape),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                        Text(stringResource(R.string.add_friends_accept), modifier = Modifier.padding(start = ButtonDefaults.IconSpacing))
+                    }
+                },
+                menuContent = {},
+            )
+            customItem(
+                buttonGroupContent = {
+                    FilledTonalButton(
+                        onClick = onDecline,
+                        enabled = !busy,
+                        shapes = ButtonDefaults.shapes(ButtonGroupDefaults.connectedTrailingButtonShape, ButtonGroupDefaults.connectedTrailingButtonPressShape),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                        Text(stringResource(R.string.add_friends_decline), modifier = Modifier.padding(start = ButtonDefaults.IconSpacing))
+                    }
+                },
+                menuContent = {},
+            )
+        }
+    }
 }

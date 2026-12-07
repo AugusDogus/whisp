@@ -184,6 +184,13 @@
     <string name="friends_empty_title">No friends yet</string>
     <string name="friends_empty_body">Add friends by their username to start sending whisps.</string>
     <string name="friends_add">Add friends</string>
+    <string name="friends_add_menu">Add</string>
+    <plurals name="friends_add_menu_requests">
+        <item quantity="one">Add, %d friend request</item>
+        <item quantity="other">Add, %d friend requests</item>
+    </plurals>
+    <string name="friends_add_menu_by_username">Find someone by their username</string>
+    <string name="friends_add_menu_group_body">Send whisps to a few friends at once</string>
     <plurals name="friends_requests_pending">
         <item quantity="one">Add friends, %d request</item>
         <item quantity="other">Add friends, %d requests</item>
@@ -220,9 +227,12 @@
 
     <!-- Add friends -->
     <string name="add_friends_title">Add friends</string>
-    <string name="add_friends_search">Discord username</string>
-    <string name="add_friends_hint">Search by exact Discord username, like \"whisp\".</string>
-    <string name="add_friends_no_results">Nobody on whisp has the username \"%1$s\"</string>
+    <string name="add_friends_search">username</string>
+    <string name="add_friends_hint">Their exact username, the @name on their profile (the same as their Discord username). Capitals don\'t matter.</string>
+    <string name="add_friends_no_results">No one is @%1$s</string>
+    <string name="add_friends_no_results_body">Check the spelling with them. Display names don\'t work here, only the @username.</string>
+    <string name="add_friends_idle_title">Find your friends</string>
+    <string name="add_friends_idle_body">Type someone\'s username to send them a friend request.</string>
     <string name="add_friends_requests">Friend requests</string>
     <string name="add_friends_results">Results</string>
     <string name="add_friends_add">Add</string>
@@ -250,7 +260,9 @@
     <string name="group_leave_body">You\'ll stop getting whisps sent to this group. Someone in the group can add you back.</string>
     <string name="group_left">Left %1$s</string>
     <string name="group_failed">Couldn\'t load this group</string>
-    <string name="group_no_unread">No new whisps in this group</string>
+    <string name="group_no_unread">No new whisps</string>
+    <string name="group_no_unread_body_named">Whisps from %1$s land here. Each one can be viewed once.</string>
+    <string name="list_and">%1$s and %2$s</string>
     <string name="group_no_unread_body">Whisps sent to the group show up here until you open them.</string>
     <string name="group_send">Send to group</string>
     <string name="group_members_title">Members</string>
@@ -264,7 +276,16 @@
     <string name="group_create_title">New group</string>
     <string name="group_create">Create group</string>
     <string name="group_pick_members">Pick friends</string>
-    <string name="group_name_hint">Climbing crew</string>
+    <string name="group_name_placeholder">Name your group</string>
+    <plurals name="group_create_with">
+        <item quantity="one">Create with %d friend</item>
+        <item quantity="other">Create with %d friends</item>
+    </plurals>
+    <string name="group_people_just_you">Pick friends below</string>
+    <plurals name="group_people_count">
+        <item quantity="one">You and %d friend</item>
+        <item quantity="other">You and %d friends</item>
+    </plurals>
     <plurals name="group_add_button">
         <item quantity="one">Add %d friend</item>
         <item quantity="other">Add %d friends</item>

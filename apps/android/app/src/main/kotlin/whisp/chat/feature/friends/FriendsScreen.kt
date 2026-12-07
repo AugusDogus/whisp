@@ -1,10 +1,21 @@
 package whisp.chat.feature.friends
 
 import androidx.compose.foundation.Image
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.DropdownMenuGroup
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenuPopup
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import whisp.chat.ui.components.rememberWhispHaptics
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.add
-import androidx.compose.material.icons.rounded.PersonAddAlt1
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
@@ -87,6 +98,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -166,14 +178,7 @@ fun FriendsScreen(
                     null
                 },
                 actions = {
-                    Tooltipped(stringResource(R.string.groups_new)) {
-                        IconButton(onClick = actions.onNewGroup) {
-                            Icon(Icons.Rounded.GroupAdd, contentDescription = stringResource(R.string.groups_new))
-                        }
-                    }
-                    Tooltipped(stringResource(R.string.friends_add)) {
-                        RequestsButton(count = state.requestCount, onClick = actions.onAddFriends)
-                    }
+                    AddMenu(requestCount = state.requestCount, onAddFriends = actions.onAddFriends, onNewGroup = actions.onNewGroup)
                 },
                 scrollBehavior = scrollBehavior,
                 windowInsets = TopAppBarDefaults.windowInsets.add(WindowInsets(left = sideInset, right = sideInset)),
@@ -231,20 +236,67 @@ fun FriendsScreen(
     }
 }
 
+/**
+ * The one add action (spec 4.1): a tonal "+" carrying the request badge, opening
+ * an expressive menu that names both choices, so two look-alike person glyphs
+ * never have to be told apart.
+ */
 @Composable
-private fun RequestsButton(count: Int, onClick: () -> Unit) {
-    val label = if (count > 0) {
-        pluralStringResource(R.plurals.friends_requests_pending, count, count)
+private fun AddMenu(requestCount: Int, onAddFriends: () -> Unit, onNewGroup: () -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val haptics = rememberWhispHaptics()
+    val label = if (requestCount > 0) {
+        pluralStringResource(R.plurals.friends_add_menu_requests, requestCount, requestCount)
     } else {
-        stringResource(R.string.friends_add)
+        stringResource(R.string.friends_add_menu)
     }
-    IconButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = label }) {
-        BadgedBox(
-            badge = {
-                if (count > 0) EmberBadge(count)
-            },
-        ) {
-            Icon(Icons.Rounded.PersonAddAlt1, contentDescription = null)
+    Box(Modifier.padding(end = 8.dp)) {
+        Tooltipped(stringResource(R.string.friends_add_menu)) {
+            BadgedBox(badge = { if (requestCount > 0) EmberBadge(requestCount) }) {
+                FilledTonalIconButton(
+                    onClick = {
+                        haptics.contextClick()
+                        open = true
+                    },
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.semantics { contentDescription = label },
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null)
+                }
+            }
+        }
+        DropdownMenuPopup(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuGroup(shapes = MenuDefaults.groupShape(index = 0, count = 1)) {
+                DropdownMenuItem(
+                    onClick = {
+                        open = false
+                        onAddFriends()
+                    },
+                    text = { Text(stringResource(R.string.friends_add)) },
+                    shape = MenuDefaults.leadingItemShape,
+                    leadingIcon = { Icon(Icons.Rounded.PersonAdd, contentDescription = null) },
+                    supportingText = if (requestCount > 0) {
+                        {
+                            Text(
+                                pluralStringResource(R.plurals.friends_requests_row, requestCount, requestCount),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    } else {
+                        { Text(stringResource(R.string.friends_add_menu_by_username)) }
+                    },
+                )
+                DropdownMenuItem(
+                    onClick = {
+                        open = false
+                        onNewGroup()
+                    },
+                    text = { Text(stringResource(R.string.groups_new)) },
+                    shape = MenuDefaults.trailingItemShape,
+                    leadingIcon = { Icon(Icons.Rounded.GroupAdd, contentDescription = null) },
+                    supportingText = { Text(stringResource(R.string.friends_add_menu_group_body)) },
+                )
+            }
         }
     }
 }
@@ -562,7 +614,14 @@ private fun FewFriendsCard(onAddFriends: () -> Unit, modifier: Modifier = Modifi
 }
 
 @Composable
-fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String? = null) {
+fun SearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    leading: @Composable () -> Unit = { Icon(Icons.Rounded.Search, contentDescription = null) },
+    keyboardType: KeyboardType = KeyboardType.Text,
+) {
     val transparent = Color.Transparent
     TextField(
         value = query,
@@ -577,7 +636,7 @@ fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifi
                 overflow = TextOverflow.Ellipsis,
             )
         },
-        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+        leadingIcon = leading,
         trailingIcon = if (query.isNotEmpty()) {
             {
                 IconButton(onClick = { onQueryChange("") }) {
@@ -595,7 +654,7 @@ fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifi
             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
         ),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Search),
         modifier = modifier
             .fillMaxWidth()
             .padding(bottom = 4.dp),
