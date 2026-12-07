@@ -1,4 +1,5 @@
 import CryptoKit
+import SwiftUI
 import UIKit
 
 /// Profile photos, shared by every face in the app. A photo loaded once (on
@@ -95,6 +96,32 @@ import UIKit
     } catch {
       // Offline or gone: the face keeps its monogram and tries again next time.
       return nil
+    }
+  }
+}
+
+/// A remote profile image (a blurred-photo banner, a Discord banner or
+/// cosmetic) loaded through `AvatarImages`, so an image another view already
+/// loaded draws on the first frame instead of `placeholder`.
+struct CachedImage<Content: View, Placeholder: View>: View {
+  let url: URL
+  @ViewBuilder let content: (Image) -> Content
+  @ViewBuilder let placeholder: () -> Placeholder
+  /// The image this view loaded itself (others' loads are read from the cache).
+  @State private var loaded: (url: URL, image: UIImage)?
+
+  var body: some View {
+    let image = loaded?.url == url ? loaded?.image : AvatarImages.shared.cached(url)
+    Group {
+      if let image {
+        content(Image(uiImage: image))
+      } else {
+        placeholder()
+      }
+    }
+    .task(id: url) {
+      guard AvatarImages.shared.cached(url) == nil else { return }
+      if let image = await AvatarImages.shared.image(for: url) { loaded = (url, image) }
     }
   }
 }

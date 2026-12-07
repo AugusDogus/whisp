@@ -49,7 +49,7 @@ struct ProfileHero<Below: View>: View {
         EmberRing(face, diameter: avatar, state: ring, surface: Color(.systemGroupedBackground))
           .overlay {
             if let url = cosmetics?.avatarDecorationUrl.flatMap(URL.init(string:)) {
-              AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+              CachedImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
                 .frame(width: avatar * 1.27, height: avatar * 1.27)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -82,14 +82,14 @@ struct ProfileHero<Below: View>: View {
   private var flair: some View {
     HStack(spacing: 8) {
       if let url = cosmetics?.nameplateUrl.flatMap(URL.init(string:)) {
-        AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+        CachedImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
           .frame(maxWidth: 120, maxHeight: 24)
           .accessibilityLabel("Discord nameplate")
       }
       if let tag = cosmetics?.guildTag {
         HStack(spacing: 5) {
           if let url = tag.badgeUrl.flatMap(URL.init(string:)) {
-            AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+            CachedImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
               .frame(width: 16, height: 16)
           }
           Text(tag.tag).font(.caption.weight(.semibold))
@@ -119,7 +119,7 @@ struct ProfileBanner: View {
     if let url = cosmetics?.bannerUrl.flatMap(URL.init(string:)) {
       Color.clear
         .overlay {
-          AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { fallback }
+          CachedImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { fallback }
         }
         .clipped()
         .accessibilityLabel("\(person.name)'s Discord banner")
@@ -139,7 +139,7 @@ struct ProfileBanner: View {
     if let url = person.imageURL {
       Color.clear
         .overlay {
-          AsyncImage(url: url) { image in
+          CachedImage(url: url) { image in
             image.resizable().scaledToFill().blur(radius: 30).saturation(1.2)
           } placeholder: {
             mesh

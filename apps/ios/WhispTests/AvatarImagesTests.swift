@@ -1,6 +1,7 @@
 import SwiftUI
 import Testing
 import UIKit
+import WhispCore
 
 @testable import Whisp
 
@@ -36,6 +37,32 @@ import UIKit
     AvatarImages.shared.insert(Self.photo(), for: url)
 
     let pixel = try Self.center(of: Avatar(name: "Maya Chen", imageURL: url, size: 44))
+
+    #expect(pixel.red > 230 && pixel.green < 30 && pixel.blue < 30, "got \(pixel)")
+  }
+
+  /// A profile banner made of the person's photo draws it, blurred, on its
+  /// first frame when the photo is already loaded, instead of the mesh.
+  @Test func aBlurredPhotoBannerShowsOnTheFirstFrame() throws {
+    let url = try #require(URL(string: "https://example.invalid/avatars/\(UUID().uuidString).png"))
+    AvatarImages.shared.insert(Self.photo(), for: url)
+    let person = Person(id: "u-maya", name: "Maya Chen", imageURL: url)
+
+    let pixel = try Self.center(of: ProfileBanner(person: person, cosmetics: nil).frame(width: 240, height: 136))
+
+    #expect(pixel.red > 200 && pixel.green < 40 && pixel.blue < 40, "got \(pixel)")
+  }
+
+  /// A Discord banner already loaded draws on the profile's first frame.
+  @Test func aLoadedDiscordBannerShowsOnTheFirstFrame() throws {
+    let url = try #require(URL(string: "https://example.invalid/banners/\(UUID().uuidString).png"))
+    AvatarImages.shared.insert(Self.photo(), for: url)
+    let cosmetics = DiscordCosmetics(
+      bannerUrl: url.absoluteString, accentColor: nil, avatarDecorationUrl: nil, guildTag: nil, nameplateUrl: nil,
+      badges: [], lastSyncedAt: .now)
+    let person = Person(id: "u-maya", name: "Maya Chen", imageURL: nil)
+
+    let pixel = try Self.center(of: ProfileBanner(person: person, cosmetics: cosmetics).frame(width: 240, height: 136))
 
     #expect(pixel.red > 230 && pixel.green < 30 && pixel.blue < 30, "got \(pixel)")
   }

@@ -79,7 +79,7 @@ struct DiscordProfileCard: View {
       .fill(cosmetics?.accentColor.map(Color.init(rgb:)) ?? Color(.tertiarySystemFill))
       .overlay {
         if let url = cosmetics?.bannerUrl.flatMap(URL.init(string:)) {
-          AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
+          CachedImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }
         }
       }
       .aspectRatio(20 / 7, contentMode: .fit)
@@ -91,7 +91,7 @@ struct DiscordProfileCard: View {
     Avatar(name: name, imageURL: avatarURL, size: size)
       .overlay {
         if let url = cosmetics?.avatarDecorationUrl.flatMap(URL.init(string:)) {
-          AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+          CachedImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
             .frame(width: size * 1.27, height: size * 1.27)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -110,7 +110,7 @@ struct DiscordProfileCard: View {
       .accessibilityElement(children: .combine)
       Spacer(minLength: 0)
       if let url = cosmetics?.nameplateUrl.flatMap(URL.init(string:)) {
-        AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+        CachedImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
           .frame(maxWidth: 140, maxHeight: 28)
           .accessibilityLabel("Discord nameplate")
       }
@@ -120,7 +120,7 @@ struct DiscordProfileCard: View {
   private func guildTag(_ tag: GuildTag) -> some View {
     HStack(spacing: 6) {
       if let url = tag.badgeUrl.flatMap(URL.init(string:)) {
-        AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+        CachedImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
           .frame(width: 18, height: 18)
       }
       Text(tag.tag).font(.subheadline.weight(.semibold))
