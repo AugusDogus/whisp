@@ -46,6 +46,7 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -938,7 +939,8 @@ private fun BoxScope.ReviewControls(
             .safeDrawingPadding()
             .imePadding()
             // Centered on the shutter's center: (88 - 64) / 2 above the shutter's bottom.
-            .padding(bottom = LocalNavigationBarSpace.current + 16.dp + 12.dp),
+            .padding(bottom = LocalNavigationBarSpace.current + 16.dp + 12.dp)
+            .padding(horizontal = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         HorizontalFloatingToolbar(
@@ -992,8 +994,8 @@ private fun BoxScope.ReviewControls(
                 }
             }
         }
-        // The toolbar's own FAB slot is fixed-size; the send button needs room for its label.
-        SendFab(target, send, onSend, fabModifier)
+        // The toolbar's own FAB slot is fixed-size; the send button takes the rest of the row for its label.
+        SendFab(target, send, onSend, Modifier.weight(1f, fill = false).then(fabModifier))
         }
     }
 }
@@ -1045,7 +1047,7 @@ private fun SendFab(target: SendTarget?, send: SendFace, onClick: () -> Unit, mo
             horizontalArrangement = Arrangement.Center,
             modifier = Modifier
                 .heightIn(min = 64.dp)
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 16.dp)
                 .animateContentSize(motion.defaultSpatialSpec()),
         ) {
             AnimatedContent(
@@ -1066,12 +1068,15 @@ private fun SendFab(target: SendTarget?, send: SendFace, onClick: () -> Unit, mo
                 }
             }
             if (expanded) {
+                // A name too long for one line goes on a second, never off the button.
                 Text(
                     label,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
-                    maxLines = 1,
-                    modifier = Modifier.padding(start = 10.dp),
+                    lineHeight = 18.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 8.dp),
                 )
             }
         }

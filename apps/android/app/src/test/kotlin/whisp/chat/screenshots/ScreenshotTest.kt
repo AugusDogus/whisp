@@ -324,6 +324,25 @@ class ScreenshotTest {
         )
     }
 
+    /** Review aimed at a group whose name needs a second line: the button shows all of it. */
+    @Test
+    fun reviewTargetGroup() = capture("review_target_group") {
+        CameraScreen(
+            stage = CaptureStage.Review(PreviewMedia, Captions(), RecipientPicker(FriendsState.Loaded(Friends, Groups))),
+            account = Account,
+            target = SendTarget.Group("g1", "climbing crew"),
+            hearth = Hearth(),
+            lens = Lens.Back,
+            flash = FlashMode.Off,
+            availability = CameraAvailability.Ready,
+            shutter = ShutterState.Idle,
+            snackbarHostState = SnackbarHostState(),
+            actions = CameraActions(),
+            viewfinder = { FakeViewfinder() },
+            reviewMedia = { FakeViewfinder() },
+        )
+    }
+
     /** Addressed review, Send pressed: the button itself queues (no sheet) and shows it working. */
     @Test
     fun reviewTargetSending() = capture("review_target_sending") {
