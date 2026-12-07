@@ -15,16 +15,17 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 
 /**
  * whisp theme: Material 3 Expressive with the expressive motion scheme.
  *
- * Surfaces follow the wallpaper's dynamic color on Android 12+; meaning never does
- * (spec 2.2). The primary roles (unread text, selection, filled CTAs, switches,
- * progress) and the tertiary roles (video) always come from whisp's ember scheme,
- * so "new" is ember on a blue or green phone too. Without dynamic color the whole
- * scheme is ember. Medium and high system contrast pick whisp's contrast schemes.
+ * Surfaces lean toward the wallpaper's dynamic color on Android 12+; meaning never
+ * does (spec 2.2). Every accent family (ember for unread, selection and CTAs, the
+ * warm tonal fills, video violet) always comes from whisp's scheme, so "new" is
+ * ember on a blue or green phone too, and nothing reads as a second product (see
+ * [withWhispMeaning]). Without dynamic color the whole scheme is ember. Medium and high system contrast pick whisp's contrast schemes.
  */
 @Composable
 fun WhispTheme(
@@ -79,30 +80,40 @@ fun whispColorScheme(dark: Boolean, contrast: WhispContrast): ColorScheme = when
 }
 
 /**
- * This (wallpaper) scheme with whisp's meaning roles from [brand]: the primary
- * family (ember: unread, new, selection, CTAs) and the tertiary family (video
- * violet). Surfaces, neutrals, outlines and the secondary family stay the
- * wallpaper's, so the app still sits in the phone's palette.
+ * This (wallpaper) scheme dressed as whisp, so a blue or green phone still looks
+ * like one product:
+ * - Meaning is exactly whisp's: the primary family (ember: unread, new, selection,
+ *   CTAs), the secondary family (the warm tonal fills of buttons, badges and
+ *   chips) and the tertiary family (video violet).
+ * - Surfaces, neutrals and outlines are harmonized: each role sits [WallpaperShare]
+ *   of the way from whisp's warm neutral to the wallpaper's, at the same tone, so
+ *   the phone's palette tints the paper without turning it cold against the ember.
  */
-fun ColorScheme.withWhispMeaning(brand: ColorScheme): ColorScheme = copy(
-    primary = brand.primary,
-    onPrimary = brand.onPrimary,
-    primaryContainer = brand.primaryContainer,
-    onPrimaryContainer = brand.onPrimaryContainer,
-    inversePrimary = brand.inversePrimary,
-    primaryFixed = brand.primaryFixed,
-    primaryFixedDim = brand.primaryFixedDim,
-    onPrimaryFixed = brand.onPrimaryFixed,
-    onPrimaryFixedVariant = brand.onPrimaryFixedVariant,
-    tertiary = brand.tertiary,
-    onTertiary = brand.onTertiary,
-    tertiaryContainer = brand.tertiaryContainer,
-    onTertiaryContainer = brand.onTertiaryContainer,
-    tertiaryFixed = brand.tertiaryFixed,
-    tertiaryFixedDim = brand.tertiaryFixedDim,
-    onTertiaryFixed = brand.onTertiaryFixed,
-    onTertiaryFixedVariant = brand.onTertiaryFixedVariant,
-)
+fun ColorScheme.withWhispMeaning(brand: ColorScheme): ColorScheme {
+    fun neutral(wallpaper: Color, whisp: Color) = lerp(whisp, wallpaper, WallpaperShare)
+    return brand.copy(
+        background = neutral(background, brand.background),
+        onBackground = neutral(onBackground, brand.onBackground),
+        surface = neutral(surface, brand.surface),
+        onSurface = neutral(onSurface, brand.onSurface),
+        surfaceVariant = neutral(surfaceVariant, brand.surfaceVariant),
+        onSurfaceVariant = neutral(onSurfaceVariant, brand.onSurfaceVariant),
+        inverseSurface = neutral(inverseSurface, brand.inverseSurface),
+        inverseOnSurface = neutral(inverseOnSurface, brand.inverseOnSurface),
+        outline = neutral(outline, brand.outline),
+        outlineVariant = neutral(outlineVariant, brand.outlineVariant),
+        surfaceBright = neutral(surfaceBright, brand.surfaceBright),
+        surfaceDim = neutral(surfaceDim, brand.surfaceDim),
+        surfaceContainerLowest = neutral(surfaceContainerLowest, brand.surfaceContainerLowest),
+        surfaceContainerLow = neutral(surfaceContainerLow, brand.surfaceContainerLow),
+        surfaceContainer = neutral(surfaceContainer, brand.surfaceContainer),
+        surfaceContainerHigh = neutral(surfaceContainerHigh, brand.surfaceContainerHigh),
+        surfaceContainerHighest = neutral(surfaceContainerHighest, brand.surfaceContainerHighest),
+    )
+}
+
+/** How much of the wallpaper's hue whisp's neutrals take under dynamic color. */
+internal const val WallpaperShare = 0.4f
 
 /** The system contrast level, followed live (API 34+); standard before that. */
 @Composable

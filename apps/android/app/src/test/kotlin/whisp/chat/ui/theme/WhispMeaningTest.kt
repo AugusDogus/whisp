@@ -1,5 +1,7 @@
 package whisp.chat.ui.theme
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -22,14 +24,30 @@ class WhispMeaningTest {
     }
 
     @Test
-    fun surfacesKeepTheWallpaper() {
+    fun tonalFillsAreWhispsOnAnyWallpaper() {
+        // Buttons, badges and chips in secondaryContainer must not turn blue-gray beside the ember.
         val dressed = WallpaperGreenLight.withWhispMeaning(WhispLightColors)
-        assertEquals(WallpaperGreenLight.surface, dressed.surface)
-        assertEquals(WallpaperGreenLight.surfaceContainer, dressed.surfaceContainer)
-        assertEquals(WallpaperGreenLight.onSurfaceVariant, dressed.onSurfaceVariant)
-        assertEquals(WallpaperGreenLight.secondaryContainer, dressed.secondaryContainer)
-        assertEquals(WallpaperGreenLight.outlineVariant, dressed.outlineVariant)
+        assertEquals(WhispLightColors.secondary, dressed.secondary)
+        assertEquals(WhispLightColors.secondaryContainer, dressed.secondaryContainer)
+        assertEquals(WhispLightColors.onSecondaryContainer, dressed.onSecondaryContainer)
     }
+
+    @Test
+    fun surfacesLeanTowardTheWallpaperAtTheSameTone() {
+        val dressed = WallpaperGreenLight.withWhispMeaning(WhispLightColors)
+        for ((name, wallpaper, whisp, result) in listOf(
+            Quad("surface", WallpaperGreenLight.surface, WhispLightColors.surface, dressed.surface),
+            Quad("surfaceContainerHigh", WallpaperGreenLight.surfaceContainerHigh, WhispLightColors.surfaceContainerHigh, dressed.surfaceContainerHigh),
+            Quad("outlineVariant", WallpaperGreenLight.outlineVariant, WhispLightColors.outlineVariant, dressed.outlineVariant),
+        )) {
+            assertEquals("$name is between whisp's and the wallpaper's", lerp(whisp, wallpaper, WallpaperShare), result)
+            assert(result != whisp && result != wallpaper) { "$name should be a blend" }
+        }
+        // Text on surfaces keeps its contrast: both ends are dark on light paper.
+        assert(dressed.onSurface.luminance() < 0.05f)
+    }
+
+    private data class Quad(val name: String, val wallpaper: Color, val whisp: Color, val result: Color)
 
     @Test
     fun contrastStepsFromTheSystemLevel() {
