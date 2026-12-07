@@ -113,10 +113,14 @@ struct GroupAvatar: View {
   /// A corner badge sits bottom trailing: at most three faces, in the other
   /// three corners, so the badge never covers one.
   var reservesBadgeCorner = false
+  /// Inside an `EmberRing`: the faces draw a little smaller, so the cluster's
+  /// corners stay inside the ring instead of crossing it.
+  var ringed = false
 
   var body: some View {
     let shown = Array(members.prefix(reservesBadgeCorner || members.count > 4 ? 3 : 4))
-    let small = size * (shown.count <= 2 ? 0.68 : 0.54)
+    let inner = ringed ? size * 0.86 : size
+    let small = inner * (shown.count <= 2 ? 0.68 : 0.54)
     ZStack {
       if shown.isEmpty {
         Circle().fill(.quaternary)
@@ -132,8 +136,8 @@ struct GroupAvatar: View {
             // badge or the "+N" bubble, so neither covers a face.
             .offset(
               shown.count == 3 && (reservesBadgeCorner || overflow > 0)
-                ? Self.offset(index: index, count: 4, size: size, small: small)
-                : Self.offset(index: index, count: shown.count, size: size, small: small))
+                ? Self.offset(index: index, count: 4, size: inner, small: small)
+                : Self.offset(index: index, count: shown.count, size: inner, small: small))
         }
         if overflow > 0 {
           Text("+\(overflow)")
@@ -143,7 +147,7 @@ struct GroupAvatar: View {
             .background(.thinMaterial, in: .circle)
             .padding(1.5)
             .background(surface, in: .circle)
-            .offset(Self.offset(index: 3, count: 4, size: size, small: small))
+            .offset(Self.offset(index: 3, count: 4, size: inner, small: small))
         }
       }
     }

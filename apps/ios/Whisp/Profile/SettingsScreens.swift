@@ -640,7 +640,7 @@ private struct OutboxRow: View {
   private var avatar: some View {
     switch faces {
     case .group(let members):
-      EmberRing(state: ring, diameter: 44) { GroupAvatar(members: members, size: 44) }
+      EmberRing(state: ring, diameter: 44) { GroupAvatar(members: members, size: 44, ringed: true) }
     case .people(let people):
       if let first = people.first {
         EmberRing(first, diameter: 44, state: ring)

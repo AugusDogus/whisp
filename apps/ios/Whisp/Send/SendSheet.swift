@@ -197,7 +197,9 @@ struct SendSheet: View {
             let selected = groupId == group.id
             SelectableRow(isSelected: selected) {
               EmberRing(state: RingState(ring: selected ? .selected : .none), diameter: 44, surface: .clear) {
-                GroupAvatar(members: group.memberAvatars.map(model.person(for:)), size: 44, surface: Color(.systemBackground))
+                GroupAvatar(
+                  members: group.memberAvatars.map(model.person(for:)), size: 44, surface: Color(.systemBackground),
+                  ringed: true)
               }
             } title: {
               Text(group.name)

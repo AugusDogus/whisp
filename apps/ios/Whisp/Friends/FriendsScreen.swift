@@ -647,7 +647,7 @@ struct GroupRowView: View {
   @ViewBuilder
   private var avatar: some View {
     let ring = EmberRing(state: RingState(ring: hasUnread ? .unread(.photo, count: Int(group.unreadCount)) : .none), diameter: 52) {
-      GroupAvatar(members: members, size: 52)
+      GroupAvatar(members: members, size: 52, ringed: true)
     }
     if let zoom {
       ring.matchedTransitionSource(id: "group-\(group.id)", in: zoom) { $0.clipShape(.rect(cornerRadius: 30)) }

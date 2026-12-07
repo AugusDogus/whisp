@@ -114,7 +114,7 @@ private struct RailItem: View {
       EmberRing(state: entry.ring, diameter: NewRail.diameter, surface: Color(.systemGroupedBackground)) {
         GroupAvatar(
           members: members, size: NewRail.diameter, surface: Color(.systemGroupedBackground),
-          reservesBadgeCorner: entry.count > 0)
+          reservesBadgeCorner: entry.count > 0, ringed: true)
       }
     }
   }
@@ -152,7 +152,7 @@ private struct RailAvatar: View {
     case .person(let person):
       EmberRing(person, diameter: diameter, state: entry.bareRing).viewerSource("rail-\(entry.id)", cornerRadius: 30)
     case .group(let members):
-      EmberRing(state: entry.bareRing, diameter: diameter) { GroupAvatar(members: members, size: diameter) }
+      EmberRing(state: entry.bareRing, diameter: diameter) { GroupAvatar(members: members, size: diameter, ringed: true) }
         .viewerSource("rail-\(entry.id)", cornerRadius: 30)
     }
   }

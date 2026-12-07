@@ -146,7 +146,7 @@ struct GroupScreen: View {
         state: RingState(ring: unread > 0 ? .unread(.photo, count: unread) : .none), diameter: 96,
         surface: Color(.systemGroupedBackground)
       ) {
-        GroupAvatar(members: members, size: 96, surface: Color(.systemGroupedBackground))
+        GroupAvatar(members: members, size: 96, surface: Color(.systemGroupedBackground), ringed: true)
       }
       VStack(spacing: 2) {
         Text(name)
