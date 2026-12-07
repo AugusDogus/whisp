@@ -746,17 +746,63 @@ struct ReadServer {
     server: MockServer,
     media: Arc<Mutex<Vec<u8>>>,
     mark_status: Arc<std::sync::atomic::AtomicU16>,
+    legacy_gate: Arc<Gate>,
+}
+
+/// Holds one download in flight: once `arm`ed, the next request that `pass`es
+/// blocks until `open`.
+#[derive(Default)]
+struct Gate {
+    state: Mutex<GateState>,
+    changed: std::sync::Condvar,
+}
+
+#[derive(Default)]
+struct GateState {
+    armed: bool,
+    held: bool,
+    open: bool,
+}
+
+impl Gate {
+    fn arm(&self) {
+        self.state.lock().expect("gate").armed = true;
+    }
+
+    fn pass(&self) {
+        let mut state = self.state.lock().expect("gate");
+        if !std::mem::take(&mut state.armed) {
+            return;
+        }
+        state.held = true;
+        while !state.open {
+            state = self.changed.wait(state).expect("gate");
+        }
+    }
+
+    async fn holding(&self) {
+        while !self.state.lock().expect("gate").held {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    }
+
+    fn open(&self) {
+        self.state.lock().expect("gate").open = true;
+        self.changed.notify_all();
+    }
 }
 
 fn read_server() -> ReadServer {
     let media = Arc::new(Mutex::new(Vec::new()));
     let mark_status = Arc::new(std::sync::atomic::AtomicU16::new(200));
+    let legacy_gate = Arc::new(Gate::default());
     let read = Arc::new(Mutex::new(HashSet::<String>::new()));
     let base = Arc::new(Mutex::new(String::new()));
     let server = {
-        let (media, mark_status, read, base) = (
+        let (media, mark_status, legacy_gate, read, base) = (
             Arc::clone(&media),
             Arc::clone(&mark_status),
+            Arc::clone(&legacy_gate),
             Arc::clone(&read),
             Arc::clone(&base),
         );
@@ -816,7 +862,10 @@ fn read_server() -> ReadServer {
                         )
                     }
                 }
-                "/media/legacy" => Response::bytes(200, b"legacy jpeg"),
+                "/media/legacy" => {
+                    legacy_gate.pass();
+                    Response::bytes(200, b"legacy jpeg")
+                }
                 "/media/mls" => Response::bytes(200, &media.lock().expect("media")),
                 _ => Response::json(404, &Value::Null),
             }
@@ -827,6 +876,7 @@ fn read_server() -> ReadServer {
         server,
         media,
         mark_status,
+        legacy_gate,
     }
 }
 
@@ -1136,4 +1186,33 @@ async fn a_receipt_that_keeps_failing_never_holds_back_the_others() {
             .expect("pending"),
         ["d-0-stuck"]
     );
+}
+
+#[tokio::test]
+async fn an_open_still_downloading_when_its_whisp_is_viewed_elsewhere_never_shows_it_again() {
+    let server = read_server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = server.core(root.path(), &signed_in_store()).await;
+    server.legacy_gate.arm();
+    let slow = tokio::spawn({
+        let core = Arc::clone(&core);
+        async move { core.open_whisp("d-legacy".into()).await }
+    });
+    server.legacy_gate.holding().await;
+
+    // A second open of the same whisp finishes first and is viewed, fully
+    // delivered, and dropped from the next listing.
+    core.open_whisp("d-legacy".into()).await.expect("open");
+    core.acknowledge_viewed("d-legacy".into())
+        .await
+        .expect("acknowledge");
+    core.release_whisp("d-legacy".into())
+        .await
+        .expect("release");
+    core.refresh_inbox().await.expect("refresh");
+    assert!(!listed(&core, "d-legacy"));
+
+    server.legacy_gate.open();
+    assert!(already_viewed(slow.await.expect("slow open")));
+    assert_eq!(plaintext_files(root.path()), 0);
 }

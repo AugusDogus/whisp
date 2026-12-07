@@ -155,6 +155,9 @@ pub(crate) struct Acknowledged {
     /// Sequence number of the next acknowledgment.
     next: u64,
     ids: HashMap<String, u64>,
+    /// Every delivery viewed in this epoch, never retired, so an open that
+    /// was already in flight cannot show it again.
+    viewed: HashSet<String>,
 }
 
 impl Acknowledged {
@@ -165,12 +168,18 @@ impl Acknowledged {
 
     /// Record once the view receipt is on disk (`receipts.rs`).
     pub(crate) fn insert(&mut self, delivery_id: String) {
+        self.viewed.insert(delivery_id.clone());
         self.ids.insert(delivery_id, self.next);
         self.next += 1;
     }
 
     pub(crate) fn contains(&self, delivery_id: &str) -> bool {
         self.ids.contains_key(delivery_id)
+    }
+
+    /// Whether `delivery_id` was viewed in this epoch, even if since retired.
+    pub(crate) fn viewed(&self, delivery_id: &str) -> bool {
+        self.viewed.contains(delivery_id)
     }
 
     /// Retires acknowledgments confirmed before `mark` that a complete
@@ -182,6 +191,7 @@ impl Acknowledged {
 
     pub(crate) fn clear(&mut self) {
         self.ids.clear();
+        self.viewed.clear();
     }
 
     #[cfg(test)]
@@ -518,6 +528,16 @@ impl WhispCore {
             },
         };
         let inserted = self.in_account(epoch, "opening a whisp", || {
+            // Viewed while this open was in flight (acknowledgment records it
+            // under the same epoch lock).
+            if self
+                .acknowledged
+                .lock()
+                .map_err(|_| poisoned())?
+                .viewed(&delivery.delivery_id)
+            {
+                return Err(crate::receipts::already_viewed());
+            }
             let mut opened = self.opened.lock().map_err(|_| poisoned())?;
             Ok(match opened.entry(delivery.delivery_id) {
                 // A concurrent open of the same delivery won: keep one plaintext.
