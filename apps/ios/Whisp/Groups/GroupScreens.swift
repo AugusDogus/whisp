@@ -193,24 +193,30 @@ struct GroupScreen: View {
     }
     let strip = HStack(spacing: 4) {
       ForEach(sorted) { person in
-          let isFriend = model.friends.value?.contains { $0.id == person.id } == true
+        let face = VStack(spacing: 6) {
+          Avatar(person, size: 48)
+          Text(person.id == me ? "you" : person.firstName)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(person.id == me ? .secondary : .primary)
+            .lineLimit(1)
+        }
+        .frame(width: 64)
+        .contentShape(.rect)
+        // Only a friend's face is a button, for assistive technologies too.
+        if model.friends.value?.contains(where: { $0.id == person.id }) == true {
           Button {
             router.friendsSheet = .profile(person)
           } label: {
-            VStack(spacing: 6) {
-              Avatar(person, size: 48)
-              Text(person.id == me ? "you" : person.firstName)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(person.id == me ? .secondary : .primary)
-                .lineLimit(1)
-            }
-            .frame(width: 64)
-            .contentShape(.rect)
+            face
           }
           .buttonStyle(.plain)
-          .allowsHitTesting(isFriend)
-          .accessibilityLabel(person.id == me ? "You" : person.name)
-          .accessibilityHint(isFriend ? "Shows their profile" : "")
+          .accessibilityLabel(person.name)
+          .accessibilityHint("Shows their profile")
+        } else {
+          face
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(person.id == me ? "You" : person.name)
+        }
       }
     }
     .padding(.vertical, 4)
