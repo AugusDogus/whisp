@@ -9,6 +9,7 @@ struct GroupScreen: View {
   @Environment(Router.self) private var router
   @State private var details: Loadable<GroupDetails> = .loading
   @State private var groupInbox: GroupInbox
+  @State private var width: CGFloat = 0
 
   init(groupId: String) {
     self.groupId = groupId
@@ -23,7 +24,6 @@ struct GroupScreen: View {
   var body: some View {
     content
       .navigationTitle(name)
-      .navigationSubtitle(memberCountText)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .topBarTrailing) {
@@ -31,7 +31,7 @@ struct GroupScreen: View {
         }
       }
       .safeAreaBar(edge: .bottom) {
-        if case .loaded(let items) = inbox, !items.isEmpty {
+        if case .loaded = inbox {
           sendButton.padding(.horizontal, 20).padding(.bottom, 8)
         }
       }
@@ -44,9 +44,16 @@ struct GroupScreen: View {
       }
   }
 
-  private var memberCountText: String {
-    let count = details.value.map { $0.members.count } ?? summary.map { Int($0.memberCount) }
-    return count.map { $0 == 1 ? "1 member" : "\($0) members" } ?? ""
+  private var members: [Person] {
+    if let details = details.value { return details.members.map(Person.init) }
+    return summary?.memberAvatars.map(model.person(for:)) ?? []
+  }
+
+  private var memberNames: String {
+    let others = members.filter { $0.id != model.account?.id }.map(\.firstName)
+    let names = RecipientSummary.list(others.isEmpty ? members.map(\.firstName) : others + ["you"])
+    let count = details.value.map { $0.members.count } ?? summary.map { Int($0.memberCount) } ?? members.count
+    return names.isEmpty ? (count == 1 ? "1 member" : "\(count) members") : names
   }
 
   @ViewBuilder
@@ -63,59 +70,101 @@ struct GroupScreen: View {
       .refreshablePlaceholder()
     case (_, .loading):
       ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-    case (_, .loaded(let items)) where items.isEmpty:
-      ContentUnavailableView {
-        Label("No unread whisps", systemImage: "tray")
-      } description: {
-        Text("New whisps from \(name) show up here.")
-      } actions: {
-        sendButton
-      }
-      .refreshablePlaceholder()
     case (_, .loaded(let items)):
       List {
         Section {
-          ForEach(Array(items.enumerated()), id: \.element.deliveryId) { index, item in
-            Button {
-              open(items, from: index)
-            } label: {
-              HStack(spacing: 14) {
-                let sender = sender(of: item)
-                EmberRing(sender, diameter: 44, state: RingState(ring: .unread(item.mediaKind, count: 1)))
-                  .viewerSource("group-item-\(item.deliveryId)", cornerRadius: 26)
-                VStack(alignment: .leading, spacing: 2) {
-                  Text(sender.name).font(.body.weight(.bold))
-                  HStack(spacing: 6) {
-                    StatusGlyph(status: .received(item.mediaKind, at: item.receivedAt, unread: true))
-                    FriendStatus.received(item.mediaKind, at: item.receivedAt, unread: true).line
-                  }
-                  .font(.subheadline)
-                }
-                Spacer()
-              }
-              .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Opens the whisp. It can be viewed once.")
+          header(unread: items.count)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        }
+        if items.isEmpty {
+          Section {
+            NothingNew(name: name)
+              .listRowInsets(EdgeInsets())
+              .listRowBackground(Color.clear)
           }
-        } header: {
-          Text(items.count == 1 ? "1 unread whisp" : "\(items.count) unread whisps")
+        } else {
+          Section {
+            ForEach(Array(items.enumerated()), id: \.element.deliveryId) { index, item in
+              Button {
+                open(items, from: index)
+              } label: {
+                HStack(spacing: 14) {
+                  let sender = sender(of: item)
+                  EmberRing(sender, diameter: 52, state: RingState(ring: .unread(item.mediaKind, count: 1)))
+                    .viewerSource("group-item-\(item.deliveryId)", cornerRadius: 30)
+                  VStack(alignment: .leading, spacing: 3) {
+                    Text(sender.name).font(.body.weight(.bold)).lineLimit(1)
+                    HStack(spacing: 6) {
+                      StatusGlyph(status: .received(item.mediaKind, at: item.receivedAt, unread: true))
+                      FriendStatus.received(item.mediaKind, at: item.receivedAt, unread: true).line
+                    }
+                    .font(.subheadline)
+                    .lineLimit(1)
+                  }
+                  Spacer()
+                }
+                .frame(minHeight: 64)
+                .contentShape(.rect)
+              }
+              .buttonStyle(.plain)
+              .listRowInsets(FriendRowView.insets)
+              .accessibilityHint("Opens the whisp. It can be viewed once.")
+            }
+          } header: {
+            Text(items.count == 1 ? "1 unread whisp" : "\(items.count) unread whisps")
+          }
         }
       }
       .listStyle(.insetGrouped)
+      .scrollContentBackground(.hidden)
+      .contentMargins(.horizontal, max(0, (width - FriendsScreen.readableWidth) / 2), for: .scrollContent)
+      .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+      .background {
+        ZStack(alignment: .top) {
+          Color(.systemGroupedBackground)
+          EmberGlow(unread: items.count, height: 300)
+        }
+        .ignoresSafeArea()
+      }
     }
+  }
+
+  /// The group's faces, lit when something is waiting, and who is in it.
+  private func header(unread: Int) -> some View {
+    VStack(spacing: 12) {
+      EmberRing(
+        state: RingState(ring: unread > 0 ? .unread(.photo, count: unread) : .none), diameter: 80,
+        surface: Color(.systemGroupedBackground)
+      ) {
+        GroupAvatar(members: members, size: 80, surface: Color(.systemGroupedBackground))
+      }
+      Text(memberNames)
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
+        .lineLimit(2)
+    }
+    .frame(maxWidth: .infinity)
+    .padding(.top, 4)
+    .padding(.bottom, 8)
+    .padding(.horizontal, 24)
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel("\(name), \(memberNames)")
   }
 
   private var sendButton: some View {
     Button {
       router.compose(to: .group(groupId))
     } label: {
-      Label("Send a Whisp", systemImage: "camera.fill")
+      Label("Send a whisp", systemImage: "camera.fill")
         .font(.headline)
         .frame(maxWidth: .infinity)
     }
     .buttonStyle(.glassProminent)
-    .controlSize(.large)
+    .tint(Theme.emberCTA)
+    .controlSize(.extraLarge)
+    .frame(maxWidth: 480)
   }
 
   private func sender(of item: InboxItem) -> Person {
@@ -146,6 +195,34 @@ struct GroupScreen: View {
     } catch {
       if details.value == nil { details = .failed(Problem(error)) }
     }
+  }
+}
+
+/// Nothing new in a group: a calm, spent ember and an invitation to start.
+private struct NothingNew: View {
+  let name: String
+
+  var body: some View {
+    VStack(spacing: 12) {
+      Image(systemName: "flame")
+        .font(.system(size: 40, weight: .regular))
+        .foregroundStyle(Theme.ash)
+        .accessibilityHidden(true)
+      VStack(spacing: 4) {
+        Text("No new whisps")
+          .font(.system(.headline, design: .rounded, weight: .bold))
+        Text("New whisps from \(name) land here. Each one can be viewed once.")
+          .font(.subheadline)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      .multilineTextAlignment(.center)
+    }
+    .frame(maxWidth: .infinity)
+    .padding(.vertical, 28)
+    .padding(.horizontal, 24)
+    .glassEffect(.regular, in: .rect(cornerRadius: 28))
+    .accessibilityElement(children: .combine)
   }
 }
 
@@ -207,6 +284,7 @@ struct GroupSettingsScreen: View {
             .onChange(of: name) { _, value in if value.count > 64 { name = String(value.prefix(64)) } }
           if canSave(group) {
             Button("Save") { Task { await rename(group) } }
+              .font(.headline)
               .buttonStyle(.glassProminent)
               .controlSize(.small)
               .disabled(isSaving)
@@ -326,6 +404,7 @@ struct AddMembersScreen: View {
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {
           Button(selection.isEmpty ? "Add" : "Add \(selection.count)") { Task { await add() } }
+            .font(.headline)
             .buttonStyle(.glassProminent)
             .disabled(selection.isEmpty || isAdding)
         }
@@ -384,6 +463,7 @@ struct CreateGroupSheet: View {
           ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } }
           ToolbarItem(placement: .confirmationAction) {
             Button("Next") { naming = true }
+              .font(.headline)
               .buttonStyle(.glassProminent)
               .disabled(selection.isEmpty)
           }
@@ -429,6 +509,7 @@ private struct NameGroupStep: View {
         } label: {
           if isCreating { ProgressView() } else { Text("Create") }
         }
+        .font(.headline)
         .buttonStyle(.glassProminent)
         .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isCreating)
       }
