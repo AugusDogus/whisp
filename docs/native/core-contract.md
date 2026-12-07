@@ -138,7 +138,11 @@ The module brings `net.java.dev.jna:jna:5.17.0@aar` and
       is granted, `registerPushToken`.
 3. **Every foreground activation**: `prepareDevice()` (coalesced; keeps keys
    topped up), `refreshInbox()`, `friendRequests()`, `groups()`,
-   `registerPushToken` (when permitted).
+   `registerPushToken` (when permitted). Then hold the `Subscription` from
+   `startLiveUpdates()` until the app leaves the foreground, and cancel it
+   there: it repeats those three refreshes every 5 seconds, so whisps, friend
+   requests, and group whisps that arrive while the app is open appear
+   without depending on push.
 4. **Background workers** use the same instance and call only the worker entry
    points below. They need no prior `restoreSession()`: worker calls load the
    session themselves and fail with `ProtectedDataUnavailable` while locked.
@@ -259,6 +263,7 @@ Android use `filesDir/whisp` with backups disabled.
 | `async report_send_interruption(job_id, SendInterruption) -> SendStep`        | `reportSendInterruption(jobId:reason:)`      | `reportSendInterruption(jobId, reason)`      | real                   |
 | `record_transfer_result(tag, TransferOutcome)`                                | `recordTransferResult(transferTag:outcome:)` | `recordTransferResult(transferTag, outcome)` | real                   |
 | `async refresh_inbox() -> Vec<InboxItem>`                                     | `refreshInbox()`                             | `refreshInbox()`                             | real                   |
+| `async start_live_updates() -> Subscription`                                  | `startLiveUpdates()`                         | `startLiveUpdates()`                         | real                   |
 | `async open_whisp(delivery_id) -> OpenedWhisp`                                | `openWhisp(deliveryId:)`                     | `openWhisp(deliveryId)`                      | real                   |
 | `async acknowledge_viewed(delivery_id)`                                       | `acknowledgeViewed(deliveryId:)`             | `acknowledgeViewed(deliveryId)`              | real                   |
 | `async release_whisp(delivery_id)`                                            | `releaseWhisp(deliveryId:)`                  | `releaseWhisp(deliveryId)`                   | real                   |
@@ -798,6 +803,13 @@ delivers full snapshots on change. Load the first value with the matching call.
 | `subscribeFriendRequests` | `onFriendRequestsChanged(requests:)` | `friendRequests`                                  | accept/decline, `blockUser`                              |
 | `subscribeGroups`         | `onGroupsChanged(groups:)`           | `groups`                                          | `renameGroup`, `leaveGroup`, acknowledging a group whisp |
 | `subscribeInboxCounts`    | `onInboxCountsChanged(counts:)`      | any of `refreshInbox`, `groups`, `friendRequests` | all of the above                                         |
+
+While a `startLiveUpdates()` subscription is held and an account is signed in,
+the core runs `refreshInbox`, `friendRequests`, and `groups` every 5 seconds
+(never overlapping; the first run comes one interval after the call), so the
+inbox, friends, requests, groups, group inbox, and counts channels update live
+in the foreground. A failed run changes nothing and the next one retries;
+user-initiated refreshes are where failures are shown.
 
 Friend rows are derived in Rust (ported from Expo `useFriendRows`): server
 streak and last-activity fields, unread direct whisps from the inbox snapshot,

@@ -76,6 +76,15 @@ impl Subscription {
     }
 }
 
+impl Subscription {
+    /// A subscription that runs `cancel` once, on `cancel()` or drop.
+    pub(crate) fn new(cancel: impl FnOnce() + Send + 'static) -> Arc<Self> {
+        Arc::new(Self {
+            cancel: Mutex::new(Some(Box::new(cancel))),
+        })
+    }
+}
+
 impl Drop for Subscription {
     fn drop(&mut self) {
         self.cancel();
@@ -123,12 +132,10 @@ impl<V: Clone + PartialEq + Send + 'static, L: ?Sized + Send + Sync + 'static> C
             (self.deliver)(&listener, value);
         }
         let channel: Weak<Self> = Arc::downgrade(self);
-        Arc::new(Subscription {
-            cancel: Mutex::new(Some(Box::new(move || {
-                if let Some(channel) = channel.upgrade() {
-                    channel.lock().listeners.retain(|(other, _)| *other != id);
-                }
-            }))),
+        Subscription::new(move || {
+            if let Some(channel) = channel.upgrade() {
+                channel.lock().listeners.retain(|(other, _)| *other != id);
+            }
         })
     }
 
