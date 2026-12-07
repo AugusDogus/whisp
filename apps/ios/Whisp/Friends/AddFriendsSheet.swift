@@ -5,6 +5,7 @@ import WhispCore
 /// (Expo `add-friends-panel.tsx`).
 struct AddFriendsSheet: View {
   @Environment(AppModel.self) private var model
+  @Environment(Router.self) private var router
   @Environment(\.dismiss) private var dismiss
   @State private var query = ""
   @State private var search: Loadable<[UserSearchResult]>?
@@ -74,13 +75,13 @@ struct AddFriendsSheet: View {
                 .font(.body.weight(.semibold))
                 .foregroundStyle(Theme.emberInk)
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
             .frame(maxWidth: 360)
-            .contentShape(.capsule)
+            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 28))
+            .contentShape(.rect(cornerRadius: 28))
           }
           .buttonStyle(.plain)
-          .glassEffect(.regular.interactive(), in: .capsule)
           .accessibilityLabel("Share your username, @\(username)")
         }
       }
@@ -99,13 +100,13 @@ struct AddFriendsSheet: View {
         ForEach(0..<2, id: \.self) { _ in
           SearchResultRow(
             user: UserSearchResult(id: "-", name: "Placeholder Name", imageUrl: nil, relationship: .none),
-            isSending: false, add: {})
+            isSending: false, add: {}, send: {})
         }
         .redacted(reason: .placeholder)
         .emberShimmer()
         .accessibilityHidden(true)
       } header: {
-        Text("Searching")
+        Text("Searching for @\(trimmed)")
       }
     case .failed(let problem)?:
       Section {
@@ -126,6 +127,9 @@ struct AddFriendsSheet: View {
         ForEach(results, id: \.id) { user in
           SearchResultRow(user: user, isSending: pending.contains(user.id)) {
             Task { await sendRequest(to: user) }
+          } send: {
+            dismiss()
+            router.compose(to: .friends([user.id]))
           }
           .contextMenu {
             if user.id != model.account?.id {
@@ -168,8 +172,9 @@ struct AddFriendsSheet: View {
       search = nil
       return
     }
-    // Debounce typing.
-    do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+    // Usernames are exact: wait for a pause in typing, so "No one by that
+    // name" never flashes up while the name is half typed.
+    do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
     search = .loading
     do {
       let results = try await model.core.searchUsers(query: trimmed)
@@ -221,6 +226,8 @@ private struct SearchResultRow: View {
   let user: UserSearchResult
   let isSending: Bool
   let add: () -> Void
+  /// Already friends: start a whisp to them on the camera.
+  let send: () -> Void
   @Namespace private var glass
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -237,13 +244,21 @@ private struct SearchResultRow: View {
       GlassEffectContainer {
         switch user.relationship {
         case .friend:
-          Label("Friends", systemImage: "checkmark")
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 36)
-            .glassEffect(.regular, in: .capsule)
-            .glassEffectID("state", in: glass)
+          // Already friends: not a dead end, a way to send them something.
+          Button(action: send) {
+            Label("Send whisp", systemImage: "camera.fill")
+              // White on emberCTA needs 17 pt bold (4.29:1).
+              .font(.headline.bold())
+              .foregroundStyle(.white)
+              .padding(.horizontal, 16)
+              .frame(minHeight: 36)
+              .contentShape(.capsule)
+          }
+          .buttonStyle(.plain)
+          .glassEffect(.regular.tint(Theme.emberCTA).interactive(), in: .capsule)
+          .glassEffectID("state", in: glass)
+          .accessibilityLabel("Send \(user.name) a whisp")
+          .accessibilityHint("You're already friends")
         case .requestPending:
           Label("Requested", systemImage: "clock")
             .font(.subheadline.weight(.semibold))
@@ -293,19 +308,15 @@ private struct RequestRow: View {
       dynamicTypeSize.isAccessibilitySize
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
     layout {
-      HStack(spacing: 12) {
-        Avatar(name: request.fromName, imageURL: nil, size: 48)
-        VStack(alignment: .leading, spacing: 1) {
-          Text(request.fromName)
-            .font(.body.weight(.semibold))
-            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-          Text("Wants to be friends")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-        }
+      // The section already says these are requests: the name gets the room.
+      HStack(spacing: 14) {
+        Avatar(name: request.fromName, imageURL: nil, size: 52)
+        Text(request.fromName)
+          .font(.body.weight(.semibold))
+          .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
       }
       .accessibilityElement(children: .combine)
+      .accessibilityLabel("\(request.fromName) wants to be friends")
       if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 4) }
       HStack(spacing: 8) {
         Button("Decline", systemImage: "xmark", action: decline)
@@ -322,7 +333,8 @@ private struct RequestRow: View {
       }
       .fixedSize()
     }
-    .padding(.vertical, 4)
+    .frame(minHeight: 52)
+    .listRowInsets(FriendRowView.insets)
     .contextMenu {
       Button("Report", systemImage: "flag", action: report)
       Button("Block", systemImage: "hand.raised", role: .destructive, action: block)
