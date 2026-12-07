@@ -30,6 +30,8 @@ struct ProfileScreen: View {
           }
           .listRowInsets(EdgeInsets())
           .listRowBackground(Color.clear)
+          // The banner starts just under the bar, without a header's gap.
+          .listSectionMargins(.top, 4)
         }
 
         TermsAcceptanceSection()

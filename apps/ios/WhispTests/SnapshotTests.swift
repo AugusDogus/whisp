@@ -530,6 +530,24 @@ import WhispCore
     }
   }
 
+  /// The rollout screens at the largest accessibility text size.
+  @Test func rolloutScreensLargeText() async throws {
+    try await render("profile-ax5", settle: .seconds(1.5)) {
+      ProfileScreen().previewEnvironment(.signedIn).dynamicTypeSize(.accessibility5)
+    }
+    try await render("group-ax5", settle: .seconds(2)) {
+      NavigationStack { GroupScreen(groupId: "g-climb") }.previewEnvironment(.signedIn).dynamicTypeSize(.accessibility5)
+    }
+    try await render("add-friends-ax5", settle: .seconds(1.5)) {
+      Color(.systemBackground)
+        .sheet(isPresented: .constant(true)) { AddFriendsSheet().dynamicTypeSize(.accessibility5) }
+        .previewEnvironment(.signedIn)
+    }
+    try await render("onboarding-ax5") {
+      OnboardingView(initialStep: .microphone).previewEnvironment(.signedIn).dynamicTypeSize(.accessibility5)
+    }
+  }
+
   /// The rollout screens in dark.
   @Test func rolloutScreensDark() async throws {
     try await render("group-dark", style: .dark, settle: .seconds(2)) {

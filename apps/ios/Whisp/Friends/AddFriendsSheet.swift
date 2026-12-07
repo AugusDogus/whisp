@@ -299,7 +299,10 @@ private struct RequestRow: View {
           Text(request.fromName)
             .font(.body.weight(.semibold))
             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-          Text("Wants to be friends").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+          Text("Wants to be friends")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
         }
       }
       .accessibilityElement(children: .combine)

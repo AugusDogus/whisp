@@ -219,6 +219,7 @@ struct SendSheet: View {
       }
     }
     .listStyle(.plain)
+    .contentMargins(.top, 0, for: .scrollContent)
     .scrollContentBackground(.hidden)
     // Rows must not show through between the selection chips.
     .scrollEdgeEffectStyle(.hard, for: .bottom)

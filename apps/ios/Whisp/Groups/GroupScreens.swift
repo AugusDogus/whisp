@@ -10,6 +10,7 @@ struct GroupScreen: View {
   @State private var details: Loadable<GroupDetails> = .loading
   @State private var groupInbox: GroupInbox
   @State private var width: CGFloat = 0
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   init(groupId: String) {
     self.groupId = groupId
@@ -102,13 +103,13 @@ struct GroupScreen: View {
                   EmberRing(sender, diameter: 52, state: RingState(ring: .unread(item.mediaKind, count: 1)))
                     .viewerSource("group-item-\(item.deliveryId)", cornerRadius: 30)
                   VStack(alignment: .leading, spacing: 3) {
-                    Text(sender.name).font(.body.weight(.bold)).lineLimit(1)
+                    Text(sender.name).font(.body.weight(.bold)).lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                     HStack(spacing: 6) {
                       StatusGlyph(status: .received(item.mediaKind, at: item.receivedAt, unread: true))
                       FriendStatus.received(item.mediaKind, at: item.receivedAt, unread: true).line
                     }
                     .font(.subheadline)
-                    .lineLimit(1)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                   }
                   Spacer()
                 }
@@ -206,6 +207,8 @@ struct GroupScreen: View {
     .scrollIndicators(.hidden)
     .scrollClipDisabled()
     .defaultScrollAnchor(sorted.count <= 5 ? .center : .leading, for: .alignment)
+    // Faces are the point here; their names stop growing before they truncate.
+    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Members")
   }
@@ -216,13 +219,16 @@ struct GroupScreen: View {
     } label: {
       Label("Send to \(name)", systemImage: "camera.fill")
         .font(.headline.bold())
-        .lineLimit(1)
+        .lineLimit(2)
+        .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
     }
     .buttonStyle(.glassProminent)
     .tint(Theme.emberCTA)
     .controlSize(.extraLarge)
     .frame(maxWidth: 480)
+    // Pinned over the list: it stops growing before it hides the whisps.
+    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
   }
 
   private func sender(of item: InboxItem) -> Person {
