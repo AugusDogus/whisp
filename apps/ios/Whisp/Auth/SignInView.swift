@@ -9,6 +9,7 @@ struct SignInView: View {
   @Environment(\.webAuthenticationSession) private var webAuthenticationSession
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.isStill) private var isStill
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @ScaledMetric(relativeTo: .largeTitle) private var markHeight = 96
   @ScaledMetric(relativeTo: .largeTitle) private var wordmarkSize = 44
   @Namespace private var glass
@@ -16,17 +17,27 @@ struct SignInView: View {
   /// The mark has lit: it scales up and its halo comes on once.
   @State private var ignited = false
 
+  /// Smoke and dusk with a low ember floor: the only hot spot is the mark's halo.
+  static let backdrop: [Color] = [
+    Theme.Ink.deep, Theme.Ink.smoke, Theme.Ink.deep,
+    Theme.Ink.dusk, Theme.Ink.smoke, Theme.Ink.dusk,
+    Theme.Ink.deep, Theme.Ink.emberDeep, Theme.Ink.deep,
+  ]
+
+  /// The mark shrinks at accessibility sizes so the words get the room.
+  private var mark: CGFloat { dynamicTypeSize.isAccessibilitySize ? 56 : min(markHeight, 120) }
+
   var body: some View {
     @Bindable var model = model
     ZStack {
-      AmbientBackground()
+      AmbientBackground(colors: Self.backdrop)
       GeometryReader { proxy in
         ScrollView {
-          VStack(spacing: 0) {
-            Spacer(minLength: 32)
+          VStack(spacing: 24) {
+            Spacer(minLength: 16)
             hero
-            Spacer(minLength: 32)
-            actions
+            Spacer(minLength: 16)
+            notices
           }
           .padding(.horizontal, 24)
           .padding(.bottom, 8)
@@ -34,6 +45,15 @@ struct SignInView: View {
           .frame(maxWidth: .infinity, minHeight: proxy.size.height)
         }
         .scrollBounceBehavior(.basedOnSize)
+      }
+      // The way in stays on screen at every text size; the hero and any
+      // notice scroll above it.
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        actions
+          .padding(.horizontal, 24)
+          .padding(.top, 12)
+          .padding(.bottom, 8)
+          .frame(maxWidth: 520)
       }
     }
     // Signed out, this is the root view, so alerts and the web sheet go dark too.
@@ -53,37 +73,47 @@ struct SignInView: View {
   private var hero: some View {
     VStack(spacing: 18) {
       ZStack {
-        // The ember halo: lights with the mark, then breathes.
+        // The ember halo, centered on the mark: lights with it, then breathes.
         AmbientClock { t in
-          let breath = isStill ? 1 : 0.82 + 0.18 * sin(t / 3.2 * 2 * .pi)
+          let breath = isStill ? 1 : 0.86 + 0.14 * sin(t / 3.2 * 2 * .pi)
           Circle()
-            .fill(RadialGradient(colors: [Theme.ember.opacity(0.75), Theme.ember.opacity(0)], center: .center, startRadius: 4, endRadius: markHeight * 1.1))
-            .frame(width: markHeight * 2.2, height: markHeight * 2.2)
+            .fill(
+              RadialGradient(
+                stops: [
+                  .init(color: Theme.ember.opacity(0.7), location: 0),
+                  .init(color: Theme.ember.opacity(0.32), location: 0.38),
+                  .init(color: Theme.Ink.emberGlow.opacity(0.12), location: 0.7),
+                  .init(color: Theme.Ink.emberGlow.opacity(0), location: 1),
+                ], center: .center, startRadius: 0, endRadius: mark * 1.6)
+            )
+            .frame(width: mark * 3.2, height: mark * 3.2)
+            .dithered(0.06)
             .scaleEffect(breath)
             .opacity(ignited ? breath : 0)
         }
         .animation(.easeOut(duration: 0.6), value: ignited)
         WhispMark()
           .foregroundStyle(.white)
-          .frame(height: markHeight)
+          .frame(height: mark)
           .shadow(color: Theme.ember.opacity(0.6), radius: 18)
           .scaleEffect(ignited || reduceMotion ? 1 : 0.6)
           .opacity(ignited || reduceMotion ? 1 : 0)
       }
-      .frame(height: markHeight * 1.6)
+      .frame(height: mark * 1.8)
       .accessibilityHidden(true)
       Text("whisp")
         .font(.system(size: wordmarkSize, weight: .bold, design: .rounded))
         .foregroundStyle(.white)
         .accessibilityAddTraits(.isHeader)
-      Text("Photos for your friends.\nSeen once, then gone.")
+      Text("Photos and videos for your friends.\nSeen once, then gone.")
         .font(.title3)
         .foregroundStyle(.white.opacity(0.7))
         .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
     }
   }
 
-  private var actions: some View {
+  private var notices: some View {
     VStack(spacing: 16) {
       ForEach(model.signedOutNotices, id: \.self) { notice in
         Label {
@@ -102,6 +132,11 @@ struct SignInView: View {
         .accessibilityElement(children: .combine)
         .transition(.move(edge: .bottom).combined(with: .opacity))
       }
+    }
+  }
+
+  private var actions: some View {
+    VStack(spacing: 14) {
       Label("End-to-end encrypted", systemImage: "lock.fill")
         .font(.footnote.weight(.medium))
         .foregroundStyle(.white.opacity(0.75))
@@ -118,6 +153,7 @@ struct SignInView: View {
         }
       #endif
     }
+    .dynamicTypeSize(...DynamicTypeSize.accessibility3)
   }
 
   /// Full width while idle; folds into a circle of progress while the web
@@ -131,10 +167,16 @@ struct SignInView: View {
           if model.isSigningIn {
             ProgressView().tint(.white).frame(width: 56, height: 56)
           } else {
-            Text("Continue with Discord")
-              .font(.headline)
-              .foregroundStyle(.white)
-              .frame(maxWidth: .infinity, minHeight: 56)
+            Label {
+              Text("Continue with Discord")
+            } icon: {
+              Image("DiscordMark").resizable().scaledToFit().frame(width: 24, height: 24)
+            }
+            .font(.headline)
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity, minHeight: 56)
           }
         }
         .contentShape(.capsule)

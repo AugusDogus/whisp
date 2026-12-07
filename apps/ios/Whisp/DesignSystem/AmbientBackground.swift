@@ -11,6 +11,10 @@ struct AmbientBackground: View {
 
   var body: some View {
     AmbientClock { time in mesh(time: time) }
+      // Blend in extended range, then dither: a dark mesh in 8 bits
+      // posterizes into visible contour bands.
+      .drawingGroup(opaque: true, colorMode: .extendedLinear)
+      .overlay { Grain() }
       .ignoresSafeArea()
       .accessibilityHidden(true)
   }
@@ -64,6 +68,52 @@ struct EmberGlow: View {
     return colorScheme == .dark
       ? [h[0], h[3], h[1], h[1], h[2], h[0], h[0], h[0], h[0]]
       : [h[0], h[1], h[2], h[3], h[1], h[0], h[3], h[3], h[3]]
+  }
+}
+
+/// Fine monochrome noise, a few percent strong, laid over smooth dark
+/// gradients so they don't band. One noise pixel per screen pixel.
+struct Grain: View {
+  var opacity: Double = 0.045
+  @Environment(\.displayScale) private var displayScale
+
+  var body: some View {
+    Image(decorative: Self.tile, scale: displayScale)
+      .resizable(resizingMode: .tile)
+      .opacity(opacity)
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
+  }
+
+  /// 128 x 128 white and black pixels from a fixed seed, so renders are stable.
+  static let tile: CGImage = {
+    let side = 128
+    var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+    var pixels = [UInt8](repeating: 0, count: side * side * 2)
+    for index in 0..<(side * side) {
+      state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+      let value = UInt8(truncatingIfNeeded: state >> 56)
+      // Premultiplied: a white pixel's gray equals its alpha.
+      let alpha = UInt8(min(255, abs(Int(value) - 128) * 2))
+      pixels[index * 2] = value > 127 ? alpha : 0
+      pixels[index * 2 + 1] = alpha
+    }
+    let provider = CGDataProvider(data: Data(pixels) as CFData)
+    guard let provider,
+      let image = CGImage(
+        width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 16, bytesPerRow: side * 2,
+        space: CGColorSpaceCreateDeviceGray(),
+        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+        provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    else { preconditionFailure("A 128 x 128 gray and alpha image is always valid") }
+    return image
+  }()
+}
+
+extension View {
+  /// Dithers this view's own shape (a radial halo, a glow) with `Grain`.
+  func dithered(_ opacity: Double = 0.045) -> some View {
+    overlay { Grain(opacity: opacity).mask { self } }
   }
 }
 
