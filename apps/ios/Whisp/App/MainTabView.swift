@@ -41,7 +41,12 @@ struct MainTabView: View {
       }
     }
     .tabViewStyle(.sidebarAdaptable)
-    .background { EmberTabBadges(refresh: [model.unreadCount, router.tab.hashValue]) }
+    .background {
+      EmberTabBadges(refresh: [
+        model.unreadCount, router.tab.hashValue, model.activeSends, router.viewer == nil ? 0 : 1,
+        model.camera.capture == nil ? 0 : 1, model.camera.isRecording ? 1 : 0,
+      ])
+    }
     .tabBarMinimizeBehavior(.onScrollDown)
     .modifier(OutboxAccessory())
     .environment(\.viewerNamespace, viewerNamespace)
@@ -87,8 +92,8 @@ private struct EmberTabBadges: UIViewRepresentable {
     // Once after this update, and again after SwiftUI applies a tab's bar
     // color scheme, which replaces the appearance.
     Task { @MainActor in
-      for delay in [0, 350] {
-        do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+      for delay in [0, 300, 600] {
+        do { try await Task.sleep(for: .milliseconds(delay == 0 ? 0 : 300)) } catch { return }
         guard let root = view.window?.rootViewController else { return }
         for controller in Self.tabBarControllers(under: root) {
           let bar = controller.tabBar
