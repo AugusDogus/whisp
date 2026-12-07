@@ -159,7 +159,7 @@ iOS: one `Motion` namespace in `Theme.swift` extending today's `Animation.glass(
 | `select`  | `.snappy(duration: 0.25)`                                                           | toggles, checkmarks, segment changes |
 | `pop`     | `.bouncy(duration: 0.3, extraBounce: 0.15)`                                         | badges, check pops, count changes    |
 | `reveal`  | `.smooth(duration: 0.45)`                                                           | viewer media reveal, `blurReplace`   |
-| `rail`    | `.bouncy(duration: 0.4)`, stagger 0.04 s, max 6 staggered                           | New rail entry                       |
+| `rail`    | `.bouncy(duration: 0.4)`, stagger 0.04 s, max 6 staggered (iOS: `NewRail.entrance`) | New rail entry                       |
 | `burn`    | 0.6 s `.easeIn` (shader progress)                                                   | viewer burn                          |
 | `ambient` | `TimelineView(.animation(minimumInterval: 1/30))`; ring 6 s per turn; breathe 2.4 s | rings, hearth, fuse spark            |
 
@@ -667,27 +667,27 @@ Every empty state: a hero (iOS SF Symbol with `drawOn`, Android `MaterialShapes`
 
 ### 7.1 iOS motion table
 
-| Moment                  | Spec                                                    | Reduce Motion         |
-| ----------------------- | ------------------------------------------------------- | --------------------- |
-| Tab switch              | system                                                  | system                |
-| Rail entry              | `Motion.rail`, y 12 to 0, opacity 0 to 1, 40 ms stagger | crossfade, no stagger |
-| Rail item leaves        | `.scale(0.6) + .opacity`, siblings `.snappy`            | fade                  |
-| Hearth intensity change | `.smooth(duration: 0.8)`                                | instant               |
-| EmberRing               | rotate 6 s/turn at 30 fps; halo breathe 2.4 s           | static, full halo     |
-| Status sending to sent  | paperplane `.bounce.up`                                 | none                  |
-| Count change            | `.numericText()`                                        | crossfade             |
-| Shutter press           | scale 0.92, `.snappy(0.2)`                              | none                  |
-| Record start            | disc to rounded square, `.bouncy(0.35)`                 | instant               |
-| Shutter to send         | `glassEffectID("primary")`, `Motion.glass`              | fade                  |
-| Recipient select        | check `Motion.pop`; chips `Motion.glass`                | fade                  |
-| Send                    | compress 0.9 80 ms, plane out 260 ms                    | fade                  |
-| Viewer open             | `.zoom`                                                 | system cross-dissolve |
-| Decrypt ring            | 2.6 s/turn                                              | static                |
-| Reveal                  | blur 24 to 0, scale 1.04 to 1, 450 ms `.smooth`         | 200 ms fade           |
-| Burn                    | 0.6 s `.easeIn` shader                                  | 200 ms fade           |
-| Fuse spark              | opacity flicker 140 ms                                  | hidden                |
-| Accessory done          | `.replace.magic` to checkmark, hold 1.2 s               | `.replace`            |
-| Sign-in ignition        | scale 0.6 to 1, halo 600 ms                             | static                |
+| Moment                  | Spec                                                 | Reduce Motion         |
+| ----------------------- | ---------------------------------------------------- | --------------------- |
+| Tab switch              | system                                               | system                |
+| Rail entry              | `NewRail.entrance`, y 12 to 0, opacity 0 to 1, 40 ms | none, in place        |
+| Rail item leaves        | `.scale(0.6) + .opacity`, siblings `.snappy`         | fade                  |
+| Hearth intensity change | `.smooth(duration: 0.8)`                             | instant               |
+| EmberRing               | rotate 6 s/turn at 30 fps; halo breathe 2.4 s        | static, full halo     |
+| Status sending to sent  | paperplane `.bounce.up`                              | none                  |
+| Count change            | `.numericText()`                                     | crossfade             |
+| Shutter press           | scale 0.92, `.snappy(0.2)`                           | none                  |
+| Record start            | disc to rounded square, `.bouncy(0.35)`              | instant               |
+| Shutter to send         | `glassEffectID("primary")`, `Motion.glass`           | fade                  |
+| Recipient select        | check `Motion.pop`; chips `Motion.glass`             | fade                  |
+| Send                    | compress 0.9 80 ms, plane out 260 ms                 | fade                  |
+| Viewer open             | `.zoom`                                              | system cross-dissolve |
+| Decrypt ring            | 2.6 s/turn                                           | static                |
+| Reveal                  | blur 24 to 0, scale 1.04 to 1, 450 ms `.smooth`      | 200 ms fade           |
+| Burn                    | 0.6 s `.easeIn` shader                               | 200 ms fade           |
+| Fuse spark              | opacity flicker 140 ms                               | hidden                |
+| Accessory done          | `.replace.magic` to checkmark, hold 1.2 s            | `.replace`            |
+| Sign-in ignition        | scale 0.6 to 1, halo 600 ms                          | static                |
 
 ### 7.2 Android motion table
 
@@ -794,7 +794,7 @@ Cut order if time runs short (last cut first): Android bloom (keep the shared av
 - Add friends and requests: Add morphs to Requested; Accept / Decline as connected ButtonGroup (Android); request accepted slides into Friends.
 - Friend profile sheet, report and block flows restyled.
 - iOS search tab (`Tab(role: .search)`) replacing `.searchable` on Friends.
-- Android adaptive list-detail (`material3-adaptive-navigation3`, version-aligned with material3 1.5.0 and navigation3 1.2.2); iPad `NavigationSplitView` for Friends.
+- Android adaptive list-detail (`material3-adaptive-navigation3`, version-aligned with material3 1.5.0 and navigation3 1.2.2). (iPad's `NavigationSplitView` for Friends shipped; see 13.2.)
 - Android medium and high contrast Ember schemes.
 - Custom `whisp.flame` SF Symbol with Draw annotations (needs the SF Symbols app); until then the image asset.
 - Core Haptics patterns (iOS) and vibration compositions (Android) for reveal and burn.
@@ -819,18 +819,18 @@ What shipped in `apps/ios` for the key flows, and where it departs from the text
 
 - **Tokens** live in `DesignSystem/Theme.swift` as code (light, dark and Increase Contrast resolve through a `UIColor` provider), not color sets. `AccentColor` is `emberCTA` (`#D9481F`) rather than `ember`: every default prominent button and the selected tab label carry white or tinted text, and white on `#F96A3E` is forbidden. `Theme.ember` stays `#F96A3E` for rings, glows and count fills.
 - **Motion** is `DesignSystem/Motion.swift` (`Motion.*` tokens, `AmbientClock`, `\.motionFrozen`, `\.isStill`). `SnapshotTests.render` freezes motion.
-- **Burn** is not a Metal shader: Xcode 26 ships without the Metal toolchain, and requiring it would add a CI download step. `BurnEffect.swift` thresholds a generated two-octave noise field (about 28 pt and 9 pt cells, biased so the bottom goes first) through `brightness` / `contrast` / `luminanceToAlpha` masks. Just outside the surviving edge: a thin char rim, then white-hot, flare and ember bands added (`plusLighter`) to whatever is beneath (the next whisp or the sender backdrop), a few deterministic sparks rising from the front, and an 18 pt upward drift. Same timings and fallbacks as 3.7.
+- **Burn** is not a Metal shader: Xcode 26 ships without the Metal toolchain, and requiring it would add a CI download step. `BurnEffect.swift` masks the whisp with one ragged front (`BurnFront`, a path with a height per x: a slow swell, teeth and grain of value noise) that rises from the bottom, so the burn is always a single front, never patches. Just below the surviving edge: a 3.5 pt char rim, then white-hot and flare lines added (`plusLighter`) to whatever is beneath (the next whisp or the sender backdrop) over a soft ember glow, a few deterministic sparks rising from the front, and an 18 pt upward drift. Same timings and fallbacks as 3.7.
 - **Banding**: dark mesh and radial gradients posterize in 8 bits. `AmbientBackground` blends in extended range (`drawingGroup(colorMode: .extendedLinear)`) and lays `Grain` (a seeded 128 px black and white noise tile, about 3.5 percent) over it; `.dithered()` does the same for a single gradient shape such as the sign-in halo. Sign-in uses a calm smoke and dusk mesh; its only hot spot is the halo centered on the mark.
 - **Sign in** pins the encrypted capsule and the Discord button in a bottom safe-area inset, so they are on screen at every text size while the hero and notices scroll. The mark drops to 56 pt at accessibility sizes.
 - **Rows** are 75 pt: the ringed 52 pt avatar (63 pt frame) plus 6 pt row insets (`FriendRowView.insets`). The failed mark is a 3 pt capsule inside the row's leading edge, inset 12 pt top and bottom, so it never meets a card corner. The failed ring shakes only on a live change to failed, never on appear.
-- **Face piles** cut each face behind out 1.5 pt around the one in front (a `destinationOut` mask), so overlaps read on glass. Faces under 28 pt show one initial. The camera pill counts only what a tap opens (direct whisps; group whisps only when nothing direct waits) and rings each face in its newest whisp's color.
-- **Send notices** carry a tone: paused and partial deliveries fire `.warning`, failures `.error`. They sit above the tab bar (and the outbox accessory) on Friends and Profile, and at the top over the camera.
-- **iPad**: Friends and the group screen keep a 640 pt column via `contentMargins`.
+- **Face piles** cut each face behind out 1.5 pt around the one in front (a `destinationOut` mask), so overlaps read on glass. Faces under 28 pt show one initial. The camera pill shows the Friends badge's count (direct and group whisps), its faces are who's waiting (direct senders newest first, then groups), each ringed in its newest whisp's color, and a tap opens all of them oldest first.
+- **Send notices** carry a tone: paused and partial deliveries fire `.warning`, failures `.error`. They sit above the tab bar (and the outbox accessory) on Friends and Profile, and at the top on the camera (see 13.2).
+- **iPad**: Profile and Search keep a 640 pt column via `contentMargins`; Friends is a list beside a detail (13.2).
 - **Groups** open with a zoom out of the row's faces, a hero of the group's faces (ringed when something waits) with member names over the hearth, a glass "No new whisps" card when nothing waits, and Send a whisp pinned at the bottom.
-- **Viewer**: the fuse row keeps its height when hidden; the header face fades in after decrypting; the footer hint is plain text and Reply the only glass control; failure cards make Reply the prominent button. Spark stops on failed items.
+- **Viewer**: the fuse row keeps its height when hidden; the header face fades in after decrypting; the footer hint is quiet regular glass (never tinted, never a button) and Reply the only prominent control; failure cards make Reply the prominent button. Spark stops on failed items.
 - **Zoom sources** (`viewerSource(_:cornerRadius:)`) must clip to at most half the view's height, or the source draws nothing; a source inside a `glassEffect` also hides its content, so the camera hearth pill registers outside its glass.
 - **Send on the shutter line**: the camera records where its controls end while the tab bar shows and keeps that line when review hides the bar, so the send capsule's center matches the shutter's.
-- **Rail counts** only direct inbox items (what a tap can open). The rail is held while the viewer is up, so the zoom returns into the same face, then the viewed face scales out.
+- **Rail counts** only direct inbox items (what a tap can open). The rail is held while the viewer is up, until its cover has finished dismissing (`Router.isViewerUp`), so the zoom returns into the same face, then the viewed face scales out.
 - **Demo media**: Debug builds read real photos and videos from `WHISP_DEMO_MEDIA` or `-WhispDemoMedia <dir>` for renders. Nothing is bundled.
 - At accessibility sizes the New rail becomes full-width rows with a leading "Send whisp" swipe and a matching accessibility action, and its counts say "video" when the newest is a video.
 - Not built yet from the key flows: the zoom capsule offers 1x and 2x only (the capture engine uses the wide camera, so there is no 0.5).
@@ -841,8 +841,24 @@ What shipped in `apps/ios` for the key flows, and where it departs from the text
 - **Review Send under the sheet**: hidden without animation the moment the sheet is asked for and faded back only in the sheet's `onDismiss`. The earlier fade ran while the sheet slid in, so the tinted glass showed through as an ember band for the length of the slide; renders only ever caught the settled state, which is why it was missed. Check sheet transitions frame by frame from a device recording.
 - **Rail and rows**: the New rail is for what is new, so every face (a person's or a group's) opens its whisps in the viewer, zooming out of that face. Rows are places: a friend row keeps the key-flow rule (unread opens, otherwise compose), and a group row always opens the group screen, where its whisps are listed.
 - **Tab badges** are ember with `onEmber` digits on the iPhone tab bar. SwiftUI has no badge color, and it replaces the bar's appearance when a tab sets a bar color scheme (the camera's dark bar), so `MainTabView` re-tints the bar's and each item's appearance after the changes that rebuild it. The iPad floating tab bar and sidebar ignore UIKit badge colors and stay system red; the Friends toolbar badge counts friend requests, not whisps, and keeps the system color.
-- **iPad** supports every orientation and no longer sets `UIRequiresFullScreen` (multitasking requires all four orientations). iPhone stays portrait. Lists keep a 640 pt column, and the large title moves into the column (`ColumnTitle`) so it lines up with the cards. The review's Send is capped at 440 pt. The viewfinder and captures rotate with the interface orientation (`CameraRotation`, the `AVCaptureVideoOrientation` mapping).
+- **iPad** supports every orientation and no longer sets `UIRequiresFullScreen` (multitasking requires all four orientations). iPhone stays portrait. Profile and Search keep a 640 pt column with the large title moved into it (`ColumnTitle`) so it lines up with the cards; Friends is a split view (13.2). In portrait the review's Send is capped at 440 pt; in landscape it sits at the trailing edge (13.2). The viewfinder and captures rotate with the interface orientation (`CameraRotation`, the `AVCaptureVideoOrientation` mapping).
 - **Group faces** inside a ring draw at 86 percent so the cluster's corners stay inside the ring; with five or more members three faces and a "+N" bubble fill the 2 x 2 grid.
 - **Avatars** show the photo wherever the core provides a URL (friends, group members, the account, Discord profiles, search results, blocked accounts) and the lit monogram otherwise. `FriendRequest` and `InboxItem` carry no image, so requests and strangers always show the monogram.
 - **Rollout screens**: Profile has a banner hero (Discord banner or accent, else the person's own blurred photo or avatar mesh) that stretches on pull, stat tiles (friends, groups, top streak) and Settings-style symbol tiles; Sending counts only pending work ("2 sending, 1 paused", "All sent"). Settings screens, the friend profile sheet, Add Friends (invitation with your shareable username, skeleton and no-match states, Add morphing into Requested, Accept beside Decline), groups (hero with name and member strip, "Send to <group>"), create group (two steps with a live face preview), Add Members, report, and onboarding (glass step cards whose symbols draw on, an ember floor that brightens per permission granted) share `EmptyState`, `SettingsTile` and `ProfileHero`.
 - **Search tab**: `Tab(role: .search)` replaces `.searchable` on Friends. Analytics reports it as Friends, since the Expo app had no search screen and Android's `Screen` list is shared.
+
+### 13.2 iOS as shipped (December 2026)
+
+What `apps/ios` does today where the sections above are silent or say otherwise.
+
+- **Burn front**: a path, not a luminance threshold (13). `BurnFront` is a height per x, so the burn is always one front climbing from the bottom; its profile shifts as it climbs because the noise is sampled at the front's height.
+- **Open ahead**: `ViewerModel` opens the next whisp as soon as the current one is on screen, so a tap shows it at once while the old one burns. Opening ahead acknowledges nothing, keeps at most one plaintext ahead, and releases it on close or when the viewer moves past it. Acknowledgement still happens exactly once, from `didDisplay`.
+- **Camera pill counts**: the pill shows the same number as the Friends badge (direct and group whisps) and a tap opens all of them, oldest first, zooming from the pill. Its faces and its VoiceOver label come from `AppModel.waitingPeople`: direct senders newest first, then groups; people by first name, groups by their whole name ("maya, priya and climbing crew", or "maya, theo and 3 others").
+- **Send notices on the camera**: a notice takes the hearth pill's place at the top leading corner and morphs back into it; in review, where that corner is Discard, it drops in from the top center. Never at the bottom, where the shutter and Send are.
+- **Notice clock**: a notice's timer, announcement and haptic start only once the send sheet is gone (`toastLifecycle(isVisible:)`), so a notice raised while the sheet dismisses gets its full time on screen.
+- **Viewer hint**: "Viewing once · tap for next" (or "tap to close" on the last) is a footnote label on quiet regular glass, hidden from VoiceOver; Reply is the only prominent control.
+- **Rail held**: the New rail freezes its order from the moment the viewer is asked for until the cover has finished dismissing (`Router.isViewerUp`, cleared in the cover's `onDismiss`), with live counts, so the zoom lands in the face it left; then viewed faces scale out and the rest close the gap.
+- **Rail header and entrance**: "New" is drawn inside the rail's row (`NewRail.Header`, set and spaced like a list section header), not as a section header, which UIKit updates on its own and showed over an empty rail. The entrance (y 12 to 0, opacity 0 to 1, `.bouncy(duration: 0.4)`, 40 ms stagger, six deep) runs on the clock from when the rail was created (`NewRail.entrance`), not from `task` / `onAppear`, which a list cell on iPad delivered up to two seconds after the rows were drawn. A rail drawn late shows its faces at once; the header always comes in with the first face. Reduce Motion and snapshots show it in place.
+- **Profile photos**: `AvatarImages` is one cache for every face: decoded images in memory (`NSCache`, 300) and the downloaded bytes on disk (`Caches/avatars`, one file per URL). A face already loaded anywhere draws its photo on its first frame (the send sheet after Friends never flashes monograms); friends' and group members' photos are fetched as soon as the lists arrive. A disk copy older than a day is shown and fetched again behind it. A photo that fails to load leaves the monogram and is tried again next time.
+- **iPad Friends**: a `NavigationSplitView`: the list column (360 to 420 pt, ideal 400) beside a detail. The detail opens groups (with the list as the way back, no back button). With nothing open it is a designed home under the same hearth as the list, never "Pick a group": with whisps waiting, the waiting faces (64 pt, ringed by kind), "N new whisps", "From maya, theo and 2 others. Each can be viewed once.", **View Whisps** (opens everything oldest first, zooming from the faces) and **Open Camera**; with nothing waiting, the mark over a breathing halo, "All caught up" and **Open Camera**. In landscape the tab sidebar, list and detail read as three deliberate columns with the hearth running across the list and detail.
+- **iPad landscape camera**: the shutter sits at the trailing edge, vertically centered, with flash and flip (and in review Aa and Save) centered above it in the same column, as in the system Camera. The review's Send takes the shutter's place through the same `glassEffectID("primary")` morph, its trailing edge on the shutter's and its width its label's; the target chip and zoom stops sit beside it. Portrait iPad and iPhone keep the bottom-center shutter and the full-width Send on the shutter's line. The recorded shutter line is dropped on rotation, so a review rotated to portrait keeps Send at the bottom.
