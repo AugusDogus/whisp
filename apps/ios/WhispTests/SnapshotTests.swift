@@ -133,13 +133,18 @@ import WhispCore
   }
 
   /// Recording: the stop square inside the ember-to-red fuse ring.
+  /// Starts on the idle camera (which records the shutter's line), then
+  /// records: the shutter must not move when the tab bar hides.
   @Test func cameraRecording() async throws {
     let model = PreviewEnvironment.signedIn.makeModel()
     await model.camera.start()
-    try await model.camera.startRecording()
     defer { Task { await model.camera.stopRecording() } }
     try await render("camera-recording", settle: .seconds(3)) {
-      MainTabView().environment(model).environment(model.router)
+      Task {
+        try await Task.sleep(for: .milliseconds(700))
+        try await model.camera.startRecording()
+      }
+      return MainTabView().environment(model).environment(model.router)
     }
   }
 
@@ -158,7 +163,10 @@ import WhispCore
     let capture = PreviewData.capture
     try await render("burn-frame") {
       ZStack {
-        Color.black
+        // What the burn reveals in the viewer: the next whisp over the
+        // sender's blurred colors.
+        Avatar.mesh(Avatar.palettes[1]).blur(radius: 60).overlay(Color.black.opacity(0.55))
+        SampleArtwork.Scene(seed: 3).opacity(0.9)
         Color.clear
           .overlay { Image(uiImage: capture.displayImage).resizable().scaledToFill() }
           .clipped()
@@ -177,12 +185,18 @@ import WhispCore
     }
   }
 
+  /// Friends inside the tab shell, as it ships: search at the top.
+  private func shell(_ model: AppModel) -> some View {
+    model.router.tab = .friends
+    return MainTabView().environment(model).environment(model.router)
+  }
+
   @Test func friends() async throws {
-    try await render("friends") { FriendsScreen().previewEnvironment(.signedIn) }
+    try await render("friends") { shell(PreviewEnvironment.signedIn.makeModel()) }
   }
 
   @Test func friendsDark() async throws {
-    try await render("friends-dark", style: .dark) { FriendsScreen().previewEnvironment(.signedIn) }
+    try await render("friends-dark", style: .dark) { shell(PreviewEnvironment.signedIn.makeModel()) }
   }
 
   /// Paused (tap to retry), failed, and needs-update friend rows.
@@ -228,7 +242,7 @@ import WhispCore
         model.seedForPreview(
           session: .signedIn(account: PreviewData.account), friends: .loaded(friends),
           inbox: PreviewData.inbox().filter { $0.senderId == "u-maya" })
-        return FriendsScreen().environment(model).environment(model.router)
+        return shell(model)
       }
     }
   }
@@ -252,7 +266,7 @@ import WhispCore
           group.unreadCount = 0
           return group
         })
-      return FriendsScreen().environment(model).environment(model.router)
+      return shell(model)
     }
   }
 
@@ -274,7 +288,7 @@ import WhispCore
     try await render("friends-ax-large-text") {
       FriendsScreen()
         .previewEnvironment(.signedIn)
-        .dynamicTypeSize(.accessibility2)
+        .dynamicTypeSize(.accessibility5)
     }
   }
 
@@ -360,13 +374,18 @@ import WhispCore
   /// them, and their row is dimmed with "Needs update".
   @Test func sendSheetNeedsUpdate() async throws {
     let capture = PreviewData.capture
+    let model = PreviewEnvironment.signedIn.makeModel()
+    model.seedForPreview(
+      session: .signedIn(account: PreviewData.account),
+      friends: .loaded(PreviewData.friends().filter { ["u-lena", "u-noah", "u-maya", "u-theo"].contains($0.id) }))
     try await render("send-sheet-needs-update", settle: .seconds(3)) {
-      Color.black
+      captureBackdrop(capture)
         .sheet(isPresented: .constant(true)) {
           SendSheet(capture: capture, initialTarget: .friends(["u-lena", "u-noah"])) { _ in true }
             .presentationDetents([.large])
         }
-        .previewEnvironment(.signedIn)
+        .environment(model)
+        .environment(model.router)
     }
   }
 
@@ -383,7 +402,7 @@ import WhispCore
   @Test func sendSheetGroup() async throws {
     let capture = PreviewData.capture
     try await render("send-sheet-group", settle: .seconds(3)) {
-      Color.black
+      captureBackdrop(capture)
         .sheet(isPresented: .constant(true)) {
           SendSheet(capture: capture, initialTarget: .group("g-climb")) { _ in true }
         }
@@ -411,12 +430,17 @@ import WhispCore
   @Test func sendSheetEmpty() async throws {
     let capture = PreviewData.capture
     try await render("send-sheet-empty", settle: .seconds(3)) {
-      Color.black
+      captureBackdrop(capture)
         .sheet(isPresented: .constant(true)) {
           SendSheet(capture: capture, initialTarget: nil) { _ in true }
         }
         .previewEnvironment(.empty)
     }
+  }
+
+  /// The capture behind a send sheet, as on the camera.
+  private func captureBackdrop(_ capture: Capture) -> some View {
+    Image(uiImage: capture.displayImage).resizable().scaledToFill().ignoresSafeArea()
   }
 
   @Test func termsPrompt() async throws {
