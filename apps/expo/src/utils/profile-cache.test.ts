@@ -15,6 +15,7 @@ import { trpc } from "./api";
 import {
   createProfileCache,
   createQueryClient,
+  MEDIA_KIND_MAX_AGE,
   PROFILE_CACHE_MAX_AGE,
   PROFILE_STALE_TIME,
 } from "./profile-cache";
@@ -316,6 +317,59 @@ test("disposing an account cancels delayed cache reads and writes", async () => 
   await writing;
   expect(await restoring).toBeUndefined();
   expect(storage.read()).toBe("new-account-cache");
+});
+
+test("photo/video status outlives the profile cache window", async () => {
+  const storage = disk();
+  const saved = client();
+  const twoDaysAgo = Date.now() - 2 * PROFILE_CACHE_MAX_AGE;
+  saved.setQueryData(["whisp-media-kind", "video-id"], "video", {
+    updatedAt: twoDaysAgo,
+  });
+  saved.setQueryData(["whisp-media-kind", "expired-id"], "photo", {
+    updatedAt: Date.now() - MEDIA_KIND_MAX_AGE - 100,
+  });
+  saved.setQueryData(friendsKey, [friend()], { updatedAt: twoDaysAgo });
+  const original = cache("account-a", storage.storage);
+  // The app was last opened two days ago.
+  await original.options.persister.persistClient({
+    timestamp: twoDaysAgo,
+    buster: original.options.buster ?? "",
+    clientState: dehydrate(saved),
+  });
+  const restored = client();
+  await persistQueryClientRestore({
+    queryClient: restored,
+    ...cache("account-a", storage.storage).options,
+  });
+  expect(
+    restored.getQueryData<"photo" | "video">(["whisp-media-kind", "video-id"]),
+  ).toBe("video");
+  expect(
+    restored.getQueryData<"photo" | "video">([
+      "whisp-media-kind",
+      "expired-id",
+    ]),
+  ).toBeUndefined();
+  expect(
+    restored.getQueryData<RouterOutputs["friends"]["list"]>(friendsKey),
+  ).toBeUndefined();
+});
+
+test("saving keeps older photo/video status but drops expired profiles", async () => {
+  const storage = disk();
+  const saved = client();
+  const twoDaysAgo = Date.now() - 2 * PROFILE_CACHE_MAX_AGE;
+  saved.setQueryData(["whisp-media-kind", "video-id"], "video", {
+    updatedAt: twoDaysAgo,
+  });
+  saved.setQueryData(friendsKey, [friend()], { updatedAt: twoDaysAgo });
+  await persistQueryClientSave({
+    queryClient: saved,
+    ...cache("account-a", storage.storage).options,
+  });
+  expect(storage.read()).toContain("video-id");
+  expect(storage.read()).not.toContain("Fixture Friend");
 });
 
 test("restart preserves photo/video status without retaining descriptors or media keys", async () => {
