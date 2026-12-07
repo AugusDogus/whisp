@@ -86,8 +86,8 @@
     static func groups(now: Date = .now) -> [GroupSummary] {
       [
         GroupSummary(
-          id: "g-climb", name: "Climbing crew", memberCount: 4,
-          memberAvatars: ["u-me", "u-maya", "u-theo", "u-priya"].map { GroupMemberAvatar(userId: $0, imageUrl: nil) },
+          id: "g-climb", name: "Climbing crew", memberCount: 5,
+          memberAvatars: ["u-me", "u-maya", "u-theo", "u-priya", "u-jordan"].map { GroupMemberAvatar(userId: $0, imageUrl: nil) },
           lastMessageAt: now.addingTimeInterval(-15 * 60), lastSentByMe: false, unreadCount: 2),
         GroupSummary(
           id: "g-fam", name: "Family", memberCount: 3,
@@ -104,6 +104,7 @@
           GroupMember(id: "u-maya", name: "Maya Chen", imageUrl: nil, discordId: nil),
           GroupMember(id: "u-theo", name: "Theo Park", imageUrl: nil, discordId: nil),
           GroupMember(id: "u-priya", name: "Priya Natarajan", imageUrl: nil, discordId: nil),
+          GroupMember(id: "u-jordan", name: "Jordan Lee", imageUrl: nil, discordId: nil),
         ]),
       "g-fam": GroupDetails(
         id: "g-fam", name: "Family", createdById: "u-noah",
