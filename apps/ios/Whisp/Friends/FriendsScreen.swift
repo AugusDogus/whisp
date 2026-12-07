@@ -18,12 +18,17 @@ struct FriendsScreen: View {
   @State private var more: FriendRows.Row?
   @State private var problem: Problem?
   @State private var refreshes = 0
+  @State private var width: CGFloat = 0
+  @Namespace private var groupZoom
+  @Environment(\.horizontalSizeClass) private var sizeClass
   /// The rail as it was when the viewer opened. Held until the viewer closes,
   /// so the zoom returns into the same avatar before it leaves the rail.
   @State private var heldRail: [RailEntry]?
 
   /// The add menu and the footer card invite more friends below this many.
   static let fewFriends = 8
+  /// The widest the list grows on iPad.
+  static let readableWidth: CGFloat = 640
 
   var body: some View {
     @Bindable var router = router
@@ -33,7 +38,9 @@ struct FriendsScreen: View {
         .toolbar { toolbar }
         .navigationDestination(for: FriendsRoute.self) { route in
           switch route {
-          case .group(let id): GroupScreen(groupId: id)
+          case .group(let id):
+            // The group's screen grows out of its row's faces.
+            GroupScreen(groupId: id).navigationTransition(.zoom(sourceID: "group-\(id)", in: groupZoom))
           case .groupSettings(let id): GroupSettingsScreen(groupId: id)
           case .addMembers(let id): AddMembersScreen(groupId: id)
           }
@@ -115,6 +122,7 @@ struct FriendsScreen: View {
     case .failed(let problem) where model.inbox.isEmpty && model.groups.isEmpty:
       ProblemCard(problem: problem) {
         Button("Try Again") { Task { await model.refresh() } }
+          .font(.headline)
           .buttonStyle(.glassProminent)
           .tint(Theme.emberCTA)
       }
@@ -179,11 +187,11 @@ struct FriendsScreen: View {
       if !groups.isEmpty {
         Section("Groups") {
           ForEach(groups, id: \.id) { group in
-            GroupRowView(group: group, members: group.memberAvatars.map(model.person(for:))) {
+            GroupRowView(group: group, members: group.memberAvatars.map(model.person(for:)), zoom: groupZoom) {
               openGroup(group)
             }
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
-              Button("Send Whisp", systemImage: "camera.fill") { router.compose(to: .group(group.id)) }
+              Button("Send whisp", systemImage: "camera.fill") { router.compose(to: .group(group.id)) }
                 .tint(Theme.emberCTA)
             }
             .contextMenu { groupMenu(group) }
@@ -197,7 +205,7 @@ struct FriendsScreen: View {
               model.select(row.friend, source: "row-\(row.id)")
             }
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
-              Button("Send Whisp", systemImage: "camera.fill") { router.compose(to: .friends([row.id])) }
+              Button("Send whisp", systemImage: "camera.fill") { router.compose(to: .friends([row.id])) }
                 .tint(Theme.emberCTA)
             }
             .swipeActions(edge: .trailing) {
@@ -227,6 +235,9 @@ struct FriendsScreen: View {
     }
     .listStyle(.insetGrouped)
     .scrollContentBackground(.hidden)
+    // A readable column on iPad (design.md 2.5): at most 640 pt wide.
+    .contentMargins(.horizontal, max(0, (width - Self.readableWidth) / 2), for: .scrollContent)
+    .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
     .background {
       ZStack(alignment: .top) {
         Color(.systemGroupedBackground)
@@ -234,7 +245,7 @@ struct FriendsScreen: View {
       }
       .ignoresSafeArea()
     }
-    .searchable(text: $query, prompt: "Search friends and groups")
+    .searchable(text: $query, prompt: sizeClass == .regular ? "Search" : "Search friends and groups")
     .refreshable { await refresh() }
   }
 
@@ -280,6 +291,13 @@ struct FriendsScreen: View {
         ForEach(rail) { entry in
           Button { open(entry) } label: { RailRow(entry: entry) }
             .buttonStyle(.plain)
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+              Button("Send whisp", systemImage: "camera.fill") { router.compose(to: entry.replyTarget) }
+                .tint(Theme.emberCTA)
+            }
+            .accessibilityActions {
+              Button("Send whisp") { router.compose(to: entry.replyTarget) }
+            }
         }
       } else {
         NewRail(entries: rail, open: open)
@@ -336,10 +354,10 @@ struct FriendsScreen: View {
     let friend = row.friend
     let subject = SafetySubject(id: friend.id, name: friend.name)
     if friend.unreadCount > 0 || model.inbox.contains(where: { $0.senderId == friend.id }) {
-      Button("View Whisps", systemImage: "eye") { model.openWhisps(from: friend.id, source: "row-\(friend.id)") }
+      Button("View whisps", systemImage: "eye") { model.openWhisps(from: friend.id, source: "row-\(friend.id)") }
     }
     if row.isFriend {
-      Button("Send Whisp", systemImage: "camera") { router.compose(to: .friends([friend.id])) }
+      Button("Send whisp", systemImage: "camera") { router.compose(to: .friends([friend.id])) }
       Button("View Profile", systemImage: "person.crop.circle") {
         router.friendsSheet = .profile(Person(friend))
       }
@@ -364,10 +382,10 @@ struct FriendsScreen: View {
     let friend = row.friend
     let subject = SafetySubject(id: friend.id, name: friend.name)
     if model.inbox.contains(where: { $0.senderId == friend.id }) {
-      Button("View Whisps") { model.openWhisps(from: friend.id, source: "row-\(friend.id)") }
+      Button("View whisps") { model.openWhisps(from: friend.id, source: "row-\(friend.id)") }
     }
     if row.isFriend {
-      Button("Send Whisp") { router.compose(to: .friends([friend.id])) }
+      Button("Send whisp") { router.compose(to: .friends([friend.id])) }
       Button("View Profile") { router.friendsSheet = .profile(Person(friend)) }
     }
     if FriendStatus(friend).isPaused {
@@ -383,7 +401,7 @@ struct FriendsScreen: View {
   @ViewBuilder
   private func groupMenu(_ group: GroupSummary) -> some View {
     Button("Open Group", systemImage: "person.3") { router.friendsPath.append(.group(group.id)) }
-    Button("Send Whisp", systemImage: "camera") { router.compose(to: .group(group.id)) }
+    Button("Send whisp", systemImage: "camera") { router.compose(to: .group(group.id)) }
     Button("Group Settings", systemImage: "gearshape") {
       router.friendsPath.append(contentsOf: [.group(group.id), .groupSettings(group.id)])
     }
@@ -457,12 +475,12 @@ struct FriendRowView: View {
       }
     }
     .foregroundStyle(.primary)
-    .padding(.vertical, 6)
     .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+    .overlay(alignment: .leading) { failedMark }
     .contentShape(.rect)
     // A gesture, not a Button, so the retry button inside keeps its own taps.
     .onTapGesture(perform: action)
-    .listRowBackground(rowBackground)
+    .listRowInsets(FriendRowView.insets)
     .onChange(of: status) { old, new in
       if case .sending = old, case .sent = new { deliveries += 1 }
     }
@@ -479,14 +497,21 @@ struct FriendRowView: View {
     }
   }
 
-  /// A failed send marks the row with a red leading edge.
-  private var rowBackground: some View {
-    Color(.secondarySystemGroupedBackground)
-      .overlay(alignment: .leading) {
-        if status == .failed {
-          Rectangle().fill(.red).frame(width: 3)
-        }
-      }
+  /// Tight rows: the ringed avatar plus 6 pt above and below.
+  static let insets = EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16)
+
+  /// A failed send marks the row with a short red bar inside its leading
+  /// edge, clear of the card's corners.
+  @ViewBuilder
+  private var failedMark: some View {
+    if status == .failed {
+      Capsule()
+        .fill(.red)
+        .frame(width: 3)
+        .padding(.vertical, 12)
+        .offset(x: -10)
+        .accessibilityHidden(true)
+    }
   }
 
   private var avatar: some View {
@@ -539,6 +564,8 @@ struct FriendRowView: View {
 struct GroupRowView: View {
   let group: GroupSummary
   let members: [Person]
+  /// Where the group's screen zooms out of, when it opens by navigation.
+  var zoom: Namespace.ID?
   let action: () -> Void
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -569,19 +596,25 @@ struct GroupRowView: View {
           }
         }
       }
-      .padding(.vertical, 6)
       .frame(minHeight: 64)
       .contentShape(.rect)
     }
     .buttonStyle(.plain)
+    .listRowInsets(FriendRowView.insets)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(accessibilityText)
     .accessibilityAddTraits(.isButton)
   }
 
+  @ViewBuilder
   private var avatar: some View {
-    EmberRing(state: RingState(ring: hasUnread ? .unread(.photo, count: Int(group.unreadCount)) : .none), diameter: 52) {
+    let ring = EmberRing(state: RingState(ring: hasUnread ? .unread(.photo, count: Int(group.unreadCount)) : .none), diameter: 52) {
       GroupAvatar(members: members, size: 52)
+    }
+    if let zoom {
+      ring.matchedTransitionSource(id: "group-\(group.id)", in: zoom) { $0.clipShape(.rect(cornerRadius: 30)) }
+    } else {
+      ring
     }
   }
 
@@ -676,36 +709,50 @@ private struct NoticeCard<Action: View>: View {
   }
 }
 
-/// Fills the space under a short friends list with an invitation.
+/// Fills the space under a short friends list with an invitation: the mark
+/// breathing over a small ember halo, in a glass card.
 private struct FewFriendsCard: View {
   let add: () -> Void
+  @Environment(\.isStill) private var isStill
 
   var body: some View {
-    VStack(spacing: 14) {
-      WhispMark()
-        .foregroundStyle(Theme.ember)
-        .frame(height: 40)
-        .shadow(color: Theme.ember.opacity(0.35), radius: 12)
+    VStack(spacing: 16) {
+      ZStack {
+        AmbientClock { t in
+          let breath = isStill ? 1 : 0.85 + 0.15 * sin(t / Motion.breathePeriod * 2 * .pi)
+          Circle()
+            .fill(
+              RadialGradient(
+                colors: [Theme.ember.opacity(0.45), Theme.ember.opacity(0)], center: .center, startRadius: 0,
+                endRadius: 44)
+            )
+            .frame(width: 88, height: 88)
+            .scaleEffect(breath)
+        }
+        WhispMark()
+          .foregroundStyle(Theme.ember)
+          .frame(height: 40)
+      }
+      .frame(height: 72)
+      .accessibilityHidden(true)
       VStack(spacing: 4) {
-        Text("whisp is better with friends.")
+        Text("whisp is better with friends")
           .font(.system(.headline, design: .rounded, weight: .bold))
         Text("Add someone by their username.")
           .font(.subheadline)
           .foregroundStyle(.secondary)
       }
       .multilineTextAlignment(.center)
-      Button("Add Friends", systemImage: "person.badge.plus", action: add)
-        .buttonStyle(.glass)
-        .controlSize(.large)
+      Button(action: add) {
+        Label("Add Friends", systemImage: "person.badge.plus").font(.headline)
+      }
+      .buttonStyle(.glass)
+      .controlSize(.large)
     }
     .frame(maxWidth: .infinity)
-    .padding(.vertical, 36)
+    .padding(.vertical, 28)
     .padding(.horizontal, 24)
-    .background {
-      RoundedRectangle(cornerRadius: 28)
-        .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6, 6]))
-        .foregroundStyle(Theme.ash.opacity(0.35))
-    }
+    .glassEffect(.regular, in: .rect(cornerRadius: 28))
     .padding(.top, 8)
     .accessibilityElement(children: .contain)
   }
@@ -771,21 +818,26 @@ private struct NoFriendsYet: View {
 }
 
 /// Placeholder rows and rail while friends first load, with a warm shimmer.
+/// The rail placeholders use `NewRail`'s exact item frame and margins, so
+/// nothing jumps when the real rail arrives.
 private struct LoadingFriends: View {
   var body: some View {
     List {
       Section {
-        HStack(spacing: 16) {
-          ForEach(0..<4, id: \.self) { _ in
-            VStack(spacing: 8) {
-              Circle().fill(.quaternary).frame(width: 64, height: 64)
-              Capsule().fill(.quaternary).frame(width: 44, height: 10)
+        HStack(spacing: NewRail.spacing) {
+          ForEach(0..<3, id: \.self) { _ in
+            VStack(spacing: 6) {
+              Circle().fill(.quaternary)
+                .frame(width: NewRail.diameter, height: NewRail.diameter)
+                .frame(width: NewRail.ringFrame, height: NewRail.ringFrame)
+              Capsule().fill(.quaternary).frame(width: 44, height: 12)
             }
-            .frame(width: 80)
+            .frame(width: NewRail.itemWidth)
           }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, NewRail.margin)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets())
       } header: {
@@ -799,7 +851,13 @@ private struct LoadingFriends: View {
     }
     .listStyle(.insetGrouped)
     .scrollContentBackground(.hidden)
-    .background(Color(.systemGroupedBackground))
+    .background {
+      ZStack(alignment: .top) {
+        Color(.systemGroupedBackground)
+        EmberGlow(unread: 0)
+      }
+      .ignoresSafeArea()
+    }
     .redacted(reason: .placeholder)
     .emberShimmer()
     .disabled(true)

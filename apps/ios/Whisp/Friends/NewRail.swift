@@ -30,8 +30,18 @@ struct RailEntry: Identifiable, Equatable {
     count > 0 ? RingState(ring: .unread(kind, count: count)) : .none
   }
 
-  var accessibilityLabel: String {
-    count == 1 ? "\(name), 1 new whisp" : "\(name), \(count) new whisps"
+  /// "1 new whisp", or "2 new videos" when the newest is a video.
+  var countText: String {
+    let noun = kind == .video ? "video" : "whisp"
+    return count == 1 ? "1 new \(noun)" : "\(count) new \(noun)s"
+  }
+
+  var accessibilityLabel: String { "\(name), \(countText)" }
+
+  /// Who a reply from the rail goes to.
+  var replyTarget: SendTarget {
+    if case .group = target { return .group(id) }
+    return .friends([id])
   }
 }
 
@@ -43,9 +53,17 @@ struct NewRail: View {
   @Environment(\.isStill) private var isStill
   @State private var appeared = false
 
+  /// Item metrics, shared with the loading placeholders.
+  static let spacing: CGFloat = 4
+  static let margin: CGFloat = 12
+  static let itemWidth: CGFloat = 80
+  static let diameter: CGFloat = 64
+  /// The ring's frame around a `diameter` avatar.
+  static let ringFrame: CGFloat = diameter + 11
+
   var body: some View {
     ScrollView(.horizontal) {
-      LazyHStack(spacing: 4) {
+      LazyHStack(spacing: Self.spacing) {
         ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
           Button { open(entry) } label: { RailItem(entry: entry) }
             .buttonStyle(RailButtonStyle())
@@ -60,7 +78,7 @@ struct NewRail: View {
       .scrollTargetLayout()
       .padding(.vertical, 6)
     }
-    .contentMargins(.horizontal, 12, for: .scrollContent)
+    .contentMargins(.horizontal, Self.margin, for: .scrollContent)
     .scrollTargetBehavior(.viewAligned)
     .scrollIndicators(.hidden)
     .scrollClipDisabled()
@@ -81,7 +99,7 @@ private struct RailItem: View {
         .lineLimit(1)
         .foregroundStyle(entry.count > 0 ? .primary : .secondary)
     }
-    .frame(width: 80)
+    .frame(width: NewRail.itemWidth)
     .contentShape(.rect)
   }
 
@@ -89,10 +107,14 @@ private struct RailItem: View {
   private var avatar: some View {
     switch entry.target {
     case .person(let person):
-      EmberRing(person, diameter: 64, state: entry.ring, surface: Color(.systemGroupedBackground))
+      EmberRing(person, diameter: NewRail.diameter, state: entry.ring, surface: Color(.systemGroupedBackground))
     case .group(let members):
-      EmberRing(state: entry.ring, diameter: 64, surface: Color(.systemGroupedBackground)) {
-        GroupAvatar(members: members, size: 64, surface: Color(.systemGroupedBackground))
+      // Three faces at most when a count badge sits in the corner, so the
+      // badge never covers a fourth face.
+      EmberRing(state: entry.ring, diameter: NewRail.diameter, surface: Color(.systemGroupedBackground)) {
+        GroupAvatar(
+          members: entry.count > 0 ? Array(members.prefix(3)) : members, size: NewRail.diameter,
+          surface: Color(.systemGroupedBackground))
       }
     }
   }
@@ -107,7 +129,7 @@ struct RailRow: View {
       RailAvatar(entry: entry, diameter: 52)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
       Text(entry.name).font(.body.weight(.bold))
-      Text(entry.count == 1 ? "1 new whisp" : "\(entry.count) new whisps")
+      Text(entry.countText)
         .font(.subheadline.weight(.semibold))
         .foregroundStyle(entry.kind == .video ? Theme.videoInk : Theme.emberInk)
     }
