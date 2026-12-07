@@ -38,7 +38,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -188,7 +187,8 @@ fun GroupScreen(
                 navigationIcon = { BackButton(onBack) },
                 expandedHeight = 56.dp,
                 actions = {
-                    FilledTonalIconButton(onClick = onSettings, shapes = IconButtonDefaults.shapes(), modifier = Modifier.padding(end = 8.dp)) {
+                    // A standard bar action, like the back arrow beside it.
+                    IconButton(onClick = onSettings, shapes = IconButtonDefaults.shapes()) {
                         Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.group_settings))
                     }
                 },

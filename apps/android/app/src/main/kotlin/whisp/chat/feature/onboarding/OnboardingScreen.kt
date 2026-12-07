@@ -75,6 +75,8 @@ import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import whisp.chat.R
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import whisp.chat.data.message
 import whisp.chat.feature.send.PRIVACY_URL
 import whisp.chat.feature.send.TERMS_URL
@@ -165,6 +167,8 @@ fun OnboardingScreen(
                     LinearWavyProgressIndicator(
                         progress = { progress },
                         color = WhispTheme.brand.ember,
+                        // Wavy on every step, the last included (the default flattens at 100%).
+                        amplitude = { 1f },
                         modifier = Modifier.width(160.dp),
                     )
                     Text(
@@ -233,7 +237,11 @@ fun OnboardingScreen(
                     ) { Text(stringResource(R.string.onboarding_allow), style = ButtonDefaults.textStyleFor(height)) }
                     Box(Modifier.height(56.dp), contentAlignment = Alignment.Center) {
                         if (state.step == PermissionStep.Notifications) {
-                            TextButton(onClick = onSkip) { Text(stringResource(R.string.onboarding_skip)) }
+                            // The quiet way out: neutral, so it never competes with Allow.
+                            TextButton(
+                                onClick = onSkip,
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                            ) { Text(stringResource(R.string.onboarding_skip)) }
                         }
                     }
                 }
@@ -289,8 +297,10 @@ private fun StepMark(content: StepContent, warmth: Float) {
     val morph = remember(from, to) { Morph(from, to) }
     val heat by animateFloatAsState(warmth, motion.slowEffectsSpec(), label = "warmth")
     val scheme = MaterialTheme.colorScheme
-    val fill = lerp(scheme.secondaryContainer, scheme.primaryContainer, heat)
-    val glyph = lerp(scheme.onSecondaryContainer, scheme.onPrimaryContainer, heat)
+    val brand = WhispTheme.brand
+    // Warmed all the way it is the brand mark: ember with an onEmber glyph (6.16:1).
+    val fill = lerp(scheme.secondaryContainer, brand.ember, heat)
+    val glyph = lerp(scheme.onSecondaryContainer, brand.onEmber, heat)
     val turn = if (WhispTheme.ambientMotion) {
         rememberInfiniteTransition(label = "onboarding-turn").animateFloat(
             initialValue = 0f,
@@ -301,7 +311,13 @@ private fun StepMark(content: StepContent, warmth: Float) {
     } else {
         null
     }
-    Box(Modifier.size(200.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(260.dp), contentAlignment = Alignment.Center) {
+        // The ember's halo grows with its warmth, as on sign-in.
+        Box(
+            Modifier
+                .size(260.dp)
+                .background(Brush.radialGradient(listOf(brand.ember.copy(alpha = 0.32f * heat), Color.Transparent))),
+        )
         Box(
             Modifier
                 .size(200.dp)
