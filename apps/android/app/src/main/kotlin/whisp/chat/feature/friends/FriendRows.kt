@@ -52,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -130,10 +131,13 @@ fun NewRail(items: List<RailItem>, actions: FriendsActions, modifier: Modifier =
 @Composable
 private fun RailFace(item: RailItem, index: Int, actions: FriendsActions, modifier: Modifier = Modifier) {
     val ambient = WhispTheme.ambientMotion
-    // Stagger in on first appearance (rail entry).
-    val entry = remember { Animatable(if (ambient) 0f else 1f) }
+    // Stagger in on first appearance (rail entry), not again when Friends comes back
+    // (from the viewer, say): the face is already there, so it stays.
+    var entered by rememberSaveable { mutableStateOf(!ambient) }
+    val entry = remember { Animatable(if (entered) 1f else 0f) }
     LaunchedEffect(Unit) {
         if (entry.value < 1f) {
+            entered = true
             delay(RAIL_STAGGER_MS * index.coerceAtMost(RAIL_MAX_STAGGERED))
             entry.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 400f))
         }
