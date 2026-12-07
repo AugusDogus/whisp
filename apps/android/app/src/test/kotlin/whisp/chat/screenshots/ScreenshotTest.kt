@@ -9,6 +9,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -19,6 +20,9 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.ui.NavDisplay
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -123,6 +127,8 @@ import whisp.chat.testing.WallpaperBlueLight
 import whisp.chat.testing.WallpaperGreenDark
 import whisp.chat.ui.app.ChromeMode
 import whisp.chat.ui.app.NavigationShell
+import whisp.chat.ui.app.Panes
+import whisp.chat.ui.app.Route
 import whisp.chat.ui.app.TopLevel
 import whisp.chat.ui.components.burnOut
 import whisp.chat.ui.theme.WhispContrast
@@ -705,6 +711,37 @@ class ScreenshotTest {
     @Test
     fun onboardingNotificationsDark() = capture("onboarding_notifications_dark", dark = true) {
         OnboardingScreen(OnboardingState.Permission(PermissionStep.Notifications, 2, 3), {}, {}, {}, {}, {})
+    }
+
+    /** Expanded width: Friends and the group it opened, side by side. */
+    @Test
+    @Config(qualifiers = "w900dp-h640dp-xhdpi")
+    fun friendsGroupListDetailWide() = capture("friends_group_list_detail_wide") {
+        val listDetail = rememberListDetailSceneStrategy<NavKey>()
+        Shell(TopLevel.Friends, unread = RailState.totalUnread) {
+            NavDisplay(
+                backStack = listOf<NavKey>(Route.Friends, Route.Group("g1", "climbing crew")),
+                sceneStrategies = listOf(listDetail),
+                onBack = {},
+                entryProvider = entryProvider {
+                    entry<Route.Friends>(metadata = Panes.friendsList) {
+                        FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+                    }
+                    entry<Route.Group>(metadata = Panes.friendsDetail) {
+                        GroupScreen(
+                            state = GroupUiState(
+                                details = Load.Loaded(GroupDetailsSample),
+                                unread = listOf(InboxItem("d1", "m1", "u1", null, Now.minusSeconds(600), MediaKind.PHOTO, "g1")),
+                            ),
+                            initialName = "climbing crew",
+                            myId = "me",
+                            onBack = {}, onRefresh = {}, onOpen = {}, onSend = {}, onSettings = {},
+                            now = Now,
+                        )
+                    }
+                },
+            )
+        }
     }
 
     @Test

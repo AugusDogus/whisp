@@ -1,22 +1,19 @@
 package whisp.chat.ui.app
 
-import whisp.chat.migration.MigrationNotice
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.material3.MotionScheme
-import androidx.compose.runtime.saveable.rememberSaveable
-import whisp.chat.data.inboxCountSnapshots
-import whisp.chat.ui.theme.LocalReduceMotion
-import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,40 +21,69 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.Image
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
+import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import whisp.chat.AppContainer
+import whisp.chat.BuildConfig
 import whisp.chat.R
 import whisp.chat.core.Account
+import whisp.chat.core.coreVersion
+import whisp.chat.data.inboxCountSnapshots
 import whisp.chat.feature.auth.SignInRoute
 import whisp.chat.feature.auth.SignInViewModel
 import whisp.chat.feature.camera.CameraRoute
 import whisp.chat.feature.camera.CameraViewModel
-import whisp.chat.BuildConfig
-import whisp.chat.core.coreVersion
+import whisp.chat.feature.friends.AddFriendsRoute
+import whisp.chat.feature.friends.AddFriendsViewModel
+import whisp.chat.feature.friends.FriendsNavigation
+import whisp.chat.feature.friends.FriendsRoute
+import whisp.chat.feature.friends.FriendsViewModel
+import whisp.chat.feature.groups.GroupRoute
+import whisp.chat.feature.groups.GroupSettingsRoute
+import whisp.chat.feature.groups.GroupSettingsViewModel
+import whisp.chat.feature.groups.GroupViewModel
+import whisp.chat.feature.groups.MemberPickerMode
+import whisp.chat.feature.groups.MemberPickerResult
+import whisp.chat.feature.groups.MemberPickerRoute
+import whisp.chat.feature.groups.MemberPickerViewModel
 import whisp.chat.feature.onboarding.OnboardingRoute
 import whisp.chat.feature.onboarding.OnboardingViewModel
 import whisp.chat.feature.onboarding.missingPermissions
@@ -75,38 +101,20 @@ import whisp.chat.feature.profile.NotificationSettingsViewModel
 import whisp.chat.feature.profile.ProfileNavigation
 import whisp.chat.feature.profile.ProfileRoute
 import whisp.chat.feature.profile.ProfileViewModel
-import whisp.chat.push.routesFor
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
-import whisp.chat.feature.friends.AddFriendsRoute
-import whisp.chat.feature.friends.AddFriendsViewModel
-import whisp.chat.feature.friends.FriendsNavigation
-import whisp.chat.feature.groups.GroupRoute
-import whisp.chat.feature.groups.GroupSettingsRoute
-import whisp.chat.feature.groups.GroupSettingsViewModel
-import whisp.chat.feature.groups.GroupViewModel
-import whisp.chat.feature.groups.MemberPickerMode
-import whisp.chat.feature.groups.MemberPickerResult
-import whisp.chat.feature.groups.MemberPickerRoute
-import whisp.chat.feature.groups.MemberPickerViewModel
-import whisp.chat.feature.viewer.ViewerItem
-import whisp.chat.feature.friends.FriendsRoute
-import whisp.chat.feature.friends.FriendsViewModel
 import whisp.chat.feature.safety.UserSafetyViewModel
 import whisp.chat.feature.send.SendTarget
-import whisp.chat.media.MediaCaptionBurner
-import whisp.chat.media.MediaStoreGallery
-import androidx.lifecycle.ViewModel
-import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.flow.MutableStateFlow
+import whisp.chat.feature.viewer.ViewerItem
 import whisp.chat.feature.viewer.ViewerRoute
 import whisp.chat.feature.viewer.ViewerViewModel
+import whisp.chat.media.MediaCaptionBurner
+import whisp.chat.media.MediaStoreGallery
+import whisp.chat.migration.MigrationNotice
 import whisp.chat.observability.Screen
 import whisp.chat.observability.TrackScreen
+import whisp.chat.push.routesFor
 import whisp.chat.ui.components.ErrorPane
 import whisp.chat.ui.components.SystemBarIcons
+import whisp.chat.ui.theme.LocalReduceMotion
 
 @Composable
 fun WhispApp(container: AppContainer) {
@@ -261,8 +269,11 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
     ) {
     SharedTransitionLayout {
     CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+    // Medium and expanded windows: Friends and Profile sit beside what they opened.
+    val listDetail = rememberListDetailSceneStrategy<NavKey>()
     NavDisplay(
         backStack = entries,
+        sceneStrategies = listOf(listDetail),
         onBack = { navigator.back() },
         entryDecorators = listOf(
             rememberSaveableStateHolderNavEntryDecorator(),
@@ -317,7 +328,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     onImmersiveChange = { cameraImmersive = it },
                 )
             }
-            entry<Route.Friends> {
+            entry<Route.Friends>(metadata = Panes.friendsList) {
                 FriendsRoute(
                     viewModel = viewModel { FriendsViewModel(container.core, container.sendScheduler) },
                     safety = viewModel { UserSafetyViewModel(container.core) },
@@ -339,14 +350,14 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     onFriendProfileChange = { friendProfileOpen = it },
                 )
             }
-            entry<Route.AddFriends> {
+            entry<Route.AddFriends>(metadata = Panes.friendsDetail) {
                 AddFriendsRoute(
                     viewModel = viewModel { AddFriendsViewModel(container.core) },
                     safety = viewModel { UserSafetyViewModel(container.core) },
                     onBack = { navigator.pop(Route.AddFriends) },
                 )
             }
-            entry<Route.Group> { route ->
+            entry<Route.Group>(metadata = Panes.friendsDetail) { route ->
                 GroupRoute(
                     viewModel = viewModel { GroupViewModel(container.core, route.groupId) },
                     initialName = route.name,
@@ -369,7 +380,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     onSettings = { navigator.push(route, Route.GroupSettings(route.groupId)) },
                 )
             }
-            entry<Route.GroupSettings> { route ->
+            entry<Route.GroupSettings>(metadata = Panes.friendsDetail) { route ->
                 GroupSettingsRoute(
                     viewModel = viewModel { GroupSettingsViewModel(container.core, route.groupId) },
                     myId = account.id,
@@ -379,14 +390,14 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     safety = viewModel { UserSafetyViewModel(container.core) },
                 )
             }
-            entry<Route.GroupAddMembers> { route ->
+            entry<Route.GroupAddMembers>(metadata = Panes.friendsDetail) { route ->
                 MemberPickerRoute(
                     viewModel = viewModel { MemberPickerViewModel(container.core, MemberPickerMode.AddTo(route.groupId)) },
                     onBack = { navigator.pop(route) },
                     onDone = { navigator.pop(route) },
                 )
             }
-            entry<Route.CreateGroup> {
+            entry<Route.CreateGroup>(metadata = Panes.friendsDetail) {
                 MemberPickerRoute(
                     viewModel = viewModel { MemberPickerViewModel(container.core, MemberPickerMode.Create) },
                     onBack = { navigator.pop(Route.CreateGroup) },
@@ -397,7 +408,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     },
                 )
             }
-            entry<Route.Profile> {
+            entry<Route.Profile>(metadata = Panes.profileList) {
                 ProfileRoute(
                     viewModel = viewModel { ProfileViewModel(container.core, account.id) },
                     account = account,
@@ -416,25 +427,25 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     ),
                 )
             }
-            entry<Route.Account> {
+            entry<Route.Account>(metadata = Panes.profileDetail) {
                 AccountRoute(
                     viewModel = viewModel { AccountViewModel(container.core, beforeDelete = { container.push.unregister() }) },
                     account = account,
                     onBack = { navigator.pop(Route.Account) },
                 )
             }
-            entry<Route.BlockedAccounts> {
+            entry<Route.BlockedAccounts>(metadata = Panes.profileDetail) {
                 BlockedAccountsRoute(viewModel { BlockedAccountsViewModel(container.core) }) { navigator.pop(Route.BlockedAccounts) }
             }
-            entry<Route.Devices> {
+            entry<Route.Devices>(metadata = Panes.profileDetail) {
                 DevicesRoute(viewModel { DevicesViewModel(container.core) }) { navigator.pop(Route.Devices) }
             }
-            entry<Route.EncryptionRecovery> {
+            entry<Route.EncryptionRecovery>(metadata = Panes.profileDetail) {
                 EncryptionRecoveryRoute(viewModel { EncryptionRecoveryViewModel(container.core) }) {
                     navigator.pop(Route.EncryptionRecovery)
                 }
             }
-            entry<Route.Notifications> {
+            entry<Route.Notifications>(metadata = Panes.profileDetail) {
                 val scope = rememberCoroutineScope()
                 NotificationSettingsRoute(
                     viewModel = viewModel { NotificationSettingsViewModel(container.core) },
@@ -462,6 +473,50 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
     )
     }
     }
+    }
+}
+
+/**
+ * List-detail roles for medium and expanded windows: Friends and Profile are
+ * lists, each with its own scene, and what they open sits beside them. Compact
+ * windows show one pane, as before.
+ */
+internal object Panes {
+    val friendsList = ListDetailSceneStrategy.listPane("friends") { DetailPlaceholder(R.string.friends_detail_placeholder) }
+    val friendsDetail = ListDetailSceneStrategy.detailPane("friends")
+    val profileList = ListDetailSceneStrategy.listPane("profile") { DetailPlaceholder(R.string.profile_detail_placeholder) }
+    val profileDetail = ListDetailSceneStrategy.detailPane("profile")
+}
+
+/** The detail pane before anything is opened beside a list: the mark and one line. */
+@Composable
+private fun DetailPlaceholder(text: Int) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    ) {
+        Box(
+            Modifier
+                .size(96.dp)
+                .clip(MaterialShapes.Cookie9Sided.toShape())
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.whisp_flame),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant),
+                modifier = Modifier.height(56.dp),
+            )
+        }
+        Text(
+            stringResource(text),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

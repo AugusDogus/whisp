@@ -180,6 +180,7 @@ fun GroupScreen(
             TopAppBar(
                 title = {},
                 navigationIcon = { BackButton(onBack) },
+                expandedHeight = 56.dp,
                 actions = {
                     FilledTonalIconButton(onClick = onSettings, shapes = IconButtonDefaults.shapes(), modifier = Modifier.padding(end = 8.dp)) {
                         Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.group_settings))
@@ -297,7 +298,8 @@ private fun GroupHero(group: GroupDetails, unread: Int, myId: String) {
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 12.dp),
+            // Room above for the halo: the list clips at its top edge.
+            .padding(top = 24.dp, bottom = 12.dp),
     ) {
         GroupEmberAvatar(group.name, avatars, ring, size = 112.dp, more = (group.members.size - avatars.size).coerceAtLeast(0))
         Text(
