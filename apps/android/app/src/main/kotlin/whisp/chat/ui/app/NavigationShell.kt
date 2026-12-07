@@ -2,6 +2,7 @@ package whisp.chat.ui.app
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -159,9 +160,12 @@ private fun CompactShell(
                     .then(if (docked || selected == TopLevel.Camera) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
             ) { content() }
         }
-        val floating = chrome == ChromeMode.Floating
-        AnimatedVisibility(
-            visible = chrome != ChromeMode.Hidden,
+        val bar = updateTransition(chrome, label = "chrome")
+        // Leaving, the bar keeps the look it had: hiding for the viewer, the camera's
+        // floating bar slides away as itself, never as the light docked bar.
+        val floating = (if (bar.targetState != ChromeMode.Hidden) bar.targetState else bar.currentState) == ChromeMode.Floating
+        bar.AnimatedVisibility(
+            visible = { it != ChromeMode.Hidden },
             enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
             exit = slideOutVertically(motion.defaultSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
             modifier = Modifier.align(Alignment.BottomCenter),
