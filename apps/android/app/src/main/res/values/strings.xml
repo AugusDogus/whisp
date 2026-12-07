@@ -208,6 +208,9 @@
     <string name="friends_section_friends">Friends</string>
     <string name="time_just_now">Just now</string>
     <string name="friends_loading">Loading friends</string>
+    <string name="group_loading">Loading the group</string>
+    <string name="devices_loading">Loading devices</string>
+    <string name="blocked_loading">Loading blocked accounts</string>
     <string name="friends_search">Search friends and groups</string>
     <string name="friends_search_short">Search</string>
     <string name="friends_more_actions">More actions</string>

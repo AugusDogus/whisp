@@ -108,6 +108,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import java.time.Instant
 import whisp.chat.R
+import whisp.chat.ui.components.SkeletonRows
 import whisp.chat.core.Account
 import whisp.chat.core.BlockedUser
 import whisp.chat.core.DiscordProfile
@@ -742,7 +743,7 @@ fun DevicesScreen(
         }
         when (val load = state.devices) {
             Load.Loading -> item(key = "loading") {
-                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(56.dp)) }
+                SkeletonRows(stringResource(R.string.devices_loading), count = 2, faceShape = MaterialShapes.Cookie4Sided.toShape())
             }
             is Load.Failed -> item(key = "failed") { ErrorPane(stringResource(R.string.devices_failed), load.error, onRetry) }
             is Load.Loaded -> itemsIndexed(load.value, key = { _, device -> device.id }) { index, device ->
@@ -900,7 +901,7 @@ fun BlockedAccountsScreen(
     SettingsScaffold(stringResource(R.string.blocked_title), onBack, snackbarHostState) {
         when (val load = state.users) {
             Load.Loading -> item(key = "loading") {
-                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(56.dp)) }
+                SkeletonRows(stringResource(R.string.blocked_loading), count = 3)
             }
             is Load.Failed -> item(key = "failed") { ErrorPane(stringResource(R.string.blocked_failed), load.error, onRetry) }
             is Load.Loaded -> if (load.value.isEmpty()) {

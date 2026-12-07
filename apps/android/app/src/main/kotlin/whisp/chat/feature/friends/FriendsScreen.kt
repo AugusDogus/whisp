@@ -103,6 +103,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import whisp.chat.R
+import whisp.chat.ui.components.SkeletonBar
 import whisp.chat.core.Account
 import whisp.chat.core.Friend
 import whisp.chat.core.GroupSummary
@@ -512,16 +513,6 @@ private fun FriendsSkeleton() {
             }
         }
     }
-}
-
-@Composable
-private fun SkeletonBar(width: Dp, color: Color, modifier: Modifier = Modifier, height: Dp = 12.dp) {
-    Box(
-        modifier
-            .width(width)
-            .height(height)
-            .background(color, RoundedCornerShape(50)),
-    )
 }
 
 /** The list's cap on medium and expanded windows (spec 2.5). */

@@ -950,6 +950,33 @@ class ScreenshotTest {
         )
     }
 
+    /** Loading: placeholder rows in the shape of what is coming, never a lone spinner. */
+    @Test
+    fun devicesLoadingDark() = capture("devices_loading_dark", dark = true) {
+        DevicesScreen(DevicesUiState(devices = Load.Loading), SnackbarHostState(), onBack = {}, onRevoke = {}, onRetry = {}, now = Now)
+    }
+
+    @Test
+    fun groupLoadingDark() = capture("group_loading_dark", dark = true) {
+        GroupScreen(
+            state = GroupUiState(details = Load.Loading),
+            initialName = "climbing crew",
+            myId = "me",
+            onBack = {}, onRefresh = {}, onOpen = {}, onSend = {}, onSettings = {},
+            now = Now,
+        )
+    }
+
+    @Test
+    fun createGroupLoadingDark() = capture("create_group_loading_dark", dark = true) {
+        MemberPickerScreen(
+            MemberPickerUiState(friends = Load.Loading),
+            creating = true,
+            canSubmit = false,
+            onBack = {}, onName = {}, onQuery = {}, onToggle = {}, onSubmit = {}, onRetry = {},
+        )
+    }
+
     @Test
     fun encryptionConfirm() = capture("encryption_confirm") {
         EncryptionRecoveryScreen(EncryptionResetState.Confirm("d1", 2), onBack = {}, onStart = {}, onConfirm = {}, onCancel = {})

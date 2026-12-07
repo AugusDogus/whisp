@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -95,6 +96,9 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import whisp.chat.R
+import whisp.chat.ui.components.skeletonPulse
+import whisp.chat.ui.components.SkeletonBar
+import whisp.chat.ui.components.SkeletonRows
 import whisp.chat.core.Friend
 import whisp.chat.core.GroupDetails
 import whisp.chat.core.GroupMember
@@ -215,10 +219,40 @@ fun GroupScreen(
                 .padding(top = padding.calculateTopPadding()),
         ) {
             when (val load = state.details) {
-                Load.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(72.dp)) }
+                Load.Loading -> GroupSkeleton(rows = 2)
                 is Load.Failed -> ErrorPane(stringResource(R.string.group_failed), load.error, onRefresh, Modifier.padding(top = 48.dp))
                 is Load.Loaded -> GroupContent(load.value, state.bySender, unread, myId, onOpen, now, bottom = padding.calculateBottomPadding())
             }
+        }
+    }
+}
+
+/**
+ * The group's shape while it loads: the clover hero and its name as placeholders
+ * over [rows] placeholder rows, so the page never holds a lone spinner (spec 3.8).
+ */
+@Composable
+private fun GroupSkeleton(rows: Int, modifier: Modifier = Modifier) {
+    val fill = MaterialTheme.colorScheme.surfaceContainerHighest
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .widthIn(max = 640.dp)
+                .padding(horizontal = 16.dp),
+        ) {
+            Box(
+                Modifier
+                    .padding(top = 24.dp, bottom = 16.dp)
+                    .size(120.dp)
+                    .skeletonPulse()
+                    .background(fill, MaterialShapes.Clover4Leaf.toShape()),
+            )
+            SkeletonBar(width = 140.dp, color = fill, height = 20.dp, modifier = Modifier.skeletonPulse())
+            Spacer(Modifier.height(10.dp))
+            SkeletonBar(width = 200.dp, color = fill, modifier = Modifier.skeletonPulse())
+            Spacer(Modifier.height(32.dp))
+            SkeletonRows(stringResource(R.string.group_loading), count = rows, face = 52.dp)
         }
     }
 }
@@ -453,9 +487,7 @@ fun GroupSettingsScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         when (val load = state.details) {
-            Load.Loading -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                LoadingIndicator(Modifier.size(72.dp))
-            }
+            Load.Loading -> GroupSkeleton(rows = 4, modifier = Modifier.padding(padding))
             is Load.Failed -> ErrorPane(stringResource(R.string.group_failed), load.error, onRetry, Modifier.padding(padding).padding(top = 48.dp))
             is Load.Loaded -> {
                 val group = load.value
@@ -753,7 +785,7 @@ fun MemberPickerScreen(
             item(key = "search") { SearchField(query = state.query, onQueryChange = onQuery, modifier = Modifier.padding(top = 8.dp)) }
             when (val load = state.friends) {
                 Load.Loading -> item(key = "loading") {
-                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(56.dp)) }
+                    SkeletonRows(stringResource(R.string.friends_loading), Modifier.padding(top = 16.dp))
                 }
                 is Load.Failed -> item(key = "failed") { ErrorPane(stringResource(R.string.friends_failed), load.error, onRetry) }
                 is Load.Loaded -> {
