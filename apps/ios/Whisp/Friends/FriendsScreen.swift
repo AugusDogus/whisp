@@ -116,7 +116,8 @@ struct FriendsScreen: View {
         // The group's screen grows out of its row's faces.
         GroupScreen(groupId: id).navigationTransition(.zoom(sourceID: "group-\(id)", in: groupZoom))
       } else {
-        GroupScreen(groupId: id)
+        // Beside the list, the list is the way back.
+        GroupScreen(groupId: id).navigationBarBackButtonHidden()
       }
     case .groupSettings(let id): GroupSettingsScreen(groupId: id)
     case .addMembers(let id): AddMembersScreen(groupId: id)
@@ -905,6 +906,21 @@ private struct NoFriendsYet: View {
       .frame(width: 200, height: 200)
     }
     .accessibilityHidden(true)
+  }
+}
+
+extension View {
+  /// Holds a list to `FriendsScreen.readableWidth` when there is room to
+  /// spare; narrower, the system's own margins (which also keep clear of a
+  /// split view's floating list column) apply.
+  @ViewBuilder
+  func readableColumnMargins(_ width: CGFloat) -> some View {
+    let margin = FriendsScreen.sideMargin(width)
+    if margin > 16 {
+      contentMargins(.horizontal, margin, for: .scrollContent)
+    } else {
+      self
+    }
   }
 }
 

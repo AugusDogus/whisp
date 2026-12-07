@@ -686,7 +686,7 @@ import WhispCore
   /// layout.
   @Test func friendsListDetail() async throws {
     guard UIDevice.current.userInterfaceIdiom == .pad else { return }
-    try await render("friends-list-detail", landscape: true, settle: .seconds(2)) {
+    try await render("friends-list-detail", landscape: true, settle: .seconds(4)) {
       let model = PreviewEnvironment.signedIn.makeModel()
       model.router.tab = .friends
       model.router.friendsPath = [.group("g-climb")]
