@@ -512,7 +512,9 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             }
             entry<Route.Profile>(metadata = Panes.profileList) {
                 ProfileRoute(
-                    viewModel = viewModel { ProfileViewModel(container.core, account.id) },
+                    viewModel = viewModel {
+                        ProfileViewModel(container.core, account.id) { container.personalSignal.offer(account.id, it) }
+                    },
                     account = account,
                     build = BuildInfo(
                         version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",

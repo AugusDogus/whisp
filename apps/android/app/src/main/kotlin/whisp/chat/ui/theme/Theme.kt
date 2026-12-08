@@ -19,28 +19,32 @@ import androidx.compose.ui.platform.LocalContext
  * whisp theme: Material 3 Expressive with the expressive motion scheme.
  *
  * Surfaces and actions are always whisp's: brand neutrals, near-black and
- * near-white buttons. The wallpaper never tints them (spec 2.2). Only the
- * "waiting for you" accent follows the phone: [rememberSignalHue] is its one
- * source (the system accent under dynamic color, Android 12+), tone-mapped so
- * every stop keeps its contrast ([SignalHue]); without it, and on a gray system
- * accent, it is whisp violet. Medium and high system contrast pick whisp's contrast schemes.
+ * near-white buttons. Nothing tints them (spec 2.2). Only the "waiting for
+ * you" accent takes a hue, from [rememberSignalHue], its one source: by
+ * default the signed-in person's own color ([PersonalColor]), or with "Match
+ * my wallpaper" the system accent (dynamic color, Android 12+). Either way it
+ * is tone-mapped so every stop keeps its contrast ([SignalHue]), and a gray
+ * source is whisp violet. Medium and high system contrast pick whisp's
+ * contrast schemes.
  */
 @Composable
 fun WhispTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    /** Whether [SignalColor.Wallpaper] may read the system accent; tests turn it off. */
     dynamicColor: Boolean = true,
     /** Freezes ambient motion; screenshot tests pass true. Defaults to the system setting. */
     reduceMotion: Boolean = systemReduceMotion(),
     contrast: WhispContrast = systemContrast(),
+    signal: SignalColor = SignalColor.Personal(SignalHue.Violet),
     /**
-     * The system accent the signal follows: tone 50 of the wallpaper's primary
-     * palette. Tests pass one generated from a seed. Null reads the system's
-     * when [dynamicColor] is on.
+     * The system accent [SignalColor.Wallpaper] follows: tone 50 of the
+     * wallpaper's primary palette. Tests pass one generated from a seed. Null
+     * reads the system's when [dynamicColor] is on.
      */
     accent: Color? = null,
     content: @Composable () -> Unit,
 ) {
-    val hue = rememberSignalHue(dynamicColor, accent)
+    val hue = rememberSignalHue(signal, dynamicColor, accent)
     val colorScheme = remember(darkTheme, contrast, hue) { whispColorScheme(darkTheme, contrast).inSignalHue(hue) }
     ProvideWhispLocals(reduceMotion, contrast, hue) {
         MaterialExpressiveTheme(

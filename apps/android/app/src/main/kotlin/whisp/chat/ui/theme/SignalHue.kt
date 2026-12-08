@@ -18,22 +18,24 @@ import kotlin.math.sqrt
  * The hue whisp's one accent ("waiting for you") takes (spec 2.2).
  *
  * whisp's signal family is designed in violet: the signal, its sheen stops and
- * the "New whisp" inks at each contrast step. Under Material You it follows the
- * phone: every color of the family is turned so violet lands on the source's
- * hue, at the same luminance. Same luminance means the same contrast against
- * anything, so the tone mapping keeps each stop's guarantee (the signal 3:1 on
- * light and dark surfaces, white digits 4.5:1 on it, the inks 7:1). Chroma
- * stays whisp's, as far as sRGB allows at that hue and luminance, so the
- * signal stays vivid against the brand neutrals. Surfaces and actions never
- * take the hue. Photos and videos share it.
+ * the "New whisp" inks at each contrast step. It wears the signed-in person's
+ * own color ([PersonalColor]); with "Match my wallpaper" (a stored preference
+ * no screen offers) it follows the Material You accent. Either way every color
+ * of the family is turned so violet lands on that hue, at the same luminance.
+ * Same luminance means the same contrast against anything, so the tone mapping
+ * keeps each stop's guarantee (the signal 3:1 on light and dark surfaces,
+ * white digits 4.5:1 on it, the inks 7:1). Chroma stays whisp's, as far as
+ * sRGB allows at that hue and luminance, so the signal stays vivid against the
+ * brand neutrals. Surfaces and actions never take the hue. Photos and videos
+ * share it.
  */
 @Immutable
 sealed interface SignalHue {
-    /** whisp violet: no accent source, or one too gray to carry meaning. */
+    /** whisp violet: no color of its own, or a source too gray to carry meaning. */
     data object Violet : SignalHue
 
-    /** An accent source's hue, in OKLCH degrees. */
-    data class System(val hue: Float) : SignalHue {
+    /** The violet family turned to [hue], in OKLCH degrees: a person's color or the wallpaper's. */
+    data class Turned(val hue: Float) : SignalHue {
         /** How far the violet family turns to land on [hue]. */
         internal val turn: Float get() = hue - VIOLET_HUE
     }
@@ -43,18 +45,44 @@ sealed interface SignalHue {
         const val VIOLET_HUE = 292f
 
         /**
-         * Below this OKLCH chroma the system accent reads as gray (a monochrome
-         * theme or a black and white wallpaper), and a gray signal would read as
-         * ink: whisp keeps violet.
+         * Below this OKLCH chroma a source reads as gray (near black, near white,
+         * a monochrome theme or a black and white photo), and a gray signal would
+         * read as ink: whisp keeps violet.
          */
         const val MIN_ACCENT_CHROMA = 0.03f
 
-        /** The signal hue for an accent source color, such as `system_accent1_500`. */
-        fun of(accent: Color): SignalHue {
-            val lch = Oklch.of(accent)
-            return if (lch.c < MIN_ACCENT_CHROMA) Violet else System(lch.h)
+        /**
+         * OKLCH hues that read as error red (whisp's error #BA1A1A is at 27, the
+         * system red near 29). A signal here would say "failed" instead of "new".
+         */
+        val ERROR_RED = 12f..47f
+
+        /**
+         * [hue] clear of [ERROR_RED]: inside it, the nearer edge, raspberry below
+         * the middle and orange above. A red-orange photo's signal is orange.
+         */
+        fun clearOfError(hue: Float): Float = when {
+            hue !in ERROR_RED -> hue
+            hue < (ERROR_RED.start + ERROR_RED.endInclusive) / 2 -> ERROR_RED.start
+            else -> ERROR_RED.endInclusive
+        }
+
+        /** The signal hue for a source color: a Discord accent, an avatar's dominant color, `system_accent1_500`. */
+        fun of(source: Color): SignalHue {
+            val lch = Oklch.of(source)
+            return if (lch.c < MIN_ACCENT_CHROMA) Violet else Turned(clearOfError(lch.h))
         }
     }
+}
+
+/** Where the accent takes its hue. */
+@Immutable
+sealed interface SignalColor {
+    /** The signed-in person's own color, already derived ([PersonalColor]); violet while signed out. */
+    data class Personal(val hue: SignalHue) : SignalColor
+
+    /** "Match my wallpaper": the Material You accent, violet without dynamic color. Kept behind a stored preference. */
+    data object Wallpaper : SignalColor
 }
 
 /**
@@ -62,25 +90,25 @@ sealed interface SignalHue {
  * (rings, badges, the "New whisp" ink, the sign-in glow, the aimed camera)
  * derives from the hue this returns, through [WhispTheme].
  *
- * Today the source is [accent] when given (tests), else the system's dynamic
- * accent (`system_accent1_500`, Android 12+) when [dynamicColor] is on, else
- * whisp violet. A gray source keeps violet.
- *
- * Seam for a personal color: a future "your own color" source (the signed-in
- * user's Discord accent color, else their avatar's dominant color) slots in
- * here as the first source checked. Passing its color through [SignalHue.of]
- * gives it the same tone mapping, contrast floors and gray fallback; nothing
- * downstream changes.
+ * By default [signal] is the signed-in person's own color ([PersonalColor]:
+ * their Discord accent, else their avatar's dominant color, else violet),
+ * derived and cached by `PersonalSignal`. With "Match my wallpaper" it is
+ * [accent] when given (tests), else the system's dynamic accent
+ * (`system_accent1_500`, Android 12+) when [dynamicColor] is on, else violet.
+ * A gray source keeps violet.
  */
 @Composable
-fun rememberSignalHue(dynamicColor: Boolean, accent: Color?): SignalHue {
-    // colorResource re-reads on a configuration change, so a new wallpaper's accent lands.
-    val source = accent ?: if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        colorResource(android.R.color.system_accent1_500)
-    } else {
-        null
+fun rememberSignalHue(signal: SignalColor, dynamicColor: Boolean, accent: Color?): SignalHue = when (signal) {
+    is SignalColor.Personal -> signal.hue
+    SignalColor.Wallpaper -> {
+        // colorResource re-reads on a configuration change, so a new wallpaper's accent lands.
+        val source = accent ?: if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            colorResource(android.R.color.system_accent1_500)
+        } else {
+            null
+        }
+        remember(source) { source?.let(SignalHue::of) ?: SignalHue.Violet }
     }
-    return remember(source) { source?.let(SignalHue::of) ?: SignalHue.Violet }
 }
 
 /**
@@ -89,13 +117,13 @@ fun rememberSignalHue(dynamicColor: Boolean, accent: Color?): SignalHue {
  */
 fun Color.inSignalHue(hue: SignalHue): Color = when (hue) {
     SignalHue.Violet -> this
-    is SignalHue.System -> Oklch.turn(this, hue.turn)
+    is SignalHue.Turned -> Oklch.turn(this, hue.turn)
 }
 
 /** The signal family of whisp's tokens in [hue]; everything else is untouched. */
 fun WhispBrand.inSignalHue(hue: SignalHue): WhispBrand = when (hue) {
     SignalHue.Violet -> this
-    is SignalHue.System -> copy(
+    is SignalHue.Turned -> copy(
         signal = signal.inSignalHue(hue),
         signalLight = signalLight.inSignalHue(hue),
         signalDeep = signalDeep.inSignalHue(hue),
@@ -105,7 +133,7 @@ fun WhispBrand.inSignalHue(hue: SignalHue): WhispBrand = when (hue) {
 /** The tertiary family (whisp's signal inks) of this scheme in [hue]; surfaces and actions stay brand. */
 fun ColorScheme.inSignalHue(hue: SignalHue): ColorScheme = when (hue) {
     SignalHue.Violet -> this
-    is SignalHue.System -> copy(
+    is SignalHue.Turned -> copy(
         tertiary = tertiary.inSignalHue(hue),
         onTertiary = onTertiary.inSignalHue(hue),
         tertiaryContainer = tertiaryContainer.inSignalHue(hue),

@@ -70,6 +70,11 @@ object WhispTheme {
         @Composable @ReadOnlyComposable
         get() = LocalWhispContrast.current
 
+    /** The hue the accent wears: your own color, or violet ([rememberSignalHue]). */
+    val signalHue: SignalHue
+        @Composable @ReadOnlyComposable
+        get() = LocalSignalHue.current
+
     /** Unread text ("New whisp", "New video"): the scheme's tertiary, the signal ink at the current contrast. */
     val signalInk: Color
         @Composable @ReadOnlyComposable

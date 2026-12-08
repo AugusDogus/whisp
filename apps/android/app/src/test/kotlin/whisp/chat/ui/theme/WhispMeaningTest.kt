@@ -9,7 +9,7 @@ import org.junit.Test
 import whisp.chat.testing.Wallpaper
 
 class WhispMeaningTest {
-    private val hues = (0 until 360 step 10).map { SignalHue.System(it.toFloat()) }
+    private val hues = (0 until 360 step 10).map { SignalHue.Turned(it.toFloat()) }
 
     @Test
     fun surfacesAndActionsNeverFollowTheAccent() {
@@ -34,7 +34,7 @@ class WhispMeaningTest {
         val scheme = whispColorScheme(dark = false, contrast = WhispContrast.Standard)
         assertSame(scheme, scheme.inSignalHue(SignalHue.Violet))
         // Turning violet to its own hue changes nothing visible.
-        val same = brand.signal.inSignalHue(SignalHue.System(SignalHue.VIOLET_HUE))
+        val same = brand.signal.inSignalHue(SignalHue.Turned(SignalHue.VIOLET_HUE))
         assertEquals(brand.signal.red, same.red, 0.01f)
         assertEquals(brand.signal.green, same.green, 0.01f)
         assertEquals(brand.signal.blue, same.blue, 0.01f)
@@ -43,12 +43,12 @@ class WhispMeaningTest {
     @Test
     fun aGrayAccentKeepsViolet() {
         assertEquals(SignalHue.Violet, SignalHue.of(Color(0xFF777779)))
-        assertTrue(SignalHue.of(Wallpaper.Pink.accent) is SignalHue.System)
+        assertTrue(SignalHue.of(Wallpaper.Pink.accent) is SignalHue.Turned)
     }
 
     @Test
     fun wallpaperAccentsLandOnTheirHue() {
-        fun hue(wallpaper: Wallpaper) = (SignalHue.of(wallpaper.accent) as SignalHue.System).hue
+        fun hue(wallpaper: Wallpaper) = (SignalHue.of(wallpaper.accent) as SignalHue.Turned).hue
         assertTrue("blue ${hue(Wallpaper.Blue)}", hue(Wallpaper.Blue) in 240f..275f)
         assertTrue("green ${hue(Wallpaper.Green)}", hue(Wallpaper.Green) in 130f..170f)
         assertTrue("pink ${hue(Wallpaper.Pink)}", hue(Wallpaper.Pink) in 340f..360f || hue(Wallpaper.Pink) in 0f..15f)

@@ -46,7 +46,27 @@ class AppPreferences(context: Context) {
         get() = if (prefs.getString(KEY_LENS, null) == LENS_FRONT) Lens.Front else Lens.Back
         set(value) = prefs.edit { putString(KEY_LENS, if (value == Lens.Front) LENS_FRONT else LENS_BACK) }
 
+    private val signal = MutableStateFlow(SignalPreference.of(prefs.getString(KEY_SIGNAL, null)))
+
+    /** Where the signal takes its hue. No settings screen offers it yet; "my color" until one does. */
+    val signalPreference: StateFlow<SignalPreference> = signal.asStateFlow()
+
+    fun setSignalPreference(value: SignalPreference) {
+        prefs.edit { putString(KEY_SIGNAL, value.key) }
+        signal.value = value
+    }
+
+    /**
+     * The personal color last derived for the signed-in account, so a launch
+     * paints it before the profile loads. Cleared on sign-out.
+     */
+    var personalColor: DerivedPersonalColor?
+        get() = prefs.getString(KEY_PERSONAL_COLOR, null)?.let(DerivedPersonalColor::decode)
+        set(value) = prefs.edit { if (value == null) remove(KEY_PERSONAL_COLOR) else putString(KEY_PERSONAL_COLOR, value.encode()) }
+
     private companion object {
+        const val KEY_SIGNAL = "signal.source"
+        const val KEY_PERSONAL_COLOR = "signal.personal-color"
         const val KEY_ONBOARDING = "onboarding.complete"
         const val KEY_INSTALLATION = "push.installation-id"
         const val KEY_EXPO_TOKEN = "push.expo-token"

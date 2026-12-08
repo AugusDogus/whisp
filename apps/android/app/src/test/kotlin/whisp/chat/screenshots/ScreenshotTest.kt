@@ -153,6 +153,8 @@ import whisp.chat.ui.app.Route
 import whisp.chat.ui.app.StartupFailedScreen
 import whisp.chat.ui.app.TopLevel
 import whisp.chat.ui.components.burnOut
+import whisp.chat.ui.theme.SignalColor
+import whisp.chat.ui.theme.SignalHue
 import whisp.chat.ui.theme.WhispContrast
 import whisp.chat.ui.theme.WhispDarkScope
 import whisp.chat.ui.theme.WhispTheme
@@ -175,13 +177,17 @@ class ScreenshotTest {
         name: String,
         dark: Boolean = false,
         fontScale: Float? = null,
-        /** Material You from this wallpaper; null is no dynamic color (whisp violet). */
+        /** "Match my wallpaper" with this wallpaper; null is your color, here whisp violet. */
         wallpaper: Wallpaper? = null,
         contrast: WhispContrast = WhispContrast.Standard,
         content: @Composable () -> Unit,
     ) {
         compose.setContent {
-            WhispTheme(darkTheme = dark, dynamicColor = false, reduceMotion = true, contrast = contrast, accent = wallpaper?.accent) {
+            WhispTheme(
+                darkTheme = dark, dynamicColor = false, reduceMotion = true, contrast = contrast,
+                signal = if (wallpaper == null) SignalColor.Personal(SignalHue.Violet) else SignalColor.Wallpaper,
+                accent = wallpaper?.accent,
+            ) {
                 if (fontScale == null) {
                     content()
                 } else {

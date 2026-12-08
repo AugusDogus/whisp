@@ -149,6 +149,7 @@ import whisp.chat.ui.components.ErrorPane
 import whisp.chat.ui.components.StatusPane
 import whisp.chat.ui.components.relativeToNow
 import whisp.chat.ui.components.sectionHeader
+import whisp.chat.ui.theme.SignalHue
 import whisp.chat.ui.theme.WhispTheme
 
 private const val DISCORD_INVITE = "https://discord.gg/DkFmaDDqgW"
@@ -363,7 +364,13 @@ fun ProfileScreen(
     ) {
         item(key = "card") {
             val profile = (state.profile as? Load.Loaded)?.value
-            DiscordProfileCard(profile = profile, account = account)
+            // Your own profile: without a Discord banner or accent, the banner is your color, as Discord derives one.
+            val ownColor = WhispTheme.brand.takeIf { WhispTheme.signalHue is SignalHue.Turned }
+            DiscordProfileCard(
+                profile = profile,
+                account = account,
+                ownColor = ownColor?.let { Brush.linearGradient(listOf(it.signal, it.signalDeep)) },
+            )
         }
         state.stats?.let { stats ->
             item(key = "stats") { StatTiles(stats, navigation.onOpenFriends, Modifier.padding(top = 8.dp)) }
@@ -551,8 +558,12 @@ private fun TermsCallout(accepting: Boolean, error: UiError?, onAccept: () -> Un
  * it has none (see [DiscordBadge]).
  */
 @Composable
-fun DiscordProfileCard(profile: DiscordProfile?, account: Account) =
-    DiscordProfileCard(profile, account.id, account.name, account.imageUrl, account.discordUsername)
+fun DiscordProfileCard(
+    profile: DiscordProfile?,
+    account: Account,
+    /** The banner without a Discord banner or accent; null is the person's avatar tone. */
+    ownColor: Brush? = null,
+) = DiscordProfileCard(profile, account.id, account.name, account.imageUrl, account.discordUsername, ownColor = ownColor)
 
 /** [DiscordProfileCard] for anyone; [extra] sits under the badges (a friend's streak, status and actions). */
 @OptIn(ExperimentalLayoutApi::class)
@@ -563,6 +574,8 @@ fun DiscordProfileCard(
     fallbackName: String,
     fallbackImageUrl: String?,
     fallbackUsername: String?,
+    /** The banner without a Discord banner or accent; null is the person's avatar tone. */
+    ownColor: Brush? = null,
     extra: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {},
 ) {
     val cosmetics = profile?.cosmetics
@@ -583,6 +596,7 @@ fun DiscordProfileCard(
                     .height(120.dp)
                     .background(
                         accent?.let { Brush.linearGradient(listOf(it, it)) }
+                            ?: ownColor
                             ?: fallbackBanner(id),
                     ),
             ) {

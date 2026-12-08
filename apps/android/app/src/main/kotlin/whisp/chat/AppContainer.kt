@@ -18,7 +18,15 @@ import whisp.chat.core.WhispCore
 import whisp.chat.data.AuthCallbacks
 import whisp.chat.data.KeystoreSecureStore
 import whisp.chat.data.AppPreferences
+import whisp.chat.data.PersonalSignal
 import whisp.chat.data.SessionBootstrapper
+import whisp.chat.ui.theme.AvatarColor
+import coil3.SingletonImageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
 import whisp.chat.push.FirebasePushEnvironment
 import whisp.chat.push.PushRegistrar
 import whisp.chat.core.NotificationTarget
@@ -89,9 +97,22 @@ class AppContainer(context: Context) {
     /** Send toasts (partial delivery, paused, failed) for the camera and friends screens. */
     val sendNotices = SendNotices(core)
 
+    /** The signed-in person's own color, which the signal wears. */
+    val personalSignal = PersonalSignal(core, preferences, applicationScope, loadAvatar = { url ->
+        // Through the shared image loader (and its disk cache), small and in software for reading pixels.
+        val request = ImageRequest.Builder(appContext)
+            .data(url)
+            .size(AvatarColor.SamplePx * 2)
+            .allowHardware(false)
+            .memoryCachePolicy(CachePolicy.DISABLED)
+            .build()
+        (SingletonImageLoader.get(appContext).execute(request) as? SuccessResult)?.image?.toBitmap()
+    })
+
     init {
         SentJobJanitor(core).start(applicationScope)
         sendNotices.start(applicationScope)
+        personalSignal.start()
     }
 
     private val _notificationTargets = MutableStateFlow<NotificationTarget?>(null)

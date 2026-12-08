@@ -7,8 +7,12 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import whisp.chat.core.parseNotification
+import whisp.chat.data.SignalPreference
+import whisp.chat.ui.theme.SignalColor
 import whisp.chat.feature.camera.VolumeShutter
 import whisp.chat.push.WhispNotifications
 import whisp.chat.ui.app.WhispApp
@@ -23,7 +27,13 @@ class MainActivity : ComponentActivity() {
         // A recreated activity still carries the original intent; it was handled then.
         if (savedInstanceState == null) handleAuthCallback(intent)
         setContent {
-            WhispTheme { WhispApp(appContainer) }
+            val preference by appContainer.preferences.signalPreference.collectAsStateWithLifecycle()
+            val personal by appContainer.personalSignal.hue.collectAsStateWithLifecycle()
+            val signal = when (preference) {
+                SignalPreference.MyColor -> SignalColor.Personal(personal)
+                SignalPreference.MatchWallpaper -> SignalColor.Wallpaper
+            }
+            WhispTheme(signal = signal) { WhispApp(appContainer) }
         }
     }
 

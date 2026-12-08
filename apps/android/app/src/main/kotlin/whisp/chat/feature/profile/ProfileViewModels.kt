@@ -58,7 +58,12 @@ sealed interface ProfileMessage {
 }
 
 /** Mirrors Expo `profile.tsx` and `useDiscordProfile`. */
-class ProfileViewModel(private val core: WhispCoreInterface, private val userId: String) : ViewModel() {
+class ProfileViewModel(
+    private val core: WhispCoreInterface,
+    private val userId: String,
+    /** Every profile loaded or refreshed here, so your own color follows a new accent or avatar. */
+    private val onProfile: (DiscordProfile) -> Unit = {},
+) : ViewModel() {
     private val _state = MutableStateFlow(ProfileUiState())
     val state: StateFlow<ProfileUiState> = _state.asStateFlow()
 
@@ -86,6 +91,7 @@ class ProfileViewModel(private val core: WhispCoreInterface, private val userId:
             when (val outcome = CoreOutcome.of { core.discordProfile(userId) }) {
                 is CoreOutcome.Success -> {
                     _state.update { it.copy(profile = Load.Loaded(outcome.value)) }
+                    onProfile(outcome.value)
                     // Once per screen visit, while showing the saved profile.
                     if (outcome.value.needsRefresh && !staleRefreshDone) {
                         staleRefreshDone = true
@@ -111,6 +117,7 @@ class ProfileViewModel(private val core: WhispCoreInterface, private val userId:
                     is CoreOutcome.Failure -> current.copy(refreshing = false)
                 }
             }
+            if (outcome is CoreOutcome.Success) onProfile(outcome.value)
             if (outcome is CoreOutcome.Failure && !quiet) _messages.send(ProfileMessage.Failed(outcome.error))
         }
     }
