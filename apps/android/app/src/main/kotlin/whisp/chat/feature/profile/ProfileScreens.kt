@@ -596,7 +596,7 @@ private fun StatTile(value: Int, label: String, icon: ImageVector?, shape: andro
                 Icon(
                     icon,
                     contentDescription = null,
-                    tint = if (none) MaterialTheme.colorScheme.onSurfaceVariant else WhispTheme.brand.ember,
+                    tint = if (none) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(24.dp),
                 )
             }
@@ -1126,7 +1126,7 @@ private fun NotificationsHero(permitted: Boolean, onTurnOn: () -> Unit, modifier
             Button(
                 onClick = onTurnOn,
                 shapes = ButtonDefaults.shapes(),
-                colors = ButtonDefaults.buttonColors(containerColor = WhispTheme.brand.emberCta, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                 modifier = Modifier
                     .padding(top = 20.dp)
                     .heightIn(min = 48.dp),

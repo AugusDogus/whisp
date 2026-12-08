@@ -245,7 +245,8 @@ struct GroupScreen: View {
         .frame(maxWidth: .infinity)
     }
     .buttonStyle(.glassProminent)
-    .tint(Theme.emberCTA)
+    .tint(Theme.primary)
+    .foregroundStyle(Theme.onPrimary)
     .controlSize(.extraLarge)
     .frame(maxWidth: 480)
     // Pinned over the list: it stops growing before it hides the whisps.
@@ -422,7 +423,7 @@ struct GroupSettingsScreen: View {
         Button {
           router.friendsPath.append(.addMembers(groupId))
         } label: {
-          TileLabel("Add Members", systemImage: "person.badge.plus", color: Theme.emberCTA)
+          TileLabel("Add Members", systemImage: "person.badge.plus", color: Theme.graphite)
         }
         .foregroundStyle(.primary)
       } header: {
@@ -535,7 +536,8 @@ struct AddMembersScreen: View {
               .frame(maxWidth: .infinity)
             }
             .buttonStyle(.glassProminent)
-            .tint(Theme.emberCTA)
+            .tint(Theme.primary)
+            .foregroundStyle(Theme.onPrimary)
             .controlSize(.extraLarge)
             .disabled(isAdding)
             .frame(maxWidth: 480)
@@ -601,7 +603,8 @@ struct CreateGroupSheet: View {
               Label("Add Friends", systemImage: "person.badge.plus").font(.headline.bold())
             }
             .buttonStyle(.glassProminent)
-            .tint(Theme.emberCTA)
+            .tint(Theme.primary)
+            .foregroundStyle(Theme.onPrimary)
             .controlSize(.large)
           }
           .frame(maxHeight: .infinity)
@@ -772,7 +775,7 @@ struct FriendPicker<Header: View>: View {
               Spacer()
               Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                 .font(.title2)
-                .foregroundStyle(selected ? AnyShapeStyle(Theme.emberCTA) : AnyShapeStyle(.tertiary))
+                .foregroundStyle(selected ? AnyShapeStyle(Theme.primary) : AnyShapeStyle(.tertiary))
                 .contentTransition(.symbolEffect(.replace))
                 .symbolEffect(.bounce, value: selected)
                 .accessibilityHidden(true)

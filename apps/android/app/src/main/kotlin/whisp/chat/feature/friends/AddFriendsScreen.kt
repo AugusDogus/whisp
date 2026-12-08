@@ -388,7 +388,7 @@ private fun ResultRow(
                             },
                             enabled = !busy,
                             shapes = ButtonDefaults.shapes(),
-                            colors = ButtonDefaults.buttonColors(containerColor = WhispTheme.brand.emberCta, contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                         ) {
                             if (busy) {
                                 LoadingIndicator(color = Color.White, modifier = Modifier.size(20.dp))
@@ -480,7 +480,7 @@ private fun RequestRow(
                         enabled = !busy,
                         shapes = ButtonDefaults.shapes(ButtonGroupDefaults.connectedLeadingButtonShape, ButtonGroupDefaults.connectedLeadingButtonPressShape),
                         // The filled CTA is ember (white label on emberCta); Decline is a neutral tone beside it.
-                        colors = ButtonDefaults.buttonColors(containerColor = WhispTheme.brand.emberCta, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp),

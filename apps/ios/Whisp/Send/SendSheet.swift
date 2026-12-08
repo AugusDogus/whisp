@@ -316,13 +316,13 @@ struct SendSheet: View {
             HStack(spacing: 2) {
               Image(systemName: "flame", variableValue: min(1, max(0, expiresAt.timeIntervalSinceNow / 3600) / 24))
                 .symbolVariableValueMode(.draw)
-                .foregroundStyle(Theme.ember)
+                .foregroundStyle(.primary)
               Text("\(friend.streak)").font(.number(.caption2))
-              Image(systemName: "hourglass").foregroundStyle(Theme.emberInk)
+              Image(systemName: "hourglass").foregroundStyle(Theme.signalInk)
             }
           } else if friend.streak > 0 {
             HStack(spacing: 2) {
-              Image(systemName: "flame.fill").foregroundStyle(Theme.ember)
+              Image(systemName: "flame.fill").foregroundStyle(.primary)
               Text("\(friend.streak)").font(.number(.caption2))
             }
           } else if reservesStreak {
@@ -439,19 +439,19 @@ struct SendSheet: View {
     } label: {
       Image(systemName: "paperplane.fill")
         .font(.title3.weight(.semibold))
-        .foregroundStyle(empty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.white))
+        .foregroundStyle(empty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Theme.onMediaAction))
         .offset(x: launched && !reduceMotion ? 24 : 0, y: launched && !reduceMotion ? -24 : 0)
         .opacity(launched ? 0 : 1)
         .frame(width: 48, height: 48)
         // Captions take a moment to draw in: once the plane has flown, the
         // circle shows it is still working rather than sitting empty.
         .overlay {
-          if showsProgress { ProgressView().tint(.white).transition(.opacity) }
+          if showsProgress { ProgressView().tint(Theme.onMediaAction).transition(.opacity) }
         }
         .contentShape(.circle)
     }
     .buttonStyle(SendPressStyle())
-    .glassEffect(empty ? .regular : .regular.tint(Theme.emberCTA).interactive(), in: .circle)
+    .glassEffect(empty ? .regular : .regular.tint(Theme.mediaAction).interactive(), in: .circle)
     .glassEffectUnion(id: empty ? "bar" : "send", namespace: chips)
     .glassEffectID("send", in: chips)
     .disabled(empty || isSending)
@@ -538,7 +538,7 @@ private struct SelectableRow<Leading: View, Title: View, Subtitle: View, Accesso
           if isAvailable {
             Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
               .font(.title2)
-              .foregroundStyle(isSelected ? AnyShapeStyle(Theme.emberCTA) : AnyShapeStyle(.tertiary))
+              .foregroundStyle(isSelected ? AnyShapeStyle(Theme.primary) : AnyShapeStyle(.tertiary))
               .contentTransition(.symbolEffect(.replace))
               .symbolEffect(.bounce, value: isSelected)
               .accessibilityHidden(true)

@@ -25,7 +25,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
-import whisp.chat.ui.theme.WhispTheme
 
 /**
  * A face that becomes a cookie when picked (Circle to Cookie9, fast spatial
@@ -45,7 +44,7 @@ fun SelectableFace(
     val progress by animateFloatAsState(if (selected) 1f else 0f, motion.fastSpatialSpec(), label = "pick")
     val restShape = if (group) MaterialShapes.Clover4Leaf else MaterialShapes.Circle
     val morph = remember(group) { Morph(restShape, MaterialShapes.Cookie9Sided) }
-    val ember = WhispTheme.brand.ember
+    val mark = MaterialTheme.colorScheme.primary
     val outline = MaterialShapes.Cookie9Sided.toShape()
     Box(modifier.size(size + 10.dp), contentAlignment = Alignment.Center) {
         Box(
@@ -54,7 +53,7 @@ fun SelectableFace(
                 .drawBehind {
                     if (progress > 0.01f) {
                         val o = outline.createOutline(this.size, layoutDirection, this)
-                        drawOutline(o, ember.copy(alpha = progress.coerceIn(0f, 1f)), style = Stroke(3.dp.toPx()))
+                        drawOutline(o, mark.copy(alpha = progress.coerceIn(0f, 1f)), style = Stroke(3.dp.toPx()))
                     }
                 },
         )
@@ -79,10 +78,10 @@ fun SelectableFace(
                 }
                 .background(background, CircleShape)
                 .padding(2.dp)
-                .background(ember, CircleShape),
+                .background(mark, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.Check, contentDescription = null, tint = WhispTheme.brand.onEmber, modifier = Modifier.size(15.dp))
+            Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(15.dp))
         }
     }
 }

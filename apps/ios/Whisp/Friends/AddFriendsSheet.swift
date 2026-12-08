@@ -73,7 +73,7 @@ struct AddFriendsSheet: View {
               Spacer(minLength: 8)
               Image(systemName: "square.and.arrow.up")
                 .font(.body.weight(.semibold))
-                .foregroundStyle(Theme.emberInk)
+                .foregroundStyle(.primary)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
@@ -247,15 +247,14 @@ private struct SearchResultRow: View {
           // Already friends: not a dead end, a way to send them something.
           Button(action: send) {
             Label("Send whisp", systemImage: "camera.fill")
-              // White on emberCTA needs 17 pt bold (4.29:1).
               .font(.headline.bold())
-              .foregroundStyle(.white)
+              .foregroundStyle(Theme.onPrimary)
               .padding(.horizontal, 16)
               .frame(minHeight: 36)
               .contentShape(.capsule)
           }
           .buttonStyle(.plain)
-          .glassEffect(.regular.tint(Theme.emberCTA).interactive(), in: .capsule)
+          .glassEffect(.regular.tint(Theme.primary).interactive(), in: .capsule)
           .glassEffectID("state", in: glass)
           .accessibilityLabel("Send \(user.name) a whisp")
           .accessibilityHint("You're already friends")
@@ -271,17 +270,16 @@ private struct SearchResultRow: View {
         case .none:
           Button(action: add) {
             Group {
-              if isSending { ProgressView().tint(.white) } else { Label("Add", systemImage: "person.badge.plus") }
+              if isSending { ProgressView().tint(Theme.onPrimary) } else { Label("Add", systemImage: "person.badge.plus") }
             }
-            // White on emberCTA needs 17 pt bold (4.29:1).
             .font(.headline.bold())
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.onPrimary)
             .padding(.horizontal, 16)
             .frame(minHeight: 36)
             .contentShape(.capsule)
           }
           .buttonStyle(.plain)
-          .glassEffect(.regular.tint(Theme.emberCTA).interactive(), in: .capsule)
+          .glassEffect(.regular.tint(Theme.primary).interactive(), in: .capsule)
           .glassEffectID("state", in: glass)
           .disabled(isSending)
           .accessibilityLabel("Add \(user.name) as a friend")
@@ -325,10 +323,10 @@ private struct RequestRow: View {
           .buttonBorderShape(.circle)
           .accessibilityLabel("Decline \(request.fromName)")
         Button("Accept", action: accept)
-          // White on emberCTA needs 17 pt bold (4.29:1).
           .font(.headline.bold())
           .buttonStyle(.glassProminent)
-          .tint(Theme.emberCTA)
+          .tint(Theme.primary)
+          .foregroundStyle(Theme.onPrimary)
           .accessibilityLabel("Accept \(request.fromName)")
       }
       .fixedSize()

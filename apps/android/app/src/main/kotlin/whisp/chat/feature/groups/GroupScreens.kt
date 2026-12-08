@@ -749,10 +749,10 @@ fun MemberPickerScreen(
                         },
                         enabled = canSubmit,
                         shapes = ButtonDefaults.shapesFor(height),
-                        // A filled CTA with a white label: emberCta, as Send is (spec 2.2).
+                        // The filled primary CTA, as Send is (spec 2.2).
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = WhispTheme.brand.emberCta,
-                            contentColor = Color.White,
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -931,7 +931,7 @@ private fun StreakLine(days: Int) {
         Icon(
             Icons.Rounded.LocalFireDepartment,
             contentDescription = null,
-            tint = WhispTheme.brand.ember,
+            tint = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(16.dp),
         )
         Text(pluralStringResource(R.plurals.send_streak, days, days))

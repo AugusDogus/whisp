@@ -41,7 +41,7 @@ struct SendGatePromptSheet: View {
     Group {
       Image(systemName: "hand.raised.fill")
         .font(.system(size: 40))
-        .foregroundStyle(Theme.ember)
+        .foregroundStyle(Theme.primary)
         .accessibilityHidden(true)
       VStack(spacing: 8) {
         Text("Accept terms to send")

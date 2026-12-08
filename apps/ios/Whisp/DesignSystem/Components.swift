@@ -159,7 +159,7 @@ struct ToastCard: View {
     Label {
       Text(toast.text)
     } icon: {
-      Image(systemName: toast.systemImage).foregroundStyle(Theme.emberInk)
+      Image(systemName: toast.systemImage).foregroundStyle(.primary)
     }
     .font(.subheadline.weight(.semibold))
     .padding(.horizontal, 18)

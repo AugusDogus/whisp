@@ -75,7 +75,7 @@ val EmberAvatarInset: Dp = RingStroke + RingGap + 1.dp
 
 /**
  * Every person and group face in whisp, wearing its [AvatarRing] state: a turning
- * ember cookie with a halo while whisps wait, a wavy ring while sending, ash and
+ * violet cookie with a halo while whisps wait, a wavy ring while sending, ash and
  * red for stalled and failed sends, desaturated when they need to update.
  *
  * [size] is the face; the component is [size] + 2 x [EmberAvatarInset] so rings
@@ -108,7 +108,7 @@ fun EmberAvatar(
     val ambient = WhispTheme.ambientMotion
     val unread = ring as? AvatarRing.Unread
     val darkSurface = scheme.surface.luminance() < 0.5f
-    val accent = if (unread?.kind == MediaKind.VIDEO) brand.video else brand.ember
+    val accent = if (unread?.kind == MediaKind.VIDEO) brand.video else brand.signal
 
     // Delivered pulse: a whisp you were sending landed while you watched.
     val pulse = remember { Animatable(0f) }
@@ -171,7 +171,7 @@ fun EmberAvatar(
                                 translate(inset, inset) {
                                     drawOutline(
                                         outline,
-                                        brush = Brush.sweepGradient(listOf(accent, brand.flare, accent), center = androidx.compose.ui.geometry.Offset(faceSize.width / 2, faceSize.height / 2)),
+                                        brush = Brush.sweepGradient(listOf(accent, if (unread?.kind == MediaKind.VIDEO) brand.videoLight else brand.signalLight, accent), center = androidx.compose.ui.geometry.Offset(faceSize.width / 2, faceSize.height / 2)),
                                         style = Stroke(stroke.toPx() / outlineScale),
                                     )
                                 }
@@ -189,7 +189,7 @@ fun EmberAvatar(
                         style = Stroke(stroke.toPx()),
                     )
                     AvatarRing.Sent -> drawCircle(
-                        color = brand.ember,
+                        color = scheme.primary,
                         radius = this.size.minDimension / 2 - stroke.toPx() / 2,
                         style = Stroke(1.5.dp.toPx()),
                     )
@@ -207,7 +207,7 @@ fun EmberAvatar(
         contentAlignment = Alignment.Center,
     ) {
         if (ring is AvatarRing.Sending) {
-            val color = if (ring.retrying) scheme.onSurfaceVariant else brand.ember
+            val color = if (ring.retrying) scheme.onSurfaceVariant else scheme.primary
             val track = scheme.onSurfaceVariant.copy(alpha = 0.2f)
             if (ambient) {
                 CircularWavyProgressIndicator(color = color, trackColor = track, modifier = Modifier.size(total))
@@ -290,13 +290,13 @@ private fun GlyphBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, co
 }
 
 /**
- * Unread count capsule: ember with dark [WhispBrand.onEmber] digits (never white on
- * ember), or video violet with white digits. Tabular rounded digits.
+ * Unread count capsule: violet with white digits (4.84:1), or orchid with white
+ * digits (4.91:1) for video. Tabular rounded digits.
  */
 @Composable
 fun CountBadge(count: Int, kind: MediaKind? = null, modifier: Modifier = Modifier) {
     val brand = WhispTheme.brand
-    val (container, content) = if (kind == MediaKind.VIDEO) brand.video to Color.White else brand.ember to brand.onEmber
+    val (container, content) = if (kind == MediaKind.VIDEO) brand.video to brand.onSignal else brand.signal to brand.onSignal
     // Fixed size: a count is part of the avatar, not running text.
     val fontSize = with(LocalDensity.current) { 12.dp.toSp() }
     Box(
@@ -335,14 +335,14 @@ fun PersonEmberAvatar(
 }
 
 /**
- * A navigation or action badge in ember with dark digits. Fixed size: at large font
+ * A navigation or action badge in the violet signal with white digits. Fixed size: at large font
  * scales a growing badge would clip against the bar.
  */
 @Composable
 fun EmberBadge(count: Int, modifier: Modifier = Modifier) {
     val brand = WhispTheme.brand
     val fontSize = with(LocalDensity.current) { 11.dp.toSp() }
-    androidx.compose.material3.Badge(containerColor = brand.ember, contentColor = brand.onEmber, modifier = modifier) {
+    androidx.compose.material3.Badge(containerColor = brand.signal, contentColor = brand.onSignal, modifier = modifier) {
         Text(
             if (count > 99) "99+" else count.toString(),
             fontSize = fontSize,

@@ -17,7 +17,7 @@ import org.json.JSONObject
 import whisp.chat.MainActivity
 import whisp.chat.R
 import whisp.chat.core.NotificationTarget
-import whisp.chat.ui.theme.Ember
+import whisp.chat.ui.theme.WhispSignal
 
 /** Notification channels, display, and the tap intent that carries the push payload. */
 object WhispNotifications {
@@ -56,7 +56,7 @@ object WhispNotifications {
         val tap = PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
-            .setColor(Ember.toArgb())
+            .setColor(WhispSignal.toArgb())
             .setContentTitle(title ?: context.getString(R.string.notification_fallback_title))
             .setContentText(text ?: context.getString(R.string.notification_new_whisp))
             .setCategory(if (channel == CHANNEL_MESSAGES) NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_SOCIAL)

@@ -172,7 +172,7 @@ struct ReportSheet: View {
             HStack(spacing: 14) {
               Image(systemName: option.symbol)
                 .font(.body)
-                .foregroundStyle(reason == option ? AnyShapeStyle(Theme.emberInk) : AnyShapeStyle(.secondary))
+                .foregroundStyle(reason == option ? AnyShapeStyle(Theme.primary) : AnyShapeStyle(.secondary))
                 .frame(width: 28)
                 .accessibilityHidden(true)
               Text(option.label).foregroundStyle(.primary)
@@ -180,7 +180,7 @@ struct ReportSheet: View {
               if reason == option {
                 Image(systemName: "checkmark")
                   .font(.body.weight(.semibold))
-                  .foregroundStyle(Theme.emberInk)
+                  .foregroundStyle(Theme.primary)
                   .transition(.scale.combined(with: .opacity))
                   .accessibilityHidden(true)
               }

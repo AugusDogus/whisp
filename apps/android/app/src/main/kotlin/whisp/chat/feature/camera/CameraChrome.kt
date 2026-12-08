@@ -181,11 +181,10 @@ fun NoticePill(notice: SnackbarVisuals, modifier: Modifier = Modifier) {
 @Composable
 private fun NoticeContent(notice: SnackbarVisuals) {
     val tone = (notice as? CameraNotice)?.tone ?: CameraNotice.Tone.Done
-    val brand = WhispTheme.brand
     val (icon, tint) = when (tone) {
-        CameraNotice.Tone.Sending -> Icons.AutoMirrored.Rounded.Send to brand.flare
-        CameraNotice.Tone.Done -> Icons.Rounded.CheckCircle to brand.flare
-        CameraNotice.Tone.Problem -> Icons.Rounded.ErrorOutline to brand.ember
+        CameraNotice.Tone.Sending -> Icons.AutoMirrored.Rounded.Send to Color.White
+        CameraNotice.Tone.Done -> Icons.Rounded.CheckCircle to Color.White
+        CameraNotice.Tone.Problem -> Icons.Rounded.ErrorOutline to MaterialTheme.colorScheme.error
     }
     val fontSize = with(LocalDensity.current) { 15.dp.toSp() }
     Row(
@@ -207,7 +206,7 @@ private fun NoticeContent(notice: SnackbarVisuals) {
     }
 }
 
-/** The hearth's stacked faces (or an ember dot) and "3 new". */
+/** The hearth's stacked faces (or a violet dot) and "3 new". */
 @Composable
 private fun HearthContent(hearth: Hearth) {
     // Fixed type size: camera chrome stays clamped so it never covers the viewfinder.
@@ -228,7 +227,7 @@ private fun HearthContent(hearth: Hearth) {
                         size = HearthFaceSize,
                         modifier = Modifier
                             .offset(x = (HearthFaceSize - HearthOverlap) * index)
-                            .border(1.5.dp, WhispTheme.brand.ember, CircleShape),
+                            .border(1.5.dp, WhispTheme.brand.signal, CircleShape),
                     )
                 }
             }
@@ -238,7 +237,7 @@ private fun HearthContent(hearth: Hearth) {
                 Modifier
                     .padding(start = 6.dp, end = 8.dp)
                     .size(10.dp)
-                    .border(5.dp, WhispTheme.brand.ember, CircleShape),
+                    .border(5.dp, WhispTheme.brand.signal, CircleShape),
             )
         }
         Text(
@@ -298,23 +297,22 @@ private fun formatZoom(stop: Float, selected: Boolean): String {
 
 private fun labelFor(stop: Float): String = formatZoom(stop, selected = true)
 
-/** "0:12" on an ember capsule (dark digits, never white on ember), over a wavy progress line. */
+/** "0:12" on a record-red capsule (white digits, 5.4:1), over a wavy progress line. */
 @Composable
 fun RecordingIndicator(progress: Float, maxMs: Long, modifier: Modifier = Modifier) {
-    val brand = WhispTheme.brand
     val seconds = (progress * maxMs / 1000).toInt()
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
         LinearWavyProgressIndicator(
             progress = { progress },
-            color = brand.ember,
+            color = Color(0xFFFF453A),
             trackColor = Color.White.copy(alpha = 0.3f),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
         )
         Surface(
-            color = brand.ember,
-            contentColor = brand.onEmber,
+            color = RecordRed,
+            contentColor = Color.White,
             shape = CircleShape,
             modifier = Modifier.padding(top = 12.dp),
         ) {
@@ -337,7 +335,7 @@ fun TargetChip(target: SendTarget, onClear: () -> Unit, modifier: Modifier = Mod
         color = Color.Black.copy(alpha = 0.45f),
         contentColor = Color.White,
         modifier = modifier.heightIn(min = 40.dp),
-        border = androidx.compose.foundation.BorderStroke(1.5.dp, WhispTheme.brand.ember),
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, WhispTheme.brand.signalLight),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -357,3 +355,6 @@ fun TargetChip(target: SendTarget, onClear: () -> Unit, modifier: Modifier = Mod
         }
     }
 }
+
+/** The record capsule's red: white digits on it read at 5.4:1. */
+private val RecordRed = Color(0xFFD70015)

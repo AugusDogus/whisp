@@ -164,7 +164,8 @@ struct FriendsScreen: View {
         Button("Try Again") { Task { await model.refresh() } }
           .font(.headline)
           .buttonStyle(.glassProminent)
-          .tint(Theme.emberCTA)
+          .tint(Theme.primary)
+          .foregroundStyle(Theme.onPrimary)
       }
       .padding(24)
       .refreshablePlaceholder()
@@ -240,7 +241,7 @@ struct FriendsScreen: View {
             .listRowBackground(shownGroup == group.id ? Color(.systemFill) : nil)
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
               Button("Send whisp", systemImage: "camera.fill") { router.compose(to: .group(group.id)) }
-                .tint(Theme.emberCTA)
+                .tint(Theme.graphite)
             }
             .contextMenu { groupMenu(group) }
           }
@@ -254,7 +255,7 @@ struct FriendsScreen: View {
             }
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
               Button("Send whisp", systemImage: "camera.fill") { router.compose(to: .friends([row.id])) }
-                .tint(Theme.emberCTA)
+                .tint(Theme.graphite)
             }
             .swipeActions(edge: .trailing) {
               Button("More", systemImage: "ellipsis") { more = row }
@@ -339,7 +340,7 @@ struct FriendsScreen: View {
             .buttonStyle(.plain)
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
               Button("Send whisp", systemImage: "camera.fill") { router.compose(to: entry.replyTarget) }
-                .tint(Theme.emberCTA)
+                .tint(Theme.graphite)
             }
             .accessibilityActions {
               Button("Send whisp") { router.compose(to: entry.replyTarget) }
@@ -418,7 +419,7 @@ struct FriendsScreen: View {
         Image(systemName: "person.crop.circle.badge.plus")
           .font(.system(size: 34))
           .symbolRenderingMode(.palette)
-          .foregroundStyle(Theme.emberCTA, .primary)
+          .foregroundStyle(Theme.signal, .primary)
           .frame(width: 63)
           .accessibilityHidden(true)
         Text(model.requests.count == 1 ? "1 friend request" : "\(model.requests.count) friend requests")
@@ -789,7 +790,7 @@ private struct NoticeCard<Action: View>: View {
       Image(systemName: systemImage)
         .font(.title3)
         .symbolRenderingMode(.hierarchical)
-        .foregroundStyle(Theme.emberInk)
+        .foregroundStyle(Theme.primary)
         .frame(width: 28)
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 3) {
@@ -806,7 +807,7 @@ private struct NoticeCard<Action: View>: View {
 }
 
 /// Fills the space under a short friends list with an invitation: the mark
-/// breathing over a small ember halo, in a glass card.
+/// breathing over a soft halo, in a glass card.
 private struct FewFriendsCard: View {
   let add: () -> Void
   @Environment(\.isStill) private var isStill
@@ -819,14 +820,14 @@ private struct FewFriendsCard: View {
           Circle()
             .fill(
               RadialGradient(
-                colors: [Theme.ember.opacity(0.45), Theme.ember.opacity(0)], center: .center, startRadius: 0,
+                colors: [Theme.primary.opacity(0.14), Theme.primary.opacity(0)], center: .center, startRadius: 0,
                 endRadius: 44)
             )
             .frame(width: 88, height: 88)
             .scaleEffect(breath)
         }
         WhispMark()
-          .foregroundStyle(Theme.ember)
+          .foregroundStyle(Theme.primary)
           .frame(height: 40)
       }
       .frame(height: 72)
@@ -878,7 +879,8 @@ private struct NoFriendsYet: View {
             .padding(.horizontal, 8)
         }
         .buttonStyle(.glassProminent)
-        .tint(Theme.emberCTA)
+        .tint(Theme.primary)
+        .foregroundStyle(Theme.onPrimary)
         .controlSize(.extraLarge)
       }
       .padding(32)
@@ -895,7 +897,7 @@ private struct NoFriendsYet: View {
           let angle = base + Double(index) * 2 * .pi / 3
           Circle()
             .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [3, 4]))
-            .foregroundStyle(Theme.ember.opacity(0.6))
+            .foregroundStyle(Theme.primary.opacity(0.35))
             .frame(width: 36, height: 36)
             .glassEffect(.regular, in: .circle)
             .offset(x: cos(angle - .pi / 2) * 78, y: sin(angle - .pi / 2) * 78)
@@ -903,7 +905,7 @@ private struct NoFriendsYet: View {
         Image(systemName: "person.badge.plus")
           .font(.system(size: 48, weight: .medium))
           .symbolRenderingMode(.hierarchical)
-          .foregroundStyle(Theme.emberInk)
+          .foregroundStyle(Theme.primary)
           .frame(width: 112, height: 112)
           .glassEffect(.regular, in: .circle)
       }
@@ -961,7 +963,8 @@ private struct NothingChosen: View {
             Label("View whisps", systemImage: "eye.fill").font(.headline).frame(minWidth: 200)
           }
           .buttonStyle(.glassProminent)
-          .tint(Theme.emberCTA)
+          .tint(Theme.primary)
+          .foregroundStyle(Theme.onPrimary)
           .controlSize(.large)
           .accessibilityHint("Opens every new whisp, oldest first. Each can be viewed once.")
           cameraButton(prominent: false)
@@ -1010,24 +1013,24 @@ private struct NothingChosen: View {
     }
     .controlSize(.large)
     if prominent {
-      button.buttonStyle(.glassProminent).tint(Theme.emberCTA)
+      button.buttonStyle(.glassProminent).tint(Theme.primary).foregroundStyle(Theme.onPrimary)
     } else {
       button.buttonStyle(.glass)
     }
   }
 
-  /// The mark over a small breathing ember halo, as on the few-friends card.
+  /// The mark over a small breathing halo, as on the few-friends card.
   private var mark: some View {
     ZStack {
       AmbientClock { t in
         let breath = isStill ? 1 : 0.85 + 0.15 * sin(t / Motion.breathePeriod * 2 * .pi)
         Circle()
-          .fill(RadialGradient(colors: [Theme.ember.opacity(0.4), .clear], center: .center, startRadius: 0, endRadius: 60))
+          .fill(RadialGradient(colors: [Theme.primary.opacity(0.14), .clear], center: .center, startRadius: 0, endRadius: 60))
           .frame(width: 120, height: 120)
           .scaleEffect(breath)
           .dithered()
       }
-      WhispMark().foregroundStyle(Theme.ember).frame(height: 52)
+      WhispMark().foregroundStyle(Theme.primary).frame(height: 52)
     }
     .frame(height: 96)
     .accessibilityHidden(true)
@@ -1101,7 +1104,7 @@ private struct EmberShimmer: ViewModifier {
           let phase = (t / 1.2).truncatingRemainder(dividingBy: 1)
           GeometryReader { proxy in
             LinearGradient(
-              colors: [.clear, Theme.ember.opacity(0.16), .clear], startPoint: .leading, endPoint: .trailing
+              colors: [.clear, Theme.primary.opacity(0.07), .clear], startPoint: .leading, endPoint: .trailing
             )
             .frame(width: proxy.size.width * 0.6)
             .offset(x: (phase * 1.6 - 0.6) * proxy.size.width)

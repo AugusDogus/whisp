@@ -389,14 +389,14 @@ private fun BrandMark(animate: Boolean) {
     } else {
         null
     }
-    val ember = WhispTheme.brand.ember
+    val glow = WhispTheme.brand.signal
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(280.dp)
             .drawBehind {
                 drawCircle(
-                    Brush.radialGradient(listOf(ember.copy(alpha = 0.28f), Color.Transparent)),
+                    Brush.radialGradient(listOf(glow.copy(alpha = 0.22f), Color.Transparent)),
                     radius = size.minDimension / 2,
                 )
             },

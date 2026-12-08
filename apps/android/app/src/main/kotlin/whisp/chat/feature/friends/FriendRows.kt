@@ -358,7 +358,6 @@ private fun Modifier.failedAccent(color: Color): Modifier = drawBehind {
 
 @Composable
 private fun SwipeBackground(direction: SwipeToDismissBoxValue, shape: androidx.compose.ui.graphics.Shape) {
-    val brand = WhispTheme.brand
     val (container, content, icon, label, alignment) = when (direction) {
         SwipeToDismissBoxValue.EndToStart -> SwipeLook(
             MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -367,7 +366,7 @@ private fun SwipeBackground(direction: SwipeToDismissBoxValue, shape: androidx.c
             stringResource(R.string.friends_swipe_more),
             Alignment.CenterEnd,
         )
-        else -> SwipeLook(brand.emberCta, Color.White, Icons.Rounded.PhotoCamera, stringResource(R.string.friends_swipe_send), Alignment.CenterStart)
+        else -> SwipeLook(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, Icons.Rounded.PhotoCamera, stringResource(R.string.friends_swipe_send), Alignment.CenterStart)
     }
     Box(
         Modifier
@@ -456,8 +455,8 @@ fun GroupRow(
 
 @Composable
 fun mediaKindColor(kind: MediaKind?): Color = when (kind) {
-    MediaKind.VIDEO -> MaterialTheme.colorScheme.tertiary
-    MediaKind.PHOTO, null -> MaterialTheme.colorScheme.primary
+    MediaKind.VIDEO -> WhispTheme.videoInk
+    MediaKind.PHOTO, null -> WhispTheme.signalInk
 }
 
 @Composable
@@ -495,7 +494,7 @@ fun ActivityLine(
             leading = {
                 when (activity.state) {
                     PendingSendState.BLOCKED -> StatusGlyph(Icons.Rounded.PauseCircle, ash)
-                    PendingSendState.UPLOADING -> LoadingIndicator(Modifier.size(20.dp), color = WhispTheme.brand.ember)
+                    PendingSendState.UPLOADING -> LoadingIndicator(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onSurface)
                     PendingSendState.RETRYING -> LoadingIndicator(Modifier.size(20.dp), color = ash)
                 }
             },
@@ -518,7 +517,7 @@ fun ActivityLine(
             leading = {
                 StatusGlyph(
                     if (activity.opened) Icons.AutoMirrored.Outlined.Send else Icons.AutoMirrored.Rounded.Send,
-                    if (activity.opened) ash else mediaKindColor(activity.mediaKind),
+                    if (activity.opened) ash else MaterialTheme.colorScheme.onSurface,
                 )
             },
             text = stringResource(if (activity.opened) R.string.activity_opened else R.string.activity_sent),

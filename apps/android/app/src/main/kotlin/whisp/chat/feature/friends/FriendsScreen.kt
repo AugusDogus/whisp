@@ -178,7 +178,7 @@ fun FriendsScreen(
                     {
                         Text(
                             pluralStringResource(R.plurals.inbox_new_count, unread, unread),
-                            color = MaterialTheme.colorScheme.primary,
+                            color = WhispTheme.signalInk,
                         )
                     }
                 } else {
@@ -304,7 +304,7 @@ private fun AddMenu(requestCount: Int, onAddFriends: () -> Unit, onNewGroup: () 
                         {
                             Text(
                                 pluralStringResource(R.plurals.friends_requests_row, requestCount, requestCount),
-                                color = MaterialTheme.colorScheme.primary,
+                                color = WhispTheme.signalInk,
                             )
                         }
                     } else {
@@ -575,18 +575,18 @@ private fun FewFriendsCard(onAddFriends: () -> Unit, modifier: Modifier = Modifi
                 .padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // The brand mark, as everywhere: an ember cookie with a dark flame.
+            // The brand mark, as everywhere: a primary cookie with the flame knocked out.
             Box(
                 Modifier
                     .size(72.dp)
                     .clip(MaterialShapes.Cookie9Sided.toShape())
-                    .background(WhispTheme.brand.ember),
+                    .background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
                     painter = painterResource(R.drawable.whisp_flame),
                     contentDescription = null,
-                    colorFilter = ColorFilter.tint(WhispTheme.brand.onEmber),
+                    colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onPrimary),
                     modifier = Modifier.height(44.dp),
                 )
             }

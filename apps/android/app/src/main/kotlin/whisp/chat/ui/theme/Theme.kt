@@ -22,10 +22,10 @@ import androidx.compose.ui.platform.LocalContext
  * whisp theme: Material 3 Expressive with the expressive motion scheme.
  *
  * Surfaces lean toward the wallpaper's dynamic color on Android 12+; meaning never
- * does (spec 2.2). Every accent family (ember for unread, selection and CTAs, the
- * warm tonal fills, video violet) always comes from whisp's scheme, so "new" is
- * ember on a blue or green phone too, and nothing reads as a second product (see
- * [withWhispMeaning]). Without dynamic color the whole scheme is ember. Medium and high system contrast pick whisp's contrast schemes.
+ * does (spec 2.2). Every accent family (monochrome actions and selection, the
+ * neutral tonal fills, the violet signal) always comes from whisp's scheme, so "new" is
+ * violet on a blue or green phone too, and nothing reads as a second product (see
+ * [withWhispMeaning]). Without dynamic color the whole scheme is whisp's Dusk. Medium and high system contrast pick whisp's contrast schemes.
  */
 @Composable
 fun WhispTheme(
@@ -72,7 +72,7 @@ enum class WhispContrast {
     }
 }
 
-/** whisp's own ember scheme at [contrast]. */
+/** whisp's own Dusk scheme at [contrast]. */
 fun whispColorScheme(dark: Boolean, contrast: WhispContrast): ColorScheme = when (contrast) {
     WhispContrast.Standard -> if (dark) WhispDarkColors else WhispLightColors
     WhispContrast.Medium -> if (dark) WhispDarkMediumContrastColors else WhispLightMediumContrastColors
@@ -82,12 +82,12 @@ fun whispColorScheme(dark: Boolean, contrast: WhispContrast): ColorScheme = when
 /**
  * This (wallpaper) scheme dressed as whisp, so a blue or green phone still looks
  * like one product:
- * - Meaning is exactly whisp's: the primary family (ember: unread, new, selection,
- *   CTAs), the secondary family (the warm tonal fills of buttons, badges and
- *   chips) and the tertiary family (video violet).
+ * - Meaning is exactly whisp's: the primary family (monochrome: selection,
+ *   CTAs), the secondary family (the neutral tonal fills of buttons, badges and
+ *   chips) and the tertiary family (the violet signal ink).
  * - Surfaces, neutrals and outlines are harmonized: each role sits [WallpaperShare]
- *   of the way from whisp's warm neutral to the wallpaper's, at the same tone, so
- *   the phone's palette tints the paper without turning it cold against the ember.
+ *   of the way from whisp's brand neutral to the wallpaper's, at the same tone, so
+ *   the phone's palette tints the paper without fighting the violet signal.
  */
 fun ColorScheme.withWhispMeaning(brand: ColorScheme): ColorScheme {
     fun neutral(wallpaper: Color, whisp: Color) = lerp(whisp, wallpaper, WallpaperShare)
@@ -130,8 +130,8 @@ fun systemContrast(): WhispContrast {
     return WhispContrast.of(level)
 }
 
-/** whisp's ember, the iOS app's accent (AccentColor, light appearance). */
-val Ember = Color(0xFFF96A3E)
+/** whisp's violet signal (oklch 0.57 0.20 292): new whisps are waiting. */
+val WhispSignal = Color(0xFF7E57E1)
 
 /** Discord's brand color for the sign-in button. */
 val DiscordBlurple = Color(0xFF5865F2)

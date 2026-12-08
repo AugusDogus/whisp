@@ -7,19 +7,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import whisp.chat.ui.theme.WhispTheme
 
 /**
- * The one filled ember action on a screen (send to a group, send to a friend):
- * [WhispBrand.emberCta] with a white bold label at 56dp, the only pairing of white
- * on ember that reads (4.29:1, large text). Full width by default.
+ * The one filled primary action on a screen (send to a group, send to a friend):
+ * near-black in light and near-white in dark with a bold label at 56dp (16:1 and
+ * 13.4:1). Full width by default.
  */
 @Composable
 fun EmberCtaButton(
@@ -38,7 +37,7 @@ fun EmberCtaButton(
         },
         enabled = enabled,
         shapes = ButtonDefaults.shapesFor(height),
-        colors = ButtonDefaults.buttonColors(containerColor = WhispTheme.brand.emberCta, contentColor = Color.White),
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
         contentPadding = ButtonDefaults.contentPaddingFor(height),
         modifier = modifier
             .fillMaxWidth()

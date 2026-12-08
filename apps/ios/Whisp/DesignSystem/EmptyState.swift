@@ -19,14 +19,14 @@ struct EmptyState<Action: View>: View {
       ZStack {
         if isWarm {
           Circle()
-            .fill(RadialGradient(colors: [Theme.ember.opacity(0.32), .clear], center: .center, startRadius: 0, endRadius: 70))
+            .fill(RadialGradient(colors: [Theme.primary.opacity(0.12), .clear], center: .center, startRadius: 0, endRadius: 70))
             .frame(width: 140, height: 140)
             .dithered()
         }
         Image(systemName: systemImage)
           .font(.system(size: 40, weight: .medium))
           .symbolRenderingMode(.hierarchical)
-          .foregroundStyle(isWarm ? AnyShapeStyle(Theme.emberInk) : AnyShapeStyle(.secondary))
+          .foregroundStyle(isWarm ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
           .symbolEffect(.drawOn, isActive: !drawn && !isStill)
           .frame(width: 92, height: 92)
           .glassEffect(.regular, in: .circle)

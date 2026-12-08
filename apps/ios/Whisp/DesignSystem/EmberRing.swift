@@ -7,17 +7,17 @@ import WhispCore
 struct RingState: Equatable {
   enum Ring: Equatable {
     case none
-    /// Rotating ember (or violet) gradient with a halo that grows with `count`.
+    /// Rotating violet (or orchid for video) gradient with a halo that grows with `count`.
     case unread(MediaKind?, count: Int)
-    /// A short ember arc spinning on an ash track.
+    /// A short primary arc spinning on an ash track.
     case sending
     /// The ash track alone.
     case paused
     /// Solid red, shaking once when it appears.
     case failed
-    /// A thin static ember outline: sent and not opened yet.
+    /// A thin static primary outline: sent and not opened yet.
     case sent
-    /// Static ember gradient: chosen in the send sheet.
+    /// A solid primary ring: chosen in the send sheet.
     case selected
   }
 
@@ -139,12 +139,7 @@ struct EmberRing<Content: View>: View {
           .shadow(color: colors.0.opacity(halo * breath), radius: diameter < 40 ? 4 : 10)
       }
     case .selected:
-      let colors = Self.colors(.photo)
-      Circle()
-        .strokeBorder(
-          AngularGradient(colors: [colors.0, colors.1, colors.0], center: .center, angle: .degrees(-60)),
-          lineWidth: stroke)
-        .shadow(color: Theme.ember.opacity(reduceTransparency ? 0 : 0.3), radius: 6)
+      Circle().strokeBorder(Theme.primary, lineWidth: stroke)
     case .sending:
       ZStack {
         Circle().strokeBorder(Theme.ash.opacity(0.2), lineWidth: stroke)
@@ -152,7 +147,7 @@ struct EmberRing<Content: View>: View {
           Circle()
             .inset(by: stroke / 2)
             .trim(from: 0, to: 0.28)
-            .stroke(Theme.ember, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+            .stroke(Theme.primary, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
             .rotationEffect(.radians(isStill ? -.pi / 2 : t / 1.1 * 2 * .pi))
         }
       }
@@ -161,12 +156,12 @@ struct EmberRing<Content: View>: View {
     case .failed:
       Circle().strokeBorder(Color.red, lineWidth: stroke)
     case .sent:
-      Circle().inset(by: stroke - 1.5).strokeBorder(Theme.ember, lineWidth: 1.5)
+      Circle().inset(by: stroke - 1.5).strokeBorder(Theme.primary, lineWidth: 1.5)
     }
   }
 
   static func colors(_ kind: MediaKind?) -> (Color, Color) {
-    kind == .video ? (Theme.video, Theme.videoLight) : (Theme.ember, Theme.flare)
+    kind == .video ? (Theme.video, Theme.videoLight) : (Theme.signal, Theme.signalLight)
   }
 }
 
@@ -198,7 +193,7 @@ private struct CornerBadge: View {
       case .paused:
         glyph("pause.fill", fill: Theme.ash, ink: .white)
       case .selected:
-        glyph("checkmark", fill: Theme.emberCTA, ink: .white)
+        glyph("checkmark", fill: Theme.primary, ink: Theme.onPrimary)
       }
     }
     .padding(2)
@@ -215,8 +210,8 @@ private struct CornerBadge: View {
   }
 }
 
-/// Unread count capsule: ember with dark digits (never white on ember), or
-/// deep violet with white digits for videos.
+/// Unread count capsule: violet with white digits (4.84:1), or
+/// orchid with white digits (4.91:1) for videos.
 struct CountBadge: View {
   let count: Int
   var kind: MediaKind? = .photo
@@ -225,10 +220,10 @@ struct CountBadge: View {
     Text("\(count)")
       .font(.number(.caption))
       .contentTransition(.numericText(value: Double(count)))
-      .foregroundStyle(kind == .video ? Color.white : Theme.onEmber)
+      .foregroundStyle(.white)
       .padding(.horizontal, 6)
       .frame(minWidth: 20, minHeight: 20)
-      .background(kind == .video ? Theme.videoBadge : Theme.ember, in: .capsule)
+      .background(kind == .video ? Theme.videoBadge : Theme.signal, in: .capsule)
       .accessibilityHidden(true)
   }
 }

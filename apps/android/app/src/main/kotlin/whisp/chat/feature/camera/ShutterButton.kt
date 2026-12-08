@@ -102,7 +102,7 @@ fun ShutterButton(
     onHoldStart: () -> Unit,
     onHoldEnd: () -> Unit,
     modifier: Modifier = Modifier,
-    /** The next capture already has a recipient: the ring glows ember. */
+    /** The next capture already has a recipient: the ring turns lilac. */
     addressed: Boolean = false,
 ) {
     var pressed by remember { mutableStateOf(false) }
@@ -130,15 +130,17 @@ fun ShutterButton(
         animationSpec = motion.defaultSpatialSpec(),
         label = "shutter-scale",
     )
-    val ember = WhispTheme.brand.ember
+    val addressedRing = WhispTheme.brand.signalLight
+    // Recording reads as the platform's record red, not a brand color.
+    val record = Color(0xFFFF453A)
     val ringColor by animateColorAsState(
-        targetValue = if (addressed) ember else Color.White,
+        targetValue = if (addressed) addressedRing else Color.White,
         animationSpec = motion.defaultEffectsSpec(),
         label = "shutter-ring",
     )
     val fill by animateColorAsState(
         targetValue = when {
-            recording || capturing -> ember
+            recording || capturing -> record
             enabled -> Color.White
             else -> Color.White.copy(alpha = 0.4f)
         },
@@ -165,7 +167,7 @@ fun ShutterButton(
         // The take's time limit as an expressive wavy ring (spec 5.4).
         CircularWavyProgressIndicator(
             progress = { progress },
-            color = ember,
+            color = record,
             trackColor = Color.White.copy(alpha = 0.3f),
             wavelength = 20.dp,
             modifier = Modifier.size(88.dp),

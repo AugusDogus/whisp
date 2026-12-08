@@ -541,7 +541,7 @@ private fun RecentFace(friend: Friend, selected: Boolean, now: Instant, selected
         )
         if (friend.streak > 0u) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = WhispTheme.brand.ember, modifier = Modifier.size(14.dp))
+                Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(14.dp))
                 Text(
                     friend.streak.toString(),
                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
@@ -565,7 +565,7 @@ private fun Streak(days: UInt, atRisk: Boolean) {
         Icon(
             Icons.Rounded.LocalFireDepartment,
             contentDescription = null,
-            tint = WhispTheme.brand.ember,
+            tint = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(16.dp),
         )
         Spacer(Modifier.width(4.dp))
@@ -594,7 +594,6 @@ private fun SendBar(picker: RecipientPicker, sent: Boolean, onSend: () -> Unit) 
     val count = picker.selectedIds.size
     val group = picker.selectedGroup
     val height = 64.dp
-    val brand = WhispTheme.brand
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             val failure = (picker.send as? SendStatus.Failed)?.error?.message()
@@ -626,10 +625,10 @@ private fun SendBar(picker: RecipientPicker, sent: Boolean, onSend: () -> Unit) 
                 enabled = picker.hasRecipients && face == SendFace.Label,
                 shapes = ButtonDefaults.shapesFor(height),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = brand.emberCta,
-                    contentColor = Color.White,
-                    disabledContainerColor = if (face == SendFace.Label) MaterialTheme.colorScheme.surfaceContainerHighest else brand.emberCta,
-                    disabledContentColor = if (face == SendFace.Label) MaterialTheme.colorScheme.onSurfaceVariant else Color.White,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    disabledContainerColor = if (face == SendFace.Label) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primary,
+                    disabledContentColor = if (face == SendFace.Label) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimary,
                 ),
                 contentPadding = ButtonDefaults.contentPaddingFor(height),
                 modifier = Modifier
@@ -758,7 +757,7 @@ fun SentBurst(modifier: Modifier = Modifier.size(44.dp)) {
             .background(Color.White, MaterialShapes.SoftBurst.toShape()),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Rounded.Check, contentDescription = null, tint = WhispTheme.brand.emberCta, modifier = Modifier.fillMaxSize(0.6f))
+        Icon(Icons.Rounded.Check, contentDescription = null, tint = Color(0xFF111114), modifier = Modifier.fillMaxSize(0.6f))
     }
 }
 

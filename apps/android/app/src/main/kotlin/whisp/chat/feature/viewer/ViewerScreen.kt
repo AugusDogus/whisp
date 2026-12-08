@@ -346,7 +346,7 @@ fun ViewerScreen(
         modifier = Modifier
             .fillMaxSize()
             // Burning past the last photo: the screen beneath shows through the holes.
-            .then(if (leaving) Modifier else Modifier.background(WhispTheme.brand.ink).emberBackdrop())
+            .then(if (leaving) Modifier else Modifier.background(WhispTheme.brand.ink).inkBackdrop())
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -536,11 +536,11 @@ private val HeroHalo = 200.dp
 /** One turn of the decrypt hero's cookie (iOS turns its ring at the same pace). */
 private const val DECRYPT_TURN_MS = 2_600
 
-/** A warm glow on the ink, so nothing here is ever flat black. */
-private fun Modifier.emberBackdrop(): Modifier = drawBehind {
+/** A soft graphite lift on the ink, so nothing here is ever flat black. */
+private fun Modifier.inkBackdrop(): Modifier = drawBehind {
     drawRect(
         Brush.radialGradient(
-            0f to Color(0xFF541F0D).copy(alpha = 0.9f),
+            0f to Color(0xFF26262B).copy(alpha = 0.9f),
             1f to Color.Transparent,
             center = Offset(size.width / 2, size.height * 0.42f),
             radius = size.maxDimension * 0.7f,
@@ -623,7 +623,7 @@ private fun Footer(reply: (() -> Unit)?, replyTo: SendTarget?, modifier: Modifie
                 shapes = ButtonDefaults.shapesFor(FooterHeight),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color.White.copy(alpha = 0.92f),
-                    contentColor = WhispTheme.brand.onEmber,
+                    contentColor = Color(0xFF111114),
                 ),
                 contentPadding = ButtonDefaults.contentPaddingFor(FooterHeight),
                 modifier = Modifier.height(FooterHeight),
@@ -645,7 +645,6 @@ private fun Footer(reply: (() -> Unit)?, replyTo: SendTarget?, modifier: Modifie
 private fun Fuse(position: ViewerPosition, videoProgress: Float?, lit: Boolean, modifier: Modifier = Modifier) {
     if (position.count <= 1 && videoProgress == null) return
     val description = stringResource(R.string.viewer_position, position.index + 1, position.count)
-    val brand = WhispTheme.brand
     val ambient = WhispTheme.ambientMotion
     val flicker = if (ambient) {
         rememberInfiniteTransition(label = "spark").animateFloat(
@@ -700,7 +699,7 @@ private fun Fuse(position: ViewerPosition, videoProgress: Float?, lit: Boolean, 
                     .size(12.dp)
                     .graphicsLayer { alpha = flicker?.value ?: 1f }
                     .background(
-                        Brush.radialGradient(listOf(brand.flare, brand.ember.copy(alpha = 0.8f), Color.Transparent)),
+                        Brush.radialGradient(listOf(Color.White, Color.White.copy(alpha = 0.5f), Color.Transparent)),
                         CircleShape,
                     ),
             )
@@ -821,7 +820,7 @@ private fun DisplayedVideo(file: File, description: String, onDisplayed: () -> U
 
 
 /**
- * Decrypting (spec 5.7): the sender's 96dp face on an ember cookie that turns with
+ * Decrypting (spec 5.7): the sender's 96dp face on a violet cookie that turns with
  * [turn], and "Decrypting" under it. One motion system: the turning cookie is the
  * loader, so there is no second spinner. Never a black screen with a bare spinner.
  */
@@ -846,18 +845,18 @@ private fun BoxScope.DecryptingHero(item: ViewerItem?, unknownSender: String, so
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            // The halo: ember light behind the cookie, so the hero glows rather than sits.
+            // The halo: violet light behind the cookie, so the hero glows rather than sits.
             Box(
                 Modifier
                     .size(HeroHalo)
-                    .background(Brush.radialGradient(listOf(brand.ember.copy(alpha = 0.35f), Color.Transparent))),
+                    .background(Brush.radialGradient(listOf(brand.signal.copy(alpha = 0.35f), Color.Transparent))),
             )
             Box(
                 Modifier
                     .size(132.dp)
                     .graphicsLayer { rotationZ = turn() }
                     .background(
-                        Brush.sweepGradient(listOf(brand.ember, brand.flare, brand.ember, brand.flare, brand.ember)),
+                        Brush.sweepGradient(listOf(brand.signal, brand.signalLight, brand.signal, brand.signalLight, brand.signal)),
                         cookie,
                     ),
             )

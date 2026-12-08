@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// Slowly drifting smoke-and-ember backdrop. Static with Reduce Motion.
+/// Slowly drifting smoke-and-dusk backdrop. Static with Reduce Motion.
 struct AmbientBackground: View {
   /// Nine mesh colors, row by row.
   var colors: [Color] = [
     Theme.Ink.deep, Theme.Ink.smoke, Theme.Ink.deep,
-    Theme.Ink.dusk, Theme.Ink.emberGlow, Theme.Ink.smoke,
-    Theme.Ink.deep, Theme.Ink.emberDeep, Theme.Ink.deep,
+    Theme.Ink.dusk, Theme.Ink.duskGlow, Theme.Ink.smoke,
+    Theme.Ink.deep, Theme.Ink.duskDeep, Theme.Ink.deep,
   ]
 
   var body: some View {
@@ -33,8 +33,8 @@ struct AmbientBackground: View {
   }
 }
 
-/// The Friends hearth: a warm glow behind the title and the New rail whose
-/// strength follows how many whisps are waiting. Calm at zero, warm at five.
+/// The Friends hearth: a soft wash of light behind the title and the New rail whose
+/// strength follows how many whisps are waiting. Calm at zero, brightest at five.
 struct EmberGlow: View {
   let unread: Int
   var height: CGFloat = 340
@@ -64,7 +64,7 @@ struct EmberGlow: View {
 
   private var colors: [Color] {
     let h = colorScheme == .dark ? Theme.Hearth.dark : Theme.Hearth.light
-    // [base, warm, tint, ember]: brightest heat sits top center.
+    // [base, lift, soft, bright]: the brightest light sits top center.
     return colorScheme == .dark
       ? [h[0], h[3], h[1], h[1], h[2], h[0], h[0], h[0], h[0]]
       : [h[0], h[1], h[2], h[3], h[1], h[0], h[3], h[3], h[3]]

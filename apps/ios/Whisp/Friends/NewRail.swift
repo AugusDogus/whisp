@@ -230,7 +230,7 @@ struct RailRow: View {
       Text(entry.name).font(.body.weight(.bold))
       Text(entry.countText)
         .font(.subheadline.weight(.semibold))
-        .foregroundStyle(entry.kind == .video ? Theme.videoInk : Theme.emberInk)
+        .foregroundStyle(entry.kind == .video ? Theme.videoInk : Theme.signalInk)
     }
     .padding(.vertical, 6)
     .frame(maxWidth: .infinity, alignment: .leading)

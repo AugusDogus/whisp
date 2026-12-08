@@ -384,7 +384,7 @@ struct CameraScreen: View {
     Label {
       Text(notice.text).lineLimit(2)
     } icon: {
-      Image(systemName: notice.systemImage).foregroundStyle(notice.tone == .info ? Theme.flare : Theme.emberInk)
+      Image(systemName: notice.systemImage).foregroundStyle(notice.tone == .failure ? Color.red : .white)
     }
     .font(.subheadline.weight(.semibold))
     .foregroundStyle(.white)
@@ -503,7 +503,7 @@ struct CameraScreen: View {
           Text(active ? Self.zoomLabel(camera.zoom) : Self.zoomLabel(stop))
             .font(.system(.footnote, design: .rounded, weight: .bold))
             .monospacedDigit()
-            .foregroundStyle(active ? Theme.flare : .white)
+            .foregroundStyle(active ? .white : .white.opacity(0.8))
             .frame(width: 44, height: 36)
             .background(active ? .black.opacity(0.35) : .clear, in: .circle)
             .contentShape(.circle)
@@ -563,7 +563,7 @@ struct CameraScreen: View {
     } label: {
       HStack(spacing: 10) {
         if isPreparing {
-          ProgressView().tint(.white)
+          ProgressView().tint(Theme.onMediaAction)
         } else {
           Image(systemName: "paperplane.fill")
             .symbolEffect(.bounce.up, options: .nonRepeating, value: camera.capture?.id)
@@ -571,7 +571,7 @@ struct CameraScreen: View {
         }
       }
       .font(.headline.bold())
-      .foregroundStyle(.white)
+      .foregroundStyle(Theme.onMediaAction)
       // Full width minus the margins on a phone; a thumb's reach on iPad; its
       // label's width at the trailing edge in landscape.
       .padding(.horizontal, isLandscape ? 24 : 0)
@@ -579,7 +579,7 @@ struct CameraScreen: View {
       .contentShape(.capsule)
     }
     .buttonStyle(.plain)
-    .glassEffect(.regular.tint(Theme.emberCTA).interactive(), in: .capsule)
+    .glassEffect(.regular.tint(Theme.mediaAction).interactive(), in: .capsule)
     .disabled(isPreparing)
     .accessibilityLabel(sendTitle)
   }
@@ -708,7 +708,7 @@ extension SendTarget {
 private struct ShutterButton: View {
   let camera: CameraModel
   let reduceMotion: Bool
-  /// A recipient is armed: the ring turns slowly in ember.
+  /// A recipient is armed: a white and lilac glint turns slowly around the ring.
   var isAddressed = false
   let takePhoto: () async -> Void
   let onProblem: (Problem) -> Void
@@ -724,12 +724,12 @@ private struct ShutterButton: View {
   var body: some View {
     ZStack {
       if let started = camera.recordingStarted {
-        // The fuse: ember turning to red as the clip nears its limit.
+        // The fuse: white turning to red as the clip nears its limit.
         TimelineView(.animation(minimumInterval: 1 / 30)) { context in
           let progress = min(1, context.date.timeIntervalSince(started) / CaptureEngine.maxRecordingDuration.seconds)
           Circle()
             .trim(from: 0, to: progress)
-            .stroke(Theme.ember.mix(with: .red, by: progress), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+            .stroke(Color.white.mix(with: .red, by: progress), style: StrokeStyle(lineWidth: 6, lineCap: .round))
             .rotationEffect(.degrees(-90))
         }
         .padding(3)
@@ -738,12 +738,12 @@ private struct ShutterButton: View {
           Circle()
             .strokeBorder(
               AngularGradient(
-                colors: [Theme.ember, Theme.flare, .white, Theme.ember], center: .center,
+                colors: [.white, Theme.signalLight, .white, Theme.signalLight, .white], center: .center,
                 angle: .radians(t / 8 * 2 * .pi)),
               lineWidth: 4)
         }
         .padding(4)
-        .shadow(color: Theme.ember.opacity(0.5), radius: 8)
+        .shadow(color: Theme.signalLight.opacity(0.5), radius: 8)
       } else {
         Circle().strokeBorder(.white, lineWidth: 4).padding(4)
       }

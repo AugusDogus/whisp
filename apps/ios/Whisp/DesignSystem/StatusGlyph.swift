@@ -1,7 +1,7 @@
 import SwiftUI
 import WhispCore
 
-/// The status grammar (design.md 3.1): filled and tinted means unseen, hollow
+/// The status grammar (design.md 3.1): filled and violet means unseen, hollow
 /// and ash means seen. The glyph's shape differs, not just its color.
 struct StatusGlyph: View {
   let status: FriendStatus
@@ -14,13 +14,13 @@ struct StatusGlyph: View {
         Image(systemName: kind == .video ? "play.square.fill" : "square.fill").foregroundStyle(kind.fill)
       case .received(_, _, false):
         Image(systemName: "square").foregroundStyle(Theme.ash)
-      case .sent(let kind, _, false):
-        Image(systemName: "paperplane.fill").foregroundStyle(kind.fill)
+      case .sent(_, _, false):
+        Image(systemName: "paperplane.fill").foregroundStyle(Theme.primary)
       case .sent(_, _, true):
         Image(systemName: "paperplane").foregroundStyle(Theme.ash)
       case .sending(.uploading):
         Image(systemName: "arrow.up.circle.dotted")
-          .foregroundStyle(Theme.ember)
+          .foregroundStyle(Theme.primary)
           .symbolEffect(.variableColor.iterative, isActive: !isStill)
       case .sending(.retrying):
         Image(systemName: "arrow.up.circle.dotted").foregroundStyle(Theme.ash)
@@ -47,9 +47,9 @@ extension FriendStatus {
     switch self {
     case .received(let kind, _, true): (kind == .video ? "play.square.fill" : "square.fill", kind.fill)
     case .received(_, _, false): ("square", Theme.ash)
-    case .sent(let kind, _, false): ("paperplane.fill", kind.fill)
+    case .sent(_, _, false): ("paperplane.fill", Theme.primary)
     case .sent(_, _, true): ("paperplane", Theme.ash)
-    case .sending(.uploading): ("arrow.up.circle.dotted", Theme.ember)
+    case .sending(.uploading): ("arrow.up.circle.dotted", Theme.primary)
     case .sending: (self == .sending(.blocked) ? "pause.circle" : "arrow.up.circle.dotted", Theme.ash)
     case .failed: ("exclamationmark.circle.fill", .red)
     case .needsUpdate: ("arrow.down.circle", Theme.ash)
@@ -64,11 +64,11 @@ extension FriendStatus {
     return Text("\(symbol) \(line)")
   }
 
-  /// The status sentence's style: unseen in ember or violet ink, failures in
+  /// The status sentence's style: unseen in violet or orchid ink, failures in
   /// red, everything seen or waiting in ash.
   var textStyle: Color {
     switch self {
-    case .received(let kind, _, true): kind == .video ? Theme.videoInk : Theme.emberInk
+    case .received(let kind, _, true): kind == .video ? Theme.videoInk : Theme.signalInk
     case .failed: .red
     default: Theme.ash
     }
@@ -90,15 +90,15 @@ extension FriendStatus {
 }
 
 extension MediaKind? {
-  /// Ring and glyph fill: ember for photos, violet for videos. Decorative,
-  /// never text (text uses `Theme.emberInk` / `Theme.videoInk`).
+  /// Ring and glyph fill: violet for photos, orchid for videos. Decorative,
+  /// never text (text uses `Theme.signalInk` / `Theme.videoInk`).
   var fill: Color {
-    self == .video ? Theme.video : Theme.ember
+    self == .video ? Theme.video : Theme.signal
   }
 }
 
 /// Flame and day count. At risk, the flame drains with the hours left and
-/// breathes, with an hourglass in ember ink.
+/// breathes, with an hourglass in signal ink.
 struct StreakBadge: View {
   let streak: UInt32
   let expiresAt: Date?
@@ -115,16 +115,16 @@ struct StreakBadge: View {
         let hoursLeft = max(0, expiresAt.timeIntervalSinceNow / 3600)
         Image(systemName: "flame", variableValue: min(1, hoursLeft / 24))
           .symbolVariableValueMode(.draw)
-          .foregroundStyle(Theme.ember)
+          .foregroundStyle(Theme.primary)
           .symbolEffect(.breathe, isActive: !isStill)
         Text("\(streak)").font(.number(.subheadline))
         Image(systemName: "hourglass")
           .font(.caption2.weight(.bold))
-          .foregroundStyle(Theme.emberInk)
+          .foregroundStyle(Theme.signalInk)
       } else {
         Image(systemName: "flame.fill")
           .symbolColorRenderingMode(.gradient)
-          .foregroundStyle(Theme.ember)
+          .foregroundStyle(Theme.primary)
         Text("\(streak)").font(.number(.subheadline))
       }
     }

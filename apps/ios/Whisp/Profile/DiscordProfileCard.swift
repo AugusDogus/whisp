@@ -233,7 +233,8 @@ struct FriendProfileSheet: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.glassProminent)
-        .tint(Theme.emberCTA)
+        .tint(Theme.primary)
+        .foregroundStyle(Theme.onPrimary)
       } else {
         Button {
           router.compose(to: .friends([person.id]))
@@ -243,7 +244,8 @@ struct FriendProfileSheet: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.glassProminent)
-        .tint(Theme.emberCTA)
+        .tint(Theme.primary)
+        .foregroundStyle(Theme.onPrimary)
       }
       if let discordId = friend?.discordId, let url = Links.discordProfile(discordId) {
         Link(destination: url) {

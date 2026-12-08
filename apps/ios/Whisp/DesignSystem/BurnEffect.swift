@@ -15,7 +15,7 @@ struct BurnDissolve: ViewModifier, Animatable {
   }
 
   /// Char, the paper's own edge.
-  private static let char = Color(hex: 0x2A0E04)
+  private static let char = Theme.Fire.char
 
   func body(content: Content) -> some View {
     let lift = -18 * progress
@@ -27,11 +27,11 @@ struct BurnDissolve: ViewModifier, Animatable {
           // The glow below the front, laid over (not added to) what's
           // beneath, so it stays ember over a cool backdrop.
           BurnFront(progress: progress, reach: 26)
-            .fill(Theme.ember)
+            .fill(Theme.Fire.ember)
             .blur(radius: 7)
             .opacity(0.8)
           ZStack {
-            BurnFront(progress: progress, reach: 10).fill(Theme.flare).blur(radius: 2)
+            BurnFront(progress: progress, reach: 10).fill(Theme.Fire.flare).blur(radius: 2)
             BurnFront(progress: progress, reach: 6).fill(.white).blur(radius: 0.6)
           }
           .blendMode(.plusLighter)
@@ -109,7 +109,7 @@ private struct Sparks: View {
         let t = (progress - spark.start) / 0.45
         if t > 0, t < 1 {
           Circle()
-            .fill(t < 0.4 ? Theme.flare : Theme.ember)
+            .fill(t < 0.4 ? Theme.Fire.flare : Theme.Fire.ember)
             .frame(width: spark.size, height: spark.size)
             .blur(radius: 0.6)
             .opacity(sin(t * .pi))

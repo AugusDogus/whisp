@@ -126,7 +126,8 @@ struct ViewerScreen: View {
             Label("Reply", systemImage: "arrowshape.turn.up.left.fill").font(.headline)
           }
           .buttonStyle(.glassProminent)
-          .tint(Theme.emberCTA)
+          .tint(Theme.mediaAction)
+          .foregroundStyle(Theme.onMediaAction)
         }
         .controlSize(.large)
       }
@@ -251,12 +252,12 @@ struct ViewerScreen: View {
           } label: {
             Label("Reply", systemImage: "arrowshape.turn.up.left.fill")
               .font(.subheadline.weight(.bold))
-              .foregroundStyle(.white)
+              .foregroundStyle(Theme.onMediaAction)
               .padding(.horizontal, 4)
           }
           .buttonStyle(.glassProminent)
           .controlSize(.large)
-          .tint(Theme.emberCTA)
+          .tint(Theme.mediaAction)
           .accessibilityHint("Takes a photo for \(model.current.sender.name)")
         }
       }
@@ -378,7 +379,7 @@ private struct ViewerBackdrop: View {
   }
 }
 
-/// Opening: the sender's face inside a fast-turning ember ring, locked.
+/// Opening: the sender's face inside a fast-turning violet ring, locked.
 private struct DecryptingView: View {
   let sender: Person
   @Environment(\.isStill) private var isStill
@@ -390,10 +391,10 @@ private struct DecryptingView: View {
           Circle()
             .strokeBorder(
               AngularGradient(
-                colors: [Theme.ember, Theme.flare, Theme.ember.opacity(0.35), Theme.ember], center: .center,
+                colors: [Theme.signal, Theme.signalLight, Theme.signal.opacity(0.35), Theme.signal], center: .center,
                 angle: .radians(t / 2.6 * 2 * .pi)),
               lineWidth: 4)
-            .shadow(color: Theme.ember.opacity(0.6), radius: 14)
+            .shadow(color: Theme.signal.opacity(0.6), radius: 14)
         }
         .frame(width: 110, height: 110)
         Avatar(sender, size: 96)
@@ -403,7 +404,7 @@ private struct DecryptingView: View {
           .font(.system(size: 13, weight: .bold))
           .foregroundStyle(.white)
           .frame(width: 30, height: 30)
-          .glassEffect(.regular.tint(Theme.emberCTA), in: .circle)
+          .glassEffect(.regular.tint(Theme.signal), in: .circle)
           .offset(x: 2, y: 2)
       }
       Text("Decrypting…")
@@ -456,7 +457,7 @@ private struct Spark: View {
       AmbientClock { t in
         let flicker = Int(t / 0.14) % 2 == 0 ? 1.0 : 0.8
         Circle()
-          .fill(RadialGradient(colors: [Theme.flare, Theme.ember, .clear], center: .center, startRadius: 0, endRadius: 5))
+          .fill(RadialGradient(colors: [.white, .white.opacity(0.45), .clear], center: .center, startRadius: 0, endRadius: 5))
           .frame(width: 10, height: 10)
           .blur(radius: 1)
           .opacity(flicker)

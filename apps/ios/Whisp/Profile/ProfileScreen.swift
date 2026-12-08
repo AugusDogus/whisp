@@ -44,7 +44,7 @@ struct ProfileScreen: View {
           Section {
             NavigationLink(value: ProfileRoute.outbox) {
               HStack(spacing: 8) {
-                TileLabel("Sending", systemImage: "paperplane.fill", color: Theme.emberCTA)
+                TileLabel("Sending", systemImage: "paperplane.fill", color: Theme.graphite)
                 Spacer(minLength: 4)
                 if outbox.sending > 0 { SpinnerRing(size: 14) }
                 Text(outbox.text)
@@ -73,7 +73,7 @@ struct ProfileScreen: View {
 
         Section("App") {
           NavigationLink(value: ProfileRoute.notifications) {
-            TileLabel("Notifications", systemImage: "bell.badge.fill", color: Theme.emberCTA)
+            TileLabel("Notifications", systemImage: "bell.badge.fill", color: Theme.graphite)
           }
         }
 
@@ -205,7 +205,7 @@ struct ProfileScreen: View {
       .accessibilityHint("Opens Friends")
       // No streak yet is nothing to show off: the tile waits for one.
       if topStreak > 0 {
-        StatTile(value: "\(topStreak)", label: "Top streak", systemImage: "flame.fill", tint: Theme.ember)
+        StatTile(value: "\(topStreak)", label: "Top streak", systemImage: "flame.fill", tint: Theme.primary)
       }
     }
     .fixedSize(horizontal: false, vertical: true)

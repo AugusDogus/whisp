@@ -81,7 +81,8 @@ struct OnboardingView: View {
               .frame(maxWidth: .infinity)
           }
           .buttonStyle(.glassProminent)
-          .tint(Theme.emberCTA)
+          .tint(Theme.primary)
+          .foregroundStyle(Theme.onPrimary)
           .controlSize(.extraLarge)
           .disabled(isRequesting)
           if step == .notifications {
@@ -203,11 +204,11 @@ private struct StepCard: View {
         .frame(width: 104, height: 104)
         .background {
           Circle()
-            .fill(RadialGradient(colors: [Theme.ember.opacity(0.55), Theme.ember.opacity(0)], center: .center, startRadius: 0, endRadius: 70))
+            .fill(RadialGradient(colors: [Theme.signal.opacity(0.45), Theme.signal.opacity(0)], center: .center, startRadius: 0, endRadius: 70))
             .frame(width: 150, height: 150)
             .dithered()
         }
-        .glassEffect(.regular.tint(Theme.ember.opacity(0.25)), in: .circle)
+        .glassEffect(.regular.tint(Theme.signal.opacity(0.2)), in: .circle)
         .accessibilityHidden(true)
       VStack(spacing: 10) {
         Text(step.title)
@@ -245,15 +246,15 @@ private struct StepTrack: View {
         let done = granted.contains(step)
         Image(systemName: done ? "checkmark" : step.symbol)
           .font(.system(size: 13, weight: .bold))
-          .foregroundStyle(done ? Theme.onEmber : .white.opacity(step == current ? 1 : 0.45))
+          .foregroundStyle(done ? Theme.onMediaAction : .white.opacity(step == current ? 1 : 0.45))
           .contentTransition(.symbolEffect(.replace))
           .frame(width: 34, height: 34)
-          .background(done ? Theme.ember : .clear, in: .circle)
+          .background(done ? Theme.mediaAction : .clear, in: .circle)
           .overlay { if step == current, !done { Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1.5) } }
           .glassEffect(.regular, in: .circle)
         if step != OnboardingView.Step.permissions.last {
           Capsule()
-            .fill(done ? Theme.ember.opacity(0.8) : .white.opacity(0.2))
+            .fill(done ? Theme.mediaAction.opacity(0.8) : .white.opacity(0.2))
             .frame(width: 18, height: 2)
         }
       }
@@ -264,7 +265,7 @@ private struct StepTrack: View {
   }
 }
 
-/// The ember below the onboarding cards: faint at first, brighter with
+/// The dusk below the onboarding cards: faint at first, brighter with
 /// every permission given.
 private struct EmberFloor: View {
   /// 0 to 1.
@@ -274,9 +275,9 @@ private struct EmberFloor: View {
   var body: some View {
     LinearGradient(
       stops: [
-        .init(color: Theme.ember.opacity(0.5), location: 0),
-        .init(color: Theme.Ink.emberGlow.opacity(0.28), location: 0.3),
-        .init(color: Theme.Ink.emberDeep.opacity(0), location: 0.7),
+        .init(color: Theme.signal.opacity(0.4), location: 0),
+        .init(color: Theme.Ink.duskGlow.opacity(0.28), location: 0.3),
+        .init(color: Theme.Ink.duskDeep.opacity(0), location: 0.7),
       ], startPoint: .bottom, endPoint: .top
     )
     // Blend in extended range, then dither, so the dark ramp doesn't band.
@@ -309,7 +310,7 @@ struct ContentPolicyView: View {
           Image(systemName: "hand.raised.fill")
             .font(.system(size: 46, weight: .semibold))
             .frame(width: 104, height: 104)
-            .glassEffect(.regular.tint(Theme.ember.opacity(0.25)), in: .circle)
+            .glassEffect(.regular.tint(Theme.signal.opacity(0.2)), in: .circle)
             .accessibilityHidden(true)
           Text("Before you share")
             .font(.system(.title, design: .rounded, weight: .bold))
@@ -343,7 +344,8 @@ struct ContentPolicyView: View {
               Text(isSaving ? "Saving…" : "Agree and Continue").font(.headline.bold()).frame(maxWidth: .infinity)
             }
             .buttonStyle(.glassProminent)
-            .tint(Theme.emberCTA)
+            .tint(Theme.primary)
+            .foregroundStyle(Theme.onPrimary)
             .controlSize(.extraLarge)
             .disabled(isSaving)
           } else if status.problem != nil {

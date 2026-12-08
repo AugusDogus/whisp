@@ -166,7 +166,7 @@ fun OnboardingScreen(
                 ) {
                     LinearWavyProgressIndicator(
                         progress = { progress },
-                        color = WhispTheme.brand.ember,
+                        color = MaterialTheme.colorScheme.primary,
                         // Wavy on every step, the last included (the default flattens at 100%).
                         amplitude = { 1f },
                         modifier = Modifier.width(160.dp),
@@ -298,9 +298,9 @@ private fun StepMark(content: StepContent, warmth: Float) {
     val heat by animateFloatAsState(warmth, motion.slowEffectsSpec(), label = "warmth")
     val scheme = MaterialTheme.colorScheme
     val brand = WhispTheme.brand
-    // Warmed all the way it is the brand mark: ember with an onEmber glyph (6.16:1).
-    val fill = lerp(scheme.secondaryContainer, brand.ember, heat)
-    val glyph = lerp(scheme.onSecondaryContainer, brand.onEmber, heat)
+    // Warmed all the way it is the brand mark: primary with an onPrimary glyph.
+    val fill = lerp(scheme.secondaryContainer, scheme.primary, heat)
+    val glyph = lerp(scheme.onSecondaryContainer, scheme.onPrimary, heat)
     val turn = if (WhispTheme.ambientMotion) {
         rememberInfiniteTransition(label = "onboarding-turn").animateFloat(
             initialValue = 0f,
@@ -312,11 +312,11 @@ private fun StepMark(content: StepContent, warmth: Float) {
         null
     }
     Box(Modifier.size(260.dp), contentAlignment = Alignment.Center) {
-        // The ember's halo grows with its warmth, as on sign-in.
+        // The mark's violet halo grows with its warmth, as on sign-in.
         Box(
             Modifier
                 .size(260.dp)
-                .background(Brush.radialGradient(listOf(brand.ember.copy(alpha = 0.32f * heat), Color.Transparent))),
+                .background(Brush.radialGradient(listOf(brand.signal.copy(alpha = 0.26f * heat), Color.Transparent))),
         )
         Box(
             Modifier

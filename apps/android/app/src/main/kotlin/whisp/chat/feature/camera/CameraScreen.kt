@@ -1067,8 +1067,8 @@ private fun SendFab(target: SendTarget?, send: SendFace, onClick: () -> Unit, mo
         onClick = onClick,
         enabled = send == SendFace.Label,
         shape = RoundedCornerShape(20.dp),
-        color = WhispTheme.brand.emberCta,
-        contentColor = Color.White,
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
         shadowElevation = 6.dp,
         modifier = modifier
             .heightIn(min = 64.dp)
@@ -1104,7 +1104,7 @@ private fun SendFab(target: SendTarget?, send: SendFace, onClick: () -> Unit, mo
             ) { face ->
                 Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
                     when (face) {
-                        SendFace.Busy -> LoadingIndicator(color = Color.White, modifier = Modifier.requiredSize(40.dp))
+                        SendFace.Busy -> LoadingIndicator(color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.requiredSize(40.dp))
                         SendFace.Sent -> SentBurst(Modifier.requiredSize(34.dp))
                         SendFace.Label -> Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null)
                     }
@@ -1200,7 +1200,7 @@ fun FakeViewfinder() {
             .fillMaxSize()
             .background(
                 Brush.linearGradient(
-                    listOf(Color(0xFF2B1A3F), Color(0xFF8A3B2A), Color(0xFFF2A65A)),
+                    listOf(Color(0xFF1C1F2B), Color(0xFF4B5466), Color(0xFF9AA6B5)),
                 ),
             ),
     )

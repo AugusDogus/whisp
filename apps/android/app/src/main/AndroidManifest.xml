@@ -72,7 +72,7 @@
             android:resource="@drawable/ic_notification" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_color"
-            android:resource="@color/ember" />
+            android:resource="@color/signal" />
 
         <!-- WorkManager runs the send worker as a dataSync foreground service. -->
         <service

@@ -268,17 +268,17 @@ private struct DeviceRow: View {
 
   var body: some View {
     HStack(spacing: 14) {
-      SettingsTile(systemImage: device.symbol, color: device.isCurrent ? Theme.emberCTA : Color(.systemGray))
+      SettingsTile(systemImage: device.symbol, color: device.isCurrent ? Theme.graphite : Color(.systemGray))
       VStack(alignment: .leading, spacing: 3) {
         HStack(spacing: 8) {
           Text(device.displayName).font(.body.weight(.semibold))
           if device.isCurrent, device.name != nil {
             Text("This device")
               .font(.caption.weight(.bold))
-              .foregroundStyle(Theme.emberInk)
+              .foregroundStyle(.primary)
               .padding(.horizontal, 8)
               .padding(.vertical, 2)
-              .background(Theme.ember.opacity(0.14), in: .capsule)
+              .background(Theme.primary.opacity(0.08), in: .capsule)
           }
         }
         Text("Added \(device.createdAt.formatted(date: .abbreviated, time: .omitted))")
@@ -459,7 +459,8 @@ struct NotificationSettingsScreen: View {
               Text(permission == .notDetermined ? "Turn On Notifications" : "Open Settings").font(.headline)
             }
             .buttonStyle(.glassProminent)
-            .tint(Theme.emberCTA)
+            .tint(Theme.primary)
+            .foregroundStyle(Theme.onPrimary)
             .controlSize(.large)
           }
           .padding(.horizontal, -12)
@@ -468,7 +469,7 @@ struct NotificationSettingsScreen: View {
       }
       Section {
         Toggle(isOn: binding(\.messages)) {
-          TileLabel("New whisps", systemImage: "flame.fill", color: Theme.emberCTA)
+          TileLabel("New whisps", systemImage: "flame.fill", color: Theme.graphite)
         }
         Toggle(isOn: binding(\.friendActivity)) {
           TileLabel("Friend requests", systemImage: "person.badge.plus", color: .blue)
@@ -550,7 +551,7 @@ struct OutboxScreen: View {
             }
             if item.canRetry {
               Button("Retry", systemImage: "arrow.clockwise") { perform { try await model.retrySend(item) } }
-                .tint(Theme.emberCTA)
+                .tint(Theme.graphite)
             }
           }
           .contextMenu {
@@ -665,7 +666,7 @@ private struct OutboxRow: View {
   private var glyph: some View {
     switch item.status {
     case .sending:
-      Image(systemName: "arrow.up.circle.dotted").foregroundStyle(Theme.ember).symbolEffect(.variableColor.iterative)
+      Image(systemName: "arrow.up.circle.dotted").foregroundStyle(Theme.primary).symbolEffect(.variableColor.iterative)
     case .sent: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
     case .blocked: Image(systemName: "pause.circle").foregroundStyle(Theme.ash)
     case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)

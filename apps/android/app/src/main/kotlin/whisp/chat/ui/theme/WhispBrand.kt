@@ -10,27 +10,39 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 
 /**
- * Colors that carry whisp's meaning and never follow the wallpaper: ember means
- * "unseen and waiting" on every phone. Surfaces keep Material You; these do not.
+ * Colors that carry whisp's meaning and never follow the wallpaper. Dusk: whisp
+ * is monochrome, and one violet drawn from the brand hue (oklch 285.9) means
+ * "waiting for you" on every phone. Photos are violet, videos a second tone of
+ * the same family, orchid. Only the burn keeps real fire. Surfaces keep
+ * Material You; these do not.
  */
 @Immutable
 data class WhispBrand(
-    /** Unread cookie fill and halo, count badge fill, recording accent. Never under white text. */
-    val ember: Color = Color(0xFFF96A3E),
-    /** Digits and glyphs on [ember] (6.16:1). */
-    val onEmber: Color = Color(0xFF2A0E04),
-    /** Filled CTAs with white bold labels (4.29:1, large text only). */
-    val emberCta: Color = Color(0xFFD9481F),
-    /** Halo gradient stop, burn edge, fuse spark. Decorative. */
-    val flare: Color = Color(0xFFFFB38A),
-    /** Video cookie, halo and badge; white digits on it (5.07:1). */
-    val video: Color = Color(0xFF7C5CBF),
-    /** The camera, review and viewer base. */
-    val ink: Color = Color(0xFF0B0B0E),
+    /** oklch(0.57 0.20 292): unread cookie and halo, count badges. 4.84:1 on white, 3.51:1 on #1C1C1E. */
+    val signal: Color = Color(0xFF7E57E1),
+    /** oklch(0.74 0.13 292): the unread ring's highlight stop. Decorative. */
+    val signalLight: Color = Color(0xFFAD9BF6),
+    /** Digits and glyphs on [signal] (4.84:1) and [video] (4.91:1). */
+    val onSignal: Color = Color.White,
+    /** oklch(0.57 0.19 318), orchid: video cookie, halo and badge. 3.46:1 on #1C1C1E. */
+    val video: Color = Color(0xFFA449BE),
+    /** oklch(0.74 0.13 318): the video ring's highlight stop. Decorative. */
+    val videoLight: Color = Color(0xFFCD90E0),
+    /** "New video" text on light surfaces (7.22:1 on white). */
+    val videoInkLight: Color = Color(0xFF85309D),
+    /** "New video" text on dark surfaces (8.15:1 on #1C1C1E). */
+    val videoInkDark: Color = Color(0xFFD5A1E5),
+    /** The burn's real fire: glow and sparks. Only the burn-away uses it. */
+    val fireEmber: Color = Color(0xFFF96A3E),
+    /** The burn's hot edge. */
+    val fireFlare: Color = Color(0xFFFFB38A),
+    /** oklch(0.15 0.005 285.9): the camera, review and viewer base. */
+    val ink: Color = Color(0xFF0B0B0D),
 )
 
 internal val LocalWhispBrand = staticCompositionLocalOf { WhispBrand() }
@@ -59,6 +71,16 @@ object WhispTheme {
     val contrast: WhispContrast
         @Composable @ReadOnlyComposable
         get() = LocalWhispContrast.current
+
+    /** Unread photo text: the scheme's tertiary, the violet ink at the current contrast. */
+    val signalInk: Color
+        @Composable @ReadOnlyComposable
+        get() = MaterialTheme.colorScheme.tertiary
+
+    /** Unread video text: orchid ink for the surface it sits on. */
+    val videoInk: Color
+        @Composable @ReadOnlyComposable
+        get() = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) brand.videoInkDark else brand.videoInkLight
 }
 
 /** Animations off in developer options / accessibility (remove animations). */
@@ -70,7 +92,7 @@ internal fun systemReduceMotion(): Boolean {
 }
 
 /**
- * The always-dark scope for camera, review, send sheet and viewer: whisp's ember
+ * The always-dark scope for camera, review, send sheet and viewer: whisp's
  * dark scheme whatever the wallpaper, so media sits on the same ink everywhere.
  */
 @Composable

@@ -88,8 +88,8 @@ struct MainTabView: View {
   }
 }
 
-/// Tab badges in the unread color: ember with dark digits (never white on
-/// ember), as count badges are everywhere else. SwiftUI has no badge color
+/// Tab badges in the unread color: violet with white digits (4.84:1), as
+/// count badges are everywhere else. SwiftUI has no badge color
 /// and resets the bar's appearance when a tab changes its color scheme (the
 /// camera's dark bar), so each item is tinted directly, after every change.
 private struct EmberTabBadges: UIViewRepresentable {
@@ -115,8 +115,8 @@ private struct EmberTabBadges: UIViewRepresentable {
           bar.standardAppearance = Self.tinted(bar.standardAppearance)
           if let edge = bar.scrollEdgeAppearance { bar.scrollEdgeAppearance = Self.tinted(edge) }
           for item in bar.items ?? [] {
-            item.badgeColor = UIColor(Theme.ember)
-            item.setBadgeTextAttributes([.foregroundColor: UIColor(Theme.onEmber)], for: .normal)
+            item.badgeColor = UIColor(Theme.signal)
+            item.setBadgeTextAttributes([.foregroundColor: UIColor.white], for: .normal)
             if let own = item.standardAppearance { item.standardAppearance = Self.tinted(own) }
             if let own = item.scrollEdgeAppearance { item.scrollEdgeAppearance = Self.tinted(own) }
           }
@@ -126,14 +126,14 @@ private struct EmberTabBadges: UIViewRepresentable {
   }
 
   private static func tinted(_ appearance: UITabBarAppearance) -> UITabBarAppearance {
-    let ember = UIColor(Theme.ember)
-    let ink: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor(Theme.onEmber)]
+    let signal = UIColor(Theme.signal)
+    let ink: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor.white]
     let layouts = [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance, appearance.compactInlineLayoutAppearance]
-    guard layouts.contains(where: { $0.normal.badgeBackgroundColor != ember }) else { return appearance }
+    guard layouts.contains(where: { $0.normal.badgeBackgroundColor != signal }) else { return appearance }
     let copy = appearance.copy()
     for layout in [copy.stackedLayoutAppearance, copy.inlineLayoutAppearance, copy.compactInlineLayoutAppearance] {
       for state in [layout.normal, layout.selected] {
-        state.badgeBackgroundColor = ember
+        state.badgeBackgroundColor = signal
         state.badgeTextAttributes = ink
       }
     }
@@ -406,7 +406,7 @@ struct FacePile: View {
   }
 }
 
-/// A small ember arc spinning on a faint track: work in flight.
+/// A small primary arc spinning on a faint track: work in flight.
 struct SpinnerRing: View {
   var size: CGFloat = 16
   var lineWidth: CGFloat = 2.5
@@ -417,7 +417,7 @@ struct SpinnerRing: View {
       AmbientClock { t in
         Circle()
           .trim(from: 0, to: 0.3)
-          .stroke(Theme.ember, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+          .stroke(Theme.primary, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
           .rotationEffect(.radians(t / 1.1 * 2 * .pi - .pi / 2))
       }
     }

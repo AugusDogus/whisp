@@ -52,7 +52,7 @@ fun StreakBadge(days: UInt, hoursLeft: Long?, modifier: Modifier = Modifier) {
             Icon(
                 Icons.Rounded.LocalFireDepartment,
                 contentDescription = null,
-                tint = WhispTheme.brand.ember,
+                tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(18.dp),
             )
         }

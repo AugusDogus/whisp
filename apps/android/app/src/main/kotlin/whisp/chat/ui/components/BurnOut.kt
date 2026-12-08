@@ -170,8 +170,8 @@ half4 main(float2 pos) {
  */
 @Composable
 fun Modifier.burnOut(progress: () -> Float, shader: Boolean = true, warm: Boolean = false): Modifier {
-    val flare = WhispTheme.brand.flare
-    val ember = WhispTheme.brand.ember
+    val flare = WhispTheme.brand.fireFlare
+    val ember = WhispTheme.brand.fireEmber
     val burn = remember(shader) {
         // Lazy: the shader compiles on the first burning frame, never for a still screen.
         if (shader && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) lazy { BurnEffect() } else null

@@ -18,11 +18,11 @@ struct SignInView: View {
   @State private var ignited = false
   @State private var actionsHeight: CGFloat = 0
 
-  /// Smoke and dusk with a low ember floor: the only hot spot is the mark's halo.
+  /// Smoke with a low dusk floor: the only lit spot is the mark's halo.
   static let backdrop: [Color] = [
     Theme.Ink.deep, Theme.Ink.smoke, Theme.Ink.deep,
     Theme.Ink.dusk, Theme.Ink.smoke, Theme.Ink.dusk,
-    Theme.Ink.deep, Theme.Ink.emberDeep, Theme.Ink.deep,
+    Theme.Ink.deep, Theme.Ink.duskDeep, Theme.Ink.deep,
   ]
 
   /// The mark shrinks at accessibility sizes so the words get the room.
@@ -79,17 +79,17 @@ struct SignInView: View {
   private var hero: some View {
     VStack(spacing: 18) {
       ZStack {
-        // The ember halo, centered on the mark: lights with it, then breathes.
+        // The dusk halo, centered on the mark: lights with it, then breathes.
         AmbientClock { t in
           let breath = isStill ? 1 : 0.86 + 0.14 * sin(t / 3.2 * 2 * .pi)
           Circle()
             .fill(
               RadialGradient(
                 stops: [
-                  .init(color: Theme.ember.opacity(0.7), location: 0),
-                  .init(color: Theme.ember.opacity(0.32), location: 0.38),
-                  .init(color: Theme.Ink.emberGlow.opacity(0.12), location: 0.7),
-                  .init(color: Theme.Ink.emberGlow.opacity(0), location: 1),
+                  .init(color: Theme.signal.opacity(0.55), location: 0),
+                  .init(color: Theme.signal.opacity(0.2), location: 0.38),
+                  .init(color: Theme.Ink.duskGlow.opacity(0.12), location: 0.7),
+                  .init(color: Theme.Ink.duskGlow.opacity(0), location: 1),
                 ], center: .center, startRadius: 0, endRadius: mark * 1.6)
             )
             .frame(width: mark * 3.2, height: mark * 3.2)
@@ -101,7 +101,7 @@ struct SignInView: View {
         WhispMark()
           .foregroundStyle(.white)
           .frame(height: mark)
-          .shadow(color: Theme.ember.opacity(0.6), radius: 18)
+          .shadow(color: Theme.signalLight.opacity(0.55), radius: 18)
           .scaleEffect(ignited || reduceMotion ? 1 : 0.6)
           .opacity(ignited || reduceMotion ? 1 : 0)
       }
@@ -129,7 +129,7 @@ struct SignInView: View {
           }
           .fixedSize(horizontal: false, vertical: true)
         } icon: {
-          Image(systemName: notice.systemImage).foregroundStyle(Theme.flare)
+          Image(systemName: notice.systemImage).foregroundStyle(.white)
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, alignment: .leading)
