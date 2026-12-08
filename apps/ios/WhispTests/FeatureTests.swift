@@ -668,9 +668,10 @@ import WhispCore
 
 @Suite struct SettingsCopyTests {
   @Test func encryptionResetNamesUnsentWhisps() {
-    #expect(!EncryptionRecoveryScreen.confirmation(unsent: 0).contains("unsent"))
-    #expect(EncryptionRecoveryScreen.confirmation(unsent: 1).hasSuffix("1 unsent whisp will be deleted."))
-    #expect(EncryptionRecoveryScreen.confirmation(unsent: 3).hasSuffix("3 unsent whisps will be deleted."))
+    // The contract leads with what is lost, then says it can't be undone.
+    #expect(EncryptionRecoveryScreen.confirmation(unsent: 0).hasPrefix("No unsent whisps will be lost."))
+    #expect(EncryptionRecoveryScreen.confirmation(unsent: 1).hasPrefix("1 unsent whisp will be deleted."))
+    #expect(EncryptionRecoveryScreen.confirmation(unsent: 3).hasPrefix("3 unsent whisps will be deleted."))
   }
 
   @Test func installationIdIsStablePerInstall() {
@@ -826,7 +827,7 @@ final class CancellingSubscription: Subscription, @unchecked Sendable {
 @Suite struct OutboxSummaryTests {
   @Test func countsOnlyPendingWork() {
     let summary = OutboxSummary(PreviewData.outbox())
-    #expect(summary.text == "1 sending, 1 paused")
+    #expect(summary.text == "1 sending, 1 paused, 1 failed")
   }
 
   @Test func deliveredSendsReadAsAllSent() {

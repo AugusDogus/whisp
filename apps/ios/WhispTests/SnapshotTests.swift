@@ -5,11 +5,19 @@ import WhispCore
 
 @testable import Whisp
 
-/// Renders key screens in a real window of the test host and writes PNGs to
-/// `apps/ios/Snapshots/` (gitignored) for visual review. Rendering through a
-/// window, not `ImageRenderer`, keeps UIKit-backed views (lists, tab bars,
-/// sheets, Liquid Glass) intact.
+/// Renders key screens in a real window of the test host, on the shared
+/// fixture (docs/native/fixtures.json, its clock fixed), and compares each with
+/// its committed reference in `WhispTests/__Snapshots__/` (see
+/// `SnapshotComparison`). Every render is also written at 2x to
+/// `apps/ios/Snapshots/` (gitignored) for review. Rendering through a window,
+/// not `ImageRenderer`, keeps UIKit-backed views (lists, tab bars, sheets,
+/// Liquid Glass) intact.
 @Suite(.serialized) @MainActor struct SnapshotTests {
+  init() {
+    // "2m ago" on every run, as on Android.
+    AppClock.fix(PreviewData.clock)
+  }
+
   /// A photo with captions, as the review screen shows it.
   private struct CaptionEditorPreview: View {
     @State var captions: [Caption]
@@ -37,7 +45,7 @@ import WhispCore
   }
 
   @Test func developerSignIn() async throws {
-    try await render("developer-sign-in", style: .dark, settle: .seconds(1.5)) {
+    try await render("developer-sign-in", style: .dark, settle: .seconds(3)) {
       Color.black
         .sheet(isPresented: .constant(true)) { DeveloperSignInSheet() }
         .previewEnvironment(.signedOut)
@@ -505,6 +513,11 @@ import WhispCore
     try await render("profile", settle: .seconds(3)) { ProfileScreen().previewEnvironment(.signedIn) }
   }
 
+  /// The other Profile state: terms still to accept, with Discord cosmetics.
+  @Test func profileTerms() async throws {
+    try await render("profile-terms", settle: .seconds(3)) { ProfileScreen().previewEnvironment(.termsRequired) }
+  }
+
   @Test func profileDark() async throws {
     try await render("profile-dark", style: .dark, settle: .seconds(1.5)) {
       ProfileScreen().previewEnvironment(.signedIn)
@@ -528,7 +541,10 @@ import WhispCore
       NavigationStack { EncryptionRecoveryScreen() }.previewEnvironment(.signedIn)
     }
     try await render("notifications", settle: .seconds(1.5)) {
-      NavigationStack { NotificationSettingsScreen() }.previewEnvironment(.signedIn)
+      NavigationStack { NotificationSettingsScreen(initialPermission: .authorized) }.previewEnvironment(.signedIn)
+    }
+    try await render("notifications-off", settle: .seconds(1.5)) {
+      NavigationStack { NotificationSettingsScreen(initialPermission: .denied) }.previewEnvironment(.signedIn)
     }
     try await render("outbox") { NavigationStack { OutboxScreen() }.previewEnvironment(.signedIn) }
   }
@@ -540,6 +556,25 @@ import WhispCore
         let model = PreviewEnvironment.signedIn.makeModel()
         model.router.tab = .search
         return MainTabView().environment(model).environment(model.router)
+      }
+    }
+  }
+
+  /// Searching: a stranger to add, a friend to send to, a request already
+  /// out; and nobody by that username.
+  @Test func addFriendsResults() async throws {
+    for (name, results, query) in [
+      ("add-friends-results", PreviewData.directory, "a"), ("add-friends-no-results", [], "zed"),
+    ] {
+      let model = makeModel(DirectoryCore(results))
+      model.seedForPreview(
+        session: .signedIn(account: PreviewData.account), friends: .loaded(PreviewData.friends()),
+        requests: PreviewData.requests)
+      try await render(name, settle: .seconds(2)) {
+        Color(.systemBackground)
+          .sheet(isPresented: .constant(true)) { AddFriendsSheet(initialQuery: query) }
+          .environment(model)
+          .environment(model.router)
       }
     }
   }
@@ -628,7 +663,7 @@ import WhispCore
       NavigationStack { EncryptionRecoveryScreen() }.previewEnvironment(.signedIn)
     }
     try await render("notifications-dark", style: .dark, settle: .seconds(1.5)) {
-      NavigationStack { NotificationSettingsScreen() }.previewEnvironment(.signedIn)
+      NavigationStack { NotificationSettingsScreen(initialPermission: .authorized) }.previewEnvironment(.signedIn)
     }
     try await render("outbox-dark", style: .dark) { NavigationStack { OutboxScreen() }.previewEnvironment(.signedIn) }
   }
@@ -640,7 +675,9 @@ import WhispCore
   }
 
   @Test func viewerVideo() async throws {
-    try await render("viewer-video", settle: .seconds(2.5)) {
+    // The video plays, so its frame drifts between runs (up to about 10% of
+    // the pixels); the limit still catches lost or moved chrome over it.
+    try await render("viewer-video", settle: .seconds(2.5), changeThreshold: 0.2) {
       ViewerScreen(model: PreviewEnvironment.signedIn.videoViewerModel()).previewEnvironment(.signedIn)
     }
   }
@@ -648,6 +685,16 @@ import WhispCore
   @Test func viewerFailed() async throws {
     try await render("viewer-not-available") {
       ViewerScreen(model: PreviewEnvironment.notImplemented.viewerModel()).previewEnvironment(.signedIn)
+    }
+  }
+
+  /// The shared failure: offline, so Try again leads, then Next and Reply.
+  @Test func viewerFailedOffline() async throws {
+    try await render("viewer-failed") {
+      let maya = Person(id: "u-maya", name: "Maya Chen", imageURL: nil)
+      let inbox = PreviewData.inbox()
+      let request = ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)])
+      return ViewerScreen(model: ViewerModel(request: request, core: OfflineOpenCore())).previewEnvironment(.signedIn)
     }
   }
 
@@ -785,7 +832,8 @@ import WhispCore
 
   private func render(
     _ name: String, style: UIUserInterfaceStyle = .light, landscape: Bool = false, phoneHeight: CGFloat? = nil,
-    settle: Duration = .seconds(1), check: (UIWindow) -> Void = { _ in }, @ViewBuilder _ content: () -> some View
+    settle: Duration = .seconds(1), changeThreshold: Double = SnapshotComparison.changeThreshold,
+    check: (UIWindow) -> Void = { _ in }, @ViewBuilder _ content: () -> some View
   ) async throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let window = UIWindow(windowScene: scene)
@@ -819,10 +867,16 @@ import WhispCore
     let data = try #require(image.pngData())
     #expect(data.count > 20_000, "\(name) rendered almost nothing")
 
-    let directory = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let tests = URL(filePath: #filePath).deletingLastPathComponent()
+    let directory = tests.deletingLastPathComponent()
       .appending(path: isPad ? "Snapshots/iPad" : "Snapshots", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     try data.write(to: directory.appending(path: "\(name).png"))
+
+    try SnapshotComparison.verify(
+      try #require(image.cgImage), named: name,
+      references: tests.appending(path: "__Snapshots__/\(isPad ? "iPad" : "iPhone")", directoryHint: .isDirectory),
+      failures: directory.appending(path: "Failures", directoryHint: .isDirectory), changeThreshold: changeThreshold)
   }
 }
 
@@ -848,6 +902,21 @@ private final class LandscapePhotoCore: StubCore, @unchecked Sendable {
     return OpenedWhisp(
       deliveryId: deliveryId, messageId: "m-\(deliveryId)", senderId: "u-maya", mediaKind: .photo,
       plaintextPath: file.path(percentEncoded: false), durationMs: nil, groupId: nil)
+  }
+}
+
+/// Every username search finds `results`.
+private final class DirectoryCore: StubCore, @unchecked Sendable {
+  let results: [UserSearchResult]
+  init(_ results: [UserSearchResult]) { self.results = results }
+  override func searchUsers(query: String) async throws -> [UserSearchResult] { results }
+  override func friendRequests() async throws -> [FriendRequest] { PreviewData.requests }
+}
+
+/// Every open fails as a dropped connection does.
+private final class OfflineOpenCore: StubCore, @unchecked Sendable {
+  override func openWhisp(deliveryId: String) async throws -> OpenedWhisp {
+    throw CoreError.Network(reason: "offline")
   }
 }
 
