@@ -12,7 +12,8 @@ import UIKit
 /// family, orchid (hue 318). Seen and sent are neutral. Only the burn keeps
 /// real fire colors (`Fire`), because it is a momentary physical effect.
 enum Theme {
-  /// Discord's brand blurple, for the sign-in button only (white 4.61:1).
+  /// Discord's brand blurple, for links that leave for Discord (white 4.61:1).
+  /// The sign-in button is whisp's ink: blurple would be a second accent.
   static let discord = Color(hex: 0x5865F2)
 
   // MARK: Signal (waiting for you)
@@ -77,6 +78,9 @@ enum Theme {
     /// in the sign-in and onboarding meshes.
     static let duskDeep = Color(hex: 0x242036)
     static let duskGlow = Color(hex: 0x2E2945)
+    /// oklch(0.30 0.10 292): violet dusk on the horizon, low in the sign-in
+    /// mesh behind the way in.
+    static let horizon = Color(hex: 0x30205B)
   }
 
   /// Mesh stops for the Friends header: light, not color. A brighter wash at
