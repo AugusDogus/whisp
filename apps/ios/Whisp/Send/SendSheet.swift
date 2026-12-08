@@ -89,6 +89,18 @@ struct SendSheet: View {
       .prefix(limit))
   }
 
+  /// The latest exchange first, friends who need to update whisp last, then
+  /// by name.
+  nonisolated static func friendOrder(_ friends: [Friend]) -> [Friend] {
+    friends.sorted { a, b in
+      if a.encryptionReady != b.encryptionReady { return a.encryptionReady }
+      let aDate = FriendStatus(a.activity).date ?? .distantPast
+      let bDate = FriendStatus(b.activity).date ?? .distantPast
+      if aDate != bDate { return aDate > bDate }
+      return a.name.localizedStandardCompare(b.name) == .orderedAscending
+    }
+  }
+
   var body: some View {
     NavigationStack {
       content
@@ -160,9 +172,7 @@ struct SendSheet: View {
 
   private func list(_ friends: [Friend]) -> some View {
     let trimmed = query.trimmingCharacters(in: .whitespaces)
-    let visible = friends
-      .filter { trimmed.isEmpty || $0.name.localizedStandardContains(trimmed) }
-      .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    let visible = Self.friendOrder(friends.filter { trimmed.isEmpty || $0.name.localizedStandardContains(trimmed) })
     let groups = Self.ordered(model.groups, by: groupOrder, id: \.id)
       .filter { trimmed.isEmpty || $0.name.localizedStandardContains(trimmed) }
     let recent =
@@ -455,7 +465,7 @@ struct SendSheet: View {
     .glassEffectUnion(id: empty ? "bar" : "send", namespace: chips)
     .glassEffectID("send", in: chips)
     .disabled(empty || isSending)
-    .accessibilityLabel(target.map { "Send to \(model.summary(of: $0))" } ?? "Send")
+    .accessibilityLabel(target.map { "Send to \(model.shortSummary(of: $0))" } ?? "Choose who gets this whisp")
   }
 
   private func toggle(_ id: String) {

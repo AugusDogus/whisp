@@ -335,3 +335,34 @@ private final class ProfileCore: StubCore, @unchecked Sendable {
     #expect(OnboardingView.progress(of: .camera, in: [.camera]) == nil, "one step needs no count")
   }
 }
+
+@Suite struct CameraZoomTests {
+  @Test func anUltraWideLensAddsTheHalfStop() {
+    #expect(CameraModel.zoomStops(minZoom: 0.5) == [0.5, 1, 2])
+    #expect(CameraModel.zoomStops(minZoom: 1) == [1, 2])
+  }
+
+  @Test func theActiveStopIsTheLastOneReached() {
+    let stops: [CGFloat] = [0.5, 1, 2]
+    #expect(CameraModel.activeStop(for: 0.7, in: stops) == 0.5)
+    #expect(CameraModel.activeStop(for: 1, in: stops) == 1)
+    #expect(CameraModel.activeStop(for: 1.6, in: stops) == 1)
+    #expect(CameraModel.activeStop(for: 4, in: stops) == 2)
+  }
+}
+
+@Suite struct SendSheetContractOrderTests {
+  @Test func latestExchangeFirstNeedsUpdateLastThenName() {
+    let now = Date(timeIntervalSince1970: 1_000_000)
+    let friends = [
+      Friend(id: "a", name: "Ava", imageUrl: nil, streak: 0),
+      Friend(id: "l", name: "Lena", imageUrl: nil, streak: 0, encryptionReady: false),
+      Friend(
+        id: "m", name: "Maya", imageUrl: nil, streak: 0,
+        activity: .received(mediaKind: .photo, at: now.addingTimeInterval(-60), unread: true)),
+      Friend(id: "j", name: "Jordan", imageUrl: nil, streak: 0, activity: .sent(mediaKind: .photo, at: now, opened: true)),
+      Friend(id: "b", name: "Bea", imageUrl: nil, streak: 0),
+    ]
+    #expect(SendSheet.friendOrder(friends).map(\.id) == ["j", "m", "a", "b", "l"])
+  }
+}
