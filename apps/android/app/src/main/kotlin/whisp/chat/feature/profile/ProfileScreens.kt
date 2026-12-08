@@ -41,6 +41,10 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Notifications
@@ -145,8 +149,19 @@ import whisp.chat.ui.theme.WhispTheme
 
 private const val DISCORD_INVITE = "https://discord.gg/DkFmaDDqgW"
 
-/** What this build is; shown at the bottom of Profile. */
-data class BuildInfo(val version: String, val coreVersion: String, val server: String, val buildType: String)
+/** What this build is: Profile's About section and its "About this build" detail. */
+data class BuildInfo(
+    val version: String,
+    val coreVersion: String,
+    val bundle: String,
+    val server: String,
+    val cleartextAllowed: Boolean,
+    val pushConfigured: Boolean,
+    /** The EAS project push tokens belong to; null when not set. */
+    val pushProject: String?,
+    val contentPolicy: String,
+    val debug: Boolean,
+)
 
 // ---------------------------------------------------------------- Shared settings layout
 
@@ -265,6 +280,8 @@ data class ProfileNavigation(
     val onEncryption: () -> Unit,
     val onNotifications: () -> Unit,
     val onSending: () -> Unit = {},
+    /** The Friends and Groups tiles open the Friends tab. */
+    val onOpenFriends: () -> Unit = {},
 )
 
 @Composable
@@ -307,9 +324,11 @@ fun ProfileScreen(
     onOpenUrl: (String) -> Unit,
 ) {
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
-    val accountTitle = stringResource(R.string.profile_account_settings)
-    val appTitle = stringResource(R.string.profile_app_settings)
+    val accountTitle = stringResource(R.string.profile_section_account)
+    val appTitle = stringResource(R.string.profile_section_app)
     val supportTitle = stringResource(R.string.profile_support)
+    val aboutTitle = stringResource(R.string.profile_section_about)
+    var showingBuild by rememberSaveable { mutableStateOf(false) }
     val refreshLabel = stringResource(R.string.profile_refresh)
     SettingsScaffold(
         stringResource(R.string.profile_title),
@@ -332,14 +351,17 @@ fun ProfileScreen(
             val profile = (state.profile as? Load.Loaded)?.value
             DiscordProfileCard(profile = profile, account = account)
         }
-        state.outbox?.let { outbox ->
-            item(key = "sending") { SendingRow(outbox, navigation.onSending) }
-        }
         state.stats?.let { stats ->
-            item(key = "stats") { StatTiles(stats, Modifier.padding(top = 8.dp)) }
+            item(key = "stats") { StatTiles(stats, navigation.onOpenFriends, Modifier.padding(top = 8.dp)) }
         }
         if (state.safety is SafetyStatus.AcceptanceRequired || state.termsError != null) {
-            item(key = "terms") { TermsCallout(state.acceptingTerms, state.termsError, onAcceptTerms) }
+            item(key = "terms") { TermsCallout(state.acceptingTerms, state.termsError, onAcceptTerms, onOpenUrl) }
+        }
+        if (state.safety == SafetyStatus.Suspended) {
+            item(key = "suspended") { SuspendedNotice() }
+        }
+        state.outbox?.let { outbox ->
+            item(key = "sending") { SendingRow(outbox, navigation.onSending) }
         }
         sectionHeader("account", accountTitle)
         item(key = "account") { SettingsRow(Icons.Rounded.AccountCircle, stringResource(R.string.profile_account), 0, 4, navigation.onAccount, trailing = { Chevron() }) }
@@ -371,24 +393,34 @@ fun ProfileScreen(
                 )
             }
         }
-        item(key = "build") {
-            Text(
-                // The server is a developer detail: debug builds only.
-                listOfNotNull(
-                    "whisp ${build.version}",
-                    "${stringResource(R.string.build_core)} ${build.coreVersion}",
-                    build.buildType,
-                    build.server.takeIf { BuildConfig.DEBUG },
-                ).joinToString("  ·  "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 28.dp, start = 16.dp, end = 16.dp),
+        sectionHeader("about", aboutTitle)
+        item(key = "version") {
+            SettingsRow(
+                Icons.Rounded.Info,
+                stringResource(R.string.build_version),
+                0,
+                2,
+                onClick = { showingBuild = true },
+                supporting = build.version,
+                trailing = { Chevron() },
             )
         }
+        item(key = "core") { SettingsRow(Icons.Rounded.Memory, stringResource(R.string.build_core), 1, 2, supporting = build.coreVersion) }
+        item(key = "e2e") {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 12.dp),
+            ) {
+                Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                Text(
+                    stringResource(R.string.build_e2e_footer),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
+    if (showingBuild) BuildInfoSheet(build) { showingBuild = false }
     if (confirmSignOut) {
         ConfirmDialog(
             icon = Icons.AutoMirrored.Rounded.Logout,
@@ -425,8 +457,55 @@ private fun SendingRow(outbox: OutboxSummary, onClick: () -> Unit) {
     }
 }
 
+/** Sharing is suspended: a calm notice, since receiving still works. */
 @Composable
-private fun TermsCallout(accepting: Boolean, error: UiError?, onAccept: () -> Unit) {
+private fun SuspendedNotice() {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+        shape = MaterialTheme.shapes.extraLarge,
+        modifier = Modifier.padding(top = 12.dp),
+    ) {
+        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Rounded.Block, contentDescription = null)
+            Text(stringResource(R.string.profile_suspended), style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+}
+
+/** Everything about this build, for support: the same rows as iOS's Build Info. */
+@Composable
+private fun BuildInfoSheet(build: BuildInfo, onDismiss: () -> Unit) {
+    val notSet = stringResource(R.string.build_not_set)
+    val rows = listOf(
+        stringResource(R.string.build_app_version) to build.version,
+        stringResource(R.string.build_core) to build.coreVersion,
+        stringResource(R.string.build_bundle) to build.bundle,
+        stringResource(R.string.build_server) to build.server,
+        stringResource(R.string.build_transport) to stringResource(if (build.cleartextAllowed) R.string.build_transport_cleartext else R.string.build_transport_https),
+        stringResource(R.string.build_push_environment) to stringResource(if (build.pushConfigured) R.string.build_push_firebase else R.string.build_not_set),
+        stringResource(R.string.build_push_project) to (build.pushProject ?: notSet),
+        stringResource(R.string.build_content_policy) to build.contentPolicy,
+        stringResource(R.string.build_configuration) to stringResource(if (build.debug) R.string.build_debug else R.string.build_release),
+    )
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.profile_developer), style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.semantics { heading() })
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    rows.forEach { (label, value) ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            Text(value, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TermsCallout(accepting: Boolean, error: UiError?, onAccept: () -> Unit, onOpenUrl: (String) -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
         shape = MaterialTheme.shapes.extraLarge,
@@ -436,6 +515,10 @@ private fun TermsCallout(accepting: Boolean, error: UiError?, onAccept: () -> Un
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Rounded.Gavel, contentDescription = null)
                 Text(stringResource(R.string.terms_callout), style = MaterialTheme.typography.bodyLarge)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                androidx.compose.material3.TextButton(onClick = { onOpenUrl(TERMS_URL) }) { Text(stringResource(R.string.terms_link)) }
+                androidx.compose.material3.TextButton(onClick = { onOpenUrl(PRIVACY_URL) }) { Text(stringResource(R.string.privacy_link)) }
             }
             error?.let {
                 Text(it.message(), color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -588,49 +671,47 @@ private fun fallbackBanner(id: String): Brush {
     return Brush.linearGradient(listOf(top, bottom, if (dark) bottom else tone.dark.first))
 }
 
-/** Friends, groups and the best streak: three quiet tiles with rounded numbers. */
+/** Friends, groups and the top streak (only once there is one). Friends and Groups open Friends. */
 @Composable
-private fun StatTiles(stats: ProfileStats, modifier: Modifier = Modifier) {
+private fun StatTiles(stats: ProfileStats, onOpenFriends: () -> Unit, modifier: Modifier = Modifier) {
     Row(horizontalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap), modifier = modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         // A horizontal segmented group: outer ends round fully, inner edges stay tight.
         val outer = 24.dp
         val inner = 4.dp
-        StatTile(stats.friends, pluralStringResource(R.plurals.profile_stat_friends, stats.friends), null, RoundedCornerShape(outer, inner, inner, outer), Modifier.weight(1f))
-        StatTile(stats.groups, pluralStringResource(R.plurals.profile_stat_groups, stats.groups), null, RoundedCornerShape(inner), Modifier.weight(1f))
-        StatTile(stats.bestStreak, stringResource(R.string.profile_stat_streak), Icons.Rounded.LocalFireDepartment, RoundedCornerShape(inner, outer, outer, inner), Modifier.weight(1f))
+        val streak = stats.bestStreak > 0
+        StatTile(stats.friends, pluralStringResource(R.plurals.profile_stat_friends, stats.friends), null, RoundedCornerShape(outer, inner, inner, outer), onOpenFriends, Modifier.weight(1f))
+        StatTile(
+            stats.groups,
+            pluralStringResource(R.plurals.profile_stat_groups, stats.groups),
+            null,
+            if (streak) RoundedCornerShape(inner) else RoundedCornerShape(inner, outer, outer, inner),
+            onOpenFriends,
+            Modifier.weight(1f),
+        )
+        if (streak) {
+            StatTile(stats.bestStreak, stringResource(R.string.profile_stat_streak), Icons.Rounded.LocalFireDepartment, RoundedCornerShape(inner, outer, outer, inner), null, Modifier.weight(1f))
+        }
     }
 }
 
-/**
- * One stat: a tabular emphasized number over its label. A flame [icon] is ember
- * while there is a streak; at 0 the tile reads "–" beside an ash flame, so no
- * streak never looks like an error.
- */
+/** One stat: a tabular emphasized number over its label. */
 @Composable
-private fun StatTile(value: Int, label: String, icon: ImageVector?, shape: androidx.compose.ui.graphics.Shape, modifier: Modifier) {
-    val none = icon != null && value == 0
-    val noneLabel = stringResource(R.string.profile_stat_no_streak)
+private fun StatTile(value: Int, label: String, icon: ImageVector?, shape: androidx.compose.ui.graphics.Shape, onClick: (() -> Unit)?, modifier: Modifier) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .fillMaxHeight()
-            .background(MaterialTheme.colorScheme.surface, shape)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(vertical = 16.dp, horizontal = 8.dp)
-            .then(if (none) Modifier.clearAndSetSemantics { contentDescription = noneLabel } else Modifier.semantics(mergeDescendants = true) {}),
+            .semantics(mergeDescendants = true) {},
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    tint = if (none) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(24.dp),
-                )
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
             }
-            Text(
-                if (none) "\u2013" else value.toString(),
-                style = MaterialTheme.typography.headlineMediumEmphasized.copy(fontFeatureSettings = "tnum"),
-            )
+            Text(value.toString(), style = MaterialTheme.typography.headlineMediumEmphasized.copy(fontFeatureSettings = "tnum"))
         }
         Text(
             label,

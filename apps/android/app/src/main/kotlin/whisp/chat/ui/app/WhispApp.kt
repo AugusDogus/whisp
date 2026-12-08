@@ -66,6 +66,7 @@ import whisp.chat.AppContainer
 import whisp.chat.BuildConfig
 import whisp.chat.R
 import whisp.chat.core.Account
+import whisp.chat.core.contentPolicyVersion
 import whisp.chat.core.coreVersion
 import whisp.chat.data.inboxCountSnapshots
 import whisp.chat.feature.auth.SignInRoute
@@ -423,8 +424,13 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     build = BuildInfo(
                         version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                         coreVersion = coreVersion(),
+                        bundle = BuildConfig.APPLICATION_ID,
                         server = BuildConfig.API_BASE_URL,
-                        buildType = BuildConfig.BUILD_TYPE,
+                        cleartextAllowed = BuildConfig.ALLOW_CLEARTEXT_API,
+                        pushConfigured = container.push.configured,
+                        pushProject = BuildConfig.EAS_PROJECT_ID.ifEmpty { null },
+                        contentPolicy = contentPolicyVersion(),
+                        debug = BuildConfig.DEBUG,
                     ),
                     navigation = ProfileNavigation(
                         onAccount = { navigator.push(Route.Profile, Route.Account) },
@@ -433,6 +439,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                         onEncryption = { navigator.push(Route.Profile, Route.EncryptionRecovery) },
                         onNotifications = { navigator.push(Route.Profile, Route.Notifications) },
                         onSending = { navigator.push(Route.Profile, Route.Sending) },
+                        onOpenFriends = { navigator.select(TopLevel.Friends) },
                     ),
                 )
             }

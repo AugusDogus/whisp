@@ -1061,7 +1061,7 @@ class ScreenshotTest {
                 safety = SafetyStatus.AcceptanceRequired("2026-09-21.1"),
             ),
             account = Account,
-            build = BuildInfo("0.1.0 (1)", "0.1.0", "http://10.0.2.2:3000", "debug"),
+            build = Build,
             snackbarHostState = SnackbarHostState(),
             navigation = profileNavigation,
             onRefresh = {}, onAcceptTerms = {}, onSignOut = {}, onOpenUrl = {},
@@ -1078,7 +1078,7 @@ class ScreenshotTest {
                 outbox = OutboxSummary(sending = 2, paused = 1, failed = 0),
             ),
             account = Account,
-            build = BuildInfo("0.1.0 (1)", "0.1.0", "http://10.0.2.2:3000", "debug"),
+            build = Build,
             snackbarHostState = SnackbarHostState(),
             navigation = profileNavigation,
             onRefresh = {}, onAcceptTerms = {}, onSignOut = {}, onOpenUrl = {},
@@ -1110,6 +1110,24 @@ class ScreenshotTest {
     @Test
     fun sendingEmpty() = capture("sending_empty") {
         SendingScreen(SendingUiState(), SnackbarHostState(), onBack = {}, onRetry = {}, onDismiss = {}, now = Now)
+    }
+
+    /** Suspended: the notice under the hero; no streak yet, so no streak tile. */
+    @Test
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    fun profileSuspended() = capture("profile_suspended") {
+        ProfileScreen(
+            state = ProfileUiState(
+                profile = Load.Loaded(DiscordProfile("Augie", "augie", null, null, false)),
+                safety = SafetyStatus.Suspended,
+                stats = ProfileStats(friends = 1, groups = 0, bestStreak = 0),
+            ),
+            account = Account,
+            build = Build,
+            snackbarHostState = SnackbarHostState(),
+            navigation = profileNavigation,
+            onRefresh = {}, onAcceptTerms = {}, onSignOut = {}, onOpenUrl = {},
+        )
     }
 
     @Test
@@ -1242,6 +1260,7 @@ class ScreenshotTest {
 
     private companion object {
         val Now: Instant = Instant.parse("2026-12-05T12:00:00Z")
+        val Build = BuildInfo("0.3.0 (1)", "0.1.0", "whisp.chat.dev", "http://10.0.2.2:3000", true, false, null, "2026-09-21.1", true)
         val Account = Account("me", "Augie", null, "augie")
         val PreviewMedia = CapturedMedia(File("/capture.jpg"), MediaKind.PHOTO)
         val Friends = listOf(
