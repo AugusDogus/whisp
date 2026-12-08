@@ -1,5 +1,6 @@
 @preconcurrency import AVFoundation
 import AVKit
+import os
 import SwiftUI
 import UIKit
 import WhispCore
@@ -401,8 +402,10 @@ struct CameraScreen: View {
     case .denied:
       ProblemCard(
         problem: Problem(
-          kind: .failure, title: "Camera access is off",
-          message: "Allow camera access in Settings to take photos and videos for your friends."),
+          kind: .failure, title: "whisp needs your camera",
+          message:
+            "Your camera is only used while you're taking a whisp. Photos and videos are encrypted on this \(DeviceNoun.current) before they're sent."
+        ),
         systemImage: "camera.fill"
       ) {
         Button("Open Settings") {
@@ -417,8 +420,14 @@ struct CameraScreen: View {
           kind: .failure, title: "No camera available",
           message: "This device doesn't have a camera whisp can use."),
         systemImage: "camera")
-    case .failed(let problem):
-      ProblemCard(problem: problem) {
+    case .failed:
+      // The engine's reason is logged; the person needs what to do.
+      ProblemCard(
+        problem: Problem(
+          kind: .failure, title: "Camera unavailable",
+          message: "The camera couldn't start. Close other camera apps and try again."),
+        systemImage: "camera"
+      ) {
         Button("Try Again") { Task { await camera.start() } }
           .buttonStyle(.glass)
       }
@@ -489,12 +498,14 @@ struct CameraScreen: View {
     }
   }
 
-  /// 1x and 2x (the camera has no ultra wide lens here), the live value on
-  /// the active stop while pinching between them.
+  /// 0.5x (with an ultra wide lens), 1x and 2x, the live value on the active
+  /// stop while pinching between them.
   private var zoomStops: some View {
-    HStack(spacing: 4) {
-      ForEach([CGFloat(1), 2], id: \.self) { stop in
-        let active = stop == 1 ? camera.zoom < 2 : camera.zoom >= 2
+    let stops = CameraModel.zoomStops(minZoom: camera.minZoom)
+    let current = CameraModel.activeStop(for: camera.zoom, in: stops)
+    return HStack(spacing: 4) {
+      ForEach(stops, id: \.self) { stop in
+        let active = stop == current
         Button {
           zoomTouches += 1
           withAnimation(.snappy(duration: 0.25)) { camera.setZoom(stop) }
@@ -509,7 +520,7 @@ struct CameraScreen: View {
             .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(Int(stop)) times zoom")
+        .accessibilityLabel("\(Double(stop).formatted()) times zoom")
         .accessibilityAddTraits(active ? .isSelected : [])
       }
     }
@@ -519,6 +530,7 @@ struct CameraScreen: View {
 
   private static func zoomLabel(_ zoom: CGFloat) -> String {
     let rounded = (zoom * 10).rounded() / 10
+    if rounded < 1 { return String(format: ".%d×", Int((rounded * 10).rounded())) }
     return rounded == rounded.rounded() ? "\(Int(rounded))×" : String(format: "%.1f×", rounded)
   }
 
@@ -527,11 +539,7 @@ struct CameraScreen: View {
       router.target = nil
     } label: {
       HStack(spacing: 8) {
-        if case .group = target {
-          Image(systemName: "person.3.fill").font(.caption)
-        } else {
-          FacePile(people: model.people(in: target).prefix(3).map { $0 }, size: 22)
-        }
+        FacePile(people: chipFaces(target), size: 22)
         Text("To \(model.shortSummary(of: target))").lineLimit(1)
         Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.7))
       }
@@ -548,17 +556,59 @@ struct CameraScreen: View {
     .accessibilityHint("Clears the recipient")
   }
 
+  /// Up to three faces: the people a target names, or a group's members.
+  private func chipFaces(_ target: SendTarget) -> [Person] {
+    switch target {
+    case .friends: Array(model.people(in: target).prefix(3))
+    case .group(let id):
+      Array((model.groups.first { $0.id == id }?.memberAvatars ?? []).prefix(3).map(model.person(for:)))
+    }
+  }
+
+  /// Opens the send sheet (preselecting the target, when there is one).
+  private func choose(_ capture: Capture) {
+    // Hidden before the sheet starts to rise, without a fade.
+    var hide = Transaction()
+    hide.disablesAnimations = true
+    withTransaction(hide) { sheetCoversSend = true }
+    picking = capture
+  }
+
+  /// Addressed: Send goes straight there, and Choose opens the sheet to
+  /// change who gets it. Unaddressed: Send to opens the sheet.
+  @ViewBuilder
   private var sendButton: some View {
+    if router.target != nil {
+      HStack(spacing: 10) {
+        Button {
+          if let capture = camera.capture { choose(capture) }
+        } label: {
+          Text("Choose")
+            .font(.headline)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 20)
+            .frame(minHeight: 56)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .disabled(isPreparing)
+        .accessibilityHint("Choose who gets this whisp")
+        mainSend
+      }
+      .frame(maxWidth: isLandscape ? nil : Self.sendWidth)
+    } else {
+      mainSend
+    }
+  }
+
+  private var mainSend: some View {
     Button {
       guard let capture = camera.capture else { return }
       if let target = router.target {
         Task { await sendDirectly(capture, to: target) }
       } else {
-        // Hidden before the sheet starts to rise, without a fade.
-        var hide = Transaction()
-        hide.disablesAnimations = true
-        withTransaction(hide) { sheetCoversSend = true }
-        picking = capture
+        choose(capture)
       }
     } label: {
       HStack(spacing: 10) {
@@ -588,7 +638,7 @@ struct CameraScreen: View {
   static let sendWidth: CGFloat = 440
 
   private var sendTitle: String {
-    router.target.map { "Send to \(model.shortSummary(of: $0))" } ?? "Send"
+    router.target.map { "Send to \(model.shortSummary(of: $0))" } ?? "Send to"
   }
 
   // MARK: Actions
@@ -689,7 +739,10 @@ struct CameraScreen: View {
       withAnimation(Motion.pop(reduceMotion)) { savedCapture = capture.id }
       showToast(Toast(text: "Saved to Photos", systemImage: "checkmark.circle.fill"))
     } catch {
-      problem = Problem(error)
+      Logger.camera.error("Saving to Photos failed: \(error.localizedDescription, privacy: .public)")
+      problem = Problem(
+        kind: Problem(error).kind, title: "Not saved",
+        message: "This couldn't be saved to your photos. It's still here to send.")
     }
   }
 

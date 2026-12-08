@@ -33,8 +33,11 @@ final class CameraModel {
   private(set) var shutterCount = 0
   /// When the current video recording started; nil while not recording.
   private(set) var recordingStarted: Date?
-  /// Current zoom factor (1 = no zoom), driven by dragging the shutter up.
+  /// Current zoom factor (1 = the wide lens), driven by pinching or dragging
+  /// the shutter up.
   private(set) var zoom: CGFloat = 1
+  /// The widest zoom the camera offers: 0.5 with an ultra wide lens.
+  private(set) var minZoom: CGFloat = 1
 
   /// A recording start in flight (microphone prompt, camera hop), and
   /// whether the shutter was released during it.
@@ -88,7 +91,7 @@ final class CameraModel {
       return
     }
     do {
-      hasFlash = try await engine.start(position: position)
+      adopt(try await engine.start(position: position))
       status = .running
     } catch {
       Logger.camera.error("Starting the camera failed: \(error.localizedDescription, privacy: .public)")
@@ -112,7 +115,7 @@ final class CameraModel {
     }
     guard !isRecording else { return }
     do {
-      hasFlash = try await engine.switchTo(next)
+      adopt(try await engine.switchTo(next))
       position = next
       remember(next)
       zoom = 1
@@ -236,9 +239,25 @@ final class CameraModel {
   /// Highest zoom factor offered, whatever the camera supports beyond it.
   nonisolated static let maxZoom: CGFloat = 10
 
+  private func adopt(_ lens: CameraLens) {
+    hasFlash = lens.hasFlash
+    minZoom = lens.minZoom
+    zoom = 1
+  }
+
+  /// The zoom buttons: 0.5 when there is an ultra wide lens, then 1 and 2.
+  nonisolated static func zoomStops(minZoom: CGFloat) -> [CGFloat] {
+    (minZoom < 1 ? [0.5] : []) + [1, 2]
+  }
+
+  /// The stop a zoom factor is at or past (the button that shows the live value).
+  nonisolated static func activeStop(for zoom: CGFloat, in stops: [CGFloat]) -> CGFloat {
+    stops.last { zoom >= $0 - 0.01 } ?? stops.first ?? 1
+  }
+
   /// Sets the zoom factor (clamped by the camera).
   func setZoom(_ factor: CGFloat) {
-    zoom = min(max(1, factor), Self.maxZoom)
+    zoom = min(max(minZoom, factor), Self.maxZoom)
     if case .live(let engine) = source {
       let value = zoom
       Task { await engine.zoom(to: value) }

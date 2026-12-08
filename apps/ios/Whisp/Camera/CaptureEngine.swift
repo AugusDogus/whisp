@@ -57,6 +57,13 @@ enum CaptureEngineError: Error, LocalizedError {
 /// Owns the `AVCaptureSession`. Every session mutation and the blocking
 /// `startRunning`/`stopRunning` calls run on the actor's private serial queue,
 /// never the main thread.
+/// What the active camera offers the controls.
+struct CameraLens: Equatable, Sendable {
+  let hasFlash: Bool
+  /// The widest zoom: 0.5 with an ultra wide lens, else 1.
+  let minZoom: CGFloat
+}
+
 actor CaptureEngine {
   private nonisolated let queue = DispatchSerialQueue(label: "whisp.chat.camera", qos: .userInitiated)
   nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
@@ -66,6 +73,9 @@ actor CaptureEngine {
   private let photoOutput = AVCapturePhotoOutput()
   private let movieOutput = AVCaptureMovieFileOutput()
   private var input: AVCaptureDeviceInput?
+  /// The device zoom factor that is the wide lens's 1x: above 1 on a virtual
+  /// camera that starts at its ultra wide lens, 1 otherwise.
+  private var wideFactor: CGFloat = 1
   private var audioInput: AVCaptureDeviceInput?
   private var isConfigured = false
   private var inFlight: PhotoCaptureDelegate?
@@ -78,9 +88,9 @@ actor CaptureEngine {
     AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .unspecified) != nil
   }
 
-  /// Configures on first use, then starts the session. Returns whether the
-  /// active camera has a flash.
-  func start(position: CameraPosition) throws -> Bool {
+  /// Configures on first use, then starts the session. Returns what the
+  /// active camera offers.
+  func start(position: CameraPosition) throws -> CameraLens {
     if !isConfigured {
       session.beginConfiguration()
       defer { session.commitConfiguration() }
@@ -101,7 +111,12 @@ actor CaptureEngine {
       isConfigured = true
     }
     if !session.isRunning { session.startRunning() }
-    return input?.device.hasFlash ?? false
+    return lens
+  }
+
+  /// The active camera's flash, and how far out it zooms (0.5 with an ultra wide lens).
+  private var lens: CameraLens {
+    CameraLens(hasFlash: input?.device.hasFlash ?? false, minZoom: 1 / wideFactor)
   }
 
   func stop() {
@@ -181,10 +196,12 @@ actor CaptureEngine {
     }
   }
 
-  /// Zoom factor clamped to what the active camera supports.
+  /// Zoom factor (1 = the wide lens) clamped to what the active camera supports.
   func zoom(to factor: CGFloat) {
     guard let device = input?.device else { return }
-    let clamped = min(max(factor, device.minAvailableVideoZoomFactor), min(device.maxAvailableVideoZoomFactor, CameraModel.maxZoom))
+    let clamped = min(
+      max(factor * wideFactor, device.minAvailableVideoZoomFactor),
+      min(device.maxAvailableVideoZoomFactor, CameraModel.maxZoom * wideFactor))
     do {
       try device.lockForConfiguration()
       device.videoZoomFactor = clamped
@@ -214,12 +231,12 @@ actor CaptureEngine {
     }
   }
 
-  /// Switches cameras and returns whether the new one has a flash.
-  func switchTo(_ position: CameraPosition) throws -> Bool {
+  /// Switches cameras and returns what the new one offers.
+  func switchTo(_ position: CameraPosition) throws -> CameraLens {
     session.beginConfiguration()
     defer { session.commitConfiguration() }
     try attachInput(position)
-    return input?.device.hasFlash ?? false
+    return lens
   }
 
   /// Captures a photo upright for `rotation` (see `CameraRotation`) and
@@ -251,10 +268,15 @@ actor CaptureEngine {
     }
   }
 
+  /// The back camera prefers a virtual camera with an ultra wide lens (for
+  /// 0.5x), falling back to the wide lens; the front camera is its wide lens.
   private func attachInput(_ position: CameraPosition) throws {
-    guard
-      let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position.device)
-    else { throw CaptureEngineError.noCamera }
+    let types: [AVCaptureDevice.DeviceType] =
+      position == .back ? [.builtInTripleCamera, .builtInDualWideCamera, .builtInWideAngleCamera] : [.builtInWideAngleCamera]
+    let found = AVCaptureDevice.DiscoverySession(deviceTypes: types, mediaType: .video, position: position.device).devices
+    guard let device = types.lazy.compactMap({ type in found.first { $0.deviceType == type } }).first else {
+      throw CaptureEngineError.noCamera
+    }
     let newInput = try AVCaptureDeviceInput(device: device)
     if let input { session.removeInput(input) }
     guard session.canAddInput(newInput) else {
@@ -263,6 +285,13 @@ actor CaptureEngine {
     }
     session.addInput(newInput)
     input = newInput
+    let hasUltraWide = device.constituentDevices.contains { $0.deviceType == .builtInUltraWideCamera }
+    wideFactor = hasUltraWide ? CGFloat(device.virtualDeviceSwitchOverVideoZoomFactors.first?.doubleValue ?? 1) : 1
+    // A virtual camera starts at its ultra wide lens: open at the wide lens's 1x.
+    if wideFactor > 1, (try? device.lockForConfiguration()) != nil {
+      device.videoZoomFactor = wideFactor
+      device.unlockForConfiguration()
+    }
     // Expo offered a manual night-mode toggle; the system boost decides instead.
     if device.isLowLightBoostSupported, (try? device.lockForConfiguration()) != nil {
       device.automaticallyEnablesLowLightBoostWhenAvailable = true
