@@ -56,7 +56,7 @@ import WhispCore
 
   /// Sign-in failed: the inline card with the cause and Try again.
   @Test func signInFailure() async throws {
-    try await render("sign-in-failure") {
+    try await render("sign-in-failure", capturing: .whenStill) {
       let model = signedOut()
       model.signInProblem = Problem(CoreError.Network(reason: "offline"))
       return SignInView().environment(model).environment(model.router)
@@ -456,8 +456,14 @@ import WhispCore
   }
 
   /// New Group, step 2: the faces, the name field, and who is in it.
+  /// The field focuses itself, but the render drops focus before the capture:
+  /// the keyboard is never drawn, and whether it shows (and lifts the iPad form
+  /// sheet) depends on the simulator's hardware keyboard setting, so it and the
+  /// blinking caret would only add motion and noise.
   @Test func createGroupName() async throws {
-    try await render("create-group-name", settle: .seconds(1.5)) {
+    try await render(
+      "create-group-name", settle: .seconds(1.5), capturing: .whenStill, interact: { $0.endEditing(true) }
+    ) {
       Color(.systemBackground)
         .sheet(isPresented: .constant(true)) {
           NavigationStack {
@@ -962,16 +968,19 @@ import WhispCore
   }
 
   /// iPad, landscape review: full bleed, as on iPhone (no tab sidebar over
-  /// the photo), with Send in the shutter's place at the trailing edge.
+  /// the photo), with Send in the shutter's place at the trailing edge. The
+  /// capture is there from the first frame (landscape keeps no shutter line to
+  /// record first), so no timer decides when the review starts, and the render
+  /// waits for the sidebar, chips and glass to finish moving.
   @Test func cameraReviewLandscape() async throws {
     guard UIDevice.current.userInterfaceIdiom == .pad else { return }
     try await render(
-      "camera-review-landscape", landscape: true, settle: .seconds(1.5),
+      "camera-review-landscape", landscape: true, capturing: .whenStill,
       check: { #expect(Self.sidebarIsHidden(in: $0) == true, "review hides the tab sidebar") }
     ) {
       let model = PreviewEnvironment.signedIn.makeModel()
       model.router.target = .friends(["u-maya", "u-theo"])
-      presentCaptureSoon(model)
+      model.camera.present(PreviewData.capture)
       return MainTabView().environment(model).environment(model.router)
     }
   }
@@ -989,9 +998,56 @@ import WhispCore
     return controllers.isEmpty ? nil : controllers.allSatisfy(\.sidebar.isHidden)
   }
 
+  /// When `render` captures.
+  enum Capturing {
+    /// A fixed time after the window shows (`settle`), and 1.5 s after `interact`.
+    case afterSettle
+    /// After `settle` (and `interact`), once the window draws the same pixels
+    /// `stillFrames` times in a row: every presentation, keyboard move, fade and
+    /// glass morph has finished, however long that took on this run.
+    case whenStill
+  }
+
+  static let stillFrames = 5
+  static let stillTimeout: Duration = .seconds(10)
+
+  /// The window drawn at 2x, as references are rendered.
+  private static func draw(_ window: UIWindow) -> UIImage {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 2
+    return UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+      _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+    }
+  }
+
+  /// Returns once `window` draws identical pixels `stillFrames` times in a row,
+  /// 100 ms apart. Records an issue (and returns) if it is still changing after
+  /// `stillTimeout`: something on screen loops and must be frozen in snapshots.
+  private static func waitUntilStill(_ window: UIWindow, name: String) async throws {
+    let clock = ContinuousClock()
+    let deadline = clock.now + stillTimeout
+    var previous: Data?
+    var matches = 1
+    while clock.now < deadline {
+      let frame = draw(window).cgImage?.dataProvider?.data as Data?
+      if let frame, frame == previous {
+        matches += 1
+        if matches == stillFrames { return }
+      } else {
+        matches = 1
+      }
+      previous = frame
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    Issue.record(
+      "\(name): the screen was still changing after \(stillTimeout), so the capture may be mid-animation. Freeze whatever loops (see `motionFrozen`) or drop `.whenStill`."
+    )
+  }
+
   func render(
     _ name: String, style: UIUserInterfaceStyle = .light, landscape: Bool = false, phoneHeight: CGFloat? = nil,
-    settle: Duration = .seconds(1), changeThreshold: Double = SnapshotComparison.changeThreshold,
+    settle: Duration = .seconds(1), capturing: Capturing = .afterSettle,
+    changeThreshold: Double = SnapshotComparison.changeThreshold,
     check: (UIWindow) -> Void = { _ in }, interact: ((UIWindow) -> Void)? = nil,
     @ViewBuilder _ content: () -> some View
   ) async throws {
@@ -1017,18 +1073,15 @@ import WhispCore
       window.rootViewController = nil
     }
     try await Task.sleep(for: settle)
-    check(window)
     // Something to open (a menu) before the capture, then let it land.
     if let interact {
       interact(window)
-      try await Task.sleep(for: .seconds(1.5))
+      if case .afterSettle = capturing { try await Task.sleep(for: .seconds(1.5)) }
     }
+    if case .whenStill = capturing { try await Self.waitUntilStill(window, name: name) }
+    check(window)
 
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 2
-    let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-      _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-    }
+    let image = Self.draw(window)
     let data = try #require(image.pngData())
     #expect(data.count > 20_000, "\(name) rendered almost nothing")
 
