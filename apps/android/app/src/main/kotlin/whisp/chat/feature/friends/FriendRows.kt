@@ -91,6 +91,7 @@ import whisp.chat.core.FailureReason
 import whisp.chat.core.Friend
 import whisp.chat.core.FriendActivity
 import whisp.chat.core.GroupSummary
+import whisp.chat.core.InboxItem
 import whisp.chat.core.MediaKind
 import whisp.chat.core.OutboxItem
 import whisp.chat.core.OutboxStatus
@@ -455,6 +456,20 @@ fun GroupRow(
 }
 
 // ---------------------------------------------------------------- Status grammar
+
+/**
+ * This friend with their newest unread direct whisp as the latest activity, so
+ * someone whose whisps wait reads "New whisp", never "Sent" or "Opened" under a
+ * lit ring. Your own sends in flight or stuck keep their line.
+ */
+fun Friend.showingUnread(newest: InboxItem?): Friend {
+    if (unreadCount == 0u || newest == null) return this
+    return when (val latest = activity) {
+        is FriendActivity.Sending, is FriendActivity.SendFailed -> this
+        is FriendActivity.Received if latest.unread -> this
+        else -> copy(activity = FriendActivity.Received(newest.mediaKind, newest.receivedAt, unread = true))
+    }
+}
 
 @Composable
 private fun StatusGlyph(icon: ImageVector, tint: Color) {

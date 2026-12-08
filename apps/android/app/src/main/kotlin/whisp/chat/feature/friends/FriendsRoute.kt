@@ -9,7 +9,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.PersonRemove
@@ -63,6 +66,7 @@ import whisp.chat.feature.send.SendNotice
 import whisp.chat.feature.viewer.ViewerItem
 import whisp.chat.feature.send.SendTarget
 import whisp.chat.ui.components.Avatar
+import whisp.chat.ui.components.AvatarRing
 import whisp.chat.ui.components.ConfirmDialog
 import whisp.chat.ui.components.EncryptionRow
 import whisp.chat.ui.components.GroupAvatar
@@ -78,6 +82,7 @@ data class FriendsNavigation(
     val onGroupSettings: (GroupSummary) -> Unit,
     val onAddFriends: () -> Unit,
     val onNewGroup: () -> Unit,
+    val onProfile: (Friend) -> Unit = {},
 )
 
 private sealed interface FriendsSheet {
@@ -188,9 +193,29 @@ fun FriendsRoute(
             }.value,
             myId = account.id,
             onDismiss = { sheet = null },
+            onView = if (current.friend.unreadCount > 0u) {
+                {
+                    sheet = null
+                    openWhisps(current.friend, null)
+                }
+            } else {
+                null
+            },
             onSend = {
                 sheet = null
-                if (current.friend.unreadCount > 0u) openWhisps(current.friend, null) else navigation.onSendTo(current.friend)
+                navigation.onSendTo(current.friend)
+            },
+            onProfile = {
+                sheet = null
+                navigation.onProfile(current.friend)
+            },
+            onRetry = if (AvatarRing.of(current.friend) == AvatarRing.Paused) {
+                {
+                    sheet = null
+                    viewModel.retryFriend(current.friend.id)
+                }
+            } else {
+                null
             },
             onDiscord = current.friend.discordId?.let { id ->
                 {
@@ -258,7 +283,10 @@ private fun FriendMenu(
     encryption: ConversationEncryption?,
     myId: String,
     onDismiss: () -> Unit,
+    onView: (() -> Unit)?,
     onSend: () -> Unit,
+    onProfile: () -> Unit,
+    onRetry: (() -> Unit)?,
     onDiscord: (() -> Unit)?,
     onRemove: () -> Unit,
     onBlock: () -> Unit,
@@ -278,12 +306,14 @@ private fun FriendMenu(
             )
             encryption?.let { EncryptionRow(it, nameOf = { id -> friend.name.takeIf { id == friend.id } }, myId = myId) }
             HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            val sendLabel = if (friend.unreadCount > 0u) R.string.friends_view_whisps else R.string.friends_send_whisp
-            SheetAction(Icons.Rounded.PhotoCamera, stringResource(sendLabel), onSend)
+            onView?.let { SheetAction(Icons.Rounded.Visibility, stringResource(R.string.friends_view_whisps), it) }
+            SheetAction(Icons.Rounded.PhotoCamera, stringResource(R.string.friends_send_whisp), onSend)
+            SheetAction(Icons.Rounded.AccountCircle, stringResource(R.string.friends_profile), onProfile)
             onDiscord?.let { SheetAction(Icons.AutoMirrored.Rounded.OpenInNew, stringResource(R.string.friends_discord_profile), it) }
-            SheetAction(Icons.Rounded.PersonRemove, stringResource(R.string.friends_remove), onRemove)
+            onRetry?.let { SheetAction(Icons.Rounded.Refresh, stringResource(R.string.friends_retry_sending), it) }
+            SheetAction(Icons.Rounded.PersonRemove, stringResource(R.string.friends_remove), onRemove, destructive = true)
+            SheetAction(Icons.Rounded.Flag, stringResource(R.string.report_action), onReport)
             SheetAction(Icons.Rounded.Block, stringResource(R.string.safety_block), onBlock, destructive = true)
-            SheetAction(Icons.Rounded.Flag, stringResource(R.string.report_action), onReport, destructive = true)
         }
     }
 }

@@ -57,4 +57,8 @@ sealed interface Route : NavKey {
 
     @Serializable
     data object Sending : Route
+
+    /** A friend's (or group member's) profile, opened from the Friends tab. */
+    @Serializable
+    data class FriendProfile(val userId: String, val name: String) : Route
 }

@@ -88,6 +88,8 @@ import whisp.chat.feature.camera.ZoomState
 import whisp.chat.feature.friends.AddFriendsActions
 import whisp.chat.feature.friends.AddFriendsScreen
 import whisp.chat.feature.friends.AddFriendsUiState
+import whisp.chat.feature.friends.FriendProfileScreen
+import whisp.chat.feature.friends.FriendProfileUiState
 import whisp.chat.feature.friends.FriendsActions
 import whisp.chat.feature.friends.FriendsScreen
 import whisp.chat.feature.friends.FriendsUiState
@@ -1127,6 +1129,31 @@ class ScreenshotTest {
             snackbarHostState = SnackbarHostState(),
             navigation = profileNavigation,
             onRefresh = {}, onAcceptTerms = {}, onSignOut = {}, onOpenUrl = {},
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    fun friendProfile() = capture("friend_profile") {
+        FriendProfileScreen(
+            state = FriendProfileUiState(
+                profile = Load.Loaded(
+                    DiscordProfile(
+                        "Riley", "riley", null,
+                        DiscordCosmetics(null, 0x1F6F5Cu, null, GuildTag("WSP", null), null, listOf("HypeSquad Balance", "Active Developer"), Now),
+                        needsRefresh = false,
+                    ),
+                ),
+                friend = Friends.first().copy(discordId = "100000000000000004"),
+                unread = listOf(InboxItem("d1", "m1", "u4", "Riley", Now.minusSeconds(300), MediaKind.VIDEO), InboxItem("d2", "m2", "u4", "Riley", Now.minusSeconds(60), MediaKind.PHOTO)),
+                encryption = ConversationEncryption.PostQuantum,
+            ),
+            userId = "u4",
+            name = "Riley",
+            myId = "me",
+            snackbarHostState = SnackbarHostState(),
+            onBack = {}, onOpenWhisps = {}, onSend = {}, onDiscord = {}, onRemove = {}, onReport = {}, onBlock = {},
+            now = Now,
         )
     }
 

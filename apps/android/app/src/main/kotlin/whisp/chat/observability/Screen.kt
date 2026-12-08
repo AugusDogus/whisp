@@ -19,7 +19,7 @@ enum class Screen(val routeName: String) {
     FRIENDS("Friends"),
     ADD_FRIENDS("AddFriends"),
 
-    /** A friend's profile sheet (Android: the long-press friend menu on the friends list). */
+    /** A friend's profile (Android: its screen, or the long-press friend menu on the friends list). */
     FRIEND_PROFILE("FriendProfile"),
     GROUP("Group"),
     GROUP_SETTINGS("GroupSettings"),
@@ -69,6 +69,7 @@ enum class Screen(val routeName: String) {
                 Route.EncryptionRecovery -> ENCRYPTION_RECOVERY
                 Route.BlockedAccounts -> BLOCKED_ACCOUNTS
                 Route.Sending -> OUTBOX
+                is Route.FriendProfile -> FRIEND_PROFILE
                 // A key from outside the signed-in graph: report the root rather than guess.
                 else -> CAMERA
             }

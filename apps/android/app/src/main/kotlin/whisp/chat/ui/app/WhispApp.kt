@@ -75,6 +75,8 @@ import whisp.chat.feature.camera.CameraRoute
 import whisp.chat.feature.camera.CameraViewModel
 import whisp.chat.feature.friends.AddFriendsRoute
 import whisp.chat.feature.friends.AddFriendsViewModel
+import whisp.chat.feature.friends.FriendProfileRoute
+import whisp.chat.feature.friends.FriendProfileViewModel
 import whisp.chat.feature.friends.FriendsNavigation
 import whisp.chat.feature.friends.FriendsRoute
 import whisp.chat.feature.friends.FriendsViewModel
@@ -352,10 +354,34 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                         onGroupSettings = { group -> navigator.push(Route.Friends, Route.GroupSettings(group.id)) },
                         onAddFriends = { navigator.push(Route.Friends, Route.AddFriends) },
                         onNewGroup = { navigator.push(Route.Friends, Route.CreateGroup) },
+                        onProfile = { friend -> navigator.push(Route.Friends, Route.FriendProfile(friend.id, friend.name)) },
                     ),
                     migrationNotices = notices,
                     onDismissNotice = container.migrationNotices::dismiss,
                     onFriendProfileChange = { friendProfileOpen = it },
+                )
+            }
+            entry<Route.FriendProfile>(metadata = Panes.friendsDetail) { route ->
+                FriendProfileRoute(
+                    viewModel = viewModel { FriendProfileViewModel(container.core, route.userId) },
+                    safety = viewModel { UserSafetyViewModel(container.core) },
+                    userId = route.userId,
+                    name = route.name,
+                    myId = account.id,
+                    onBack = { navigator.pop(route) },
+                    onOpenWhisps = { unread, friend ->
+                        val name = friend?.name ?: route.name
+                        val reply = friend?.let { SendTarget.Friend(it.id, it.name) }
+                        val items = unread.map {
+                            ViewerItem(
+                                it.deliveryId, it.senderId, it.senderName ?: name,
+                                replyTo = reply, senderImageUrl = friend?.imageUrl, receivedAtMillis = it.receivedAt.toEpochMilli(),
+                            )
+                        }
+                        if (items.isNotEmpty()) navigator.push(route, Route.Viewer(items))
+                    },
+                    onSend = { navigator.openCamera(SendTarget.Friend(route.userId, route.name)) },
+                    onGone = { navigator.pop(route) },
                 )
             }
             entry<Route.AddFriends>(metadata = Panes.friendsDetail) {

@@ -218,9 +218,15 @@
     <string name="friends_remove">Remove friend</string>
     <string name="friends_remove_title">Remove %1$s?</string>
     <string name="friends_remove_body">You\'ll stop seeing each other\'s whisps and your streak ends. You can add them again later.</string>
-    <string name="friends_view_whisps">View new whisps</string>
-    <string name="friends_send_whisp">Send a whisp</string>
-    <string name="friends_discord_profile">Open Discord profile</string>
+    <string name="friends_view_whisps">View whisps</string>
+    <string name="friends_send_whisp">Send whisp</string>
+    <string name="friends_discord_profile">Open in Discord</string>
+    <string name="friends_profile">Profile</string>
+    <string name="friends_retry_sending">Retry sending</string>
+    <plurals name="friend_profile_open">
+        <item quantity="one">Open %d whisp</item>
+        <item quantity="other">Open %d whisps</item>
+    </plurals>
     <string name="activity_sending">Sending</string>
     <string name="activity_paused_retry">Send paused · Tap to retry</string>
     <string name="friends_retry_send">Retry sending whisp to %1$s</string>

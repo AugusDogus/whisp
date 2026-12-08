@@ -536,13 +536,25 @@ private fun TermsCallout(accepting: Boolean, error: UiError?, onAccept: () -> Un
  * `discord-profile-card.tsx`. Badges show Discord's artwork, or their label when
  * it has none (see [DiscordBadge]).
  */
+@Composable
+fun DiscordProfileCard(profile: DiscordProfile?, account: Account) =
+    DiscordProfileCard(profile, account.id, account.name, account.imageUrl, account.discordUsername)
+
+/** [DiscordProfileCard] for anyone; [extra] sits under the badges (a friend's streak, status and actions). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DiscordProfileCard(profile: DiscordProfile?, account: Account) {
+fun DiscordProfileCard(
+    profile: DiscordProfile?,
+    id: String,
+    fallbackName: String,
+    fallbackImageUrl: String?,
+    fallbackUsername: String?,
+    extra: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {},
+) {
     val cosmetics = profile?.cosmetics
     val accent = cosmetics?.accentColor?.let { Color(0xFF000000 or it.toLong()) }
-    val name = profile?.name ?: account.name
-    val username = profile?.username ?: account.discordUsername
+    val name = profile?.name ?: fallbackName
+    val username = profile?.username ?: fallbackUsername
     Card(
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -557,7 +569,7 @@ fun DiscordProfileCard(profile: DiscordProfile?, account: Account) {
                     .height(120.dp)
                     .background(
                         accent?.let { Brush.linearGradient(listOf(it, it)) }
-                            ?: fallbackBanner(account.id),
+                            ?: fallbackBanner(id),
                     ),
             ) {
                 cosmetics?.bannerUrl?.let { banner ->
@@ -574,8 +586,8 @@ fun DiscordProfileCard(profile: DiscordProfile?, account: Account) {
             ) {
                 Avatar(
                     name = name,
-                    id = account.id,
-                    imageUrl = profile?.avatarUrl ?: account.imageUrl,
+                    id = id,
+                    imageUrl = profile?.avatarUrl ?: fallbackImageUrl,
                     size = 88.dp,
                     shape = CircleShape,
                     modifier = Modifier.border(4.dp, MaterialTheme.colorScheme.surface, CircleShape),
@@ -656,6 +668,7 @@ fun DiscordProfileCard(profile: DiscordProfile?, account: Account) {
         } else {
             Box(Modifier.height(8.dp))
         }
+        extra()
     }
 }
 

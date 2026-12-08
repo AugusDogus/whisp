@@ -422,7 +422,7 @@ private fun FriendsList(
             sectionHeader("friends", friendsTitle)
             itemsIndexed(friends, key = { _, friend -> "friend-${friend.id}" }) { index, friend ->
                 FriendRow(
-                    friend = friend,
+                    friend = friend.showingUnread(state.unreadFrom(friend.id).lastOrNull { it.groupId == null }),
                     index = index,
                     count = friends.size,
                     now = now,
