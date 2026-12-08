@@ -102,6 +102,8 @@ Hard rule: **no white text or digits on `#F96A3E`** anywhere (2.93:1).
 
 ### 2.2 Color, Android (`ui/theme/Theme.kt`)
 
+> **Dusk, following the system (supersedes the ember notes below where they differ).** Surfaces and actions are always whisp's: brand neutrals (oklch hue 285.9, chroma ~0.005) and monochrome buttons (near-black in light, near-white in dark). The wallpaper never tints them. Only the "waiting for you" signal (unread cookie, ring and halo, count badges, the New rail, "New whisp" ink) follows Material You: on Android 12+ with dynamic color it takes the hue of `system_accent1_500` (`SignalHue`). Each stop of the violet signal family is turned to that hue at exactly its own relative luminance, so contrast never moves (signal 4.84:1 on white and 3.51:1 on `#1C1C1E`, white digits 4.84:1 on it, inks 7:1 or more), keeping whisp's chroma as far as sRGB allows. Video sits 26° from the signal as orchid does from violet, mirrored to the other side when that would land in red. Without dynamic color, or on a near-gray accent (OKLCH chroma below 0.03), the signal is whisp violet. Notifications keep violet. Goldens `friends_rail_<seed>`, `friends_rail_dark_<seed>`, `send_sheet_<seed>` and `sign_in_<seed>` render blue `#3B6FD8`, green `#3E8E5A` and pink `#D3487F` wallpapers through Material Color Utilities (tonal spot).
+
 - Keep `MaterialExpressiveTheme` with dynamic color on by default, and the existing Ember fallback schemes (`WhispLightColors`, `WhispDarkColors`) for API < 31 and for tests.
 - Add `WhispBrand` (an `@Immutable data class` in a `staticCompositionLocalOf`, read as `WhispTheme.brand`). These never follow the wallpaper, so ember means the same thing on every phone:
 
@@ -348,28 +350,31 @@ iOS:
 
 ```
  [ AmbientBackground mesh, drifting (exists), always dark ]
-            ( WhispMark 96pt over a breathing ember halo )
+            ( WhispMark 96pt, white, unlit )
                        whisp                       Font.wordmark, 44pt-equivalent .largeTitle
          Photos for your friends.
          Seen once, then gone.                     .title3, secondary
    [ lock.fill  End-to-end encrypted ]             glass capsule, .footnote
-   [ (discord) Continue with Discord ]             glassProminent, tint discord, full width - 32, 56pt
+   [ (discord) Continue with Discord ]             glass tinted ink (near-white), ink label, full width - 32, 56pt,
+                                                   over a breathing violet glow, wider than tall
    ( Developer Sign-In )                            DEBUG only (exists)
 ```
 
-- Ignition on first appear: mark scales 0.6 to 1.0 (`Motion.reveal`), halo opacity 0 to 1 over 600 ms, `.sensoryFeedback(.impact(weight: .light))`. Then the halo breathes (3.2 s). Reduce Motion: static.
+- The mesh's low center stop is `ink.horizon` (oklch 0.30 0.10 292): violet dusk on the horizon, behind the button.
+- Ignition on first appear: mark scales 0.6 to 1.0 (`Motion.reveal`), the button's glow comes on over 800 ms, `.sensoryFeedback(.impact(weight: .light))`. Then the glow breathes (3.2 s). Reduce Motion: static. Nothing lights the mark: the eye lands on the way in.
 - Pressing Discord: label becomes a `ProgressView`; the glass morphs to a 56pt circle (`glassEffectID("cta")`) while the auth session runs, and back on cancel.
 - States: idle, in progress, cancelled (back to idle, no error), unavailable or failed (ProblemCard rises from the bottom, exists), migration notice (`MigrationNotice`, glass card above the button with `arrow.triangle.2.circlepath`, dismissible).
 
 Android:
 
 ```
-           [ Cookie12Sided hero 240dp, primaryContainer, flame glyph inside ]
+           [ Cookie12Sided hero 240dp, ink (graphite in dark), white flame inside, unlit ]
              morphs Cookie12 -> SoftBurst -> Flower -> Cookie12 every 2.4 s, turning 360 / 18 s
                          whisp                     displayMediumEmphasized
    Photos and videos for your friends that disappear after one look.
    (lock) End-to-end encrypted. Not even whisp can see them.
-   [ (discord) Continue with Discord ]             Button, ButtonDefaults.shapes() press squish, #5865F2, 64dp
+   [ (discord) Continue with Discord ]             Button, ButtonDefaults.shapes() press squish, primary (ink), 64dp,
+                                                   in a signal halo; the signal also pools low on the screen
 ```
 
 - In progress: button content becomes a contained `LoadingIndicator`. Success `Confirm`, failure `Reject`.
@@ -378,8 +383,8 @@ Android:
 
 AC:
 
-- S: wordmark is lowercase "whisp"; Discord button is full width, blurple, at least 56pt / 64dp tall, in the bottom third.
-- S: iOS sign-in is dark in both system appearances; the mark sits over a visible ember halo.
+- S: wordmark is lowercase "whisp"; Discord button is full width, whisp ink (not blurple), at least 56pt / 64dp tall, in the bottom third, in a visible signal glow (violet on iOS, the dynamic signal on Android).
+- S: iOS sign-in is dark in both system appearances; the mark has no halo or glow.
 - S: Android hero is a Cookie12 shape, not a circle or square.
 - R: iOS mark ignites on appear; Android hero morphs through at least two shapes in 5 s.
 - S: migration and unavailable states render without overlapping the CTA at AX5 / font scale 2.0 (content scrolls).
