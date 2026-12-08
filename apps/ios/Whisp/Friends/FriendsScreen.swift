@@ -179,7 +179,7 @@ struct FriendsScreen: View {
     case .loading where model.inbox.isEmpty && model.groups.isEmpty:
       LoadingFriends()
     case .failed(let problem) where model.inbox.isEmpty && model.groups.isEmpty:
-      ProblemCard(problem: problem) {
+      ProblemCard(problem: Problem(kind: problem.kind, title: "Couldn't load your friends", message: problem.message)) {
         Button("Try Again") { Task { await model.refresh() } }
           .font(.headline)
           .buttonStyle(.glassProminent)

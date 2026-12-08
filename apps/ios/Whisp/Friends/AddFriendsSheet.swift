@@ -7,7 +7,12 @@ struct AddFriendsSheet: View {
   @Environment(AppModel.self) private var model
   @Environment(Router.self) private var router
   @Environment(\.dismiss) private var dismiss
-  @State private var query = ""
+  @State private var query: String
+
+  /// `initialQuery` starts a search right away (snapshots).
+  init(initialQuery: String = "") {
+    _query = State(initialValue: initialQuery)
+  }
   @State private var search: Loadable<[UserSearchResult]>?
   @State private var pending: Set<String> = []
   @State private var problem: Problem?
@@ -350,37 +355,35 @@ private struct RequestRow: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
-    let layout =
-      dynamicTypeSize.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
-    layout {
-      // The section already says these are requests: the name gets the room.
-      HStack(spacing: 14) {
-        Avatar(name: request.fromName, imageURL: nil, size: 52)
+    // The face, then who and what, with Decline and Accept under the name so
+    // the name keeps the row's width.
+    HStack(alignment: .top, spacing: 14) {
+      Avatar(name: request.fromName, imageURL: nil, size: 52)
+      VStack(alignment: .leading, spacing: 8) {
         VStack(alignment: .leading, spacing: 2) {
           Text(request.fromName)
             .font(.body.weight(.semibold))
-            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
           Text("Wants to be friends").font(.subheadline).foregroundStyle(.secondary)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(request.fromName) wants to be friends")
+        HStack(spacing: 8) {
+          Button("Accept", action: accept)
+            .font(.subheadline.bold())
+            .buttonStyle(.glassProminent)
+            .tint(Theme.primary)
+            .foregroundStyle(Theme.onPrimary)
+            .accessibilityLabel("Accept \(request.fromName)")
+          Button("Decline", action: decline)
+            .font(.subheadline.weight(.semibold))
+            .buttonStyle(.glass)
+            .accessibilityLabel("Decline \(request.fromName)")
+        }
       }
-      .accessibilityElement(children: .combine)
-      .accessibilityLabel("\(request.fromName) wants to be friends")
-      if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 4) }
-      HStack(spacing: 8) {
-        Button("Decline", action: decline)
-          .font(.headline)
-          .buttonStyle(.glass)
-          .accessibilityLabel("Decline \(request.fromName)")
-        Button("Accept", action: accept)
-          .font(.headline.bold())
-          .buttonStyle(.glassProminent)
-          .tint(Theme.primary)
-          .foregroundStyle(Theme.onPrimary)
-          .accessibilityLabel("Accept \(request.fromName)")
-      }
-      .fixedSize()
+      Spacer(minLength: 0)
     }
+    .padding(.vertical, 4)
     .frame(minHeight: 52)
     .listRowInsets(FriendRowView.insets)
     .contextMenu {

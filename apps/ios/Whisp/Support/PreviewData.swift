@@ -160,7 +160,9 @@
 
     static func profile(for userId: String, name: String, now: Date = AppClock.now) -> DiscordProfile {
       DiscordProfile(
-        name: name, username: name.split(separator: " ").first.map { $0.lowercased() }, avatarUrl: nil,
+        name: name,
+        username: userId == account.id ? account.discordUsername : name.split(separator: " ").first.map { $0.lowercased() },
+        avatarUrl: nil,
         cosmetics: DiscordCosmetics(
           bannerUrl: nil, accentColor: userId == "u-me" ? 0x5B3FD0 : 0xC2410C, avatarDecorationUrl: nil,
           guildTag: GuildTag(tag: "WHSP", badgeUrl: nil), nameplateUrl: nil,

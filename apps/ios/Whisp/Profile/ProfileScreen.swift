@@ -9,6 +9,8 @@ struct ProfileScreen: View {
   @State private var profile: DiscordProfileModel?
   @State private var confirmingSignOut = false
   @State private var isSigningOut = false
+  /// Loaded here: a section with no rows yet never runs its own tasks.
+  @State private var safety: Loadable<SafetyStatus> = .loading
   @State private var showingEnvironment = false
   @State private var problem: Problem?
 
@@ -39,7 +41,7 @@ struct ProfileScreen: View {
           .listSectionMargins(.top, 0)
         }
 
-        TermsAcceptanceSection()
+        TermsAcceptanceSection(status: $safety)
 
         if !model.outbox.isEmpty {
           Section {
@@ -171,6 +173,10 @@ struct ProfileScreen: View {
       }
     }
     .task(id: model.account?.id) {
+      guard model.account != nil else { return }
+      do { safety = .loaded(try await model.core.safetyStatus()) } catch { safety = .failed(Problem(error)) }
+    }
+    .task(id: model.account?.id) {
       guard let account = model.account else { return }
       let profile = DiscordProfileModel(userId: account.id, core: model.core)
       self.profile = profile
@@ -293,7 +299,7 @@ private struct ExternalLink: View {
 /// Accept the terms from Profile when the account still needs to.
 private struct TermsAcceptanceSection: View {
   @Environment(AppModel.self) private var model
-  @State private var status: Loadable<SafetyStatus> = .loading
+  @Binding var status: Loadable<SafetyStatus>
   @State private var isSaving = false
   @State private var error: String?
 
@@ -323,7 +329,6 @@ private struct TermsAcceptanceSection: View {
         EmptyView()
       }
     }
-    .task { await load() }
   }
 
   private func load() async {

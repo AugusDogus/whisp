@@ -57,7 +57,7 @@ struct GroupScreen: View {
     switch (details, inbox) {
     case (.failed(let problem), _), (_, .failed(let problem)):
       ContentUnavailableView {
-        Label(problem.title, systemImage: problem.systemImage)
+        Label("Couldn't load this group", systemImage: problem.systemImage)
       } description: {
         Text(problem.message)
       } actions: {
@@ -71,10 +71,17 @@ struct GroupScreen: View {
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
         }
+        // Skeleton rows while the group's whisps load.
         Section {
-          ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
-            .listRowBackground(Color.clear)
+          ForEach(Friend.placeholders.prefix(2), id: \.id) { friend in
+            FriendRowView(friend: friend) {}
+          }
         }
+        .redacted(reason: .placeholder)
+        .emberShimmer()
+        .disabled(true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading the group")
       }
       .listStyle(.insetGrouped)
       .scrollContentBackground(.hidden)
@@ -341,9 +348,20 @@ struct GroupSettingsScreen: View {
     Group {
       switch details {
       case .loading:
-        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        // A skeleton of the form until the group arrives.
+        form(
+          GroupDetails(
+            id: groupId, name: "Placeholder group", createdById: "",
+            members: Friend.placeholders.prefix(3).map {
+              GroupMember(id: $0.id, name: $0.name, imageUrl: nil, discordId: nil)
+            })
+        )
+        .redacted(reason: .placeholder)
+        .disabled(true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading the group")
       case .failed(let problem):
-        EmptyState(systemImage: problem.systemImage, title: problem.title, message: problem.message) {
+        EmptyState(systemImage: problem.systemImage, title: "Couldn't load this group", message: problem.message) {
           Button("Try Again") { Task { await load() } }.buttonStyle(.glass)
         }
         .frame(maxHeight: .infinity)
@@ -526,7 +544,11 @@ struct AddMembersScreen: View {
     let visible = addable.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
     Group {
       if members == nil {
-        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        FriendPicker(friends: Friend.placeholders, selection: .constant([])) { EmptyView() }
+          .redacted(reason: .placeholder)
+          .disabled(true)
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel("Loading friends")
       } else if addable.isEmpty {
         EmptyState(
           systemImage: "checkmark.circle", title: "Everyone's already here",

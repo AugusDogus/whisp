@@ -248,7 +248,7 @@ struct SignInView: View {
       .dithered(0.06)
       .opacity(ignited ? 1 : 0)
     }
-    .animation(.easeOut(duration: 0.8), value: ignited)
+    .animation(isStill ? nil : .easeOut(duration: 0.8), value: ignited)
     .allowsHitTesting(false)
     .accessibilityHidden(true)
   }
