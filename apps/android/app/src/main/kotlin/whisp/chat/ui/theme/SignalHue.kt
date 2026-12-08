@@ -6,7 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.colorResource
 import kotlin.math.atan2
 import kotlin.math.cbrt
 import kotlin.math.cos
@@ -74,9 +74,9 @@ sealed interface SignalHue {
  */
 @Composable
 fun rememberSignalHue(dynamicColor: Boolean, accent: Color?): SignalHue {
-    val context = LocalContext.current
+    // colorResource re-reads on a configuration change, so a new wallpaper's accent lands.
     val source = accent ?: if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        Color(context.getColor(android.R.color.system_accent1_500))
+        colorResource(android.R.color.system_accent1_500)
     } else {
         null
     }
