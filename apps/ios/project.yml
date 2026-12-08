@@ -112,6 +112,9 @@ targets:
     platform: iOS
     sources:
       - path: WhispTests
+        # Snapshot references are read from the source tree, not the bundle.
+        excludes:
+          - __Snapshots__
     dependencies:
       - target: Whisp
       - package: WhispCore
