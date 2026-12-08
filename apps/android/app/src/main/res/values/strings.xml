@@ -199,7 +199,14 @@
     <string name="friends_empty_title">No friends yet</string>
     <string name="friends_empty_body">Add friends by their username to start sending whisps.</string>
     <string name="friends_add">Add friends</string>
-    <string name="friends_detail_placeholder">Pick a group, or add friends</string>
+    <string name="friends_detail_waiting_body">From %1$s. Each can be viewed once.</string>
+    <string name="friends_detail_view">View whisps</string>
+    <string name="friends_detail_camera">Open camera</string>
+    <string name="friends_detail_caught_up">All caught up</string>
+    <plurals name="waiting_names_more">
+        <item quantity="one">%1$s, %2$s and %3$d other</item>
+        <item quantity="other">%1$s, %2$s and %3$d others</item>
+    </plurals>
     <string name="profile_detail_placeholder">Pick a setting</string>
     <string name="friends_add_menu">Add</string>
     <plurals name="friends_add_menu_requests">

@@ -75,6 +75,7 @@ import whisp.chat.feature.camera.CameraRoute
 import whisp.chat.feature.camera.CameraViewModel
 import whisp.chat.feature.friends.AddFriendsRoute
 import whisp.chat.feature.friends.AddFriendsViewModel
+import whisp.chat.feature.friends.FriendsDetailPane
 import whisp.chat.feature.friends.FriendProfileRoute
 import whisp.chat.feature.friends.FriendProfileViewModel
 import whisp.chat.feature.friends.FriendsNavigation
@@ -319,6 +320,26 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
     CompositionLocalProvider(LocalSharedTransitionScope provides this) {
     // Medium and expanded windows: Friends and Profile sit beside what they opened.
     val listDetail = rememberListDetailSceneStrategy<NavKey>()
+    val friendsListPane = remember(container, navigator) {
+        Panes.friendsList {
+            FriendsDetailPane(
+                core = container.core,
+                onViewWhisps = { unread, friends ->
+                    val items = unread.map { item ->
+                        val friend = friends.friends.firstOrNull { it.id == item.senderId }
+                        ViewerItem(
+                            item.deliveryId, item.senderId, item.senderName ?: friend?.name,
+                            replyTo = friend?.takeIf { it.encryptionReady }?.let { SendTarget.Friend(it.id, it.name) },
+                            senderImageUrl = friend?.imageUrl,
+                            receivedAtMillis = item.receivedAt.toEpochMilli(),
+                        )
+                    }
+                    if (items.isNotEmpty()) navigator.push(Route.Friends, Route.Viewer(items))
+                },
+                onOpenCamera = { navigator.select(TopLevel.Camera) },
+            )
+        }
+    }
     NavDisplay(
         backStack = entries,
         sceneStrategies = listOf(listDetail),
@@ -378,7 +399,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     onImmersiveChange = { cameraImmersive = it },
                 )
             }
-            entry<Route.Friends>(metadata = Panes.friendsList) {
+            entry<Route.Friends>(metadata = friendsListPane) {
                 FriendsRoute(
                     viewModel = viewModel { FriendsViewModel(container.core, container.sendScheduler) },
                     safety = viewModel { UserSafetyViewModel(container.core) },
@@ -573,7 +594,8 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
  * windows show one pane, as before.
  */
 internal object Panes {
-    val friendsList = ListDetailSceneStrategy.listPane("friends") { DetailPlaceholder(R.string.friends_detail_placeholder) }
+    /** Friends' list role; [placeholder] fills the detail pane until something is opened. */
+    fun friendsList(placeholder: @Composable () -> Unit) = ListDetailSceneStrategy.listPane("friends") { placeholder() }
     val friendsDetail = ListDetailSceneStrategy.detailPane("friends")
     val profileList = ListDetailSceneStrategy.listPane("profile") { DetailPlaceholder(R.string.profile_detail_placeholder) }
     val profileDetail = ListDetailSceneStrategy.detailPane("profile")

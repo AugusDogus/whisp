@@ -91,6 +91,7 @@ import whisp.chat.feature.friends.AddFriendsUiState
 import whisp.chat.feature.friends.FriendProfileScreen
 import whisp.chat.feature.friends.FriendProfileUiState
 import whisp.chat.feature.friends.FriendsActions
+import whisp.chat.feature.friends.FriendsDetailContent
 import whisp.chat.feature.friends.FriendsScreen
 import whisp.chat.feature.friends.FriendsUiState
 import whisp.chat.feature.friends.UserSearch
@@ -1024,7 +1025,7 @@ class ScreenshotTest {
                 sceneStrategies = listOf(listDetail),
                 onBack = {},
                 entryProvider = entryProvider {
-                    entry<Route.Friends>(metadata = Panes.friendsList) {
+                    entry<Route.Friends>(metadata = Panes.friendsList { FriendsDetailContent(RailState, {}, {}) }) {
                         FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
                     }
                     entry<Route.Group>(metadata = Panes.friendsDetail) {
@@ -1042,6 +1043,31 @@ class ScreenshotTest {
                 },
             )
         }
+    }
+
+    /** Expanded width, nothing opened yet: what is waiting, beside the list. */
+    @Test
+    @Config(qualifiers = "w900dp-h640dp-xhdpi")
+    fun friendsDetailWaitingWide() = capture("friends_detail_waiting_wide") {
+        val listDetail = rememberListDetailSceneStrategy<NavKey>()
+        Shell(TopLevel.Friends, unread = RailState.totalUnread) {
+            NavDisplay(
+                backStack = listOf<NavKey>(Route.Friends),
+                sceneStrategies = listOf(listDetail),
+                onBack = {},
+                entryProvider = entryProvider {
+                    entry<Route.Friends>(metadata = Panes.friendsList { FriendsDetailContent(RailState, {}, {}) }) {
+                        FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+                    }
+                },
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w900dp-h640dp-xhdpi")
+    fun friendsDetailCaughtUpWide() = capture("friends_detail_caught_up_wide") {
+        FriendsDetailContent(FriendsList.copy(inbox = emptyList(), groups = emptyList(), friends = emptyList()), {}, {})
     }
 
     @Test
