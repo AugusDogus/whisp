@@ -248,7 +248,14 @@ class ScreenshotTest {
 
     /** In the shell: the bar floats transparent over the viewfinder, aimed at maya. */
     @Test
-    fun cameraShellTarget() = capture("camera_shell_target") {
+    fun cameraShellTarget() = cameraShellTarget("camera_shell_target", wallpaper = null)
+
+    // The camera under Material You: the Friends badge and the aimed ring take the signal.
+    @Test fun cameraBlue() = cameraShellTarget("camera_blue", Wallpaper.Blue)
+    @Test fun cameraGreen() = cameraShellTarget("camera_green", Wallpaper.Green)
+    @Test fun cameraPink() = cameraShellTarget("camera_pink", Wallpaper.Pink)
+
+    private fun cameraShellTarget(name: String, wallpaper: Wallpaper?) = capture(name, wallpaper = wallpaper) {
         Shell(TopLevel.Camera, unread = 3, chrome = ChromeMode.Floating) {
             CameraScreen(
                 stage = CaptureStage.Viewfinder,
