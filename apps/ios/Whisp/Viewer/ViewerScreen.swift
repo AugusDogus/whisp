@@ -57,7 +57,7 @@ struct ViewerScreen: View {
     .accessibilityAction(.magicTap) { next() }
     .accessibilityActions {
       Button(model.isLast ? "Close" : "Next") { next() }
-      Button("Reply") { reply() }
+      if let target = replyTarget { Button("Reply") { reply(to: target) } }
       Button("Close") { close() }
     }
     .task { await model.open() }
@@ -115,19 +115,36 @@ struct ViewerScreen: View {
       .id(model.current.item.deliveryId)
     case .failed(let problem):
       ProblemCard(problem: problem, systemImage: problem == FailureCopy.alreadyOpened ? "flame" : nil) {
-        // Reply keeps the loop going, so it leads; moving on is secondary.
-        HStack(spacing: 12) {
-          Button(model.isLast ? "Close" : "Next") { next() }
-            .font(.headline)
-            .buttonStyle(.glass)
-          Button {
-            reply()
-          } label: {
-            Label("Reply", systemImage: "arrowshape.turn.up.left.fill").font(.headline)
+        VStack(spacing: 12) {
+          // Trying again can help: it leads. Then moving on, and Reply.
+          if model.canRetry {
+            Button {
+              Task { await model.retry() }
+            } label: {
+              Label("Try Again", systemImage: "arrow.clockwise").font(.headline).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(Theme.mediaAction)
+            .foregroundStyle(Theme.onMediaAction)
           }
-          .buttonStyle(.glassProminent)
-          .tint(Theme.mediaAction)
-          .foregroundStyle(Theme.onMediaAction)
+          HStack(spacing: 12) {
+            Button(model.isLast ? "Close" : "Next") { next() }
+              .font(.headline)
+              .buttonStyle(.glass)
+            if let target = replyTarget {
+              let button = Button {
+                reply(to: target)
+              } label: {
+                Label("Reply", systemImage: "arrowshape.turn.up.left.fill").font(.headline)
+              }
+              // One filled action per card: Try again when it's there.
+              if model.canRetry {
+                button.buttonStyle(.glass)
+              } else {
+                button.buttonStyle(.glassProminent).tint(Theme.mediaAction).foregroundStyle(Theme.onMediaAction)
+              }
+            }
+          }
         }
         .controlSize(.large)
       }
@@ -247,18 +264,20 @@ struct ViewerScreen: View {
               .accessibilityHidden(true)
           }
           Spacer(minLength: 0)
-          Button {
-            reply()
-          } label: {
-            Label("Reply", systemImage: "arrowshape.turn.up.left.fill")
-              .font(.subheadline.weight(.bold))
-              .foregroundStyle(Theme.onMediaAction)
-              .padding(.horizontal, 4)
+          if let target = replyTarget {
+            Button {
+              reply(to: target)
+            } label: {
+              Label("Reply", systemImage: "arrowshape.turn.up.left.fill")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(Theme.onMediaAction)
+                .padding(.horizontal, 4)
+            }
+            .buttonStyle(.glassProminent)
+            .controlSize(.large)
+            .tint(Theme.mediaAction)
+            .accessibilityHint("Takes a photo for \(model.current.sender.name)")
           }
-          .buttonStyle(.glassProminent)
-          .controlSize(.large)
-          .tint(Theme.mediaAction)
-          .accessibilityHint("Takes a photo for \(model.current.sender.name)")
         }
       }
       .padding(.horizontal, 16)
@@ -300,9 +319,13 @@ struct ViewerScreen: View {
     Task { _ = await model.advance() }
   }
 
-  private func reply() {
+  /// Nil when the sender can't get whisps from you (not a friend).
+  private var replyTarget: SendTarget? {
+    model.current.replyTarget(friendIds: Set((app.friends.value ?? []).map(\.id)))
+  }
+
+  private func reply(to target: SendTarget) {
     replies += 1
-    let target: SendTarget = model.current.item.groupId.map { .group($0) } ?? .friends([model.current.sender.id])
     Task { await model.close() }
     router.compose(to: target)
   }

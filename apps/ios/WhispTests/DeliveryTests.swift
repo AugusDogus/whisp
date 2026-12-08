@@ -27,7 +27,7 @@ import WhispCore
   @Test func serverTextStaysOutOfTheMessageOnceThereIsAReason() {
     let viewed = Problem(
       CoreError.Server(operation: "mls.open", status: 409, reason: "delivery d-1 already viewed", failure: .alreadyViewed))
-    #expect(viewed.message == "You already opened this whisp.")
+    #expect(viewed.message == "You already saw this whisp. Each whisp can be viewed once.")
 
     let restricted = Problem(
       CoreError.Server(operation: "mls.begin", status: 403, reason: "policy v3 not accepted", failure: .sharingRestricted))
@@ -163,7 +163,7 @@ import WhispCore
   @Test func openingAnAlreadyViewedWhispSaysSo() async throws {
     let viewer = ViewerModel(request: try #require(viewerRequest()), core: FailingOpenCore(.alreadyViewed))
     await viewer.open()
-    #expect(viewer.phase == .failed(Problem(kind: .failure, title: "Already opened", message: "You already opened this whisp.")))
+    #expect(viewer.phase == .failed(Problem(kind: .failure, title: "Already opened", message: "You already saw this whisp. Each whisp can be viewed once.")))
 
     let broken = ViewerModel(request: try #require(viewerRequest()), core: FailingOpenCore(nil))
     await broken.open()

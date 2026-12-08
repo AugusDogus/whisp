@@ -36,7 +36,8 @@ enum FailureCopy {
   }
 
   /// Opening a whisp this account already viewed.
-  static let alreadyOpened = Problem(kind: .failure, title: "Already opened", message: "You already opened this whisp.")
+  static let alreadyOpened = Problem(
+    kind: .failure, title: "Already opened", message: "You already saw this whisp. Each whisp can be viewed once.")
 
   /// A received whisp that could not be opened. It stays unread unless it was
   /// already opened.

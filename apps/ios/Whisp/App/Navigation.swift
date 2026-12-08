@@ -40,6 +40,14 @@ struct Person: Identifiable, Hashable, Sendable {
 struct ViewerEntry: Hashable, Sendable {
   let item: InboxItem
   let sender: Person
+
+  /// Where Reply sends: the group a group whisp came from, or the sender
+  /// when they are a friend. Nil for anyone else, who can't get whisps from
+  /// you, so the viewer offers no Reply.
+  func replyTarget(friendIds: Set<String>) -> SendTarget? {
+    if let groupId = item.groupId { return .group(groupId) }
+    return friendIds.contains(sender.id) ? .friends([sender.id]) : nil
+  }
 }
 
 /// Whisps to view in order, story style. Never empty.

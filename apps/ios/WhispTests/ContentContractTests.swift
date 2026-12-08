@@ -137,3 +137,56 @@ final class RecordedSends: SendScheduling {
     }
   }
 }
+
+@Suite @MainActor struct ViewerContractTests {
+  private let maya = Person(id: "u-maya", name: "Maya Chen", imageURL: nil)
+
+  @Test func aRetryableFailureOffersTryAgainAndOpensAgain() async throws {
+    let core = GatedOpenCore()
+    let viewer = ViewerModel(request: ViewerRequest(ViewerEntry(item: PreviewData.inbox()[0], sender: maya)), core: core)
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.fail("d-1")
+    await first.value
+    #expect(viewer.canRetry)
+
+    let retrying = Task { await viewer.retry() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    #expect(viewer.phase == .opening)
+    core.resolve("d-1")
+    await retrying.value
+    guard case .showing = viewer.phase else {
+      Issue.record("expected the whisp after Try again, got \(viewer.phase)")
+      return
+    }
+    await viewer.close()
+  }
+
+  @Test func anAlreadyOpenedWhispCannotBeRetried() async throws {
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: PreviewData.inbox()[0], sender: maya)), core: AlreadyOpenedCore())
+    await viewer.open()
+    #expect(
+      viewer.phase
+        == .failed(
+          Problem(
+            kind: .failure, title: "Already opened",
+            message: "You already saw this whisp. Each whisp can be viewed once.")))
+    #expect(!viewer.canRetry)
+  }
+
+  @Test func replyGoesOnlyWhereTheSenderCanReceive() throws {
+    let direct = ViewerEntry(item: PreviewData.inbox()[0], sender: maya)
+    #expect(direct.replyTarget(friendIds: ["u-maya"]) == .friends(["u-maya"]))
+    #expect(direct.replyTarget(friendIds: []) == nil, "a stranger can't get whisps from you")
+    let item = try #require(PreviewData.groupInbox()["g-climb"]?.first)
+    let group = ViewerEntry(item: item, sender: maya)
+    #expect(group.replyTarget(friendIds: []) == .group("g-climb"))
+  }
+}
+
+private final class AlreadyOpenedCore: StubCore, @unchecked Sendable {
+  override func openWhisp(deliveryId: String) async throws -> OpenedWhisp {
+    throw CoreError.Server(operation: "open_whisp", status: 409, reason: "viewed", failure: .alreadyViewed)
+  }
+}

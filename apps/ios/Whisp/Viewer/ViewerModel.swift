@@ -69,6 +69,30 @@ final class ViewerModel {
   var current: ViewerEntry { request.entries[index] }
   var isLast: Bool { index == request.entries.count - 1 }
 
+  /// Whether opening the failed whisp again can help: it stays unread, and
+  /// the failure was a connection, a lock, or something unexpected. Never
+  /// for an already opened whisp, a signed-out session, or a pending update.
+  var canRetry: Bool {
+    guard case .failed(let problem) = phase, problem != FailureCopy.alreadyOpened else { return false }
+    switch problem.kind {
+    case .offline, .locked, .failure: return true
+    case .signedOut, .unavailable, .finishingUpdate: return false
+    }
+  }
+
+  /// "Try again" on a failed whisp: drops anything a failed decode left
+  /// behind and opens it again.
+  func retry() async {
+    guard canRetry, !isClosed else { return }
+    if let failed = opened {
+      opened = nil
+      await release(failed)
+      released.remove(failed.deliveryId)
+    }
+    phase = .opening
+    await open()
+  }
+
   /// Opens the current whisp. Safe to call repeatedly.
   func open() async {
     guard case .opening = phase, opened == nil, !isClosed else { return }
