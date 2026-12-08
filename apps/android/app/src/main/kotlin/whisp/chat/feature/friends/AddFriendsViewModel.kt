@@ -36,6 +36,8 @@ data class AddFriendsUiState(
     val requests: List<FriendRequest> = emptyList(),
     /** Requests and users with an action in flight; their buttons are disabled. */
     val busyIds: Set<String> = emptySet(),
+    /** Pull to refresh is reloading the requests. */
+    val refreshing: Boolean = false,
 )
 
 sealed interface AddFriendsMessage {
@@ -63,6 +65,17 @@ class AddFriendsViewModel(private val core: WhispCoreInterface) : ViewModel() {
         viewModelScope.launch {
             // Loads and publishes; the listener above picks it up.
             CoreOutcome.of { core.friendRequests() }
+        }
+    }
+
+    /** Pull to refresh: reloads friend requests (the listener publishes them). */
+    fun refresh() {
+        if (_state.value.refreshing) return
+        _state.update { it.copy(refreshing = true) }
+        viewModelScope.launch {
+            val outcome = CoreOutcome.of { core.friendRequests() }
+            _state.update { it.copy(refreshing = false) }
+            if (outcome is CoreOutcome.Failure) _messages.send(AddFriendsMessage.Failed(outcome.error))
         }
     }
 

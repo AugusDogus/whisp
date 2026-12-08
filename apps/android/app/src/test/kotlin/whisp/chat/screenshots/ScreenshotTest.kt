@@ -892,10 +892,20 @@ class ScreenshotTest {
                     listOf(
                         UserSearchResult("u7", "bea", null, Relationship.NONE),
                         UserSearchResult("u8", "beatrix", null, Relationship.REQUEST_PENDING),
+                        UserSearchResult("u9", "beau", null, Relationship.FRIEND),
                     ),
                 ),
                 requests = listOf(FriendRequest("r1", "u9", "Zoe"), FriendRequest("r2", "u10", "Yan")),
             ),
+            SnackbarHostState(),
+            AddFriendsActions(),
+        )
+    }
+
+    @Test
+    fun addFriendsSearching() = capture("add_friends_searching") {
+        AddFriendsScreen(
+            AddFriendsUiState(query = "bea", search = UserSearch.Searching("bea"), requests = listOf(FriendRequest("r1", "u9", "Zoe"))),
             SnackbarHostState(),
             AddFriendsActions(),
         )

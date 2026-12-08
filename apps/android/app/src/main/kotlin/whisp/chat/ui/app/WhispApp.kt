@@ -430,6 +430,10 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     safety = viewModel { UserSafetyViewModel(container.core) },
                     onBack = { navigator.pop(Route.AddFriends) },
                     username = account.discordUsername,
+                    onSendTo = { user ->
+                        navigator.pop(Route.AddFriends)
+                        navigator.openCamera(SendTarget.Friend(user.id, user.name))
+                    },
                 )
             }
             entry<Route.Group>(metadata = Panes.friendsDetail) { route ->

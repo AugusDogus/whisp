@@ -264,12 +264,11 @@
     <string name="add_friends_your_username">Your username</string>
     <string name="add_friends_share_text">Add me on whisp: @%1$s</string>
     <string name="add_friends_share_label">Share your username, @%1$s</string>
-    <string name="add_friends_searching">Searching</string>
+    <string name="add_friends_searching">Searching for @%1$s</string>
     <string name="add_friends_requests">Friend requests</string>
     <string name="add_friends_results">Results</string>
     <string name="add_friends_add">Add</string>
     <string name="add_friends_requested">Requested</string>
-    <string name="add_friends_friends">Friends</string>
     <string name="add_friends_accept">Accept</string>
     <string name="add_friends_decline">Decline</string>
     <string name="add_friends_sent">Friend request sent to %1$s</string>

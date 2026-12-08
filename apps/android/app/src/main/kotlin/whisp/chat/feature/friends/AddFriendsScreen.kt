@@ -29,7 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.HowToReg
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Schedule
@@ -37,7 +38,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
@@ -100,6 +100,9 @@ data class AddFriendsActions(
     val onAdd: (UserSearchResult) -> Unit = {},
     val onAccept: (FriendRequest) -> Unit = {},
     val onDecline: (FriendRequest) -> Unit = {},
+    val onRefresh: () -> Unit = {},
+    /** A result who is already a friend: compose to them. */
+    val onSendTo: (UserSearchResult) -> Unit = {},
     /** Report and block for a listed person (Expo `SafetyMenu`). */
     val safetyMenu: @Composable (SafetyUser) -> Unit = {},
 )
@@ -111,6 +114,7 @@ fun AddFriendsRoute(
     onBack: () -> Unit,
     /** Your own @username, to share; null when the account has none. */
     username: String? = null,
+    onSendTo: (UserSearchResult) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -145,6 +149,8 @@ fun AddFriendsRoute(
             onAdd = viewModel::sendRequest,
             onAccept = viewModel::accept,
             onDecline = viewModel::decline,
+            onRefresh = viewModel::refresh,
+            onSendTo = onSendTo,
             safetyMenu = { user -> SafetyMenuButton(user, safety) },
         ),
     )
@@ -180,7 +186,12 @@ fun AddFriendsScreen(
     ) { padding ->
         val requestsTitle = stringResource(R.string.add_friends_requests)
         val resultsTitle = stringResource(R.string.add_friends_results)
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+            isRefreshing = state.refreshing,
+            onRefresh = actions.onRefresh,
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
         LazyColumn(
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -213,7 +224,16 @@ fun AddFriendsScreen(
             when (val search = state.search) {
                 UserSearch.Idle -> Unit
                 is UserSearch.Searching -> item(key = "searching") {
-                    SkeletonRows(stringResource(R.string.add_friends_searching), count = 2, face = 48.dp, modifier = Modifier.padding(top = 8.dp))
+                    val label = stringResource(R.string.add_friends_searching, search.query)
+                    Column {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.titleSmallEmphasized,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 8.dp, top = 20.dp, bottom = 8.dp),
+                        )
+                        SkeletonRows(label, count = 2, face = 48.dp)
+                    }
                 }
                 is UserSearch.Failed -> item(key = "search-failed") {
                     ErrorPane(stringResource(R.string.add_friends_search_failed), search.error, actions.onRetry)
@@ -242,12 +262,14 @@ fun AddFriendsScreen(
                             search.users.size,
                             busy = user.id in state.busyIds,
                             onAdd = { actions.onAdd(user) },
+                            onSend = { actions.onSendTo(user) },
                             menu = { actions.safetyMenu(SafetyUser(user.id, user.name)) },
                         )
                     }
                 }
             }
-            if (state.requests.isNotEmpty()) {
+            // Searching shows only results; requests wait until the field clears.
+            if (state.requests.isNotEmpty() && state.search == UserSearch.Idle) {
                 sectionHeader("requests", requestsTitle)
                 itemsIndexed(state.requests, key = { _, request -> "request-${request.requestId}" }) { index, request ->
                     RequestRow(
@@ -361,6 +383,7 @@ private fun ResultRow(
     count: Int,
     busy: Boolean,
     onAdd: () -> Unit,
+    onSend: () -> Unit,
     menu: @Composable () -> Unit,
 ) {
     val haptics = rememberWhispHaptics()
@@ -398,7 +421,10 @@ private fun ResultRow(
                             Text(stringResource(R.string.add_friends_add), modifier = Modifier.padding(start = ButtonDefaults.IconSpacing))
                         }
                         Relationship.REQUEST_PENDING -> StatusChip(Icons.Rounded.Schedule, stringResource(R.string.add_friends_requested))
-                        Relationship.FRIEND -> StatusChip(Icons.Rounded.HowToReg, stringResource(R.string.add_friends_friends))
+                        Relationship.FRIEND -> FilledTonalButton(onClick = onSend, shapes = ButtonDefaults.shapes()) {
+                            Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                            Text(stringResource(R.string.friends_send_whisp), modifier = Modifier.padding(start = ButtonDefaults.IconSpacing))
+                        }
                     }
                 }
                 menu()

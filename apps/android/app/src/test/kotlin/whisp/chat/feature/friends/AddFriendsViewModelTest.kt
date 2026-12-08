@@ -5,6 +5,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -35,6 +36,19 @@ class AddFriendsViewModelTest {
 
         assertEquals(listOf("searchUsers:bea"), core.calls.filter { it.startsWith("search") })
         assertEquals(UserSearch.Results("bea", listOf(bea)), vm.state.value.search)
+    }
+
+    @Test
+    fun `pull to refresh reloads requests and shows the spinner until they land`() = runTest(main.dispatcher) {
+        var loads = 0
+        core.onFriendRequests = { loads++; listOf(FriendRequest("r1", "u9", "Zoe")) }
+        val vm = AddFriendsViewModel(core)
+        advanceUntilIdle()
+        vm.refresh()
+        assertTrue(vm.state.value.refreshing)
+        advanceUntilIdle()
+        assertEquals(2, loads)
+        assertFalse(vm.state.value.refreshing)
     }
 
     @Test
