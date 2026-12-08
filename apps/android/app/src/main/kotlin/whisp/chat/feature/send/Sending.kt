@@ -77,9 +77,9 @@ data class OutboxSummary(val sending: Int, val paused: Int, val failed: Int) {
     /** "2 sending, 1 paused", or "All sent". */
     fun text(resources: Resources): String {
         val parts = listOfNotNull(
-            sending.takeIf { it > 0 }?.let { resources.getString(R.string.sending_count_sending, it) },
-            paused.takeIf { it > 0 }?.let { resources.getString(R.string.sending_count_paused, it) },
-            failed.takeIf { it > 0 }?.let { resources.getString(R.string.sending_count_failed, it) },
+            sending.takeIf { it > 0 }?.let { resources.getQuantityString(R.plurals.sending_count_sending, it, it) },
+            paused.takeIf { it > 0 }?.let { resources.getQuantityString(R.plurals.sending_count_paused, it, it) },
+            failed.takeIf { it > 0 }?.let { resources.getQuantityString(R.plurals.sending_count_failed, it, it) },
         )
         return if (parts.isEmpty()) resources.getString(R.string.sending_all_sent) else parts.joinToString(", ")
     }

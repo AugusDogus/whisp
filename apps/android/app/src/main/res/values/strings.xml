@@ -42,7 +42,7 @@
     <string name="migration_sign_in_again_title">Sign in again</string>
     <string name="migration_sign_in_again_body">whisp was updated. Sign in again to continue.</string>
     <string name="migration_older_whisps_title">Some older whisps can\'t be opened</string>
-    <string name="migration_older_whisps_body">Whisps sent to you before the update can\'t be opened on this phone. New whisps work as usual.</string>
+    <string name="migration_older_whisps_body">whisps sent to you before the update can\'t be opened on this device. New whisps work as usual.</string>
     <string name="migration_restart_title">Finishing your upgrade</string>
     <string name="migration_restart_body">whisp couldn\'t finish updating. Free up some space and restart whisp. Your data is safe.</string>
     <string name="startup_failed_title">whisp couldn\'t start</string>
@@ -139,7 +139,7 @@
     <string name="encryption_classical">End-to-end encrypted</string>
     <string name="encryption_classical_body">Post-quantum protection turns on once everyone here updates whisp.</string>
     <string name="encryption_downgraded">Post-quantum protection is off</string>
-    <string name="encryption_downgraded_body">Turned off by an older whisp on a device belonging to %1$s. Whisps here stay end-to-end encrypted.</string>
+    <string name="encryption_downgraded_body">Turned off by an older whisp on a device belonging to %1$s. whisps here stay end-to-end encrypted.</string>
     <string name="encryption_you">you</string>
 
     <!-- Common -->
@@ -215,10 +215,6 @@
     </plurals>
     <string name="friends_add_menu_by_username">Find someone by their username</string>
     <string name="friends_add_menu_group_body">Send whisps to a few friends at once</string>
-    <plurals name="friends_requests_pending">
-        <item quantity="one">Add friends, %d request</item>
-        <item quantity="other">Add friends, %d requests</item>
-    </plurals>
     <string name="friends_section_attention">Needs attention</string>
     <string name="friends_section_groups">Groups</string>
     <string name="friends_section_friends">Friends</string>
@@ -292,8 +288,6 @@
         <item quantity="one">%d member</item>
         <item quantity="other">%d members</item>
     </plurals>
-    <string name="group_last_sent">you sent %1$s</string>
-    <string name="group_last_received">active %1$s</string>
     <string name="group_open">Open group</string>
     <string name="group_settings">Group settings</string>
     <string name="group_leave">Leave group</string>
@@ -321,7 +315,10 @@
     <string name="group_name_title">Name your group</string>
     <string name="group_step_one">Step 1 of 2</string>
     <string name="group_step_two">Step 2 of 2</string>
-    <string name="group_selected">%1$d selected</string>
+    <plurals name="group_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
     <string name="group_choose_members">Choose who\'s in it</string>
     <string name="group_choose_to_add">Choose friends to add</string>
     <plurals name="group_adding">
@@ -374,8 +371,6 @@
 
     <!-- Profile -->
     <string name="profile_title">Profile</string>
-    <string name="profile_account_settings">Account settings</string>
-    <string name="profile_app_settings">App settings</string>
     <string name="profile_support">Support</string>
     <string name="profile_developer">About this build</string>
     <string name="profile_account">Account</string>
@@ -483,7 +478,7 @@
     <string name="notifications_failed">Couldn\'t load notification settings</string>
     <string name="notifications_push_unavailable">Push isn\'t set up in this build, so these settings only take effect on builds with Firebase configured.</string>
     <string name="channel_messages">New whisps</string>
-    <string name="channel_messages_description">Whisps from friends and groups</string>
+    <string name="channel_messages_description">whisps from friends and groups</string>
     <string name="channel_friends">Friend activity</string>
     <string name="channel_friends_description">Friend requests and accepted requests</string>
     <string name="notification_fallback_title">whisp</string>
@@ -547,7 +542,6 @@
     <string name="send_capture_preview">Your capture</string>
     <string name="viewer_reply">Reply</string>
     <string name="viewer_in_group">in %1$s</string>
-    <string name="viewer_reply_to">Reply to %1$s</string>
     <string name="viewer_hint_next">Viewing once · tap for next</string>
     <string name="viewer_hint_close">Viewing once · tap to close</string>
     <string name="viewer_unreadable_title">Couldn\'t show this whisp</string>
@@ -559,9 +553,18 @@
 
     <!-- Sending (outbox) -->
     <string name="sending_title">Sending</string>
-    <string name="sending_count_sending">%1$d sending</string>
-    <string name="sending_count_paused">%1$d paused</string>
-    <string name="sending_count_failed">%1$d failed</string>
+    <plurals name="sending_count_sending">
+        <item quantity="one">%1$d sending</item>
+        <item quantity="other">%1$d sending</item>
+    </plurals>
+    <plurals name="sending_count_paused">
+        <item quantity="one">%1$d paused</item>
+        <item quantity="other">%1$d paused</item>
+    </plurals>
+    <plurals name="sending_count_failed">
+        <item quantity="one">%1$d failed</item>
+        <item quantity="other">%1$d failed</item>
+    </plurals>
     <string name="sending_all_sent">All sent</string>
     <string name="sending_photo_to">Photo to %1$s</string>
     <string name="sending_video_to">Video to %1$s</string>

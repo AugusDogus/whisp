@@ -788,7 +788,7 @@ fun MemberPickerScreen(
                 subtitle = when {
                     !creating || noFriends -> null
                     naming -> { { Text(stringResource(R.string.group_step_two)) } }
-                    count > 0 -> { { Text(stringResource(R.string.group_selected, count)) } }
+                    count > 0 -> { { Text(pluralStringResource(R.plurals.group_selected, count, count)) } }
                     else -> { { Text(stringResource(R.string.group_step_one)) } }
                 },
                 navigationIcon = { BackButton(onBack) },
