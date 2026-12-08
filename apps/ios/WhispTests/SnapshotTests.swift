@@ -187,6 +187,25 @@ import WhispCore
     }
   }
 
+  /// The burn a quarter, half and three quarters through, over a plain warm
+  /// ink backdrop (as Android draws it), to compare with Android's `burn_*` frames.
+  @Test func burnProgress() async throws {
+    let capture = PreviewData.capture
+    let image = DemoMedia.photo(seed: 0).flatMap { UIImage(contentsOfFile: $0.path()) } ?? capture.displayImage
+    for progress in [25, 50, 75] {
+      try await render("burn-\(progress)") {
+        ZStack {
+          RadialGradient(colors: [Color(hex: 0x541F0D), Color(hex: 0x0B0B0E)], center: .center, startRadius: 0, endRadius: 201)
+          Color.clear
+            .overlay { Image(uiImage: image).resizable().scaledToFill() }
+            .clipped()
+            .modifier(BurnDissolve(progress: Double(progress) / 100))
+        }
+        .ignoresSafeArea()
+      }
+    }
+  }
+
   @Test func captionEditor() async throws {
     try await render("caption-editor") {
       CaptionEditorPreview(captions: [

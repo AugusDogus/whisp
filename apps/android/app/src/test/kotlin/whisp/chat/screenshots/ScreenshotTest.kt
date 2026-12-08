@@ -8,6 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -636,15 +639,50 @@ class ScreenshotTest {
         )
     }
 
-    /** The burn shader at 45%: rising from the bottom with a flare edge (API 33+ path). */
+    /** The burn shader (API 33+ path) a quarter, half and three quarters through. */
     @Test
-    fun burnMid() = capture("burn_mid") {
-        // Burnt areas are transparent: the viewer's warm ink backdrop shows through.
+    fun burn25() = capture("burn_25") { BurnFrame(0.25f) { FakeViewfinder() } }
+
+    @Test
+    fun burn50() = capture("burn_50") { BurnFrame(0.5f) { FakeViewfinder() } }
+
+    @Test
+    fun burn75() = capture("burn_75") { BurnFrame(0.75f) { FakeViewfinder() } }
+
+    /**
+     * The same frames over a real photo, for design review beside iOS: written to
+     * build/burn-frames, never compared. Runs only where the demo photo exists.
+     */
+    @Test
+    fun burnPhotoFrames() {
+        val photo = java.io.File("/tmp/whisp-design/media/photo-1.jpg")
+        org.junit.Assume.assumeTrue("no demo photo at $photo", photo.exists())
+        val bitmap = android.graphics.BitmapFactory.decodeFile(photo.path).asImageBitmap()
+        var progress by mutableStateOf(0.25f)
+        compose.setContent {
+            WhispTheme(darkTheme = true, dynamicColor = false, reduceMotion = true) {
+                BurnFrame(progress) {
+                    androidx.compose.foundation.Image(bitmap, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                }
+            }
+        }
+        val out = java.io.File("build/burn-frames").apply { mkdirs() }
+        for (percent in listOf(25, 50, 75)) {
+            progress = percent / 100f
+            compose.waitForIdle()
+            val image = compose.onRoot().captureToImage().asAndroidBitmap()
+            java.io.FileOutputStream(java.io.File(out, "burn-$percent.png")).use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    /** Burnt areas are transparent: the viewer's warm ink backdrop shows through. */
+    @Composable
+    private fun BurnFrame(progress: Float, content: @Composable () -> Unit) {
         val backdrop = androidx.compose.ui.graphics.Brush.radialGradient(
             listOf(androidx.compose.ui.graphics.Color(0xFF541F0D), androidx.compose.ui.graphics.Color(0xFF0B0B0E)),
         )
         androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(backdrop)) {
-            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().burnOut({ 0.45f })) { FakeViewfinder() }
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().burnOut({ progress })) { content() }
         }
     }
 
