@@ -20,8 +20,10 @@ enum Theme {
   /// oklch(0.57 0.20 292). Unread rings, glyph fills, count badges. 4.84:1 on
   /// white, 3.51:1 on #1C1C1E, white digits on it 4.84:1.
   static let signal = Color(hex: 0x7E57E1)
-  /// oklch(0.74 0.13 292). The ring gradient's highlight stop. Decorative.
-  static let signalLight = Color(hex: 0xAD9BF6)
+  /// The ring gradient's sheen stop: deeper violet oklch(0.48 0.20 292) on
+  /// light surfaces, lilac oklch(0.74 0.13 292) on dark, so every point of the
+  /// ring keeps 3:1 against what it sits on.
+  static let signalLight = Color(light: 0x6539C2, dark: 0xAD9BF6)
   /// Signal text on surfaces ("New whisp"): oklch(0.48 0.20 292) light
   /// (7.2:1 on white, 6.45:1 on #F2F2F7), oklch(0.78 0.12 292) dark (8.24:1 on
   /// #1C1C1E).
@@ -30,8 +32,9 @@ enum Theme {
   /// oklch(0.57 0.19 318), orchid. Video rings, glyphs and badges (white
   /// digits 4.91:1; 3.46:1 on #1C1C1E).
   static let video = Color(hex: 0xA449BE)
-  /// oklch(0.74 0.13 318). The video ring's highlight stop. Decorative.
-  static let videoLight = Color(hex: 0xCD90E0)
+  /// The video ring's sheen stop: oklch(0.48 0.18 318) light, oklch(0.74 0.13
+  /// 318) dark.
+  static let videoLight = Color(light: 0x85309D, dark: 0xCD90E0)
   /// Video count badge fill, white digits (4.91:1).
   static let videoBadge = video
   /// Video text on surfaces ("New video"): 7.22:1 on white, 8.15:1 on #1C1C1E.

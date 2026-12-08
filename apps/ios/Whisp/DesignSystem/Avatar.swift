@@ -97,12 +97,14 @@ struct Avatar: View {
       colors: [lit, a, mid, a, mid, b, mid, b, b.mix(with: .black, by: 0.12)])
   }
 
+  /// No violet or orchid tones: those mean "waiting for you" and only rings
+  /// and badges wear them.
   static let palettes: [[Color]] = [
     [Color(red: 1.0, green: 0.55, blue: 0.35), Color(red: 0.86, green: 0.25, blue: 0.32)],
-    [Color(red: 0.45, green: 0.55, blue: 1.0), Color(red: 0.35, green: 0.28, blue: 0.85)],
+    [Color(red: 0.40, green: 0.70, blue: 1.0), Color(red: 0.02, green: 0.40, blue: 0.69)],
     [Color(red: 0.30, green: 0.80, blue: 0.70), Color(red: 0.12, green: 0.52, blue: 0.62)],
     [Color(red: 0.98, green: 0.72, blue: 0.30), Color(red: 0.93, green: 0.45, blue: 0.20)],
-    [Color(red: 0.80, green: 0.50, blue: 0.95), Color(red: 0.52, green: 0.30, blue: 0.80)],
+    [Color(red: 0.55, green: 0.62, blue: 0.74), Color(red: 0.23, green: 0.30, blue: 0.43)],
     [Color(red: 0.95, green: 0.45, blue: 0.65), Color(red: 0.75, green: 0.25, blue: 0.50)],
     [Color(red: 0.50, green: 0.78, blue: 0.40), Color(red: 0.25, green: 0.55, blue: 0.35)],
   ]
