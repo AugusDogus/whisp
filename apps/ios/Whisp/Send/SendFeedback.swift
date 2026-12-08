@@ -30,7 +30,9 @@ struct SendFeedback {
     case .sent:
       let skipped = item.skippedRecipientIds
       guard !skipped.isEmpty else { return nil }
-      return Toast(text: FailureCopy.needsUpdate(allNames(skipped, names)), systemImage: "exclamationmark.circle", tone: .warning)
+      return Toast(
+        text: "Delivered. \(FailureCopy.needsUpdate(allNames(skipped, names)))", systemImage: "exclamationmark.circle",
+        tone: .warning)
     case .blocked(let reason, let failure):
       FailureCopy.log(jobId: item.jobId, "paused: \(reason)")
       return Toast(text: item.copy(for: failure, paused: true, names: names), systemImage: "pause.circle", tone: .warning)

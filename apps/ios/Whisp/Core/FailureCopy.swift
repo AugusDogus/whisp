@@ -12,7 +12,7 @@ enum FailureCopy {
   static func needsUpdate(_ names: [String]) -> String {
     guard !names.isEmpty else { return "Someone you picked needs to update whisp first." }
     let verb = names.count == 1 ? "needs" : "need"
-    return "\(names.formatted(.list(type: .and))) \(verb) to update whisp before they can get whisps."
+    return "\(names.formatted(.list(type: .and))) \(verb) to update whisp before they can get encrypted whisps."
   }
 
   /// A paused or failed send. `names` are the friends it was for, used when

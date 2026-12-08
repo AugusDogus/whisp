@@ -36,6 +36,15 @@ struct FriendsScreen: View {
   /// `readableWidth`.
   static func sideMargin(_ width: CGFloat) -> CGFloat { max(16, (width - readableWidth) / 2) }
 
+  /// The large title's subtitle: "3 new whisps", nothing when all is seen.
+  static func subtitle(unread: Int) -> String? {
+    switch unread {
+    case ...0: nil
+    case 1: "1 new whisp"
+    default: "\(unread) new whisps"
+    }
+  }
+
   var body: some View {
     @Bindable var router = router
     Group {
@@ -44,6 +53,7 @@ struct FriendsScreen: View {
         NavigationSplitView {
           content
             .navigationTitle("Friends")
+            .navigationSubtitle(Self.subtitle(unread: model.unreadCount) ?? "")
             .toolbar { toolbar }
             .navigationSplitViewColumnWidth(min: 360, ideal: 400, max: 420)
         } detail: {
@@ -57,6 +67,7 @@ struct FriendsScreen: View {
         NavigationStack(path: $router.friendsPath) {
           content
             .navigationTitle("Friends")
+            .navigationSubtitle(Self.subtitle(unread: model.unreadCount) ?? "")
             .toolbar { toolbar }
             .navigationDestination(for: FriendsRoute.self) { destination($0, zooms: true) }
         }
@@ -199,12 +210,6 @@ struct FriendsScreen: View {
       if inColumn {
         Section { ColumnTitle(title: "Friends") }
       }
-      if !rail.isEmpty {
-        railSection(rail)
-      }
-      if !model.requests.isEmpty {
-        Section { requestsRow }
-      }
       if let problem = model.inboxProblem {
         Section {
           NoticeCard(title: problem.title, message: problem.message, systemImage: problem.systemImage) {
@@ -215,6 +220,24 @@ struct FriendsScreen: View {
         }
         .listRowInsets(EdgeInsets())
         .listRowBackground(Color.clear)
+      }
+      if !rail.isEmpty {
+        railSection(rail)
+      }
+      let stalled = model.needsAttention
+      if !stalled.isEmpty {
+        Section {
+          ForEach(stalled) { send in
+            StalledSendCard(send: send, people: people(for: send.item)) { act(on: send) }
+              .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+              .listRowBackground(Color.clear)
+          }
+        } header: {
+          Text("Needs attention")
+        }
+      }
+      if !model.requests.isEmpty {
+        Section { requestsRow }
       }
       ForEach(model.signedInNotices, id: \.self) { notice in
         Section {
@@ -506,6 +529,21 @@ struct FriendsScreen: View {
 
   private func retry(_ friend: Friend) {
     perform { try await model.retryPausedSends(to: friend.id) }
+  }
+
+  private func act(on send: StalledSend) {
+    switch send.action {
+    case .retry: perform { try await model.retrySend(send.item) }
+    case .dismiss, .gotIt: perform { try await model.dismissSend(send.item) }
+    }
+  }
+
+  /// A stalled send's faces: its group's members, or the friends it was for.
+  private func people(for item: OutboxItem) -> [Person] {
+    if let groupId = item.groupId {
+      return model.groups.first { $0.id == groupId }?.memberAvatars.map(model.person(for:)) ?? []
+    }
+    return item.recipientIds.map { model.person(for: $0) }
   }
 
   private func leave(_ group: GroupSummary) async throws {

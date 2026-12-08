@@ -297,8 +297,19 @@ private struct OutboxAccessoryView: View {
 
   var body: some View {
     Button {
-      router.tab = .profile
-      router.profilePath = [.outbox]
+      if paused {
+        // "Tap to retry" retries; Sending is one tap away on Profile.
+        Task {
+          do {
+            try await model.retryPausedSends()
+          } catch {
+            model.sendNotice = Toast(text: Problem(error).message, systemImage: "exclamationmark.circle", tone: .failure)
+          }
+        }
+      } else {
+        router.tab = .profile
+        router.profilePath = [.outbox]
+      }
     } label: {
       HStack(spacing: 10) {
         FacePile(people: recipients.prefix(3).map(\.person), size: 24)
@@ -331,7 +342,7 @@ private struct OutboxAccessoryView: View {
     .sensoryFeedback(.success, trigger: isDone) { _, done in done }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(isDone ? "All whisps sent" : title)
-    .accessibilityHint("Shows what's sending")
+    .accessibilityHint(paused ? "Retries the paused whisps" : "Shows what's sending")
   }
 }
 

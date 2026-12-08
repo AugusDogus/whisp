@@ -1,0 +1,112 @@
+import Foundation
+import Synchronization
+import Testing
+import WhispCore
+
+@testable import Whisp
+
+/// Behavior the content contract (docs/native/content-contract.md) asks of
+/// both apps.
+@Suite @MainActor struct NeedsAttentionTests {
+  private func item(_ id: String, _ status: OutboxStatus, to ids: [String] = ["u-omar"], group: String? = nil)
+    -> OutboxItem
+  {
+    OutboxItem(jobId: id, mediaKind: .photo, recipientIds: ids, createdAt: .now, status: status, groupId: group)
+  }
+
+  @Test func pausedAndFailedSendsNeedAttentionInOutboxOrder() {
+    let model = makeModel(StubCore())
+    model.seedForPreview(
+      session: .signedIn(account: PreviewData.account), friends: .loaded(PreviewData.friends()),
+      outbox: [
+        item("j-sending", .sending(lastError: nil)),
+        item("j-paused", .blocked(reason: "signed out", failure: .signedOut)),
+        item("j-sent", .sent),
+        item("j-failed", .failed(reason: "expired", failure: .expired), to: ["u-ava"]),
+        item("j-update", .failed(reason: "keys", failure: .recipientUpdateRequired), to: ["u-lena"]),
+      ])
+
+    let cards = model.needsAttention
+    #expect(cards.map(\.item.jobId) == ["j-paused", "j-failed", "j-update"])
+    #expect(cards.map(\.action) == [.retry, .dismiss, .gotIt])
+    #expect(cards.map(\.title) == ["To Omar Haddad", "To Ava Thompson", "To Lena Fischer"])
+    #expect(cards[0].message == "Sign in again to finish sending this whisp.")
+    #expect(cards[1].message == "This whisp expired before it could send. Take it again.")
+    #expect(cards[2].message == "Lena Fischer needs to update whisp before they can get encrypted whisps.")
+  }
+
+  @Test func aGroupCardNamesTheGroup() {
+    let model = makeModel(StubCore())
+    model.seedForPreview(
+      session: .signedIn(account: PreviewData.account),
+      outbox: [item("j-g", .blocked(reason: "offline", failure: .offline), to: [], group: "g-climb")],
+      groups: PreviewData.groups())
+    #expect(model.needsAttention.map(\.title) == ["To Climbing crew"])
+  }
+
+  @Test func tapToRetryRetriesEveryPausedSend() async throws {
+    let core = RecordingRetryCore()
+    let sends = RecordedSends()
+    let model = AppModel(
+      core: core, sends: sends, camera: CameraModel(source: .sample), directories: nil,
+      preferences: .ephemeral(onboarded: true))
+    let paused = OutboxStatus.blocked(reason: "offline", failure: .offline)
+    model.seedForPreview(
+      session: .signedIn(account: PreviewData.account),
+      outbox: [
+        item("j-a", paused), item("j-b", .sending(lastError: nil)), item("j-g", paused, to: [], group: "g-climb"),
+        item("j-c", .failed(reason: "x", failure: .expired)),
+      ])
+
+    try await model.retryPausedSends()
+
+    #expect(core.retried == ["j-a", "j-g"])
+    #expect(sends.runs == [["j-a", "j-g"]])
+  }
+}
+
+@Suite struct ContractCopyTests {
+  @Test func needsUpdateSaysEncryptedWhisps() {
+    #expect(FailureCopy.needsUpdate(["Noah"]) == "Noah needs to update whisp before they can get encrypted whisps.")
+    #expect(
+      FailureCopy.needsUpdate(["Noah", "Lena"])
+        == "Noah and Lena need to update whisp before they can get encrypted whisps.")
+  }
+
+  @Test func friendsSubtitleCountsNewWhisps() {
+    #expect(FriendsScreen.subtitle(unread: 0) == nil)
+    #expect(FriendsScreen.subtitle(unread: 1) == "1 new whisp")
+    #expect(FriendsScreen.subtitle(unread: 3) == "3 new whisps")
+  }
+
+  @Test func aPartialDeliveryNoticeSaysItWasDelivered() {
+    var feedback = SendFeedback()
+    let names: (String) -> String? = { ["u-noah": "Noah", "u-sam": "Sam"][$0] }
+    func item(_ status: OutboxStatus, _ deliveries: [RecipientDelivery] = []) -> OutboxItem {
+      OutboxItem(
+        jobId: "j", mediaKind: .photo, recipientIds: ["u-sam", "u-noah"], createdAt: .now, status: status,
+        recipients: deliveries)
+    }
+    _ = feedback.update([item(.sending(lastError: nil))], names: names)
+    let notice = feedback.update(
+      [item(.sent, [.init(userId: "u-sam", status: .delivered), .init(userId: "u-noah", status: .skipped)])],
+      names: names)
+    #expect(notice?.text == "Delivered. Noah needs to update whisp before they can get encrypted whisps.")
+  }
+}
+
+/// Records `retrySend` calls.
+final class RecordingRetryCore: StubCore, @unchecked Sendable {
+  private let calls = Mutex<[String]>([])
+  var retried: [String] { calls.withLock { $0 } }
+
+  override func retrySend(jobId: String) async throws {
+    calls.withLock { $0.append(jobId) }
+  }
+}
+
+@MainActor
+final class RecordedSends: SendScheduling {
+  private(set) var runs: [[String]?] = []
+  func runNow(jobIds: [String]?) { runs.append(jobIds) }
+}

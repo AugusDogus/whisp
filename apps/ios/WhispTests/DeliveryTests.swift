@@ -9,11 +9,11 @@ import WhispCore
 /// retrying paused sends (Expo `failure-copy.ts`, `media-upload.ts`).
 @Suite struct FailureCopyTests {
   @Test func namesFriendsWhoNeedToUpdate() {
-    #expect(FailureCopy.needsUpdate(["Ava"]) == "Ava needs to update whisp before they can get whisps.")
-    #expect(FailureCopy.needsUpdate(["Ava", "Theo"]) == "Ava and Theo need to update whisp before they can get whisps.")
+    #expect(FailureCopy.needsUpdate(["Ava"]) == "Ava needs to update whisp before they can get encrypted whisps.")
+    #expect(FailureCopy.needsUpdate(["Ava", "Theo"]) == "Ava and Theo need to update whisp before they can get encrypted whisps.")
     #expect(
       FailureCopy.needsUpdate(["Ava", "Theo", "Sam"])
-        == "Ava, Theo, and Sam need to update whisp before they can get whisps.")
+        == "Ava, Theo, and Sam need to update whisp before they can get encrypted whisps.")
     #expect(FailureCopy.needsUpdate([]) == "Someone you picked needs to update whisp first.")
   }
 
@@ -79,7 +79,7 @@ import WhispCore
         == "whisp is still setting up on this iPhone. Reopen whisp, then try again. Swipe to retry.")
     #expect(
       item(.failed(reason: "no keys", failure: .recipientUpdateRequired)).statusText(names: names)
-        == "Sam and Noah need to update whisp before they can get whisps.")
+        == "Sam and Noah need to update whisp before they can get encrypted whisps.")
     #expect(
       item(.failed(reason: "no keys", failure: .recipientUpdateRequired), to: ["u-sam", "u-gone"])
         .statusText(names: names) == "Someone you picked needs to update whisp first.")
@@ -92,7 +92,7 @@ import WhispCore
         RecipientDelivery(userId: "u-sam", status: .delivered), RecipientDelivery(userId: "u-noah", status: .skipped),
       ])
     #expect(partial.skippedRecipientIds == ["u-noah"])
-    #expect(partial.statusText(names: names) == "Delivered. Noah needs to update whisp before they can get whisps.")
+    #expect(partial.statusText(names: names) == "Delivered. Noah needs to update whisp before they can get encrypted whisps.")
     #expect(item(.sent).statusText(names: names) == "Delivered")
   }
 
@@ -109,7 +109,7 @@ import WhispCore
         RecipientDelivery(userId: "u-sam", status: .delivered), RecipientDelivery(userId: "u-noah", status: .skipped),
       ])
     #expect(
-      feedback.update([skipped], names: names)?.text == "Noah needs to update whisp before they can get whisps.")
+      feedback.update([skipped], names: names)?.text == "Delivered. Noah needs to update whisp before they can get encrypted whisps.")
     #expect(feedback.update([skipped], names: names) == nil)
 
     var other = SendFeedback()
