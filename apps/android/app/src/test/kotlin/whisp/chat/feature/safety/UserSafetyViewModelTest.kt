@@ -72,7 +72,7 @@ class UserSafetyViewModelTest {
         advanceUntilIdle()
 
         val report = vm.prompt.value as SafetyPrompt.Report
-        assertEquals(UiError.Offline, report.error)
+        assertEquals(ReportProblem.Failed(UiError.Offline), report.problem)
         assertEquals("links", report.details)
         assertEquals(false, report.submitting)
     }
@@ -85,5 +85,16 @@ class UserSafetyViewModelTest {
         vm.setDetails("x".repeat(2_500))
 
         assertEquals(2_000, (vm.prompt.value as SafetyPrompt.Report).details.length)
+    }
+
+    @Test
+    fun `the daily report limit gets its own message`() = runTest(main.dispatcher) {
+        core.onReportUser = { throw CoreException.Server("report_user", 429u, "rate limited", null) }
+        val vm = UserSafetyViewModel(core)
+        vm.requestReport(riley)
+        vm.setReason(ReportReason.SPAM)
+        vm.submitReport()
+        advanceUntilIdle()
+        assertEquals(ReportProblem.DailyLimit, (vm.prompt.value as SafetyPrompt.Report).problem)
     }
 }

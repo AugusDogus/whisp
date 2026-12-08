@@ -188,6 +188,11 @@ fun ReportForm(
                 .semantics { heading() },
         )
         Text(
+            stringResource(R.string.report_prompt),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
+        )
+        Text(
             stringResource(R.string.report_body),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -222,9 +227,12 @@ fun ReportForm(
                 .fillMaxWidth()
                 .padding(top = 12.dp),
         )
-        report.error?.let { error ->
+        report.problem?.let { problem ->
             Text(
-                error.message(),
+                when (problem) {
+                    ReportProblem.DailyLimit -> stringResource(R.string.report_daily_limit)
+                    is ReportProblem.Failed -> problem.error.message()
+                },
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier

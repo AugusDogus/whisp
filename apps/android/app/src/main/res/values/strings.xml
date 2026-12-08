@@ -335,14 +335,16 @@
     <string name="safety_block">Block</string>
     <string name="safety_blocking">Blocking</string>
     <string name="safety_block_title">Block %1$s?</string>
-    <string name="safety_block_body">They won\'t be able to send you whisps or friend requests, and they\'re removed from your friends. You can unblock them from Profile.</string>
+    <string name="safety_block_body">They won\'t be able to send you whisps or friend requests, and you won\'t see each other\'s whisps in shared groups. This also removes your friendship. Unblocking later won\'t restore it. You can unblock them from Profile.</string>
     <string name="safety_blocked">Blocked %1$s</string>
     <string name="safety_unblock">Unblock</string>
     <string name="safety_unblocked">Unblocked %1$s</string>
     <string name="safety_more_options">More options for %1$s</string>
     <string name="report_action">Report</string>
     <string name="report_title">Report %1$s</string>
-    <string name="report_body">Reports are reviewed by the whisp team. Your report doesn\'t tell them who sent it.</string>
+    <string name="report_prompt">What\'s going on? Pick the closest reason.</string>
+    <string name="report_body">Only the whisp team sees reports. Photos and videos aren\'t attached or saved.</string>
+    <string name="report_daily_limit">You\'ve sent the maximum number of reports for today. Try again tomorrow.</string>
     <string name="report_spam">Spam or scams</string>
     <string name="report_harassment">Harassment or bullying</string>
     <string name="report_sexual">Sexual or non-consensual content</string>
@@ -352,7 +354,7 @@
     <string name="report_details">Details (optional)</string>
     <string name="report_details_hint">What happened? Don\'t include passwords or sensitive images.</string>
     <string name="report_submit">Submit report</string>
-    <string name="report_sent">Report sent. Thanks for keeping whisp safe.</string>
+    <string name="report_sent">Thanks for letting us know</string>
     <string name="blocked_title">Blocked accounts</string>
     <string name="blocked_empty">No blocked accounts</string>
     <string name="blocked_empty_body">Block someone from their profile, a whisp, or a friend request. They won\'t be able to reach you.</string>

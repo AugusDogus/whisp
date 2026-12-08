@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import whisp.chat.core.CoreException
 import whisp.chat.core.ReportReason
 import whisp.chat.core.ReportRequest
 import whisp.chat.core.WhispCoreInterface
@@ -28,8 +29,16 @@ sealed interface SafetyPrompt {
         val reason: ReportReason? = null,
         val details: String = "",
         val submitting: Boolean = false,
-        val error: UiError? = null,
+        val problem: ReportProblem? = null,
     ) : SafetyPrompt
+}
+
+/** Why a report did not go through. */
+sealed interface ReportProblem {
+    /** The server's limit of reports per day (HTTP 429). */
+    data object DailyLimit : ReportProblem
+
+    data class Failed(val error: UiError) : ReportProblem
 }
 
 sealed interface SafetyMessage {
@@ -73,7 +82,7 @@ class UserSafetyViewModel(private val core: WhispCoreInterface) : ViewModel() {
         _prompt.value = SafetyPrompt.Report(user)
     }
 
-    fun setReason(reason: ReportReason) = updateReport { it.copy(reason = reason, error = null) }
+    fun setReason(reason: ReportReason) = updateReport { it.copy(reason = reason, problem = null) }
 
     fun setDetails(details: String) = updateReport { it.copy(details = details.take(MAX_DETAILS)) }
 
@@ -81,15 +90,22 @@ class UserSafetyViewModel(private val core: WhispCoreInterface) : ViewModel() {
         val report = _prompt.value as? SafetyPrompt.Report ?: return
         val reason = report.reason ?: return
         if (report.submitting) return
-        _prompt.value = report.copy(submitting = true, error = null)
+        _prompt.value = report.copy(submitting = true, problem = null)
         viewModelScope.launch {
             val request = ReportRequest(report.user.id, reason, report.details.trim())
-            when (val outcome = CoreOutcome.of { core.reportUser(request) }) {
-                is CoreOutcome.Success -> {
-                    _prompt.value = null
-                    _messages.send(SafetyMessage.Reported)
-                }
-                is CoreOutcome.Failure -> updateReport { it.copy(submitting = false, error = outcome.error) }
+            val problem = try {
+                core.reportUser(request)
+                null
+            } catch (e: CoreException.Server) {
+                if (e.status.toInt() == 429) ReportProblem.DailyLimit else ReportProblem.Failed(UiError.from(e))
+            } catch (e: CoreException) {
+                ReportProblem.Failed(UiError.from(e))
+            }
+            if (problem == null) {
+                _prompt.value = null
+                _messages.send(SafetyMessage.Reported)
+            } else {
+                updateReport { it.copy(submitting = false, problem = problem) }
             }
         }
     }
