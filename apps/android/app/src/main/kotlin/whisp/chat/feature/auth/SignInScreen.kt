@@ -14,7 +14,11 @@ import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.luminance
 import kotlinx.coroutines.delay
 import whisp.chat.ui.components.rememberWhispHaptics
 import androidx.compose.animation.AnimatedVisibility
@@ -90,7 +94,6 @@ import whisp.chat.R
 import whisp.chat.data.UiError
 import whisp.chat.data.message
 import whisp.chat.ui.components.MorphShape
-import whisp.chat.ui.theme.DiscordBlurple
 import whisp.chat.ui.theme.WhispTheme
 
 @Composable
@@ -142,7 +145,7 @@ fun SignInScreen(
     LaunchedEffect(problem) { if (problem != null) haptics.reject() }
     LaunchedEffect(state == SignInUiState.Finishing) { if (state == SignInUiState.Finishing) haptics.confirm() }
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        BoxWithConstraints(Modifier.fillMaxSize().signInAtmosphere().safeDrawingPadding()) {
         // Scrolls at large font scales, so notices never overlap the button.
         Column(
             modifier = Modifier
@@ -213,24 +216,37 @@ fun SignInScreen(
     }
 }
 
+/**
+ * The way in: whisp's ink button (near-black in light, near-white in dark) in a
+ * halo of the signal, so the eye lands here and not on the mark. Discord's mark
+ * names the account; Discord's blurple would be a second accent beside the
+ * signal (and clash with a dynamic one).
+ */
 @Composable
 private fun SignInAction(state: SignInUiState, onSignIn: () -> Unit, onCancel: () -> Unit) {
     val busy = state !is SignInUiState.Idle
     val height = 64.dp
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.5f
+    val glow = WhispTheme.brand.signal
     Button(
         onClick = onSignIn,
         enabled = !busy,
         shapes = ButtonDefaults.shapesFor(height),
         colors = ButtonDefaults.buttonColors(
-            containerColor = DiscordBlurple,
-            contentColor = Color.White,
-            disabledContainerColor = DiscordBlurple.copy(alpha = 0.72f),
-            disabledContentColor = Color.White,
+            containerColor = scheme.primary,
+            contentColor = scheme.onPrimary,
+            disabledContainerColor = scheme.primary.copy(alpha = 0.82f),
+            disabledContentColor = scheme.onPrimary,
         ),
         contentPadding = ButtonDefaults.contentPaddingFor(height),
         modifier = Modifier
             .fillMaxWidth()
-            .height(height),
+            .height(height)
+            .drawBehind {
+                // A pill-shaped halo hugging the button, brightest at its edge.
+                ellipseGlow(glow, if (dark) 0.62f else 0.5f, center, size.width * 0.6f, size.height * 1.25f)
+            },
     ) {
         AnimatedContent(
             targetState = state,
@@ -254,8 +270,8 @@ private fun SignInAction(state: SignInUiState, onSignIn: () -> Unit, onCancel: (
                     }
                     else -> {
                         ContainedLoadingIndicator(
-                            containerColor = Color.White.copy(alpha = 0.18f),
-                            indicatorColor = Color.White,
+                            containerColor = scheme.onPrimary.copy(alpha = 0.14f),
+                            indicatorColor = scheme.onPrimary,
                             modifier = Modifier.size(40.dp),
                         )
                         Spacer(Modifier.width(8.dp))
@@ -341,6 +357,37 @@ private fun ProblemCard(problem: SignInProblem?, onRetry: () -> Unit) {
     }
 }
 
+/**
+ * The screen's atmosphere: brand neutral paper with the signal pooled low,
+ * where the button sits, as dusk light on a horizon. Nothing lights the mark.
+ */
+@Composable
+private fun Modifier.signInAtmosphere(): Modifier {
+    val glow = WhispTheme.brand.signal
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    return drawBehind {
+        val pool = Offset(size.width / 2, size.height - 120.dp.toPx())
+        ellipseGlow(glow, if (dark) 0.34f else 0.14f, pool, size.width * 0.8f, 300.dp.toPx())
+    }
+}
+
+/** A soft elliptical glow of [color] at [center], fading out by [radiusX] and [radiusY]. */
+private fun DrawScope.ellipseGlow(color: Color, alpha: Float, center: Offset, radiusX: Float, radiusY: Float) {
+    scale(scaleX = radiusX / radiusY, scaleY = 1f, pivot = center) {
+        drawCircle(
+            Brush.radialGradient(
+                0f to color.copy(alpha = alpha),
+                0.45f to color.copy(alpha = alpha * 0.45f),
+                1f to Color.Transparent,
+                center = center,
+                radius = radiusY,
+            ),
+            radius = radiusY,
+            center = center,
+        )
+    }
+}
+
 /** Spare height: 1 part above the brand, 1.4 parts between it and the action, none below. */
 private val BrandAboveCenter = object : Arrangement.Vertical {
     override fun Density.arrange(totalSize: Int, sizes: IntArray, outPositions: IntArray) {
@@ -357,9 +404,12 @@ private val BrandAboveCenter = object : Arrangement.Vertical {
 }
 
 /**
- * The hero (spec 5.2): the flame on a Cookie12 that morphs to a SoftBurst, a
- * Flower and back every 2.4 s on the slow spatial spring, turning once per 18 s.
- * Static Cookie12 when frozen, so the splash hand-off never jumps.
+ * The hero (spec 5.2): the app icon's white flame on ink, on a Cookie12 that
+ * morphs to a SoftBurst, a Flower and back every 2.4 s on the slow spatial
+ * spring, turning once per 18 s. Static Cookie12 when frozen, so the splash
+ * hand-off never jumps. In dark the ink lifts to graphite, so the mark
+ * separates from the paper without outshining the button. It is never lit:
+ * the glow belongs to the way in.
  */
 @Composable
 private fun BrandMark(animate: Boolean) {
@@ -389,18 +439,11 @@ private fun BrandMark(animate: Boolean) {
     } else {
         null
     }
-    val glow = WhispTheme.brand.signal
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(280.dp)
-            .drawBehind {
-                drawCircle(
-                    Brush.radialGradient(listOf(glow.copy(alpha = 0.3f), Color.Transparent)),
-                    radius = size.minDimension / 2,
-                )
-            },
-    ) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.5f
+    val ink = if (dark) scheme.surfaceContainerHighest else scheme.primary
+    val flame = if (dark) scheme.onSurface else scheme.onPrimary
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(280.dp)) {
         Box(
             Modifier
                 .size(240.dp)
@@ -409,12 +452,12 @@ private fun BrandMark(animate: Boolean) {
                     shape = MorphShape(morphs[step], progress.value)
                     clip = true
                 }
-                .background(MaterialTheme.colorScheme.primary),
+                .background(ink),
         )
         Image(
             painter = painterResource(R.drawable.whisp_flame),
             contentDescription = null,
-            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onPrimary),
+            colorFilter = ColorFilter.tint(flame),
             modifier = Modifier.height(132.dp),
         )
     }

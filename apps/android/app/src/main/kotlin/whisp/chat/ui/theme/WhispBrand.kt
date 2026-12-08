@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -15,11 +16,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 
 /**
- * Colors that carry whisp's meaning and never follow the wallpaper. Dusk: whisp
- * is monochrome, and one violet drawn from the brand hue (oklch 285.9) means
- * "waiting for you" on every phone. Photos are violet, videos a second tone of
- * the same family, orchid. Only the burn keeps real fire. Surfaces keep
- * Material You; these do not.
+ * Colors that carry whisp's meaning. Dusk: whisp is monochrome, and one violet
+ * drawn from the brand hue (oklch 285.9) means "waiting for you". Photos are
+ * violet, videos a second tone of the same family, orchid. Under dynamic color
+ * the signal family turns to the system accent's hue ([inSignalHue]); the
+ * defaults here are the violet design. Only the burn keeps real fire.
  */
 @Immutable
 data class WhispBrand(
@@ -51,6 +52,9 @@ data class WhispBrand(
 
 internal val LocalWhispBrand = staticCompositionLocalOf { WhispBrand() }
 
+/** The signal's hue: violet, or the system accent's under dynamic color. */
+internal val LocalSignalHue = staticCompositionLocalOf<SignalHue> { SignalHue.Violet }
+
 /** The system contrast step; rings thicken above standard (spec 9.6). */
 internal val LocalWhispContrast = staticCompositionLocalOf { WhispContrast.Standard }
 
@@ -76,12 +80,12 @@ object WhispTheme {
         @Composable @ReadOnlyComposable
         get() = LocalWhispContrast.current
 
-    /** Unread photo text: the scheme's tertiary, the violet ink at the current contrast. */
+    /** Unread photo text: the scheme's tertiary, the signal ink at the current contrast. */
     val signalInk: Color
         @Composable @ReadOnlyComposable
         get() = MaterialTheme.colorScheme.tertiary
 
-    /** Unread video text: orchid ink for the surface it sits on. */
+    /** Unread video text: the video ink for the surface it sits on. */
     val videoInk: Color
         @Composable @ReadOnlyComposable
         get() = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) brand.videoInkDark else brand.videoInkLight
@@ -97,12 +101,13 @@ internal fun systemReduceMotion(): Boolean {
 
 /**
  * The always-dark scope for camera, review, send sheet and viewer: whisp's
- * dark scheme whatever the wallpaper, so media sits on the same ink everywhere.
+ * dark scheme, so media sits on the same ink everywhere, with the signal in
+ * the theme's hue.
  */
 @Composable
 fun WhispDarkScope(content: @Composable () -> Unit) {
     MaterialExpressiveTheme(
-        colorScheme = whispColorScheme(dark = true, contrast = LocalWhispContrast.current),
+        colorScheme = whispColorScheme(dark = true, contrast = LocalWhispContrast.current).inSignalHue(LocalSignalHue.current),
         motionScheme = MotionScheme.expressive(),
         typography = MaterialTheme.typography,
         content = content,
@@ -110,9 +115,16 @@ fun WhispDarkScope(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun ProvideWhispLocals(reduceMotion: Boolean, contrast: WhispContrast, content: @Composable () -> Unit) {
+internal fun ProvideWhispLocals(
+    reduceMotion: Boolean,
+    contrast: WhispContrast,
+    hue: SignalHue,
+    content: @Composable () -> Unit,
+) {
+    val brand = remember(hue) { WhispBrand().inSignalHue(hue) }
     CompositionLocalProvider(
-        LocalWhispBrand provides WhispBrand(),
+        LocalWhispBrand provides brand,
+        LocalSignalHue provides hue,
         LocalReduceMotion provides reduceMotion,
         LocalWhispContrast provides contrast,
         content = content,

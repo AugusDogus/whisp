@@ -14,7 +14,6 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -133,8 +132,7 @@ import whisp.chat.feature.viewer.ViewerPosition
 import whisp.chat.feature.viewer.ViewerScreen
 import whisp.chat.feature.viewer.ViewerUiState
 import whisp.chat.migration.MigrationNotice
-import whisp.chat.testing.WallpaperBlueLight
-import whisp.chat.testing.WallpaperGreenDark
+import whisp.chat.testing.Wallpaper
 import whisp.chat.ui.app.ChromeMode
 import whisp.chat.ui.app.NavigationShell
 import whisp.chat.ui.app.Panes
@@ -163,12 +161,13 @@ class ScreenshotTest {
         name: String,
         dark: Boolean = false,
         fontScale: Float? = null,
-        wallpaper: ColorScheme? = null,
+        /** Material You from this wallpaper; null is no dynamic color (whisp violet). */
+        wallpaper: Wallpaper? = null,
         contrast: WhispContrast = WhispContrast.Standard,
         content: @Composable () -> Unit,
     ) {
         compose.setContent {
-            WhispTheme(darkTheme = dark, dynamicColor = false, reduceMotion = true, contrast = contrast, wallpaper = wallpaper) {
+            WhispTheme(darkTheme = dark, dynamicColor = false, reduceMotion = true, contrast = contrast, accent = wallpaper?.accent) {
                 if (fontScale == null) {
                     content()
                 } else {
@@ -540,20 +539,38 @@ class ScreenshotTest {
         }
     }
 
-    /** Dynamic color from a blue wallpaper: surfaces turn cool, every meaning stays ember. */
-    @Test
-    fun friendsRailBlueWallpaper() = capture("friends_rail_wallpaper_blue", wallpaper = WallpaperBlueLight) {
-        Shell(TopLevel.Friends, unread = RailState.totalUnread) {
-            FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+    // Material You: the signal takes each wallpaper's accent hue; surfaces and actions stay whisp's.
+    @Test fun friendsRailBlue() = wallpaperRail(Wallpaper.Blue, dark = false)
+    @Test fun friendsRailBlueDark() = wallpaperRail(Wallpaper.Blue, dark = true)
+    @Test fun friendsRailGreen() = wallpaperRail(Wallpaper.Green, dark = false)
+    @Test fun friendsRailGreenDark() = wallpaperRail(Wallpaper.Green, dark = true)
+    @Test fun friendsRailPink() = wallpaperRail(Wallpaper.Pink, dark = false)
+    @Test fun friendsRailPinkDark() = wallpaperRail(Wallpaper.Pink, dark = true)
+    @Test fun sendSheetBlue() = wallpaperSendSheet(Wallpaper.Blue)
+    @Test fun sendSheetGreen() = wallpaperSendSheet(Wallpaper.Green)
+    @Test fun sendSheetPink() = wallpaperSendSheet(Wallpaper.Pink)
+    @Test fun signInBlue() = wallpaperSignIn(Wallpaper.Blue)
+    @Test fun signInGreen() = wallpaperSignIn(Wallpaper.Green)
+    @Test fun signInPink() = wallpaperSignIn(Wallpaper.Pink)
+
+    private fun wallpaperRail(wallpaper: Wallpaper, dark: Boolean) {
+        val name = "friends_rail_${if (dark) "dark_" else ""}${wallpaper.name.lowercase()}"
+        capture(name, dark = dark, wallpaper = wallpaper) {
+            Shell(TopLevel.Friends, unread = RailState.totalUnread) {
+                FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+            }
         }
     }
 
-    @Test
-    fun friendsRailGreenWallpaperDark() = capture("friends_rail_wallpaper_green_dark", dark = true, wallpaper = WallpaperGreenDark) {
-        Shell(TopLevel.Friends, unread = RailState.totalUnread) {
-            FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+    private fun wallpaperSendSheet(wallpaper: Wallpaper) =
+        capture("send_sheet_${wallpaper.name.lowercase()}", wallpaper = wallpaper) {
+            SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u4", "u1")))
         }
-    }
+
+    private fun wallpaperSignIn(wallpaper: Wallpaper) =
+        capture("sign_in_${wallpaper.name.lowercase()}", wallpaper = wallpaper) {
+            SignInScreen(SignInUiState.Idle(), onSignIn = {}, onCancel = {}, animate = false)
+        }
 
     @Test
     fun friendsHighContrast() = capture("friends_high_contrast", contrast = WhispContrast.High) {
