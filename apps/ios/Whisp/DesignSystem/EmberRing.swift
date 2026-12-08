@@ -7,7 +7,7 @@ import WhispCore
 struct RingState: Equatable {
   enum Ring: Equatable {
     case none
-    /// Rotating violet (or orchid for video) gradient with a halo that grows with `count`.
+    /// Rotating accent gradient (photo and video alike) with a halo that grows with `count`.
     case unread(MediaKind?, count: Int)
     /// A short primary arc spinning on an ash track.
     case sending
@@ -83,6 +83,7 @@ struct EmberRing<Content: View>: View {
 
   @Environment(\.isStill) private var isStill
   @Environment(\.colorSchemeContrast) private var contrast
+  @Environment(\.colorScheme) private var colorScheme
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @State private var shakes = 0
 
@@ -127,15 +128,17 @@ struct EmberRing<Content: View>: View {
     case .none:
       Color.clear
     case .unread(let kind, let count):
-      let colors = Self.colors(kind)
-      let halo = reduceTransparency ? 0 : 0.45 * (count >= 3 ? 1.0 : count == 2 ? 0.75 : 0.5)
+      let colors = UnreadAccent.colors
+      let weight = UnreadWeight(
+        count: count, diameter: diameter, dark: colorScheme == .dark, increasedContrast: contrast == .increased)
+      let halo = reduceTransparency ? 0 : weight.halo
       AmbientClock { t in
         let turn = t / Motion.ringPeriod * 2 * .pi
         let breath = isStill ? 1 : 0.8 + 0.2 * sin(t / Motion.breathePeriod * 2 * .pi)
         Circle()
           .strokeBorder(
             AngularGradient(colors: [colors.0, colors.1, colors.0], center: .center, angle: .radians(turn)),
-            lineWidth: stroke)
+            lineWidth: weight.stroke)
           .shadow(color: colors.0.opacity(halo * breath), radius: diameter < 40 ? 4 : 10)
       }
     case .selected:
@@ -160,8 +163,28 @@ struct EmberRing<Content: View>: View {
     }
   }
 
-  static func colors(_ kind: MediaKind?) -> (Color, Color) {
-    kind == .video ? (Theme.video, Theme.videoLight) : (Theme.signal, Theme.signalLight)
+}
+
+/// The unread ring's gradient stops: the accent and its sheen, for photos and
+/// videos alike (the play glyph tells a video apart).
+enum UnreadAccent {
+  static var colors: (Color, Color) { (Theme.signal, Theme.signalLight) }
+}
+
+/// How much accent an unread ring spends (design.md 3.2). The accent reads
+/// louder on black than on white, so dark gets a thinner ring and a faint
+/// halo; the ring, its turn and the count badge keep unread obvious. Increased
+/// contrast draws a 4 pt ring in both.
+struct UnreadWeight: Equatable {
+  let stroke: CGFloat
+  /// The halo's peak opacity at full breath.
+  let halo: Double
+
+  init(count: Int, diameter: CGFloat, dark: Bool, increasedContrast: Bool) {
+    let small = diameter < 40
+    stroke = increasedContrast ? 4 : small ? 2 : dark ? 2.5 : 3
+    let intensity = count >= 3 ? 1.0 : count == 2 ? 0.75 : 0.5
+    halo = intensity * (dark ? 0.15 : 0.45)
   }
 }
 
@@ -184,8 +207,8 @@ private struct CornerBadge: View {
   var body: some View {
     Group {
       switch badge {
-      case .count(let count, let kind):
-        CountBadge(count: count, kind: kind)
+      case .count(let count, _):
+        CountBadge(count: count)
       case .failed:
         glyph("exclamationmark", fill: .red, ink: .white)
       case .needsUpdate:
@@ -210,11 +233,10 @@ private struct CornerBadge: View {
   }
 }
 
-/// Unread count capsule: violet with white digits (4.84:1), or
-/// orchid with white digits (4.91:1) for videos.
+/// Unread count capsule: the accent with white digits (4.84:1), for photos
+/// and videos alike.
 struct CountBadge: View {
   let count: Int
-  var kind: MediaKind? = .photo
 
   var body: some View {
     Text("\(count)")
@@ -223,7 +245,7 @@ struct CountBadge: View {
       .foregroundStyle(.white)
       .padding(.horizontal, 6)
       .frame(minWidth: 20, minHeight: 20)
-      .background(kind == .video ? Theme.videoBadge : Theme.signal, in: .capsule)
+      .background(Theme.signal, in: .capsule)
       .accessibilityHidden(true)
   }
 }

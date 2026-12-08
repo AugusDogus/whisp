@@ -362,8 +362,8 @@ extension [OutboxItem] {
 struct FacePile: View {
   let people: [Person]
   var size: CGFloat = 24
-  /// A thin ring per face in this color, or none.
-  var ring: ((Person) -> Color)?
+  /// A thin ring around every face in this color, or none.
+  var ring: Color?
 
   private var diameter: CGFloat { size + (ring == nil ? 0 : 3) }
   private static let gap: CGFloat = 1.5
@@ -399,7 +399,7 @@ struct FacePile: View {
     if let ring {
       Avatar(person, size: size)
         .padding(1.5)
-        .overlay { Circle().strokeBorder(ring(person), lineWidth: 1.5) }
+        .overlay { Circle().strokeBorder(ring, lineWidth: 1.5) }
     } else {
       Avatar(person, size: size)
     }

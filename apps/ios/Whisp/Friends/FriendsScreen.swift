@@ -616,7 +616,7 @@ struct FriendRowView: View {
   @ViewBuilder
   private var unreadBadge: some View {
     if hasUnread {
-      CountBadge(count: Int(friend.unreadCount), kind: status.mediaKind)
+      CountBadge(count: Int(friend.unreadCount))
     }
   }
 
@@ -944,7 +944,7 @@ private struct NothingChosen: View {
     let count = model.unreadCount
     VStack(spacing: 22) {
       if count > 0, !faces.isEmpty {
-        FacePile(people: faces, size: 64, ring: model.waitingRingColor)
+        FacePile(people: faces, size: 64, ring: Theme.signal)
           .viewerSource("detail-waiting", cornerRadius: 32)
           .frame(height: 96)
           .accessibilityHidden(true)

@@ -5,42 +5,25 @@ import UIKit
 /// from the system (materials, Liquid Glass, semantic colors) so the app
 /// follows Dynamic Type, dark mode, and the accessibility display settings.
 ///
-/// Dusk: whisp is monochrome (brand neutrals at oklch hue 285.9, near-black
-/// and near-white actions) with one violet signal drawn from that hue. Violet
-/// means "waiting for you" and nothing else: unread rings, count badges, the
-/// New rail. Photos are violet (hue 292), videos a second tone of the same
-/// family, orchid (hue 318). Seen and sent are neutral. Only the burn keeps
-/// real fire colors (`Fire`), because it is a momentary physical effect.
+/// whisp is monochrome (brand neutrals at oklch hue 285.9, near-black and
+/// near-white actions) with one accent. The accent means "waiting for you" and
+/// nothing else: unread rings, count badges, the New rail, "New whisp".
+/// Photos and videos share it; the play glyph tells a video apart. Seen and
+/// sent are neutral. Only the burn keeps real fire colors (`Fire`), because it
+/// is a momentary physical effect.
 enum Theme {
   /// Discord's brand blurple, for links that leave for Discord (white 4.61:1).
   /// The sign-in button is whisp's ink: blurple would be a second accent.
   static let discord = Color(hex: 0x5865F2)
 
-  // MARK: Signal (waiting for you)
+  // MARK: Accent (waiting for you), all from `Accent.current`
 
-  /// oklch(0.57 0.20 292). Unread rings, glyph fills, count badges. 4.84:1 on
-  /// white, 3.51:1 on #1C1C1E, white digits on it 4.84:1.
-  static let signal = Color(hex: 0x7E57E1)
-  /// The ring gradient's sheen stop: deeper violet oklch(0.48 0.20 292) on
-  /// light surfaces, lilac oklch(0.74 0.13 292) on dark, so every point of the
-  /// ring keeps 3:1 against what it sits on.
-  static let signalLight = Color(light: 0x6539C2, dark: 0xAD9BF6)
-  /// Signal text on surfaces ("New whisp"): oklch(0.48 0.20 292) light
-  /// (7.2:1 on white, 6.45:1 on #F2F2F7), oklch(0.78 0.12 292) dark (8.24:1 on
-  /// #1C1C1E).
-  static let signalInk = Color(
-    light: 0x6539C2, dark: 0xB9A9FE, increasedContrastLight: 0x5528A9, increasedContrastDark: 0xD1C9FF)
-  /// oklch(0.57 0.19 318), orchid. Video rings, glyphs and badges (white
-  /// digits 4.91:1; 3.46:1 on #1C1C1E).
-  static let video = Color(hex: 0xA449BE)
-  /// The video ring's sheen stop: oklch(0.48 0.18 318) light, oklch(0.74 0.13
-  /// 318) dark.
-  static let videoLight = Color(light: 0x85309D, dark: 0xCD90E0)
-  /// Video count badge fill, white digits (4.91:1).
-  static let videoBadge = video
-  /// Video text on surfaces ("New video"): 7.22:1 on white, 8.15:1 on #1C1C1E.
-  static let videoInk = Color(
-    light: 0x85309D, dark: 0xD5A1E5, increasedContrastLight: 0x712087, increasedContrastDark: 0xE5C3EF)
+  /// Unread rings, glyph fills, count badges (white digits on it).
+  static let signal = Accent.current.fill
+  /// The ring gradient's sheen stop, 3:1 on the surface it sits on.
+  static let signalLight = Accent.current.sheen
+  /// Accent text on surfaces ("New whisp", "New video").
+  static let signalInk = Accent.current.ink
 
   // MARK: Monochrome
 
@@ -89,6 +72,33 @@ enum Theme {
     static let light: [Color] = [Color(hex: 0xF2F2F7), Color(hex: 0xFFFFFF), Color(hex: 0xF8F8FB), Color(hex: 0xFDFDFE)]
     static let dark: [Color] = [Color(hex: 0x000000), Ink.deep, Ink.smoke, Color(hex: 0x1E1E23)]
   }
+}
+
+/// The one source of whisp's accent on iOS. Every accent color in the app
+/// reads `Theme.signal`, `Theme.signalLight` or `Theme.signalInk`, which come
+/// from `current`; nothing else names an accent color.
+///
+/// Today `current` is whisp violet. Seam for a personal color: a future "your
+/// own color" source (the signed-in user's Discord accent color, else their
+/// avatar's dominant color, else violet) resolves here, tone-mapped to the same
+/// floors as violet: `fill` 3:1 on light and dark surfaces with white digits
+/// 4.5:1 on it, `sheen` 3:1 on its surface, `ink` 7:1 as text. Nothing
+/// downstream changes.
+struct Accent {
+  let fill: Color
+  let sheen: Color
+  let ink: Color
+
+  /// oklch(0.57 0.20 292) fill: 4.84:1 on white, 3.51:1 on #1C1C1E, white
+  /// digits 4.84:1. Sheen oklch(0.48 0.20 292) on light surfaces, lilac
+  /// oklch(0.74 0.13 292) on dark. Ink oklch(0.48 0.20 292) light (7.2:1 on
+  /// white, 6.45:1 on #F2F2F7), oklch(0.78 0.12 292) dark (8.24:1 on #1C1C1E).
+  static let violet = Accent(
+    fill: Color(hex: 0x7E57E1),
+    sheen: Color(light: 0x6539C2, dark: 0xAD9BF6),
+    ink: Color(light: 0x6539C2, dark: 0xB9A9FE, increasedContrastLight: 0x5528A9, increasedContrastDark: 0xD1C9FF))
+
+  static let current = violet
 }
 
 extension Color {

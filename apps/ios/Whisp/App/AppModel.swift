@@ -469,12 +469,6 @@ final class AppModel {
     return "\(names[0]), \(names[1]) and \(names.count - 2) others"
   }
 
-  /// A waiting face's ring follows the newest whisp it sent: violet for a video.
-  func waitingRingColor(_ person: Person) -> Color {
-    let newest = inbox.filter { $0.senderId == person.id && $0.groupId == nil }.max { $0.receivedAt < $1.receivedAt }
-    return EmberRing<EmptyView>.colors(newest?.mediaKind).0
-  }
-
   /// Tapping a friend: open their unread whisps, or reply with the camera.
   func select(_ friend: Friend, source: String? = nil) {
     if inbox.contains(where: { $0.senderId == friend.id }) {

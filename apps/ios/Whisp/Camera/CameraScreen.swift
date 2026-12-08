@@ -359,7 +359,7 @@ struct CameraScreen: View {
       }
     } label: {
       HStack(spacing: 8) {
-        FacePile(people: faces, size: 24, ring: model.waitingRingColor)
+        FacePile(people: faces, size: 24, ring: Theme.signal)
         Text("\(count) new")
           .font(.system(.subheadline, design: .rounded, weight: .semibold))
           .monospacedDigit()

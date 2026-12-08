@@ -379,7 +379,8 @@ private struct ViewerBackdrop: View {
   }
 }
 
-/// Opening: the sender's face inside a fast-turning violet ring, locked.
+/// Opening: the sender's face inside a fast-turning accent ring, locked, its
+/// glow faint because the viewer is always dark.
 private struct DecryptingView: View {
   let sender: Person
   @Environment(\.isStill) private var isStill
@@ -394,7 +395,7 @@ private struct DecryptingView: View {
                 colors: [Theme.signal, Theme.signalLight, Theme.signal.opacity(0.35), Theme.signal], center: .center,
                 angle: .radians(t / 2.6 * 2 * .pi)),
               lineWidth: 4)
-            .shadow(color: Theme.signal.opacity(0.6), radius: 14)
+            .shadow(color: Theme.signal.opacity(0.25), radius: 14)
         }
         .frame(width: 110, height: 110)
         Avatar(sender, size: 96)

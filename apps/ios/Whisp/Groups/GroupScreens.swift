@@ -135,7 +135,7 @@ struct GroupScreen: View {
           .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
         }
         Spacer(minLength: 8)
-        CountBadge(count: group.items.count, kind: group.newest.mediaKind)
+        CountBadge(count: group.items.count)
       }
       .frame(minHeight: 64)
       .contentShape(.rect)

@@ -1,7 +1,7 @@
 import SwiftUI
 import WhispCore
 
-/// The status grammar (design.md 3.1): filled and violet means unseen, hollow
+/// The status grammar (design.md 3.1): filled and accent means unseen, hollow
 /// and ash means seen. The glyph's shape differs, not just its color.
 struct StatusGlyph: View {
   let status: FriendStatus
@@ -64,11 +64,11 @@ extension FriendStatus {
     return Text("\(symbol) \(line)")
   }
 
-  /// The status sentence's style: unseen in violet or orchid ink, failures in
-  /// red, everything seen or waiting in ash.
+  /// The status sentence's style: unseen in accent ink (photo and video
+  /// alike), failures in red, everything seen or waiting in ash.
   var textStyle: Color {
     switch self {
-    case .received(let kind, _, true): kind == .video ? Theme.videoInk : Theme.signalInk
+    case .received(_, _, true): Theme.signalInk
     case .failed: .red
     default: Theme.ash
     }
@@ -90,10 +90,11 @@ extension FriendStatus {
 }
 
 extension MediaKind? {
-  /// Ring and glyph fill: violet for photos, orchid for videos. Decorative,
-  /// never text (text uses `Theme.signalInk` / `Theme.videoInk`).
+  /// Ring and glyph fill: the accent, for photos and videos alike (the glyph's
+  /// shape tells them apart). Decorative, never text (text uses
+  /// `Theme.signalInk`).
   var fill: Color {
-    self == .video ? Theme.video : Theme.signal
+    Theme.signal
   }
 }
 
