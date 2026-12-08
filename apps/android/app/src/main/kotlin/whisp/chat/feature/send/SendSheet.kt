@@ -532,7 +532,7 @@ private fun RecentFace(friend: Friend, selected: Boolean, now: Instant, selected
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            friend.name,
+            friend.name.substringBefore(' '),
             style = MaterialTheme.typography.labelLargeEmphasized,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -615,8 +615,14 @@ private fun SendBar(picker: RecipientPicker, sent: Boolean, onSend: () -> Unit) 
             val label = when {
                 group != null -> stringResource(R.string.send_button_group, group.name)
                 count == 0 -> stringResource(R.string.send_button_empty)
-                count == 1 -> stringResource(R.string.send_button_group, picker.selectedFriends.first().name)
-                else -> pluralStringResource(R.plurals.send_button, count, count)
+                else -> {
+                    val first = picker.selectedFriends.firstOrNull()?.name?.substringBefore(' ').orEmpty()
+                    if (count == 1) {
+                        stringResource(R.string.send_button_group, first)
+                    } else {
+                        pluralStringResource(R.plurals.recipients_send_to_others, count - 1, first, count - 1)
+                    }
+                }
             }
             val sendingLabel = stringResource(R.string.send_state_sending)
             val sentLabel = stringResource(R.string.send_state_sent)

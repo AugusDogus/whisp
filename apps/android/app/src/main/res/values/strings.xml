@@ -67,6 +67,10 @@
     <string name="camera_permission_grant">Allow camera</string>
     <string name="camera_permission_settings">Open settings</string>
     <string name="camera_unavailable">The camera couldn\'t start. Close other camera apps and try again.</string>
+    <string name="camera_failed_title">Camera unavailable</string>
+    <string name="camera_none_title">No camera available</string>
+    <string name="camera_none_body">This device doesn\'t have a camera whisp can use.</string>
+    <string name="review_choose">Choose</string>
     <string name="camera_capture">Take photo</string>
     <string name="camera_capturing">Taking photo</string>
     <string name="camera_flip">Switch camera</string>
@@ -79,7 +83,7 @@
     <string name="review_discard">Discard photo</string>
     <string name="review_discard_video">Discard video</string>
     <string name="review_send_to">Send to</string>
-    <string name="review_save">Save to device</string>
+    <string name="review_save">Save to your photos</string>
     <string name="review_saved">Saved to your photos</string>
     <string name="review_save_failed">This couldn\'t be saved to your photos. It\'s still here to send.</string>
     <string name="send_title">Send to</string>
@@ -87,10 +91,10 @@
     <string name="send_no_friends_body">Add friends on whisp to send them photos and videos.</string>
     <string name="send_no_matches">No friends or groups match “%1$s”.</string>
     <string name="send_friends_failed">Couldn\'t load your friends</string>
-    <string name="send_button_empty">Pick friends</string>
-    <plurals name="send_button">
-        <item quantity="one">Send to %d friend</item>
-        <item quantity="other">Send to %d friends</item>
+    <string name="send_button_empty">Choose who gets this whisp</string>
+    <plurals name="recipients_send_to_others">
+        <item quantity="one">Send to %1$s and %2$d other</item>
+        <item quantity="other">Send to %1$s and %2$d others</item>
     </plurals>
     <plurals name="send_queued">
         <item quantity="one">Sending to %d friend</item>
@@ -161,14 +165,14 @@
         <item quantity="other">Sending to %1$s and %2$d others</item>
     </plurals>
     <string name="send_button_group">Send to %1$s</string>
-    <string name="send_refused_suspended">Sharing is suspended on this account. You can still receive whisps.</string>
-    <string name="send_refused_suspended_title">Sharing is paused</string>
-    <string name="send_refused_unverified_title">Sign in again to send</string>
+    <string name="send_refused_suspended">This account can still receive whisps but can\'t send them. Contact whisp support to appeal.</string>
+    <string name="send_refused_suspended_title">Sharing is suspended</string>
+    <string name="send_refused_unverified_title">Couldn\'t verify your account</string>
     <string name="send_state_sending">Sending</string>
     <string name="send_state_sent">Sent</string>
     <string name="send_learn_more">Learn more</string>
     <string name="send_sign_in_again">Sign in again</string>
-    <string name="send_refused_unverified">Couldn\'t verify your account. Sign in again before sending.</string>
+    <string name="send_refused_unverified">Sign in again before sending. Nothing was sent.</string>
 
     <!-- Captions -->
     <string name="caption_add">Add caption</string>

@@ -339,10 +339,15 @@ fun TargetChip(target: SendTarget, onClear: () -> Unit, modifier: Modifier = Mod
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = 6.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
         ) {
+            when (target) {
+                is SendTarget.Friend -> whisp.chat.ui.components.Avatar(target.name, target.id, null, size = 28.dp, shape = CircleShape)
+                is SendTarget.Group -> whisp.chat.ui.components.GroupAvatar(target.name, emptyList(), size = 28.dp)
+            }
             Text(
                 stringResource(R.string.camera_sending_to, target.name),
+                modifier = Modifier.padding(start = 8.dp),
                 style = MaterialTheme.typography.labelLargeEmphasized,
             )
             Icon(

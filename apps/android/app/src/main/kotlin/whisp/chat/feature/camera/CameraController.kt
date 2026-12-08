@@ -55,7 +55,11 @@ sealed interface CameraAvailability {
 
     data object Ready : CameraAvailability
 
+    /** The camera is there but couldn't start (another app holds it, a HAL error). */
     data object Failed : CameraAvailability
+
+    /** This device has no camera at all. */
+    data object None : CameraAvailability
 }
 
 /** The bound lens's zoom: the current ratio and what it offers (capped at [MAX_ZOOM]). */
@@ -71,6 +75,12 @@ data class ZoomState(val ratio: Float, val min: Float, val max: Float) {
     /** The stop the ratio sits on, if any. */
     val selectedStop: Float?
         get() = stops.firstOrNull { kotlin.math.abs(it - ratio) < 0.05f }
+
+    /**
+     * Drag up while recording: [fraction] of the way (0 at the press, 1 a full drag
+     * up) from [from], the ratio when the take began, to the lens's maximum.
+     */
+    fun dragged(from: Float, fraction: Float): Float = from + (max - from) * fraction.coerceIn(0f, 1f)
 }
 
 /** How a hold-to-record take ended. */
@@ -93,6 +103,11 @@ class CameraController(private val context: Context) {
 
     private val _zoom = MutableStateFlow<ZoomState?>(null)
     val zoom: StateFlow<ZoomState?> = _zoom.asStateFlow()
+
+    private val _hasFlash = MutableStateFlow(true)
+
+    /** Whether the bound lens can flash (a flash unit, or the screen for the front camera). */
+    val hasFlash: StateFlow<Boolean> = _hasFlash.asStateFlow()
 
     private val _availability = MutableStateFlow<CameraAvailability>(CameraAvailability.Starting)
     val availability: StateFlow<CameraAvailability> = _availability.asStateFlow()
@@ -129,6 +144,11 @@ class CameraController(private val context: Context) {
             _availability.value = CameraAvailability.Failed
             return
         }
+        if (provider.availableCameraInfos.isEmpty()) {
+            _availability.value = CameraAvailability.None
+            return
+        }
+        _availability.value = CameraAvailability.Starting
         val selector = when (lens) {
             Lens.Back -> CameraSelector.DEFAULT_BACK_CAMERA
             Lens.Front -> CameraSelector.DEFAULT_FRONT_CAMERA
@@ -143,6 +163,8 @@ class CameraController(private val context: Context) {
                 provider.bindToLifecycle(owner, selector, preview, imageCapture)
             }
             boundLens = lens
+            // The front camera flashes with the screen; a back lens needs a flash unit.
+            _hasFlash.value = lens == Lens.Front || camera?.cameraInfo?.hasFlashUnit() == true
             applyFlash()
             camera?.cameraInfo?.zoomState?.observe(owner) { state ->
                 _zoom.value = ZoomState(state.zoomRatio, state.minZoomRatio, minOf(state.maxZoomRatio, MAX_ZOOM))

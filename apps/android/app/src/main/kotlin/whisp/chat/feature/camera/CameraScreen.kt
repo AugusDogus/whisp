@@ -112,6 +112,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -136,6 +137,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -198,6 +201,10 @@ data class CameraActions(
     val onDismissTerms: () -> Unit = {},
     /** The send was refused because the account could not be verified. */
     val onSignOut: () -> Unit = {},
+    /** Recording: the finger slid [Float] of a full drag up from the shutter. */
+    val onDragZoom: (Float) -> Unit = {},
+    /** The camera couldn't start: bind it again. */
+    val onRetryCamera: () -> Unit = {},
 )
 
 /** How long the front flash shows before the exposure. */
@@ -285,9 +292,13 @@ fun CameraRoute(
     var openingHearth by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
 
+    var bindAttempt by remember { mutableStateOf(0) }
     if (granted && demo == null) {
-        LaunchedEffect(lens, lifecycleOwner) { controller.bind(lifecycleOwner, lens) }
+        LaunchedEffect(lens, lifecycleOwner, bindAttempt) { controller.bind(lifecycleOwner, lens) }
     }
+    val hasFlash by controller.hasFlash.collectAsStateWithLifecycle()
+    // The zoom when this take began: dragging up zooms from there.
+    var recordingZoomFrom by remember { mutableStateOf(1f) }
     LaunchedEffect(flash) { controller.setFlash(flash) }
     val messages = cameraMessageText()
     val routeHaptics = rememberWhispHaptics()
@@ -393,6 +404,7 @@ fun CameraRoute(
         zoom = zoom,
         lens = lens,
         flash = flash,
+        flashAvailable = demo != null || hasFlash,
         availability = availability,
         shutter = shutter,
         snackbarHostState = snackbar,
@@ -402,6 +414,7 @@ fun CameraRoute(
                 if (shutter == ShutterState.Idle) {
                     haptics.longPress()
                     shutter = ShutterState.Recording(0f)
+                    recordingZoomFrom = zoom?.ratio ?: 1f
                     recordingStartedAt = System.currentTimeMillis()
                     val file = viewModel.newCaptureFile(MediaKind.VIDEO)
                     val ticker = scope.launch {
@@ -462,6 +475,8 @@ fun CameraRoute(
                 haptics.tick()
                 controller.setZoom(stop)
             },
+            onDragZoom = { fraction -> zoom?.let { controller.setZoom(it.dragged(recordingZoomFrom, fraction)) } },
+            onRetryCamera = { bindAttempt++ },
             onAddFriends = onAddFriends,
             onClearTarget = viewModel::forgetTarget,
             onDiscard = viewModel::discard,
@@ -562,6 +577,8 @@ fun CameraScreen(
     },
     /** Starts with the send sheet open (screenshots). */
     initialSheetOpen: Boolean = false,
+    /** The lens can flash (a flash unit, or the screen in front); otherwise the flash button hides. */
+    flashAvailable: Boolean = true,
 ) = WhispDarkScope {
     var sheetOpen by rememberSaveable { mutableStateOf(initialSheetOpen) }
     // A send straight from the review's button (a target was set): its check shows on the button.
@@ -659,11 +676,15 @@ fun CameraScreen(
                                 if (target != null) actions.onSend() else sheetOpen = true
                             },
                             onChoose = { sheetOpen = true },
+                            onClearTarget = {
+                                shownTarget = null
+                                actions.onClearTarget()
+                            },
                             fabModifier = primaryCta,
                         )
                     } else {
                         viewfinder()
-                        if (availability == CameraAvailability.Failed) CameraUnavailable()
+                        CameraUnavailable(availability, actions.onRetryCamera)
                         ScrimEdges()
                         ViewfinderControls(
                             target = target,
@@ -671,7 +692,7 @@ fun CameraScreen(
                             notice = notice,
                             zoom = zoom,
                             lens = lens,
-                            flash = flash,
+                            flash = flash.takeIf { flashAvailable },
                             shutter = shutter,
                             ready = availability == CameraAvailability.Ready,
                             actions = actions,
@@ -835,7 +856,8 @@ private fun BoxScope.ViewfinderControls(
     notice: SnackbarVisuals?,
     zoom: ZoomState?,
     lens: Lens,
-    flash: FlashMode,
+    /** Null when the lens can't flash: no flash button. */
+    flash: FlashMode?,
     shutter: ShutterState,
     ready: Boolean,
     actions: CameraActions,
@@ -860,6 +882,7 @@ private fun BoxScope.ViewfinderControls(
             )
         }
         Spacer(Modifier.width(16.dp))
+        if (flash != null) {
         val (flashIcon, flashLabel) = when (flash) {
             FlashMode.Off -> Icons.Rounded.FlashOff to R.string.camera_flash_off
             FlashMode.Auto -> Icons.Rounded.FlashAuto to R.string.camera_flash_auto
@@ -876,6 +899,7 @@ private fun BoxScope.ViewfinderControls(
             AnimatedContent(targetState = flashIcon, label = "flash") { icon ->
                 Icon(icon, contentDescription = stringResource(flashLabel))
             }
+        }
         }
     }
     if (recording) {
@@ -928,6 +952,7 @@ private fun BoxScope.ViewfinderControls(
                 onTap = actions.onTap,
                 onHoldStart = actions.onHoldStart,
                 onHoldEnd = actions.onHoldEnd,
+                onHoldDrag = actions.onDragZoom,
                 modifier = shutterModifier,
             )
             FilledTonalIconButton(
@@ -974,6 +999,7 @@ private fun BoxScope.ReviewControls(
     onSend: () -> Unit,
     /** Opens the send sheet to choose (or add) recipients when a target is set. */
     onChoose: () -> Unit,
+    onClearTarget: () -> Unit,
     fabModifier: Modifier,
 ) {
     Box(
@@ -985,6 +1011,21 @@ private fun BoxScope.ReviewControls(
             .padding(bottom = LocalNavigationBarSpace.current + 16.dp + 12.dp)
             .padding(horizontal = 8.dp),
     ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Addressed: who it goes to (clearable, so Send goes back to choosing), and
+        // Choose to pick more people; Send itself goes straight out.
+        if (target != null && send == SendFace.Label) {
+            val chooseHint = stringResource(R.string.review_choose_recipients)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TargetChip(target, onClear = onClearTarget)
+                FilledTonalButton(
+                    onClick = onChoose,
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.Black.copy(alpha = 0.45f), contentColor = Color.White),
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.semantics { onClick(label = chooseHint) { onChoose(); true } },
+                ) { Text(stringResource(R.string.review_choose)) }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         HorizontalFloatingToolbar(
             expanded = true,
@@ -1030,15 +1071,10 @@ private fun BoxScope.ReviewControls(
                     contentDescription = stringResource(if (editingCaption) R.string.caption_done else R.string.caption_add),
                 )
             }
-            if (target != null) {
-                // Addressed, Send goes straight out; this is the way to pick more people.
-                IconButton(onClick = onChoose, enabled = send == SendFace.Label, shapes = IconButtonDefaults.shapes()) {
-                    Icon(Icons.Rounded.GroupAdd, contentDescription = stringResource(R.string.review_choose_recipients))
-                }
-            }
         }
         // The toolbar's own FAB slot is fixed-size; the send button takes the rest of the row for its label.
         SendFab(target, send, onSend, Modifier.weight(1f, fill = false).then(fabModifier))
+        }
         }
     }
 }
@@ -1166,13 +1202,26 @@ fun CaptureThumbnail(media: CapturedMedia, poster: VideoPosterState) {
     }
 }
 
+/** No camera at all, or one that couldn't start (with Try again). */
 @Composable
-private fun BoxScope.CameraUnavailable() {
-    StatusPane(
-        icon = Icons.Rounded.NoPhotography,
-        title = stringResource(R.string.camera_unavailable),
-        modifier = Modifier.align(Alignment.Center),
-    )
+private fun BoxScope.CameraUnavailable(availability: CameraAvailability, onRetry: () -> Unit) {
+    when (availability) {
+        CameraAvailability.None -> StatusPane(
+            icon = Icons.Rounded.NoPhotography,
+            title = stringResource(R.string.camera_none_title),
+            body = stringResource(R.string.camera_none_body),
+            modifier = Modifier.align(Alignment.Center),
+        )
+        CameraAvailability.Failed -> StatusPane(
+            icon = Icons.Rounded.NoPhotography,
+            title = stringResource(R.string.camera_failed_title),
+            body = stringResource(R.string.camera_unavailable),
+            actionLabel = stringResource(R.string.action_try_again),
+            onAction = onRetry,
+            modifier = Modifier.align(Alignment.Center),
+        )
+        CameraAvailability.Starting, CameraAvailability.Ready -> Unit
+    }
 }
 
 @Composable

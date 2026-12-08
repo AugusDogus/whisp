@@ -84,6 +84,9 @@ data class ShutterLabels(
     val recording: String,
 )
 
+/** How far up a finger slides, while recording, to reach the lens's maximum zoom. */
+private val DRAG_ZOOM_DISTANCE = 280.dp
+
 /**
  * The shutter: a white disc in a ring. Tap for a photo; hold past the platform's long-press
  * timeout (without sliding past touch slop) to record a video, which lasts until the finger lifts,
@@ -104,6 +107,8 @@ fun ShutterButton(
     modifier: Modifier = Modifier,
     /** The next capture already has a recipient: the ring turns lilac. */
     addressed: Boolean = false,
+    /** While recording, how far the finger has slid up: 0 at the press, 1 a full drag (zooms in). */
+    onHoldDrag: (Float) -> Unit = {},
 ) {
     var pressed by remember { mutableStateOf(false) }
     val recording = state is ShutterState.Recording
@@ -161,6 +166,7 @@ fun ShutterButton(
     val currentTap by rememberUpdatedState(onTap)
     val currentHoldStart by rememberUpdatedState(onHoldStart)
     val currentHoldEnd by rememberUpdatedState(onHoldEnd)
+    val currentHoldDrag by rememberUpdatedState(onHoldDrag)
     val active = enabled && !capturing
     Box(modifier = modifier.size(88.dp), contentAlignment = Alignment.Center) {
     if (recording) {
@@ -206,9 +212,15 @@ fun ShutterButton(
                         null -> {
                             currentHoldStart()
                             try {
-                                // Recording lasts until the finger lifts, wherever it slid.
+                                // Recording lasts until the finger lifts, wherever it slid;
+                                // sliding up zooms in, as in the system camera.
+                                val fullDrag = DRAG_ZOOM_DISTANCE.toPx()
                                 do {
                                     val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                    if (change != null && change.pressed) {
+                                        currentHoldDrag((down.position.y - change.position.y) / fullDrag)
+                                    }
                                 } while (event.changes.any { it.pressed })
                             } finally {
                                 pressed = false
