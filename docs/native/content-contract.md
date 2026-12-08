@@ -302,3 +302,9 @@ Each platform adds a short status note here as its fixes land.
 ### ios status
 
 - Section 14 fixture lives in `docs/native/fixtures.json` (account, roster covering all 11 row states, groups, outbox with one sending, one paused and one needs-update send, clock 2026-12-05T12:00Z). iOS `PreviewData` mirrors it and `FixtureSpecTests` checks the match; Android can check its fixture against the same file.
+
+### android status
+
+- P1: Profile > Sending row and Sending screen (Retry, Dismiss, empty state); friend profile (Discord card, streak, status, Open N whisps or Send whisp, Open in Discord, encryption, Remove / Report / Block) from the friend menu and the group member strip; suspended-sharing notice; titled refresh card with Try again; startup Sign out; Add friends Send whisp and pull to refresh; Groups need friends with Add friends; group hero count and member strip; wide Friends detail pane; viewer fit over blur on wide and landscape; onboarding account-check Try again; About this build and the encryption footer; drag up to zoom while recording; group row send swipe; Blocked pull to refresh.
+- P2: all rows of section 15 applied with the section 16 decisions (Undo after unblock, toggles only when notifications are on, streaks in pickers, two-step create group, the server-true report line and 429 copy). Android keeps sentence case and its marked platform exceptions.
+- P3: screenshot data reads `docs/native/fixtures.json` (`testing/Fixture.kt`, checked by `FixtureTest`), with the fixed clock and real camera strings; Friends main renders in the tab shell. Renders: `/tmp/whisp-final/parity/android`.
