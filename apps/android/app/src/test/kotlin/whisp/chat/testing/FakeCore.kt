@@ -117,6 +117,13 @@ open class FakeCore : WhispCoreInterface {
     val groupsListeners = mutableListOf<GroupsListener>()
     val groupInboxListeners = mutableMapOf<String, MutableList<GroupInboxListener>>()
     val countsListeners = mutableListOf<InboxCountsListener>()
+    val sessionListeners = mutableListOf<SessionListener>()
+
+    /** Becomes [session] and tells every session listener, as the core does on a change. */
+    fun publishSession(state: SessionState) {
+        session = state
+        sessionListeners.forEach { it.onSessionChanged(state) }
+    }
 
     fun publishFriends(friends: List<Friend>) = friendsListeners.forEach { it.onFriendsChanged(friends) }
 
@@ -137,6 +144,7 @@ open class FakeCore : WhispCoreInterface {
     override fun sessionState(): SessionState = session
 
     override fun subscribeSession(listener: SessionListener): Subscription {
+        sessionListeners += listener
         listener.onSessionChanged(session)
         return subscription()
     }

@@ -9,6 +9,7 @@ import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import kotlinx.coroutines.test.TestScope
@@ -142,6 +143,29 @@ class PersonalSignalTest {
         signal.start()
         advanceUntilIdle()
         assertEquals(SignalHue.Turned(172f), signal.hue.value)
+    }
+
+    @Test
+    fun `a launch wears the cached color while the session is restored`() = runTest {
+        val preferences = AppPreferences(context)
+        preferences.personalColor = DerivedPersonalColor("me", "accent:1abc9c", SignalHue.Turned(172f))
+        // The core replays Unknown until restoreSession() finishes.
+        val core = FakeCore().apply {
+            session = SessionState.Unknown
+            onDiscordProfile = { profile(accent = 0x1ABC9Cu) }
+        }
+        val signal = signal(core, preferences)
+        val worn = mutableListOf<SignalHue>()
+        backgroundScope.launch { signal.hue.collect(worn::add) }
+        signal.start()
+        advanceUntilIdle()
+        assertEquals(SignalHue.Turned(172f), signal.hue.value)
+        assertEquals(DerivedPersonalColor("me", "accent:1abc9c", SignalHue.Turned(172f)), preferences.personalColor)
+
+        core.publishSession(SessionState.SignedIn(me))
+        advanceUntilIdle()
+        assertEquals(SignalHue.Turned(172f), signal.hue.value)
+        assertTrue("no violet flash: $worn", SignalHue.Violet !in worn)
     }
 
     @Test

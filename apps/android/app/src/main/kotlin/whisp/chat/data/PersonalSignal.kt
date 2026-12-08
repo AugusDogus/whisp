@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -87,6 +88,8 @@ class PersonalSignal(
     fun start() {
         scope.launch {
             core.sessionStates()
+                // Unknown is the core before restoreSession(): not a sign-out, so the cached color stays.
+                .filter { it !is SessionState.Unknown }
                 .map { (it as? SessionState.SignedIn)?.account }
                 .distinctUntilChanged()
                 .collectLatest { account -> if (account == null) signedOut() else signedIn(account) }
