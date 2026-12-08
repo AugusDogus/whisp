@@ -99,4 +99,48 @@ class ProfileViewModelsTest {
         assertEquals(listOf("unregister", "delete"), order)
         assertEquals(DeleteState.Failed(UiError.Offline), vm.delete.value)
     }
+
+    @Test
+    fun `unblocking happens at once, and Undo blocks them again`() = runTest(main.dispatcher) {
+        val user = whisp.chat.core.BlockedUser("u-spam", "Spam", null)
+        core.onBlockedUsers = { listOf(user) }
+        core.onUnblockUser = {}
+        core.onBlockUser = {}
+        val vm = BlockedAccountsViewModel(core)
+        advanceUntilIdle()
+
+        vm.unblock(user)
+        advanceUntilIdle()
+        assertEquals(emptyList<whisp.chat.core.BlockedUser>(), (vm.state.value.users as Load.Loaded).value)
+
+        vm.undoUnblock(user)
+        advanceUntilIdle()
+        assertEquals(listOf("unblockUser:u-spam", "blockUser:u-spam"), core.calls.filter { it.contains("lockUser") })
+        assertEquals(listOf(user), (vm.state.value.users as Load.Loaded).value)
+    }
+
+    @Test
+    fun `pull to refresh reloads blocked accounts with the spinner`() = runTest(main.dispatcher) {
+        var loads = 0
+        core.onBlockedUsers = { loads++; emptyList() }
+        val vm = BlockedAccountsViewModel(core)
+        advanceUntilIdle()
+        vm.refresh()
+        assertTrue(vm.state.value.refreshing)
+        advanceUntilIdle()
+        assertEquals(2, loads)
+        assertEquals(false, vm.state.value.refreshing)
+    }
+
+    @Test
+    fun `a device that changed while confirming resets nothing and says so`() = runTest(main.dispatcher) {
+        core.onResetPreview = { EncryptionResetPreview("dev-1", 0u) }
+        core.onResetEncryption = { throw CoreException.AccountChanged("encryption reset") }
+        val vm = EncryptionRecoveryViewModel(core)
+        vm.start()
+        advanceUntilIdle()
+        vm.confirm()
+        advanceUntilIdle()
+        assertEquals(EncryptionResetState.Changed, vm.state.value)
+    }
 }

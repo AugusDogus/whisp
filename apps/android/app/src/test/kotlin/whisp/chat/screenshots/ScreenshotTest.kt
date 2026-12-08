@@ -1266,6 +1266,24 @@ class ScreenshotTest {
     }
 
     @Test
+    fun blocked() = capture("blocked") {
+        BlockedAccountsScreen(
+            BlockedUiState(users = Load.Loaded(listOf(whisp.chat.core.BlockedUser("u-spam", "Definitely Not Spam", null)))),
+            SnackbarHostState(), {}, {}, {},
+        )
+    }
+
+    @Test
+    fun encryptionDone() = capture("encryption_done") {
+        EncryptionRecoveryScreen(EncryptionResetState.Done, onBack = {}, onStart = {}, onConfirm = {}, onCancel = {})
+    }
+
+    @Test
+    fun encryptionChanged() = capture("encryption_changed") {
+        EncryptionRecoveryScreen(EncryptionResetState.Changed, onBack = {}, onStart = {}, onConfirm = {}, onCancel = {})
+    }
+
+    @Test
     fun blockedEmpty() = capture("blocked_empty") {
         BlockedAccountsScreen(BlockedUiState(users = Load.Loaded(emptyList())), SnackbarHostState(), {}, {}, {})
     }

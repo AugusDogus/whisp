@@ -42,6 +42,10 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PhoneIphone
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.foundation.clickable
@@ -173,6 +177,9 @@ fun SettingsScaffold(
     snackbarHostState: SnackbarHostState? = null,
     /** Top app bar actions, such as Profile's refresh. */
     actions: @Composable RowScope.() -> Unit = {},
+    /** Pull to refresh, when the page has it. */
+    refreshing: Boolean = false,
+    onRefresh: (() -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
@@ -199,17 +206,24 @@ fun SettingsScaffold(
         },
         snackbarHost = { snackbarHostState?.let { SnackbarHost(it) } },
     ) { padding ->
-        LazyColumn(
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = padding.calculateTopPadding(),
-                bottom = padding.calculateBottomPadding() + 32.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-            modifier = Modifier.fillMaxSize(),
-            content = content,
-        )
+        val list = @Composable {
+            LazyColumn(
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = padding.calculateTopPadding(),
+                    bottom = padding.calculateBottomPadding() + 32.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+                modifier = Modifier.fillMaxSize(),
+                content = content,
+            )
+        }
+        if (onRefresh != null) {
+            androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) { list() }
+        } else {
+            list()
+        }
     }
 }
 
@@ -779,46 +793,67 @@ fun AccountRoute(viewModel: AccountViewModel, account: Account, onBack: () -> Un
 fun AccountScreen(account: Account, delete: DeleteState, onBack: () -> Unit, onDelete: () -> Unit, onDismissError: () -> Unit) {
     var confirming by rememberSaveable { mutableStateOf(false) }
     val infoTitle = stringResource(R.string.account_information)
-    val manageTitle = stringResource(R.string.account_management)
     SettingsScaffold(stringResource(R.string.account_title), onBack) {
-        item(key = "avatar") {
-            Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+        item(key = "header") {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 16.dp),
+            ) {
                 Avatar(account.name, account.id, account.imageUrl, size = 96.dp)
+                Text(account.name, style = MaterialTheme.typography.headlineSmallEmphasized, modifier = Modifier.padding(top = 12.dp))
+                account.discordUsername?.let {
+                    Text("@$it", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
         sectionHeader("info", infoTitle)
-        item(key = "name") { SettingsRow(Icons.Rounded.AccountCircle, stringResource(R.string.account_name), 0, 3, supporting = account.name) }
-        item(key = "user") {
-            SettingsRow(Icons.Rounded.Forum, stringResource(R.string.account_username), 1, 3, supporting = account.discordUsername?.let { "@$it" } ?: "-")
+        val username = account.discordUsername
+        val rows = if (username != null) 3 else 2
+        item(key = "name") { SettingsRow(Icons.Rounded.AccountCircle, stringResource(R.string.account_name), 0, rows, supporting = account.name) }
+        if (username != null) {
+            item(key = "user") { SettingsRow(Icons.Rounded.Forum, stringResource(R.string.account_username), 1, rows, supporting = "@$username") }
         }
         item(key = "provider") {
-            SettingsRow(Icons.Rounded.Shield, stringResource(R.string.account_signed_in_with), 2, 3, supporting = stringResource(R.string.account_discord))
+            SettingsRow(Icons.Rounded.Shield, stringResource(R.string.account_signed_in_with), rows - 1, rows, supporting = stringResource(R.string.account_discord))
         }
-        sectionHeader("manage", manageTitle)
         item(key = "delete") {
-            SettingsRow(
-                Icons.Rounded.WarningAmber,
-                stringResource(R.string.account_delete),
-                0,
-                1,
-                onClick = { confirming = true },
-                destructive = true,
-                trailing = if (delete == DeleteState.Deleting) {
-                    { LoadingIndicator(Modifier.size(28.dp)) }
-                } else {
-                    null
-                },
+            Box(Modifier.padding(top = 24.dp)) {
+                SettingsRow(
+                    Icons.Rounded.WarningAmber,
+                    stringResource(R.string.account_delete),
+                    0,
+                    1,
+                    onClick = { confirming = true },
+                    destructive = true,
+                    trailing = if (delete == DeleteState.Deleting) {
+                        { LoadingIndicator(Modifier.size(28.dp)) }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+        item(key = "delete-footer") {
+            Text(
+                stringResource(R.string.account_delete_footer),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp),
             )
         }
         if (delete is DeleteState.Failed) {
             item(key = "error") {
-                Text(
-                    delete.error.message(),
-                    color = MaterialTheme.colorScheme.error,
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
                         .padding(16.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                )
+                        .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                ) {
+                    Text(stringResource(R.string.account_delete_failed_title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.account_delete_failed_body, delete.error.message()), color = MaterialTheme.colorScheme.error)
+                }
             }
         }
     }
@@ -911,9 +946,9 @@ fun DevicesScreen(
             is Load.Failed -> item(key = "failed") { ErrorPane(stringResource(R.string.devices_failed), load.error, onRetry) }
             is Load.Loaded -> itemsIndexed(load.value, key = { _, device -> device.id }) { index, device ->
                 val name = device.name ?: stringResource(if (device.isCurrent) R.string.devices_this else R.string.devices_unnamed)
-                val added = stringResource(R.string.devices_added, device.createdAt.relativeToNow(now))
+                val added = stringResource(R.string.devices_added, AddedDate.format(device.createdAt))
                 SettingsRow(
-                    icon = Icons.Rounded.Smartphone,
+                    icon = if (name.contains("iphone", ignoreCase = true) || name.contains("ipad", ignoreCase = true)) Icons.Rounded.PhoneIphone else Icons.Rounded.Smartphone,
                     label = name,
                     index = index,
                     count = load.value.size,
@@ -950,6 +985,14 @@ fun DevicesScreen(
     }
 }
 
+/** "Dec 1, 2026": when a device was added, in the reader's locale. */
+private object AddedDate {
+    fun format(at: Instant): String =
+        java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
+            .withZone(java.time.ZoneId.systemDefault())
+            .format(at)
+}
+
 // ---------------------------------------------------------------- Encryption recovery
 
 @Composable
@@ -980,39 +1023,55 @@ fun EncryptionRecoveryScreen(
                             .clip(MaterialShapes.Cookie7Sided.toShape())
                             .background(MaterialTheme.colorScheme.secondaryContainer),
                         contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Rounded.Key, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer) }
-                    Text(stringResource(R.string.encryption_heading), style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.semantics { heading() })
-                    Text(stringResource(R.string.encryption_body), style = MaterialTheme.typography.bodyMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
-                        Text(stringResource(R.string.encryption_warning), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                    }
-                    when (state) {
-                        EncryptionResetState.Done -> Text(
-                            stringResource(R.string.encryption_done),
-                            color = MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        )
-                        is EncryptionResetState.Failed -> Text(
-                            state.error.message(),
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        )
-                        else -> Unit
-                    }
-                    val busy = state == EncryptionResetState.Previewing || state == EncryptionResetState.Resetting
-                    Button(
-                        onClick = onStart,
-                        enabled = !busy && state != EncryptionResetState.Done,
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-                        shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight),
                     ) {
-                        if (busy) {
-                            LoadingIndicator(color = MaterialTheme.colorScheme.onError, modifier = Modifier.size(28.dp))
-                        } else {
-                            Text(stringResource(R.string.encryption_reset))
+                        Icon(
+                            if (state == EncryptionResetState.Done) Icons.Rounded.Verified else Icons.Rounded.Key,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                    val done = state == EncryptionResetState.Done
+                    Text(
+                        stringResource(if (done) R.string.encryption_done else R.string.encryption_heading),
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Text(stringResource(if (done) R.string.encryption_done_body else R.string.encryption_body), style = MaterialTheme.typography.bodyMedium)
+                    if (!done) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                            Text(stringResource(R.string.encryption_warning), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Text(stringResource(R.string.encryption_unaffected), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    val problem = when (state) {
+                        EncryptionResetState.Changed -> stringResource(R.string.encryption_changed_title) to stringResource(R.string.encryption_changed_body)
+                        is EncryptionResetState.Failed -> stringResource(R.string.encryption_failed_title) to stringResource(R.string.encryption_failed_body, state.error.message())
+                        else -> null
+                    }
+                    problem?.let { (title, body) ->
+                        Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+                            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    if (!done) {
+                        val busy = state == EncryptionResetState.Previewing || state == EncryptionResetState.Resetting
+                        Button(
+                            onClick = onStart,
+                            enabled = !busy,
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight),
+                        ) {
+                            if (busy) {
+                                LoadingIndicator(color = MaterialTheme.colorScheme.onError, modifier = Modifier.size(28.dp))
+                            } else {
+                                Text(stringResource(R.string.encryption_reset))
+                            }
                         }
                     }
                 }
@@ -1027,7 +1086,7 @@ fun EncryptionRecoveryScreen(
                 pluralStringResource(R.plurals.encryption_confirm_unsent, state.unsentWhisps, state.unsentWhisps)
             } else {
                 stringResource(R.string.encryption_confirm_none)
-            } + " " + stringResource(R.string.encryption_warning),
+            } + " " + stringResource(R.string.encryption_cant_undo),
             confirmLabel = stringResource(R.string.encryption_reset),
             onConfirm = onConfirm,
             onDismiss = onCancel,
@@ -1045,12 +1104,19 @@ fun BlockedAccountsRoute(viewModel: BlockedAccountsViewModel, onBack: () -> Unit
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { result ->
             result.fold(
-                onSuccess = { snackbar.showSnackbar(resources.getString(R.string.safety_unblocked, it)) },
+                onSuccess = { user ->
+                    val undo = snackbar.showSnackbar(
+                        resources.getString(R.string.safety_unblocked, user.name),
+                        actionLabel = resources.getString(R.string.action_undo),
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (undo == SnackbarResult.ActionPerformed) viewModel.undoUnblock(user)
+                },
                 onFailure = { error -> (error as? UiErrorException)?.let { snackbar.showSnackbar(it.error.message(resources)) } },
             )
         }
     }
-    BlockedAccountsScreen(state, snackbar, onBack, viewModel::unblock, viewModel::load)
+    BlockedAccountsScreen(state, snackbar, onBack, viewModel::unblock, viewModel::load, viewModel::refresh)
 }
 
 @Composable
@@ -1060,8 +1126,9 @@ fun BlockedAccountsScreen(
     onBack: () -> Unit,
     onUnblock: (BlockedUser) -> Unit,
     onRetry: () -> Unit,
+    onRefresh: () -> Unit = {},
 ) {
-    SettingsScaffold(stringResource(R.string.blocked_title), onBack, snackbarHostState) {
+    SettingsScaffold(stringResource(R.string.blocked_title), onBack, snackbarHostState, refreshing = state.refreshing, onRefresh = onRefresh) {
         when (val load = state.users) {
             Load.Loading -> item(key = "loading") {
                 SkeletonRows(stringResource(R.string.blocked_loading), count = 3)
@@ -1089,6 +1156,14 @@ fun BlockedAccountsScreen(
                         },
                         modifier = Modifier.animateItem(),
                     ) { Text(user.name) }
+                }
+                item(key = "footer") {
+                    Text(
+                        stringResource(R.string.blocked_footer),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp),
+                    )
                 }
             }
         }
@@ -1144,10 +1219,15 @@ fun NotificationSettingsScreen(
     onMessages: (Boolean) -> Unit,
     onFriendActivity: (Boolean) -> Unit,
     onRetry: () -> Unit,
+    /** Whether the system can still ask (Android 13+); otherwise the button opens settings. */
+    canAsk: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
 ) {
     val notifyTitle = stringResource(R.string.notifications_section)
     SettingsScaffold(stringResource(R.string.notifications_title), onBack) {
-        item(key = "hero") { NotificationsHero(permitted = permitted, onTurnOn = onTurnOn, modifier = Modifier.animateItem()) }
+        // On: just the toggles. Off: the one thing to fix first.
+        if (!permitted) {
+            item(key = "hero") { NotificationsHero(canAsk = canAsk, onTurnOn = onTurnOn, modifier = Modifier.animateItem()) }
+        }
         sectionHeader("notify", notifyTitle)
         when (val load = state.preferences) {
             Load.Loading -> item(key = "loading") {
@@ -1185,6 +1265,16 @@ fun NotificationSettingsScreen(
                 Text(error.message(), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite })
             }
         }
+        if (state.preferences is Load.Loaded) {
+            item(key = "footer") {
+                Text(
+                    stringResource(R.string.notifications_footer),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp),
+                )
+            }
+        }
         // A developer note: release builds always have push configured.
         if (!pushConfigured && BuildConfig.DEBUG) {
             item(key = "unavailable") {
@@ -1199,12 +1289,9 @@ fun NotificationSettingsScreen(
     }
 }
 
-/**
- * The page's hero. On: what a notification shows (who, never what). Off: a state to
- * fix, not an alarm (spec 6): a Sunny tile, one sentence and Turn on.
- */
+/** Notifications are off: a state to fix, not an alarm (spec 6). A Sunny tile, one sentence and the fix. */
 @Composable
-private fun NotificationsHero(permitted: Boolean, onTurnOn: () -> Unit, modifier: Modifier = Modifier) {
+private fun NotificationsHero(canAsk: Boolean, onTurnOn: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1217,19 +1304,14 @@ private fun NotificationsHero(permitted: Boolean, onTurnOn: () -> Unit, modifier
         Box(
             Modifier
                 .size(96.dp)
-                .clip((if (permitted) MaterialShapes.Cookie9Sided else MaterialShapes.Sunny).toShape())
+                .clip(MaterialShapes.Sunny.toShape())
                 .background(scheme.secondaryContainer),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                if (permitted) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
-                contentDescription = null,
-                tint = scheme.onSecondaryContainer,
-                modifier = Modifier.size(40.dp),
-            )
+            Icon(Icons.Rounded.NotificationsOff, contentDescription = null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(40.dp))
         }
         Text(
-            stringResource(if (permitted) R.string.notifications_on_title else R.string.notifications_permission_off),
+            stringResource(R.string.notifications_permission_off),
             style = MaterialTheme.typography.headlineSmallEmphasized,
             textAlign = TextAlign.Center,
             modifier = Modifier
@@ -1237,23 +1319,21 @@ private fun NotificationsHero(permitted: Boolean, onTurnOn: () -> Unit, modifier
                 .semantics { heading() },
         )
         Text(
-            stringResource(if (permitted) R.string.notifications_on_body else R.string.notifications_permission_body),
+            stringResource(R.string.notifications_permission_body),
             style = MaterialTheme.typography.bodyMedium,
             color = scheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 8.dp),
         )
-        if (!permitted) {
-            Button(
-                onClick = onTurnOn,
-                shapes = ButtonDefaults.shapes(),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
-                modifier = Modifier
-                    .padding(top = 20.dp)
-                    .heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.notifications_turn_on), fontWeight = FontWeight.Bold)
-            }
+        Button(
+            onClick = onTurnOn,
+            shapes = ButtonDefaults.shapes(),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
+            modifier = Modifier
+                .padding(top = 20.dp)
+                .heightIn(min = 48.dp),
+        ) {
+            Text(stringResource(if (canAsk) R.string.notifications_turn_on else R.string.notifications_open_settings), fontWeight = FontWeight.Bold)
         }
     }
 }

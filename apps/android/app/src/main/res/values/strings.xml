@@ -354,8 +354,10 @@
     <string name="report_submit">Submit report</string>
     <string name="report_sent">Report sent. Thanks for keeping whisp safe.</string>
     <string name="blocked_title">Blocked accounts</string>
-    <string name="blocked_empty">You haven\'t blocked anyone</string>
-    <string name="blocked_empty_body">People you block can\'t send you whisps or friend requests.</string>
+    <string name="blocked_empty">No blocked accounts</string>
+    <string name="blocked_empty_body">Block someone from their profile, a whisp, or a friend request. They won\'t be able to reach you.</string>
+    <string name="blocked_footer">Unblocking lets them send you friend requests again. It won\'t restore your friendship or old whisps.</string>
+    <string name="action_undo">Undo</string>
     <string name="blocked_failed">Couldn\'t load blocked accounts</string>
 
     <!-- Profile -->
@@ -411,7 +413,9 @@
     <string name="account_username">Discord username</string>
     <string name="account_signed_in_with">Signed in with</string>
     <string name="account_discord">Discord</string>
-    <string name="account_management">Account management</string>
+    <string name="account_delete_footer">This only deletes your whisp account. Your Discord account stays active.</string>
+    <string name="account_delete_failed_title">Account not deleted</string>
+    <string name="account_delete_failed_body">Deletion couldn\'t be confirmed, so nothing was removed. %1$s</string>
     <string name="account_delete">Delete account</string>
     <string name="account_delete_title">Delete your whisp account?</string>
     <string name="account_delete_body">This removes your account, whisps, groups you created, friendships, and reports involving you. Cloud files are queued for deletion. It can\'t be undone.\n\nA confirmed serious-abuse decision may keep a protected account identifier until its suspension ends. Contact augie@luebbers.email to appeal or object to retention.\n\nYour Discord account stays active. Type DELETE to confirm.</string>
@@ -420,37 +424,44 @@
 
     <!-- Devices -->
     <string name="devices_title">Devices</string>
-    <string name="devices_body">Each phone signed in to whisp has its own encryption keys. Remove a device you no longer use so it stops receiving whisps.</string>
+    <string name="devices_body">These devices can receive your encrypted whisps. Remove a device you no longer use or have lost. Older installations show their model name after they open the updated app.</string>
     <string name="devices_this">This device</string>
     <string name="devices_unnamed">Unnamed device</string>
     <string name="devices_added">Added %1$s</string>
     <string name="devices_remove">Remove device</string>
     <string name="devices_remove_title">Remove %1$s?</string>
-    <string name="devices_remove_body">It stops receiving whisps right away. Signing in on it again sets it up as a new device.</string>
+    <string name="devices_remove_body">It stops receiving new whisps right away. whisps it already downloaded can\'t be recalled. Signing in on it again sets it up as a new device.</string>
     <string name="devices_removed">Removed %1$s</string>
     <string name="devices_failed">Couldn\'t load your devices</string>
 
     <!-- Encryption recovery -->
     <string name="encryption_title">Encryption recovery</string>
     <string name="encryption_heading">Reset encryption keys</string>
-    <string name="encryption_body">If whisps on this phone keep failing to open or send, resetting creates new encryption keys for this device. Your account, friends, and groups stay.</string>
-    <string name="encryption_warning">Whisps you received before the reset can\'t be opened on this phone afterwards.</string>
+    <string name="encryption_body">If whisps on this phone keep failing to open or send, resetting creates new encryption keys for this device.</string>
+    <string name="encryption_warning">whisps you received before the reset won\'t open on this phone.</string>
+    <string name="encryption_unaffected">Your other devices, friends and groups aren\'t affected.</string>
+    <string name="encryption_cant_undo">This can\'t be undone.</string>
+    <string name="encryption_done_body">This phone has new keys and can send and receive whisps again.</string>
+    <string name="encryption_changed_title">Nothing was reset</string>
+    <string name="encryption_changed_body">This phone\'s encryption changed while you were confirming. Review the reset again.</string>
+    <string name="encryption_failed_title">Couldn\'t reset your keys</string>
+    <string name="encryption_failed_body">%1$s Your current keys were kept.</string>
     <string name="encryption_reset">Reset keys</string>
-    <string name="encryption_confirm_title">Reset this device\'s keys?</string>
+    <string name="encryption_confirm_title">Reset encryption keys?</string>
     <plurals name="encryption_confirm_unsent">
-        <item quantity="one">%d unsent whisp on this phone will be deleted.</item>
-        <item quantity="other">%d unsent whisps on this phone will be deleted.</item>
+        <item quantity="one">%d unsent whisp will be deleted.</item>
+        <item quantity="other">%d unsent whisps will be deleted.</item>
     </plurals>
     <string name="encryption_confirm_none">No unsent whisps will be lost.</string>
-    <string name="encryption_done">New encryption keys are ready on this device.</string>
+    <string name="encryption_done">New keys are ready</string>
 
     <!-- Notifications -->
     <string name="notifications_title">Notifications</string>
-    <string name="notifications_permission_off">Notifications are off for whisp</string>
-    <string name="notifications_permission_body">Turn them on to know when friends send you whisps.</string>
-    <string name="notifications_turn_on">Turn on</string>
-    <string name="notifications_on_title">Know when a whisp waits</string>
-    <string name="notifications_on_body">A notification says who sent a whisp. What\'s in it stays sealed until you open it.</string>
+    <string name="notifications_permission_off">Notifications are off</string>
+    <string name="notifications_permission_body">Turn them on to know when friends send you whisps or accept your requests.</string>
+    <string name="notifications_turn_on">Turn on notifications</string>
+    <string name="notifications_open_settings">Open settings</string>
+    <string name="notifications_footer">Notifications never include your photos or videos.</string>
     <string name="notifications_section">Notify me about</string>
     <string name="notifications_loading">Loading notification settings</string>
     <string name="notifications_messages">New whisps</string>

@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import whisp.chat.core.BlockedUser
+import whisp.chat.core.CoreException
 import whisp.chat.core.DiscordProfile
 import whisp.chat.core.Friend
 import whisp.chat.core.GroupSummary
@@ -268,6 +269,9 @@ sealed interface EncryptionResetState {
 
     data object Done : EncryptionResetState
 
+    /** The device's encryption changed between preview and confirm: nothing was reset. */
+    data object Changed : EncryptionResetState
+
     data class Failed(val error: UiError) : EncryptionResetState
 }
 
@@ -295,15 +299,20 @@ class EncryptionRecoveryViewModel(private val core: WhispCoreInterface) : ViewMo
         val confirm = _state.value as? EncryptionResetState.Confirm ?: return
         _state.value = EncryptionResetState.Resetting
         viewModelScope.launch {
-            _state.value = when (val outcome = CoreOutcome.of { core.resetEncryption(confirm.deviceId) }) {
-                is CoreOutcome.Success -> EncryptionResetState.Done
-                is CoreOutcome.Failure -> EncryptionResetState.Failed(outcome.error)
+            _state.value = try {
+                core.resetEncryption(confirm.deviceId)
+                EncryptionResetState.Done
+            } catch (e: CoreException.AccountChanged) {
+                EncryptionResetState.Changed
+            } catch (e: CoreException) {
+                EncryptionResetState.Failed(UiError.from(e))
             }
         }
     }
 
     fun cancel() {
-        if (_state.value is EncryptionResetState.Confirm || _state.value is EncryptionResetState.Failed) {
+        val state = _state.value
+        if (state is EncryptionResetState.Confirm || state is EncryptionResetState.Failed || state == EncryptionResetState.Changed) {
             _state.value = EncryptionResetState.Idle
         }
     }
@@ -311,17 +320,21 @@ class EncryptionRecoveryViewModel(private val core: WhispCoreInterface) : ViewMo
 
 // ---------------------------------------------------------------- Blocked accounts
 
-data class BlockedUiState(val users: Load<List<BlockedUser>> = Load.Loading, val unblocking: String? = null)
+data class BlockedUiState(
+    val users: Load<List<BlockedUser>> = Load.Loading,
+    val unblocking: String? = null,
+    val refreshing: Boolean = false,
+)
 
 /** Mirrors Expo `blocked-accounts.tsx`. Unblocking does not restore the friendship. */
 class BlockedAccountsViewModel(private val core: WhispCoreInterface) : ViewModel() {
     private val _state = MutableStateFlow(BlockedUiState())
     val state: StateFlow<BlockedUiState> = _state.asStateFlow()
 
-    private val _messages = Channel<Result<String>>(Channel.BUFFERED)
+    private val _messages = Channel<Result<BlockedUser>>(Channel.BUFFERED)
 
-    /** Success carries the unblocked name; failure is a [UiErrorException]. */
-    val messages: Flow<Result<String>> = _messages.receiveAsFlow()
+    /** Success carries who was unblocked (to offer Undo); failure is a [UiErrorException]. */
+    val messages: Flow<Result<BlockedUser>> = _messages.receiveAsFlow()
 
     init {
         load()
@@ -353,10 +366,39 @@ class BlockedAccountsViewModel(private val core: WhispCoreInterface) : ViewModel
             }
             _messages.send(
                 when (outcome) {
-                    is CoreOutcome.Success -> Result.success(user.name)
+                    is CoreOutcome.Success -> Result.success(user)
                     is CoreOutcome.Failure -> Result.failure(UiErrorException(outcome.error))
                 },
             )
+        }
+    }
+
+    /** "Undo" right after unblocking: blocks them again and puts them back in the list. */
+    fun undoUnblock(user: BlockedUser) {
+        viewModelScope.launch {
+            when (val outcome = CoreOutcome.of { core.blockUser(user.id) }) {
+                is CoreOutcome.Success -> _state.update { current ->
+                    val list = (current.users as? Load.Loaded)?.value
+                    if (list == null || user in list) current else current.copy(users = Load.Loaded(list + user))
+                }
+                is CoreOutcome.Failure -> _messages.send(Result.failure(UiErrorException(outcome.error)))
+            }
+        }
+    }
+
+    /** Pull to refresh. */
+    fun refresh() {
+        if (_state.value.refreshing) return
+        _state.update { it.copy(refreshing = true) }
+        viewModelScope.launch {
+            val outcome = CoreOutcome.of { core.blockedUsers() }
+            _state.update {
+                when (outcome) {
+                    is CoreOutcome.Success -> it.copy(users = Load.Loaded(outcome.value), refreshing = false)
+                    is CoreOutcome.Failure -> it.copy(refreshing = false)
+                }
+            }
+            if (outcome is CoreOutcome.Failure) _messages.send(Result.failure(UiErrorException(outcome.error)))
         }
     }
 }
