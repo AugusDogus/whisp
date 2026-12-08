@@ -226,13 +226,8 @@ private struct StepCard: View {
         .foregroundStyle(.white)
         .symbolEffect(.drawOn, isActive: !drawn && !isStill)
         .frame(width: 104, height: 104)
-        .background {
-          Circle()
-            .fill(RadialGradient(colors: [Theme.signal.opacity(0.45), Theme.signal.opacity(0)], center: .center, startRadius: 0, endRadius: 70))
-            .frame(width: 150, height: 150)
-            .dithered()
-        }
-        .glassEffect(.regular.tint(Theme.signal.opacity(0.2)), in: .circle)
+        // Neutral glass: the accent is kept for what waits for you.
+        .glassEffect(.regular, in: .circle)
         .accessibilityHidden(true)
       VStack(spacing: 10) {
         Text(step.title)
@@ -312,7 +307,7 @@ private struct EmberFloor: View {
   var body: some View {
     LinearGradient(
       stops: [
-        .init(color: Theme.signal.opacity(0.4), location: 0),
+        .init(color: Theme.Ink.duskGlow.opacity(0.6), location: 0),
         .init(color: Theme.Ink.duskGlow.opacity(0.28), location: 0.3),
         .init(color: Theme.Ink.duskDeep.opacity(0), location: 0.7),
       ], startPoint: .bottom, endPoint: .top
@@ -347,7 +342,7 @@ struct ContentPolicyView: View {
           Image(systemName: "hand.raised.fill")
             .font(.system(size: 46, weight: .semibold))
             .frame(width: 104, height: 104)
-            .glassEffect(.regular.tint(Theme.signal.opacity(0.2)), in: .circle)
+            .glassEffect(.regular, in: .circle)
             .accessibilityHidden(true)
           Text("Before you share")
             .font(.system(.title, design: .rounded, weight: .bold))
@@ -392,6 +387,8 @@ struct ContentPolicyView: View {
               Text("Try Again").font(.headline).frame(maxWidth: .infinity)
             }
             .buttonStyle(.glassProminent)
+            .tint(Theme.primary)
+            .foregroundStyle(Theme.onPrimary)
             .controlSize(.extraLarge)
           }
           Button("Not Now", action: onContinue)

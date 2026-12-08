@@ -32,15 +32,43 @@ import WhispCore
 
   static let phoneSize = CGSize(width: 402, height: 874)  // iPhone 17 Pro points
 
+  /// Signed out as a release build is: no developer sign-in (only
+  /// `developer-sign-in` shows it).
+  private func signedOut(migrationNotices: [MigrationNotice] = []) -> AppModel {
+    let model = makeModel(PreviewCore(storedSession: .signedOut))
+    model.seedForPreview(session: .signedOut, migrationNotices: migrationNotices)
+    return model
+  }
+
   @Test func signIn() async throws {
-    try await render("sign-in") { SignInView().previewEnvironment(.signedOut) }
+    try await render("sign-in") {
+      let model = signedOut()
+      return SignInView().environment(model).environment(model.router)
+    }
   }
 
   @Test func signInLargeText() async throws {
     try await render("sign-in-ax5") {
-      let model = PreviewEnvironment.signedOut.makeModel()
-      model.seedForPreview(session: .signedOut, migrationNotices: [.signInAgain])
+      let model = signedOut(migrationNotices: [.signInAgain])
       return SignInView().environment(model).environment(model.router).dynamicTypeSize(.accessibility5)
+    }
+  }
+
+  /// Sign-in failed: the inline card with the cause and Try again.
+  @Test func signInFailure() async throws {
+    try await render("sign-in-failure") {
+      let model = signedOut()
+      model.signInProblem = Problem(CoreError.Network(reason: "offline"))
+      return SignInView().environment(model).environment(model.router)
+    }
+  }
+
+  /// Restoring the session failed: Sign out and Try again.
+  @Test func startupFailure() async throws {
+    try await render("startup-failure", settle: .seconds(1.5)) {
+      let model = makeModel(PreviewCore())
+      model.seedForPreview(session: .unknown, startupProblem: Problem(CoreError.Network(reason: "offline")))
+      return LaunchView().environment(model).environment(model.router)
     }
   }
 
@@ -55,8 +83,7 @@ import WhispCore
   /// The Expo sign-in did not carry over.
   @Test func signInAfterUpdate() async throws {
     try await render("sign-in-after-update") {
-      let model = PreviewEnvironment.signedOut.makeModel()
-      model.seedForPreview(session: .signedOut, migrationNotices: [.signInAgain])
+      let model = signedOut(migrationNotices: [.signInAgain])
       return SignInView().environment(model).environment(model.router)
     }
   }
@@ -100,6 +127,20 @@ import WhispCore
       }
       .preferredColorScheme(.dark)
       .environment(PreviewEnvironment.termsRequired.makeModel())
+    }
+  }
+
+  /// The account check failed: Try again, Not now, and the later hint.
+  @Test func onboardingTermsCheckFailed() async throws {
+    try await render("onboarding-terms-check-failed", settle: .seconds(1.5)) {
+      let model = makeModel(OfflineCore())
+      model.seedForPreview(session: .signedIn(account: PreviewData.account))
+      return ZStack {
+        AmbientBackground()
+        ContentPolicyView {}
+      }
+      .preferredColorScheme(.dark)
+      .environment(model)
     }
   }
 
@@ -316,6 +357,31 @@ import WhispCore
     }
   }
 
+  /// The inbox couldn't refresh: the titled card above the list.
+  @Test func friendsRefreshProblem() async throws {
+    try await render("friends-refresh-problem", settle: .seconds(1.5)) {
+      let model = PreviewEnvironment.signedIn.makeModel()
+      model.seedForPreview(
+        session: .signedIn(account: PreviewData.account), friends: .loaded(PreviewData.friends()),
+        inbox: PreviewData.inbox(), requests: PreviewData.requests, groups: PreviewData.groups(),
+        inboxProblem: Problem(CoreError.Network(reason: "offline")))
+      return FriendsScreen().environment(model).environment(model.router)
+    }
+  }
+
+  /// The + menu open: Add Friends (with the request count) and New Group.
+  @Test func friendsAddMenu() async throws {
+    try await render(
+      "friends-add-menu", settle: .seconds(3),
+      interact: { window in
+        // The + is the screen's only bar button.
+        let add = Self.controls(in: window).first { String(describing: type(of: $0)) == "_UIButtonBarButton" }
+        #expect(add != nil, "the + menu button is on screen")
+        add?.performPrimaryAction()
+      }
+    ) { shell(PreviewEnvironment.signedIn.makeModel()) }
+  }
+
   @Test func friendsLoading() async throws {
     try await render("friends-loading") { FriendsScreen().previewEnvironment(.loadingFriends) }
     try await render("friends-loading-dark", style: .dark) { FriendsScreen().previewEnvironment(.loadingFriends) }
@@ -343,6 +409,18 @@ import WhispCore
       Color(.systemBackground)
         .sheet(isPresented: .constant(true)) { AddFriendsSheet() }
         .previewEnvironment(.signedIn)
+    }
+  }
+
+  /// A search on its way: "Searching for @maya" over placeholder rows.
+  @Test func addFriendsSearching() async throws {
+    let model = makeModel(SlowSearchCore())
+    model.seedForPreview(session: .signedIn(account: PreviewData.account), friends: .loaded(PreviewData.friends()))
+    try await render("add-friends-searching", settle: .seconds(2)) {
+      Color(.systemBackground)
+        .sheet(isPresented: .constant(true)) { AddFriendsSheet(initialQuery: "maya") }
+        .environment(model)
+        .environment(model.router)
     }
   }
 
@@ -377,6 +455,21 @@ import WhispCore
     }
   }
 
+  /// New Group, step 2: the faces, the name field, and who is in it.
+  @Test func createGroupName() async throws {
+    try await render("create-group-name", settle: .seconds(1.5)) {
+      Color(.systemBackground)
+        .sheet(isPresented: .constant(true)) {
+          NavigationStack {
+            NameGroupStep(members: PreviewData.friends().filter { ["u-maya", "u-theo"].contains($0.id) }.map(Person.init)) {
+              _ in
+            }
+          }
+        }
+        .previewEnvironment(.signedIn)
+    }
+  }
+
   @Test func group() async throws {
     try await render("group", settle: .seconds(2)) {
       NavigationStack { GroupScreen(groupId: "g-climb") }.previewEnvironment(.signedIn)
@@ -392,6 +485,29 @@ import WhispCore
   @Test func groupSettings() async throws {
     try await render("group-settings", settle: .seconds(2)) {
       NavigationStack { GroupSettingsScreen(groupId: "g-climb") }.previewEnvironment(.signedIn)
+    }
+  }
+
+  /// The group's whisps still loading: skeleton rows under the hero.
+  @Test func groupLoading() async throws {
+    try await render("group-loading", settle: .seconds(1.5)) {
+      let model = makeModel(PreviewCore(latency: .seconds(60)))
+      model.seedForPreview(
+        session: .signedIn(account: PreviewData.account), friends: .loaded(PreviewData.friends()),
+        groups: PreviewData.groups())
+      return NavigationStack { GroupScreen(groupId: "g-climb") }.environment(model).environment(model.router)
+    }
+  }
+
+  /// Every friend is already in the group.
+  @Test func addMembersEveryone() async throws {
+    try await render("group-add-members-everyone", settle: .seconds(2)) {
+      let model = PreviewEnvironment.signedIn.makeModel()
+      let members = Set(PreviewData.groupDetails["g-climb"]?.members.map(\.id) ?? [])
+      model.seedForPreview(
+        session: .signedIn(account: PreviewData.account),
+        friends: .loaded(PreviewData.friends().filter { members.contains($0.id) }), groups: PreviewData.groups())
+      return NavigationStack { AddMembersScreen(groupId: "g-climb") }.environment(model).environment(model.router)
     }
   }
 
@@ -489,6 +605,20 @@ import WhispCore
     Image(uiImage: capture.displayImage).resizable().scaledToFill().ignoresSafeArea()
   }
 
+  /// Sending while sharing is suspended: the prompt with Learn more.
+  @Test func sendSheetSuspended() async throws {
+    let model = makeModel(PreviewCore(safety: .suspended))
+    model.seedForPreview(session: .signedIn(account: PreviewData.account))
+    let pending = Task { await model.sendGate.confirm() }
+    defer {
+      model.sendGate.cancel()
+      pending.cancel()
+    }
+    try await render("send-sheet-suspended", settle: .seconds(1.5)) {
+      captureBackdrop(PreviewData.capture).sendGatePrompt(model.sendGate).environment(model)
+    }
+  }
+
   @Test func termsPrompt() async throws {
     let model = PreviewEnvironment.termsRequired.makeModel()
     let pending = Task { await model.sendGate.confirm() }
@@ -516,6 +646,17 @@ import WhispCore
   /// The other Profile state: terms still to accept, with Discord cosmetics.
   @Test func profileTerms() async throws {
     try await render("profile-terms", settle: .seconds(3)) { ProfileScreen().previewEnvironment(.termsRequired) }
+  }
+
+  /// Sharing suspended: the notice under the hero.
+  @Test func profileSuspended() async throws {
+    try await render("profile-suspended", settle: .seconds(3)) {
+      let model = makeModel(PreviewCore(safety: .suspended))
+      model.seedForPreview(
+        session: .signedIn(account: PreviewData.account), friends: .loaded(PreviewData.friends()),
+        groups: PreviewData.groups())
+      return ProfileScreen().environment(model).environment(model.router)
+    }
   }
 
   @Test func profileDark() async throws {
@@ -547,6 +688,19 @@ import WhispCore
       NavigationStack { NotificationSettingsScreen(initialPermission: .denied) }.previewEnvironment(.signedIn)
     }
     try await render("outbox") { NavigationStack { OutboxScreen() }.previewEnvironment(.signedIn) }
+    try await render("outbox-empty") { NavigationStack { OutboxScreen() }.previewEnvironment(.termsRequired) }
+    try await render("devices-failure", settle: .seconds(1.5)) {
+      let model = makeModel(OfflineCore())
+      model.seedForPreview(session: .signedIn(account: PreviewData.account))
+      return NavigationStack { DevicesScreen() }.environment(model).environment(model.router)
+    }
+    try await render("encryption-confirm", settle: .seconds(1.5)) {
+      NavigationStack { EncryptionRecoveryScreen(preview: EncryptionResetPreview(deviceId: "dev-1", unsentWhisps: 2)) }
+        .previewEnvironment(.signedIn)
+    }
+    try await render("encryption-done") {
+      NavigationStack { EncryptionRecoveryScreen(phase: .done) }.previewEnvironment(.signedIn)
+    }
   }
 
   /// The search tab, before and while typing.
@@ -822,6 +976,11 @@ import WhispCore
     }
   }
 
+  /// Every control in `view`'s hierarchy.
+  private static func controls(in view: UIView) -> [UIControl] {
+    ((view as? UIControl).map { [$0] } ?? []) + view.subviews.flatMap(controls(in:))
+  }
+
   /// Whether every tab sidebar in `window` is hidden; `nil` with no tab bar
   /// controller.
   private static func sidebarIsHidden(in window: UIWindow) -> Bool? {
@@ -833,7 +992,8 @@ import WhispCore
   func render(
     _ name: String, style: UIUserInterfaceStyle = .light, landscape: Bool = false, phoneHeight: CGFloat? = nil,
     settle: Duration = .seconds(1), changeThreshold: Double = SnapshotComparison.changeThreshold,
-    check: (UIWindow) -> Void = { _ in }, @ViewBuilder _ content: () -> some View
+    check: (UIWindow) -> Void = { _ in }, interact: ((UIWindow) -> Void)? = nil,
+    @ViewBuilder _ content: () -> some View
   ) async throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let window = UIWindow(windowScene: scene)
@@ -858,6 +1018,11 @@ import WhispCore
     }
     try await Task.sleep(for: settle)
     check(window)
+    // Something to open (a menu) before the capture, then let it land.
+    if let interact {
+      interact(window)
+      try await Task.sleep(for: .seconds(1.5))
+    }
 
     let format = UIGraphicsImageRendererFormat()
     format.scale = 2
@@ -918,6 +1083,21 @@ private final class OfflineOpenCore: StubCore, @unchecked Sendable {
   override func openWhisp(deliveryId: String) async throws -> OpenedWhisp {
     throw CoreError.Network(reason: "offline")
   }
+}
+
+/// Every network call fails as a dropped connection does.
+private final class OfflineCore: StubCore, @unchecked Sendable {
+  override func safetyStatus() async throws -> SafetyStatus { throw CoreError.Network(reason: "offline") }
+  override func prepareDevice() async throws -> DeviceInfo { throw CoreError.Network(reason: "offline") }
+}
+
+/// A username search that doesn't come back while the render settles.
+private final class SlowSearchCore: StubCore, @unchecked Sendable {
+  override func searchUsers(query: String) async throws -> [UserSearchResult] {
+    try await Task.sleep(for: .seconds(60))
+    return []
+  }
+  override func friendRequests() async throws -> [FriendRequest] { [] }
 }
 
 /// Nobody is blocked.

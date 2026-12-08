@@ -35,6 +35,30 @@ import WhispCore
     #expect(cards[2].message == "Lena Fischer needs to update whisp before they can get encrypted whisps.")
   }
 
+  /// Paused waits on you, failed is red, needs-update is the friend's to fix
+  /// (no ring, dimmed, the download badge), as in design.md's state table.
+  @Test func eachCardWearsItsOwnRingAndNamesWhoItWasFor() {
+    let model = makeModel(StubCore())
+    model.seedForPreview(
+      session: .signedIn(account: PreviewData.account), friends: .loaded(PreviewData.friends()),
+      outbox: [
+        item("j-paused", .blocked(reason: "offline", failure: .offline)),
+        item("j-failed", .failed(reason: "expired", failure: .expired), to: ["u-ava"]),
+        item("j-update", .failed(reason: "keys", failure: .recipientUpdateRequired), to: ["u-lena"]),
+      ])
+
+    let cards = model.needsAttention
+    #expect(
+      cards.map(\.ring) == [
+        RingState(ring: .paused, badge: .paused), RingState(ring: .failed, badge: .failed),
+        RingState(ring: .none, badge: .needsUpdate, isDimmed: true),
+      ])
+    #expect(
+      cards.map(\.actionLabel) == [
+        "Retry sending to Omar Haddad", "Dismiss the whisp to Ava Thompson", "Got it, whisp to Lena Fischer",
+      ])
+  }
+
   @Test func aGroupCardNamesTheGroup() {
     let model = makeModel(StubCore())
     model.seedForPreview(

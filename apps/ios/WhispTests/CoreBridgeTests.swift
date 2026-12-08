@@ -175,6 +175,17 @@ import WhispCore
       ])
   }
 
+  /// In-flight and stuck sends tie on rank, so they sort by name, as on Android.
+  @Test func ordersSendsInFlightByName() {
+    let friends = [
+      Friend(id: "theo", name: "Theo", imageUrl: nil, streak: 0, activity: .sending(mediaKind: .photo, state: .uploading)),
+      Friend(id: "ava", name: "Ava", imageUrl: nil, streak: 0, activity: .sendFailed(mediaKind: .photo, failure: .expired)),
+      Friend(id: "omar", name: "Omar", imageUrl: nil, streak: 0, activity: .sending(mediaKind: .photo, state: .blocked)),
+      Friend(id: "eli", name: "Eli", imageUrl: nil, streak: 0, activity: .sending(mediaKind: .video, state: .retrying)),
+    ]
+    #expect(FriendRows(friends: friends, inbox: []).rows.map(\.id) == ["ava", "eli", "omar", "theo"])
+  }
+
   @Test func filtersByQuery() {
     let friends = [
       Friend(id: "a", name: "Maya Chen", imageUrl: nil, streak: 0),

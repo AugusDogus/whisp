@@ -10,6 +10,8 @@ struct FriendsScreen: View {
   @Environment(Router.self) private var router
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.isStill) private var isStill
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.displayScale) private var displayScale
   @State private var removing: Friend?
   @State private var leaving: GroupSummary?
   @State private var reporting: SafetySubject?
@@ -163,12 +165,24 @@ struct FriendsScreen: View {
           Text("Send whisps to a few friends at once")
         }
       } label: {
-        Label("Add", systemImage: "plus")
+        Label { Text("Add") } icon: { addIcon }
       }
-      .badge(model.requests.count)
       .accessibilityLabel("Add")
       .accessibilityValue(model.requests.isEmpty ? "" : "\(model.requests.count) friend requests")
     }
+  }
+
+  /// The +, with the friend request count in the accent: a request waits
+  /// for you. Toolbar `.badge` draws system red (whisp's failure color) and
+  /// can't be recolored, and bar items draw images, so the two are rendered
+  /// to one.
+  private var addIcon: Image {
+    let count = model.requests.count
+    guard count > 0 else { return Image(systemName: "plus") }
+    let renderer = ImageRenderer(content: AddIcon(count: count).environment(\.colorScheme, colorScheme))
+    renderer.scale = displayScale
+    guard let image = renderer.uiImage else { return Image(systemName: "plus") }
+    return Image(uiImage: image.withRenderingMode(.alwaysOriginal))
   }
 
   // MARK: Content
@@ -235,14 +249,24 @@ struct FriendsScreen: View {
       let stalled = model.needsAttention
       if !stalled.isEmpty {
         Section {
-          ForEach(stalled) { send in
-            StalledSendCard(send: send, people: people(for: send.item)) { act(on: send) }
-              .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-              .listRowBackground(Color.clear)
+          // One edge-to-edge row for all the cards: a cell clips its
+          // content, and a card's glass shadow cut at the cell edge read as a
+          // gray band between and around the cards.
+          VStack(spacing: 12) {
+            ForEach(stalled) { send in
+              StalledSendCard(send: send, people: people(for: send.item)) { act(on: send) }
+            }
           }
+          .padding(.horizontal, Self.sideMargin(width))
+          .padding(.vertical, 12)
+          .listRowInsets(EdgeInsets())
+          .listRowBackground(Color.clear)
+          .listRowSeparator(.hidden)
         } header: {
-          Text("Needs attention")
+          // In line with the other headers despite the section's zero margins.
+          Text("Needs attention").padding(.leading, Self.sideMargin(width))
         }
+        .listSectionMargins(.horizontal, 0)
       }
       if !model.requests.isEmpty {
         Section { requestsRow }
@@ -1183,3 +1207,24 @@ extension Friend {
     FriendsScreen().previewEnvironment(.empty)
   }
 #endif
+
+/// The + with a count capsule at its top trailing corner, in the accent with
+/// white digits like every count badge.
+private struct AddIcon: View {
+  let count: Int
+
+  var body: some View {
+    Image(systemName: "plus")
+      .font(.system(size: 19, weight: .medium))
+      .foregroundStyle(Color.primary)
+      .frame(width: 34, height: 30)
+      .overlay(alignment: .topTrailing) {
+        Text("\(count)")
+          .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
+          .foregroundStyle(.white)
+          .padding(.horizontal, 4)
+          .frame(minWidth: 15, minHeight: 15)
+          .background(Theme.signal, in: .capsule)
+      }
+  }
+}

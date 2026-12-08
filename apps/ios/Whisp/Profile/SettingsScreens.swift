@@ -360,7 +360,7 @@ extension RegisteredDevice {
 struct EncryptionRecoveryScreen: View {
   @Environment(AppModel.self) private var model
   @State private var preview: EncryptionResetPreview?
-  @State private var phase = Phase.idle
+  @State private var phase: Phase
   @State private var problem: Problem?
 
   enum Phase: Equatable {
@@ -368,6 +368,13 @@ struct EncryptionRecoveryScreen: View {
     case previewing
     case resetting
     case done
+  }
+
+  /// Starts idle; previews and snapshots can start at the confirmation or
+  /// the result.
+  init(preview: EncryptionResetPreview? = nil, phase: Phase = .idle) {
+    _preview = State(initialValue: preview)
+    _phase = State(initialValue: phase)
   }
 
   var body: some View {
@@ -675,13 +682,15 @@ private struct OutboxRow: View {
         Text(item.mediaKind == .video ? "Video to \(recipients)" : "Photo to \(recipients)")
           .font(.body.weight(.semibold))
           .lineLimit(2)
-        HStack(spacing: 6) {
+        // The glyph sits on the first line; the full status (and its swipe
+        // hint) always shows.
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
           glyph
           Text(status)
             .foregroundStyle(item.isFailed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+            .fixedSize(horizontal: false, vertical: true)
         }
         .font(.subheadline)
-        .lineLimit(3)
       }
       Spacer(minLength: 8)
       Text(RelativeTime.short(item.createdAt))

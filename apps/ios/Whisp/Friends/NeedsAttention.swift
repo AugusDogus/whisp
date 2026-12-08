@@ -24,13 +24,35 @@ struct StalledSend: Identifiable, Equatable {
   }
 
   let item: OutboxItem
-  /// "To Maya Chen", "To Climbing crew".
-  let title: String
+  /// "Maya Chen", "Climbing crew".
+  let recipients: String
   let message: String
   let action: Action
 
+  /// "To Maya Chen", "To Climbing crew".
+  var title: String { "To \(recipients)" }
   var id: String { item.jobId }
   var isPaused: Bool { action == .retry }
+
+  /// Paused waits on you; failed is red; a friend who must update is
+  /// theirs to fix: no ring, dimmed, the download badge (design.md 3.1).
+  var ring: RingState {
+    switch action {
+    case .retry: RingState(ring: .paused, badge: .paused)
+    case .dismiss: RingState(ring: .failed, badge: .failed)
+    case .gotIt: RingState(ring: .none, badge: .needsUpdate, isDimmed: true)
+    }
+  }
+
+  /// The button's spoken label, naming who the whisp was for so several
+  /// cards don't read alike. Names keep their case.
+  var actionLabel: String {
+    switch action {
+    case .retry: "Retry sending to \(recipients)"
+    case .dismiss: "Dismiss the whisp to \(recipients)"
+    case .gotIt: "Got it, whisp to \(recipients)"
+    }
+  }
 }
 
 extension AppModel {
@@ -39,14 +61,14 @@ extension AppModel {
     outbox.compactMap { item in
       let names = item.recipientIds.compactMap(knownName(for:))
       let allNames = names.count == item.recipientIds.count ? names : []
-      let title = "To \(recipients(of: item))"
+      let recipients = self.recipients(of: item)
       switch item.status {
       case .blocked(_, let failure):
         return StalledSend(
-          item: item, title: title, message: FailureCopy.send(failure, paused: true, names: allNames), action: .retry)
+          item: item, recipients: recipients, message: FailureCopy.send(failure, paused: true, names: allNames), action: .retry)
       case .failed(_, let failure):
         return StalledSend(
-          item: item, title: title, message: FailureCopy.send(failure, paused: false, names: allNames),
+          item: item, recipients: recipients, message: FailureCopy.send(failure, paused: false, names: allNames),
           action: failure == .recipientUpdateRequired ? .gotIt : .dismiss)
       case .sending, .sent:
         return nil
@@ -79,10 +101,7 @@ struct StalledSendCard: View {
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
     layout {
       HStack(alignment: .top, spacing: 14) {
-        EmberRing(
-          state: send.isPaused ? RingState(ring: .paused, badge: .paused) : RingState(ring: .failed, badge: .failed),
-          diameter: 44
-        ) {
+        EmberRing(state: send.ring, diameter: 44) {
           if people.count > 1 {
             GroupAvatar(members: people, size: 44, ringed: true)
           } else if let person = people.first {
@@ -103,7 +122,9 @@ struct StalledSendCard: View {
         .font(.subheadline.weight(.semibold))
         .buttonStyle(.glass)
         .controlSize(.small)
-        .accessibilityLabel(send.action == .retry ? "Retry sending \(send.title.lowercased())" : send.action.title)
+        .accessibilityLabel(send.actionLabel)
+        // Voice Control still matches the visible word.
+        .accessibilityInputLabels([send.action.title])
     }
     .padding(16)
     .frame(maxWidth: .infinity, alignment: .leading)

@@ -46,13 +46,20 @@ struct ProfileScreen: View {
         if !model.outbox.isEmpty {
           Section {
             NavigationLink(value: ProfileRoute.outbox) {
-              HStack(spacing: 8) {
-                TileLabel("Sending", systemImage: "paperplane.fill", color: Theme.graphite)
-                Spacer(minLength: 4)
-                if outbox.sending > 0 { SpinnerRing(size: 14) }
-                Text(outbox.text)
-                  .foregroundStyle(outbox.failed > 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
-                  .contentTransition(.numericText())
+              // The summary sits under the title, neutral as on Android.
+              Label {
+                VStack(alignment: .leading, spacing: 2) {
+                  Text("Sending")
+                  HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if outbox.sending > 0 { SpinnerRing(size: 12, lineWidth: 2) }
+                    Text(outbox.text)
+                      .foregroundStyle(.secondary)
+                      .contentTransition(.numericText())
+                  }
+                  .font(.subheadline)
+                }
+              } icon: {
+                SettingsTile(systemImage: "paperplane.fill", color: Theme.graphite)
               }
             }
             .accessibilityElement(children: .combine)

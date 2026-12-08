@@ -693,9 +693,10 @@ enum UNUserNotificationCenterBridge {
     func seedForPreview(
       session: SessionState, startupProblem: Problem? = nil, friends: Loadable<[Friend]> = .loading,
       inbox: [InboxItem] = [], outbox: [OutboxItem] = [], requests: [FriendRequest] = [], groups: [GroupSummary] = [],
-      migrationNotices: [MigrationNotice] = []
+      migrationNotices: [MigrationNotice] = [], inboxProblem: Problem? = nil
     ) {
       self.session = session
+      self.inboxProblem = inboxProblem
       self.migrationNotices = migrationNotices
       self.startupProblem = startupProblem
       self.friends = friends

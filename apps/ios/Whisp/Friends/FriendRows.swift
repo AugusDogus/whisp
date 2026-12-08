@@ -41,7 +41,8 @@ struct FriendRows: Equatable, Sendable {
 
   /// What waits for you first (newest first), then your own sends that are
   /// in flight or stuck, then everyone else by latest activity, then people
-  /// with no activity by name. The incoming order breaks ties.
+  /// with no activity by name. In-flight and stuck sends sort by name too
+  /// (as on Android); the incoming order breaks any remaining tie.
   static func ordered(_ rows: [Row]) -> [Row] {
     func rank(_ row: Row) -> (tier: Int, date: Date) {
       let status = FriendStatus(row.friend)
@@ -59,7 +60,7 @@ struct FriendRows: Equatable, Sendable {
       .sorted { a, b in
         if a.rank.tier != b.rank.tier { return a.rank.tier < b.rank.tier }
         if a.rank.date != b.rank.date { return a.rank.date > b.rank.date }
-        if a.rank.tier == 3 {
+        if a.rank.tier == 1 || a.rank.tier == 3 {
           let order = a.row.friend.name.localizedStandardCompare(b.row.friend.name)
           if order != .orderedSame { return order == .orderedAscending }
         }

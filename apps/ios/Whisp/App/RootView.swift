@@ -58,9 +58,12 @@ struct LaunchView: View {
                   }
                 }
                 .buttonStyle(.glass)
+                // Ink on the always-dark launch backdrop.
                 Button("Try Again") { Task { await model.restoreSession() } }
                   .font(.headline)
                   .buttonStyle(.glassProminent)
+                  .tint(Theme.mediaAction)
+                  .foregroundStyle(Theme.onMediaAction)
               }
             }
           }

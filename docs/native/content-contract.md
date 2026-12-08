@@ -25,7 +25,7 @@ Legend: **M** missing feature, **D** content drift, **P** platform convention (k
 |---|---|---|
 | Tagline | "Photos and videos for your friends. Seen once, then gone." (two lines) | None |
 | Encryption promise | "End-to-end encrypted" | Capsule vs text styling |
-| In progress | Button shows progress, a11y "Signing in" | **P** Android adds "Finish signing in with your browser" + Cancel (Custom Tabs leave the app) |
+| In progress | Button shows progress, a11y "Signing in" | **P** Android only: "Finish signing in with your browser" + Cancel (Custom Tabs leave the app). iOS has no equivalent because ASWebAuthenticationSession stays in the app |
 | Failure | Inline card, title "Couldn't sign in" + cause + "Try again" | None (iOS moves off `.problemAlert`) |
 | Appearance | | **P** iOS always dark, Android follows system |
 | Startup failure | Card "whisp couldn't start" + cause, actions "Sign out" + "Try again" (none when locked) | None |
@@ -59,11 +59,12 @@ Section order (both): refresh problem, New rail, Needs attention, requests row, 
 
 | Item | Contract (both) | Exception |
 |---|---|---|
-| Header | Large title + subtitle "3 new whisps" | iOS via `.navigationSubtitle` |
+| Header | Large title + subtitle "N new whisps" counting every unopened direct and group whisp (fixture: "5 new whisps"); the same count as the Friends tab badge | iOS via `.navigationSubtitle` |
+| Rows | Unread (newest first), sending/paused/failed (by name), then latest exchange, then name | None |
 | Refresh problem | Card: title + message + "Try again" | None |
 | Full-load failure | "Couldn't load your friends" + cause + "Try again" | None |
 | New rail | Includes strangers ("Someone" fallback) | None. Strangers never appear as Friends rows |
-| Needs attention | One card per paused/failed send: "To X", FailureCopy, "Retry" / "Dismiss" (or "Got it") | None |
+| Needs attention | One card per paused/failed send: "To X", FailureCopy, "Retry" / "Dismiss" (or "Got it"). Avatar state: paused ring + pause badge (Retry), red ring + "!" (Dismiss), needs update: no ring, dimmed, download badge (Got it). Buttons are spoken with the recipient ("Retry sending to Omar Haddad") | None |
 | Friend row status | Grammar in section 0; compact time | None |
 | Group row subtitle | Glyph + "Sent · 6h ago" / "Received · 15m ago"; "N members" if no activity | None |
 | Row swipe | Leading full swipe "Send whisp" on friend AND group rows | None |
@@ -71,7 +72,7 @@ Section order (both): refresh problem, New rail, Needs attention, requests row, 
 | Group actions | "Open group", "Group settings", "Send whisp", "Leave group" | Casing |
 | Remove friend confirm | "You'll stop seeing each other's whisps and your streak ends. You can add them again later." | None |
 | Leave group confirm | "You'll stop getting this group's whisps. If you're the last member, the group is deleted. Someone in the group can add you back." (verified against whisp-core groups.rs) | None |
-| Add menu | "Add friends" (subtitle "N friend requests" or "Find someone by their username"), "New group" ("Send whisps to a few friends at once") | Casing |
+| Add menu | "Add friends" (subtitle "N friend requests" or "Find someone by their username"), "New group" ("Send whisps to a few friends at once"); the request count badge on the menu button is the accent, never red | Casing |
 | Search | Prompt "Search friends and groups"; while searching hide rail, attention, requests, footer | **P** container stays platform-specific (decided): iOS Search tab, Android field in Friends; no-results view per platform |
 | Footer | Shown when friends < 8: "whisp is better with friends." | None |
 | Wide detail, nothing chosen | "N new whisps" / "From <names>. Each can be viewed once." + faces + "View whisps" + "Open camera"; or "All caught up" + "Open camera" | None |
@@ -87,8 +88,8 @@ Section order (both): refresh problem, New rail, Needs attention, requests row, 
 
 | Item | Contract (both) | Exception |
 |---|---|---|
-| Profile row | "Sending" row under hero when outbox non-empty: spinner + "2 sending, 1 paused" / "All sent" | None |
-| Sending screen | Rows "Photo to <names>" / "Video to <names>", status + glyph, relative time; "Retry" (paused), "Dismiss" (sent/failed) | Swipe + context menu (iOS) vs visible actions (Android) |
+| Profile row | "Sending" row under hero when outbox non-empty: spinner + "2 sending, 1 paused" / "All sent", in secondary text under the title (never red) | None |
+| Sending screen | Rows "Photo to <names>" / "Video to <names>", status + glyph (on the first line), relative time; the full status always shows, never truncated; "Retry" (paused), "Dismiss" (sent/failed) | Swipe + context menu (iOS, its status ends "Swipe to retry.") vs visible actions (Android) |
 | Empty | "Nothing sending" / "whisps you send show up here until they're delivered." | None |
 | Paused copy | "This whisp is paused until you retry it." | None |
 | Needs update | "X needs to update whisp before they can get encrypted whisps." (iOS fixes its internal mismatch) | None |
@@ -156,7 +157,7 @@ Section order (both): refresh problem, New rail, Needs attention, requests row, 
 |---|---|---|
 | Footer hint | "Viewing once · tap for next" / "Viewing once · tap to close" | None |
 | Reply | Hidden when sender can't receive from you | None |
-| Failed | "Couldn't open this whisp" / "Close it and try again. It stays unread." + "Try again" when retryable, then Next/Close + Reply | None |
+| Failed | "Couldn't open this whisp" / "Close it and try again. It stays unread." + "Try again" when retryable, then Next/Close + Reply. Offline keeps the title with the cause "Can't reach whisp. Check your connection and try again." | None |
 | Already opened | "Already opened" / "You already saw this whisp. Each whisp can be viewed once." | None |
 | Photo decode failure | "Couldn't show this whisp" / "The photo couldn't be read. It stays unread so you can try again." | None |
 | Wide / landscape | Fit over blurred fill | None |
@@ -311,3 +312,4 @@ Each platform adds a short status note here as its fixes land.
 - P1 iOS done: Needs attention cards (Retry, Dismiss, Got it) and a retrying "Tap to retry" accessory; Sign in again (and Learn more) on refused sends; addressed review with chip, "Send to maya" and Choose; viewer Try again; notifications inline failure with Try again; Add friends success notices; 0.5x ultra wide stop.
 - P2 iOS done for every row that applies to iOS. Deviations: a paused send's card offers Retry only, because whisp-core's `dismiss_send` ignores active jobs; Reply is hidden for non-friends (group whisps reply to the group).
 - P3 iOS: snapshots render on the fixture with the clock fixed and compare against 1x references in `apps/ios/WhispTests/__Snapshots__/{iPhone,iPad}` (1 px shift, 0.5% of pixels; the playing video allows 20%). Re-record with `TEST_RUNNER_WHISP_RECORD_SNAPSHOTS=1 xcodebuild test ...`.
+- Parity pass (iOS): offline viewer failure uses the section 11 title and cause; Sending rows show the full status; the + menu's request badge wears the accent; Needs attention cards use per-state rings and recipient-named spoken labels, drawn as separate cards; friend rows break sending/paused/failed ties by name; the Profile Sending summary is neutral, under the title; onboarding heroes and floor are neutral (no accent). Sign-in references hide the debug-only Developer Sign-In. New references: sign-in-failure, startup-failure, onboarding-terms-check-failed, friends-refresh-problem, friends-add-menu, add-friends-searching, create-group-name, group-loading, group-add-members-everyone, profile-suspended, send-sheet-suspended, outbox-empty, encryption-confirm, encryption-done, devices-failure. iOS has no send-sheet "sent" state: a send closes the sheet and the camera shows the notice (`camera-send-notice`).

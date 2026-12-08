@@ -718,7 +718,7 @@ private struct GroupPreview: View {
   }
 }
 
-private struct NameGroupStep: View {
+struct NameGroupStep: View {
   let members: [Person]
   let created: (String) -> Void
   @Environment(AppModel.self) private var model

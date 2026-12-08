@@ -24,6 +24,14 @@ import WhispCore
     #expect(FailureCopy.send(.unknown, paused: false) == "This whisp couldn't be sent. Try sending it again.")
   }
 
+  /// The viewer names what failed; the cause follows, with nothing about queued sends.
+  @Test func anOfflineOpenSaysTheWhispCouldNotOpen() {
+    let problem = FailureCopy.open(CoreError.Network(reason: "offline"))
+    #expect(problem.kind == .offline)
+    #expect(problem.title == "Couldn't open this whisp")
+    #expect(problem.message == "Can't reach whisp. Check your connection and try again.")
+  }
+
   @Test func serverTextStaysOutOfTheMessageOnceThereIsAReason() {
     let viewed = Problem(
       CoreError.Server(operation: "mls.open", status: 409, reason: "delivery d-1 already viewed", failure: .alreadyViewed))
