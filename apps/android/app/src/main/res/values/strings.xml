@@ -29,7 +29,7 @@
     <string name="failure_storage">Your phone is low on storage. Free up some space, then try again.</string>
     <string name="failure_send_paused">This whisp is paused until you retry it.</string>
     <string name="failure_send_failed">This whisp couldn\'t be sent. Try sending it again.</string>
-    <string name="failure_open">This whisp couldn\'t be opened. Close it and try again. It stays unread.</string>
+    <string name="failure_open">Close it and try again. It stays unread.</string>
     <string name="failure_needs_update_someone">Someone you picked needs to update whisp first.</string>
     <plurals name="failure_needs_update">
         <item quantity="one">%1$s needs to update whisp before they can get encrypted whisps.</item>
@@ -502,7 +502,7 @@
 
     <!-- Viewer -->
     <string name="viewer_next">Next whisp</string>
-    <string name="viewer_position">Whisp %1$d of %2$d</string>
+    <string name="viewer_position">whisp %1$d of %2$d</string>
     <string name="viewer_video_from">Video from %1$s</string>
 
     <!-- Native redesign: navigation, rail, footer, camera hearth, send sheet, viewer -->
@@ -541,7 +541,10 @@
     <string name="viewer_reply">Reply</string>
     <string name="viewer_in_group">in %1$s</string>
     <string name="viewer_reply_to">Reply to %1$s</string>
-    <string name="viewer_opens_once">Opens once</string>
+    <string name="viewer_hint_next">Viewing once · tap for next</string>
+    <string name="viewer_hint_close">Viewing once · tap to close</string>
+    <string name="viewer_unreadable_title">Couldn\'t show this whisp</string>
+    <string name="viewer_unreadable_body">The photo couldn\'t be read. It stays unread so you can try again.</string>
     <string name="viewer_already_opened">Already opened</string>
     <string name="viewer_already_opened_body">You already saw this whisp. Each whisp can be viewed once.</string>
     <string name="viewer_announce_photo">Photo from %1$s, whisp %2$d of %3$d</string>

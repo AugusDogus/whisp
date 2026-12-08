@@ -119,7 +119,8 @@ fun FriendsRoute(
     // Leaving the friends list (to the viewer, camera) with the sheet open.
     DisposableEffect(Unit) { onDispose { onFriendProfileChange(false) } }
     val openWhisps = { friend: Friend, source: String? ->
-        val reply = SendTarget.Friend(friend.id, friend.name)
+        // No Reply to someone who can't get whisps from you yet.
+        val reply = SendTarget.Friend(friend.id, friend.name).takeIf { friend.encryptionReady }
         val items = state.unreadFrom(friend.id).map {
             ViewerItem(
                 it.deliveryId, it.senderId, it.senderName ?: friend.name,

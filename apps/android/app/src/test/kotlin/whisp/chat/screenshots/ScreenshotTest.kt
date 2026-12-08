@@ -138,6 +138,7 @@ import whisp.chat.core.RecipientStatus
 import whisp.chat.feature.send.TermsDialog
 import whisp.chat.feature.viewer.ViewerItem
 import whisp.chat.feature.viewer.ViewerPosition
+import whisp.chat.feature.viewer.FitOverBlur
 import whisp.chat.feature.viewer.ViewerScreen
 import whisp.chat.feature.viewer.ViewerUiState
 import whisp.chat.migration.MigrationNotice
@@ -681,6 +682,27 @@ class ScreenshotTest {
             onRetry = {},
             now = Now,
             image = { _, _, displayed -> Shown(displayed) { FakeViewfinder() } },
+        )
+    }
+
+    /** Wide windows fit the portrait photo whole over a blurred copy of itself. */
+    @Test
+    @Config(qualifiers = "w900dp-h640dp-xhdpi")
+    fun viewerWide() = capture("viewer_wide") {
+        ViewerScreen(
+            state = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/whisp.jpg"), ViewerPosition(1, 3)),
+            items = ViewerItems,
+            onDrawn = {},
+            onDisplayed = {},
+            onNext = {},
+            onClose = {},
+            onRetry = {},
+            now = Now,
+            image = { _, _, displayed ->
+                Shown(displayed) {
+                    FitOverBlur { scale, modifier, _ -> androidx.compose.foundation.Image(PortraitPhoto, null, contentScale = scale, modifier = modifier) }
+                }
+            },
         )
     }
 
@@ -1364,6 +1386,21 @@ class ScreenshotTest {
     }
 
     private companion object {
+        /** A portrait "photo": a tall gradient with a bright subject band, so fitting shows. */
+        val PortraitPhoto: androidx.compose.ui.graphics.ImageBitmap by lazy {
+            val bitmap = androidx.compose.ui.graphics.ImageBitmap(360, 640)
+            val canvas = androidx.compose.ui.graphics.Canvas(bitmap)
+            val paint = androidx.compose.ui.graphics.Paint().apply {
+                shader = androidx.compose.ui.graphics.LinearGradientShader(
+                    androidx.compose.ui.geometry.Offset(0f, 0f),
+                    androidx.compose.ui.geometry.Offset(0f, 640f),
+                    listOf(Color(0xFF1B2A4A), Color(0xFFE0864A), Color(0xFF4A2A1B)),
+                )
+            }
+            canvas.drawRect(0f, 0f, 360f, 640f, paint)
+            canvas.drawCircle(androidx.compose.ui.geometry.Offset(180f, 300f), 90f, androidx.compose.ui.graphics.Paint().apply { color = Color(0xFFF6E7C8) })
+            bitmap
+        }
         val Now: Instant = Instant.parse("2026-12-05T12:00:00Z")
         val Build = BuildInfo("0.3.0 (1)", "0.1.0", "whisp.chat.dev", "http://10.0.2.2:3000", true, false, null, "2026-09-21.1", true)
         val Account = Account("me", "Augie", null, "augie")

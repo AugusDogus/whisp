@@ -411,7 +411,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     onBack = { navigator.pop(route) },
                     onOpenWhisps = { unread, friend ->
                         val name = friend?.name ?: route.name
-                        val reply = friend?.let { SendTarget.Friend(it.id, it.name) }
+                        val reply = friend?.takeIf { it.encryptionReady }?.let { SendTarget.Friend(it.id, it.name) }
                         val items = unread.map {
                             ViewerItem(
                                 it.deliveryId, it.senderId, it.senderName ?: name,

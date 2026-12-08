@@ -87,6 +87,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.material.icons.rounded.BrokenImage
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -518,6 +521,7 @@ fun ViewerScreen(
             Footer(
                 reply = reply,
                 replyTo = item?.replyTo,
+                isLast = state.position.isLast,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .safeDrawingPadding()
@@ -596,7 +600,7 @@ private val FooterHeight = 52.dp
 
 /** "Opens once" and Reply, in the bottom third where the thumb is. */
 @Composable
-private fun Footer(reply: (() -> Unit)?, replyTo: SendTarget?, modifier: Modifier = Modifier) {
+private fun Footer(reply: (() -> Unit)?, replyTo: SendTarget?, isLast: Boolean, modifier: Modifier = Modifier) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -614,7 +618,11 @@ private fun Footer(reply: (() -> Unit)?, replyTo: SendTarget?, modifier: Modifie
         ) {
             Icon(Icons.Rounded.Visibility, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.viewer_opens_once), color = Color.White, style = MaterialTheme.typography.labelLarge)
+            Text(
+                stringResource(if (isLast) R.string.viewer_hint_close else R.string.viewer_hint_next),
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+            )
         }
         if (reply != null && replyTo != null) {
             // The loop-closing action: a bright pill that holds up on any photo.
@@ -731,12 +739,14 @@ private fun DisplayedImage(file: File, description: String, onDisplayed: () -> U
     }
     when (val photo = photos?.get(file.path)) {
         is ViewerPhoto.Ready -> {
-            Image(
-                bitmap = photo.bitmap,
-                contentDescription = description,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            FitOverBlur { scale, modifier, describe ->
+                Image(
+                    bitmap = photo.bitmap,
+                    contentDescription = description.takeIf { describe },
+                    contentScale = scale,
+                    modifier = modifier,
+                )
+            }
             LaunchedEffect(photo) {
                 awaitDrawnFrame()
                 onDisplayed()
@@ -752,6 +762,7 @@ private fun DisplayedImage(file: File, description: String, onDisplayed: () -> U
 @Composable
 private fun LoadedImage(file: File, description: String, onDisplayed: () -> Unit) {
     var loaded by remember { mutableStateOf(false) }
+    var unreadable by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val request = remember(file) {
         ImageRequest.Builder(context)
@@ -760,13 +771,18 @@ private fun LoadedImage(file: File, description: String, onDisplayed: () -> Unit
             .diskCachePolicy(CachePolicy.DISABLED)
             .build()
     }
-    AsyncImage(
-        model = request,
-        contentDescription = description,
-        contentScale = ContentScale.Crop,
-        onSuccess = { loaded = true },
-        modifier = Modifier.fillMaxSize(),
-    )
+    FitOverBlur { scale, modifier, describe ->
+        AsyncImage(
+            model = request,
+            contentDescription = description.takeIf { describe },
+            contentScale = scale,
+            onSuccess = { loaded = true },
+            onError = { unreadable = true },
+            modifier = modifier,
+        )
+    }
+    // Never acknowledged, so it stays unread.
+    if (unreadable) PhotoUnreadable()
     if (loaded) {
         LaunchedEffect(Unit) {
             awaitDrawnFrame()
@@ -809,13 +825,56 @@ private fun DisplayedVideo(file: File, description: String, onDisplayed: () -> U
             delay(50)
         }
     }
-    ContentFrame(
-        player = player,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier
-            .fillMaxSize()
-            .semantics { contentDescription = description },
-    )
+    // Wide and landscape windows fit the clip whole (one player, so no blurred copy behind it).
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        ContentFrame(
+            player = player,
+            contentScale = if (isWideViewer(maxWidth, maxHeight)) ContentScale.Fit else ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics { contentDescription = description },
+        )
+    }
+}
+
+/** Wide or landscape: the media is fitted whole instead of cropped to fill. */
+fun isWideViewer(width: androidx.compose.ui.unit.Dp, height: androidx.compose.ui.unit.Dp): Boolean =
+    width > height || width >= 600.dp
+
+/**
+ * Phones crop the media to fill the screen. Wide and landscape windows fit it
+ * whole over a blurred, dimmed copy of itself, so nothing is cut off and the
+ * edges are never bare. [content] draws the media with the scale and modifier it
+ * is given; only the sharp copy is described for TalkBack.
+ */
+@Composable
+fun FitOverBlur(content: @Composable (scale: ContentScale, modifier: Modifier, describe: Boolean) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (isWideViewer(maxWidth, maxHeight)) {
+            content(ContentScale.Crop, Modifier.fillMaxSize().blur(48.dp).drawWithContent { drawContent(); drawRect(Color.Black.copy(alpha = 0.35f)) }, false)
+            content(ContentScale.Fit, Modifier.fillMaxSize(), true)
+        } else {
+            content(ContentScale.Crop, Modifier.fillMaxSize(), true)
+        }
+    }
+}
+
+/** The photo couldn't be decoded: it stays unread so it can be tried again. */
+@Composable
+private fun PhotoUnreadable() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
+            StatusPane(
+                icon = Icons.Rounded.BrokenImage,
+                title = stringResource(R.string.viewer_unreadable_title),
+                body = stringResource(R.string.viewer_unreadable_body),
+                heroShape = MaterialShapes.Circle,
+                heroSize = 120.dp,
+                heroContainer = Color.White.copy(alpha = 0.08f),
+                heroContent = Color.White.copy(alpha = 0.6f),
+            )
+        }
+    }
 }
 
 
