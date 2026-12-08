@@ -120,7 +120,16 @@ import whisp.chat.migration.MigrationNotice
 import whisp.chat.observability.Screen
 import whisp.chat.observability.TrackScreen
 import whisp.chat.push.routesFor
-import whisp.chat.ui.components.ErrorPane
+import whisp.chat.ui.components.StatusPane
+import whisp.chat.ui.components.icon
+import whisp.chat.data.UiError
+import whisp.chat.data.message
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import whisp.chat.ui.components.SystemBarIcons
 import whisp.chat.ui.theme.LocalReduceMotion
 
@@ -151,14 +160,9 @@ fun WhispApp(container: AppContainer) {
     ) { current ->
         when (current) {
             AppState.Loading -> Splash()
-            is AppState.StartupFailed -> Surface(Modifier.fillMaxSize()) {
-                Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.Center) {
-                    ErrorPane(
-                        title = stringResource(R.string.startup_failed_title),
-                        error = current.error,
-                        onRetry = container.bootstrapper::onForeground,
-                    )
-                }
+            is AppState.StartupFailed -> {
+                val signOutError by root.signOutError.collectAsStateWithLifecycle()
+                StartupFailedScreen(current.error, signOutError, onSignOut = root::signOut, onRetry = container.bootstrapper::onForeground)
             }
             AppState.SignedOut -> SignInRoute(
                 viewModel(viewModelStoreOwner = rememberScopedViewModelStoreOwner(AppState.SignedOut)) {
@@ -168,6 +172,42 @@ fun WhispApp(container: AppContainer) {
                 notices = MigrationNotice.signedOut(notices),
             )
             is AppState.SignedIn -> SignedInGraph(container, current.account, MigrationNotice.signedIn(notices, current.account.id))
+        }
+    }
+}
+
+/**
+ * whisp couldn't start: the cause, then Sign out and Try again. A locked phone
+ * offers neither: unlocking it is the fix, and startup resumes on its own.
+ */
+@Composable
+fun StartupFailedScreen(error: UiError, signOutError: UiError?, onSignOut: () -> Unit, onRetry: () -> Unit) {
+    Surface(Modifier.fillMaxSize()) {
+        Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.Center) {
+            StatusPane(
+                icon = error.icon(),
+                title = stringResource(R.string.startup_failed_title),
+                body = error.message(),
+                heroShape = MaterialShapes.Sunny,
+                heroSize = 120.dp,
+                footer = if (error == UiError.DeviceLocked) {
+                    null
+                } else {
+                    {
+                        signOutError?.let {
+                            Text(it.message(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
+                            OutlinedButton(onClick = onSignOut, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.profile_sign_out))
+                            }
+                            Button(onClick = onRetry, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.action_try_again))
+                            }
+                        }
+                    }
+                },
+            )
         }
     }
 }

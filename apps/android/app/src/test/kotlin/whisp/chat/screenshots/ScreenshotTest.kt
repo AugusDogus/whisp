@@ -144,6 +144,7 @@ import whisp.chat.ui.app.ChromeMode
 import whisp.chat.ui.app.NavigationShell
 import whisp.chat.ui.app.Panes
 import whisp.chat.ui.app.Route
+import whisp.chat.ui.app.StartupFailedScreen
 import whisp.chat.ui.app.TopLevel
 import whisp.chat.ui.components.burnOut
 import whisp.chat.ui.theme.WhispContrast
@@ -233,6 +234,17 @@ class ScreenshotTest {
             animate = false,
             notices = listOf(MigrationNotice.SignInAgain),
         )
+    }
+
+    @Test
+    fun startupFailed() = capture("startup_failed", dark = true) {
+        StartupFailedScreen(UiError.Offline, signOutError = null, onSignOut = {}, onRetry = {})
+    }
+
+    /** A friends refresh that failed over a list already shown: title, cause, Try again. */
+    @Test
+    fun friendsRefreshProblem() = capture("friends_refresh_problem") {
+        FriendsScreen(FriendsList.copy(error = UiError.Offline), Account, SnackbarHostState(), FriendsActions(), now = Now)
     }
 
     @Test

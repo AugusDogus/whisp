@@ -176,6 +176,7 @@ fun FriendsRoute(
             onFriendMenu = { sheet = FriendsSheet.FriendMenu(it) },
             onOpenGroup = navigation.onOpenGroup,
             onGroupMenu = { sheet = FriendsSheet.GroupMenu(it) },
+            onSendToGroup = navigation.onSendToGroup,
             onAddFriends = navigation.onAddFriends,
             onNewGroup = navigation.onNewGroup,
             onRetrySend = viewModel::retrySend,

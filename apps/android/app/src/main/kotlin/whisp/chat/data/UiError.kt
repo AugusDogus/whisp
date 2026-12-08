@@ -87,6 +87,22 @@ fun UiError.message(resources: Resources): String = when (this) {
     is UiError.Problem -> detail
 }
 
+/** A short title naming what went wrong, for cards that show a title over [message]. */
+fun UiError.title(resources: Resources): String = resources.getString(
+    when (this) {
+        UiError.NotAvailableYet -> R.string.error_title_not_available
+        UiError.Offline -> R.string.error_title_offline
+        UiError.SignedOut -> R.string.error_title_signed_out
+        UiError.DeviceLocked -> R.string.error_title_locked
+        UiError.Gone -> R.string.error_title_gone
+        UiError.FinishingUpdate -> R.string.migration_restart_title
+        is UiError.Failure, is UiError.Problem -> R.string.error_title_problem
+    },
+)
+
+@Composable
+fun UiError.title(): String = title(LocalResources.current)
+
 /** Configuration-aware: re-read when the locale changes. */
 @Composable
 fun UiError.message(): String = message(LocalResources.current)

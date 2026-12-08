@@ -404,53 +404,93 @@ fun GroupRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Swipe right (or the accessibility action) to send the group a whisp. */
+    onSend: () -> Unit = {},
 ) {
     val unread = group.unreadCount.toInt()
-    val members = pluralStringResource(R.plurals.group_members, group.memberCount.toInt(), group.memberCount.toInt())
-    val last = group.lastMessageAt?.let { at ->
-        stringResource(if (group.lastSentByMe) R.string.group_last_sent else R.string.group_last_received, at.relativeToNow(now))
+    val haptics = rememberWhispHaptics()
+    val scope = rememberCoroutineScope()
+    val swipe = rememberSwipeToDismissBoxState()
+    LaunchedEffect(swipe.targetValue) {
+        if (swipe.targetValue != SwipeToDismissBoxValue.Settled) haptics.threshold()
     }
-    SegmentedListItem(
-        verticalAlignment = Alignment.CenterVertically,
-        onClick = onClick,
-        onLongClick = onLongClick,
-        onLongClickLabel = stringResource(R.string.friends_more_actions),
-        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
-        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
-        leadingContent = {
-            GroupEmberAvatar(group.name, group.memberAvatars, AvatarRing.of(group), size = 52.dp, more = group.moreMembers)
-        },
-        supportingContent = {
-            if (unread > 0) {
-                StatusRow(
-                    leading = { WhispTile(null, seen = false, tint = WhispTheme.signalInk) },
-                    text = stringResource(R.string.activity_new_whisp),
-                    time = group.lastMessageAt?.relativeToNow(now),
-                    color = WhispTheme.signalInk,
-                    bold = true,
-                )
-            } else {
-                Text(
-                    listOfNotNull(members, last).joinToString(" · "),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+    val shapes = ListItemDefaults.segmentedShapes(index = index, count = count)
+    val sendLabel = stringResource(R.string.friends_swipe_send)
+    val moreLabel = stringResource(R.string.friends_more_actions)
+    SwipeToDismissBox(
+        state = swipe,
+        backgroundContent = { SwipeBackground(swipe.dismissDirection, shapes.shape) },
+        onDismiss = { direction ->
+            when (direction) {
+                SwipeToDismissBoxValue.StartToEnd -> onSend()
+                SwipeToDismissBoxValue.EndToStart -> onLongClick()
+                SwipeToDismissBoxValue.Settled -> Unit
             }
+            scope.launch { swipe.reset() }
         },
-        trailingContent = if (unread > 0) {
-            { CountBadge(unread) }
-        } else {
-            null
+        modifier = modifier.semantics {
+            customActions = listOf(
+                CustomAccessibilityAction(sendLabel) { onSend(); true },
+                CustomAccessibilityAction(moreLabel) { onLongClick(); true },
+            )
         },
-        modifier = modifier,
     ) {
-        Text(
-            group.name,
-            style = if (unread > 0) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        SegmentedListItem(
+            verticalAlignment = Alignment.CenterVertically,
+            onClick = onClick,
+            onLongClick = onLongClick,
+            onLongClickLabel = moreLabel,
+            shapes = shapes,
+            colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
+            leadingContent = {
+                GroupEmberAvatar(group.name, group.memberAvatars, AvatarRing.of(group), size = 52.dp, more = group.moreMembers)
+            },
+            supportingContent = { GroupActivityLine(group, now) },
+            trailingContent = if (unread > 0) {
+                { CountBadge(unread) }
+            } else {
+                null
+            },
+        ) {
+            Text(
+                group.name,
+                style = if (unread > 0) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** A group's line: "New whisp", "Sent · 6h ago", "Received · 15m ago", or "5 members" before anything was sent. */
+@Composable
+fun GroupActivityLine(group: GroupSummary, now: Instant) {
+    val ash = MaterialTheme.colorScheme.onSurfaceVariant
+    val at = group.lastMessageAt
+    when {
+        group.unreadCount > 0u -> StatusRow(
+            leading = { WhispTile(null, seen = false, tint = WhispTheme.signalInk) },
+            text = stringResource(R.string.activity_new_whisp),
+            time = at?.relativeToNow(now),
+            color = WhispTheme.signalInk,
+            bold = true,
+        )
+        at == null -> Text(
+            pluralStringResource(R.plurals.group_members, group.memberCount.toInt(), group.memberCount.toInt()),
+            color = ash,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        group.lastSentByMe -> StatusRow(
+            leading = { StatusGlyph(Icons.AutoMirrored.Outlined.Send, ash) },
+            text = stringResource(R.string.activity_sent),
+            time = at.relativeToNow(now),
+            color = ash,
+        )
+        else -> StatusRow(
+            leading = { WhispTile(null, seen = true, tint = ash) },
+            text = stringResource(R.string.activity_received),
+            time = at.relativeToNow(now),
+            color = ash,
         )
     }
 }

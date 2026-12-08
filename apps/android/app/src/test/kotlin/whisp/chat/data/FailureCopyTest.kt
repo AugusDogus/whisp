@@ -43,7 +43,7 @@ class FailureCopyTest {
             FailureCopy.send(resources, FailureReason.EXPIRED, paused = false),
         )
         assertEquals(
-            "This whisp is paused. Tap retry on your friend to try again.",
+            "This whisp is paused until you retry it.",
             FailureCopy.send(resources, FailureReason.UNKNOWN, paused = true),
         )
         assertEquals(
@@ -77,7 +77,7 @@ class FailureCopyTest {
 
         assertEquals(UiError.FinishingUpdate, error)
         assertEquals(
-            "Finishing your upgrade. Restart whisp to finish, then try again. Whisps from before the update are kept.",
+            "Finishing your upgrade. Restart whisp to finish, then try again. whisps from before the update are kept.",
             error.message(resources),
         )
         assertFalse(error.retryable)

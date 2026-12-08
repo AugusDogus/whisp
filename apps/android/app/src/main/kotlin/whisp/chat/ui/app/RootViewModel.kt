@@ -2,7 +2,11 @@ package whisp.chat.ui.app
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import whisp.chat.data.CoreOutcome
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
@@ -23,7 +27,21 @@ sealed interface AppState {
     data class SignedIn(val account: Account) : AppState
 }
 
-class RootViewModel(core: WhispCoreInterface, startup: StateFlow<StartupState>) : ViewModel() {
+class RootViewModel(private val core: WhispCoreInterface, startup: StateFlow<StartupState>) : ViewModel() {
+    private val _signOutError = MutableStateFlow<UiError?>(null)
+
+    /** Why "Sign out" on a failed startup did not work, until the next try. */
+    val signOutError: StateFlow<UiError?> = _signOutError.asStateFlow()
+
+    /** "Sign out" when whisp couldn't start: the session listener then shows sign-in. */
+    fun signOut() {
+        _signOutError.value = null
+        viewModelScope.launch {
+            val outcome = CoreOutcome.of { core.signOut() }
+            if (outcome is CoreOutcome.Failure) _signOutError.value = outcome.error
+        }
+    }
+
     val state: StateFlow<AppState> = combine(core.sessionStates(), startup) { session, boot ->
         when (session) {
             is SessionState.SignedIn -> AppState.SignedIn(session.account)

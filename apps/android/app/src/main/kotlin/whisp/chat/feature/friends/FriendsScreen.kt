@@ -119,16 +119,13 @@ import whisp.chat.ui.components.StatusPane
 import whisp.chat.ui.components.hearthGlow
 import whisp.chat.ui.components.icon
 import whisp.chat.data.message
+import whisp.chat.data.title
 import whisp.chat.ui.components.sectionHeader
 import whisp.chat.ui.theme.WhispTheme
 import java.time.Instant
 
-/**
- * Lists with fewer rows than this (friends and groups together) get the "better
- * with friends" footer card: it fills an empty lower half, and never adds a
- * screen of scrolling under a list that is already full.
- */
-private const val FEW_ROWS = 6
+/** Fewer friends than this get the "better with friends" footer card (both apps). */
+private const val FEW_FRIENDS = 8
 
 /** Everything the friends list can ask for. Defaults keep previews and screenshots terse. */
 data class FriendsActions(
@@ -142,6 +139,7 @@ data class FriendsActions(
     val onFriendMenu: (Friend) -> Unit = {},
     val onOpenGroup: (GroupSummary) -> Unit = {},
     val onGroupMenu: (GroupSummary) -> Unit = {},
+    val onSendToGroup: (GroupSummary) -> Unit = {},
     val onAddFriends: () -> Unit = {},
     val onNewGroup: () -> Unit = {},
     val onRetrySend: (String) -> Unit = {},
@@ -355,7 +353,7 @@ private fun FriendsList(
             SearchField(query = state.query, onQueryChange = actions.onQueryChange)
         }
         if (state.error != null) {
-            item(key = "error", contentType = "error") { RefreshProblem(state.error) }
+            item(key = "error", contentType = "error") { RefreshProblem(state.error, actions.onRefresh) }
         }
         // The rail first: it is what people come here for.
         val rail = state.newRail
@@ -388,6 +386,11 @@ private fun FriendsList(
                 )
             }
         }
+        if (state.requestCount > 0 && state.query.isBlank()) {
+            item(key = "requests", contentType = "requests") {
+                RequestsRow(state.requestCount, actions.onAddFriends, Modifier.animateItem())
+            }
+        }
         items(notices, key = { "notice-$it" }, contentType = { "notice" }) { notice ->
             MigrationNoticeCard(
                 notice,
@@ -396,11 +399,6 @@ private fun FriendsList(
                     .animateItem(),
                 onDismiss = { actions.onDismissNotice(notice) },
             )
-        }
-        if (state.requestCount > 0 && state.query.isBlank()) {
-            item(key = "requests", contentType = "requests") {
-                RequestsRow(state.requestCount, actions.onAddFriends, Modifier.animateItem())
-            }
         }
         val groups = state.visibleGroups
         if (groups.isNotEmpty()) {
@@ -413,6 +411,7 @@ private fun FriendsList(
                     now = now,
                     onClick = { actions.onOpenGroup(group) },
                     onLongClick = { actions.onGroupMenu(group) },
+                    onSend = { actions.onSendToGroup(group) },
                     modifier = Modifier.animateItem(),
                 )
             }
@@ -443,7 +442,7 @@ private fun FriendsList(
                 )
             }
         }
-        if (state.friends.size + state.groups.size < FEW_ROWS && state.query.isBlank()) {
+        if (state.friends.size < FEW_FRIENDS && state.query.isBlank()) {
             item(key = "few-friends", contentType = "footer") {
                 FewFriendsCard(actions.onAddFriends, Modifier.padding(top = 20.dp).animateItem())
             }
@@ -670,7 +669,7 @@ fun SearchField(
 }
 
 @Composable
-private fun RefreshProblem(error: whisp.chat.data.UiError) {
+private fun RefreshProblem(error: whisp.chat.data.UiError, onRetry: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -681,10 +680,18 @@ private fun RefreshProblem(error: whisp.chat.data.UiError) {
             .fillMaxWidth()
             .padding(top = 8.dp),
     ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(error.icon(), contentDescription = null)
-            Spacer(Modifier.width(12.dp))
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(error.icon(), contentDescription = null)
+                Spacer(Modifier.width(12.dp))
+                Text(error.title(), style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.semantics { heading() })
+            }
             Text(error.message(), style = MaterialTheme.typography.bodyMedium)
+            if (error.retryable) {
+                Button(onClick = onRetry, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) {
+                    Text(stringResource(R.string.action_try_again))
+                }
+            }
         }
     }
 }
