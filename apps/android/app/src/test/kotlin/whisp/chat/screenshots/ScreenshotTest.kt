@@ -143,6 +143,8 @@ import whisp.chat.feature.viewer.FitOverBlur
 import whisp.chat.feature.viewer.ViewerScreen
 import whisp.chat.feature.viewer.ViewerUiState
 import whisp.chat.migration.MigrationNotice
+import whisp.chat.R
+import whisp.chat.testing.Fixture
 import whisp.chat.testing.Wallpaper
 import whisp.chat.ui.app.ChromeMode
 import whisp.chat.ui.app.NavigationShell
@@ -283,7 +285,7 @@ class ScreenshotTest {
             CameraScreen(
                 stage = CaptureStage.Viewfinder,
                 account = Account,
-                target = SendTarget.Friend("u10", "maya"),
+                target = SendTarget.Friend("u-maya", "Maya Chen"),
                 hearth = HearthSample,
                 lens = Lens.Back,
                 flash = FlashMode.Off,
@@ -302,7 +304,7 @@ class ScreenshotTest {
         CameraScreen(
             stage = CaptureStage.Viewfinder,
             account = Account,
-            target = SendTarget.Friend("u1", "Avery"),
+            target = SendTarget.Friend("u-theo", "Theo Park"),
             hearth = Hearth(),
             lens = Lens.Back,
             flash = FlashMode.Off,
@@ -369,7 +371,7 @@ class ScreenshotTest {
     fun cameraSendNotice() = cameraNotice(
         "camera_send_notice",
         CaptureStage.Viewfinder,
-        CameraNotice("Sending to theo", CameraNotice.Tone.Sending),
+        CameraNotice(string(R.string.send_queued_group, "Theo Park"), CameraNotice.Tone.Sending),
     )
 
     /** In review a notice drops in at the top center. */
@@ -377,7 +379,7 @@ class ScreenshotTest {
     fun reviewNotice() = cameraNotice(
         "review_notice",
         CaptureStage.Review(PreviewMedia, Captions(), RecipientPicker(FriendsState.Loaded(Friends, Groups))),
-        CameraNotice("Saved to Photos", CameraNotice.Tone.Done),
+        CameraNotice(string(R.string.review_saved), CameraNotice.Tone.Done),
     )
 
     /** Review aimed at maya: the ember FAB names her; the toolbar is neutral dark. */
@@ -386,7 +388,7 @@ class ScreenshotTest {
         CameraScreen(
             stage = CaptureStage.Review(PreviewMedia, Captions(), RecipientPicker(FriendsState.Loaded(Friends, Groups))),
             account = Account,
-            target = SendTarget.Friend("u10", "maya"),
+            target = SendTarget.Friend("u-maya", "Maya Chen"),
             hearth = Hearth(),
             lens = Lens.Back,
             flash = FlashMode.Off,
@@ -406,7 +408,7 @@ class ScreenshotTest {
         CameraScreen(
             stage = CaptureStage.Review(PreviewMedia, Captions(), RecipientPicker(FriendsState.Loaded(Friends, Groups))),
             account = Account,
-            target = SendTarget.Group("g1", "climbing crew"),
+            target = SendTarget.Group("g-climb", "Climbing crew"),
             hearth = Hearth(),
             lens = Lens.Back,
             flash = FlashMode.Off,
@@ -426,10 +428,10 @@ class ScreenshotTest {
             stage = CaptureStage.Review(
                 PreviewMedia,
                 Captions(),
-                RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u1"), send = SendStatus.Enqueueing),
+                RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u-theo"), send = SendStatus.Enqueueing),
             ),
             account = Account,
-            target = SendTarget.Friend("u1", "Avery"),
+            target = SendTarget.Friend("u-theo", "Theo Park"),
             hearth = Hearth(),
             lens = Lens.Back,
             flash = FlashMode.Off,
@@ -444,7 +446,7 @@ class ScreenshotTest {
 
     @Test
     fun sendSheetRecent() = capture("send_sheet_recent") {
-        SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u1")))
+        SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u-theo")))
     }
 
     @Test
@@ -454,22 +456,22 @@ class ScreenshotTest {
 
     @Test
     fun sendSheetSending() = capture("send_sheet_sending") {
-        SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u4", "u1"), send = SendStatus.Enqueueing))
+        SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u-maya", "u-theo"), send = SendStatus.Enqueueing))
     }
 
     @Test
     fun sendSheetSent() = capture("send_sheet_sent") {
-        SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u4")), sent = true)
+        SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u-maya")), sent = true)
     }
 
     @Test
     fun sendSheet() = capture("send_sheet") {
-        SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u4", "u1")))
+        SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u-maya", "u-theo")))
     }
 
     @Test
     fun sendSheetGroup() = capture("send_sheet_group") {
-        SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedGroupId = "g1"))
+        SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedGroupId = "g-climb"))
     }
 
     @Test
@@ -477,7 +479,7 @@ class ScreenshotTest {
         SendSheet(
             RecipientPicker(
                 FriendsState.Loaded(Friends),
-                selectedIds = listOf("u2"),
+                selectedIds = listOf("u-jordan"),
                 send = SendStatus.Refused(SendRefusal.Suspended),
             ),
         )
@@ -492,7 +494,9 @@ class ScreenshotTest {
 
     @Test
     fun friends() = capture("friends") {
-        FriendsScreen(FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now)
+        Shell(TopLevel.Friends, unread = FriendsList.totalUnread) {
+            FriendsScreen(FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now)
+        }
     }
 
     /** The account's Expo identity could not be carried over, and the import must restart. */
@@ -514,7 +518,9 @@ class ScreenshotTest {
 
     @Test
     fun friendsDark() = capture("friends_dark", dark = true) {
-        FriendsScreen(FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now)
+        Shell(TopLevel.Friends, unread = FriendsList.totalUnread) {
+            FriendsScreen(FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now)
+        }
     }
 
     /** Partial delivery and paused sends: "needs update" and "Send paused · Tap to retry" rows. */
@@ -522,17 +528,8 @@ class ScreenshotTest {
     fun friendsDelivery() = capture("friends_delivery") {
         FriendsScreen(
             FriendsUiState(
-                friends = listOf(
-                    Friend(
-                        "u3", "Sam", null, 0u,
-                        activity = FriendActivity.SendFailed(MediaKind.PHOTO, FailureReason.RECIPIENT_UPDATE_REQUIRED),
-                    ),
-                    Friend("u7", "Casey", null, 4u, activity = FriendActivity.Sending(MediaKind.PHOTO, PendingSendState.BLOCKED)),
-                    Friend("u1", "Avery", null, 12u, activity = FriendActivity.Sent(MediaKind.PHOTO, Now.minusSeconds(60), opened = false)),
-                ),
-                outbox = listOf(
-                    OutboxItem("j3", MediaKind.PHOTO, listOf("u7"), Now, OutboxStatus.Blocked("offline", FailureReason.OFFLINE)),
-                ),
+                friends = Fixture.friends.filter { it.id in setOf("u-lena", "u-omar", "u-sam", "u-ava") },
+                outbox = Fixture.outbox,
                 loading = false,
             ),
             Account, SnackbarHostState(), FriendsActions(), now = Now,
@@ -543,8 +540,8 @@ class ScreenshotTest {
     fun sendSheetNeedsUpdate() = capture("send_sheet_needs_update") {
         SendSheet(
             RecipientPicker(
-                FriendsState.Loaded(Friends.filter { it.id in setOf("u6", "u1", "u2") }.sortedBy { it.id != "u6" }),
-                selectedIds = listOf("u1"),
+                FriendsState.Loaded(Friends.filter { it.id in setOf("u-lena", "u-theo", "u-jordan") }.sortedBy { it.id != "u-lena" }),
+                selectedIds = listOf("u-theo"),
             ),
         )
     }
@@ -594,7 +591,7 @@ class ScreenshotTest {
 
     private fun wallpaperSendSheet(wallpaper: Wallpaper) =
         capture("send_sheet_${wallpaper.name.lowercase()}", wallpaper = wallpaper) {
-            SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u4", "u1")))
+            SendSheet(RecipientPicker(FriendsState.Loaded(Friends, Groups), selectedIds = listOf("u-maya", "u-theo")))
         }
 
     private fun wallpaperSignIn(wallpaper: Wallpaper) =
@@ -674,7 +671,7 @@ class ScreenshotTest {
     @Test
     fun viewer() = capture("viewer") {
         ViewerScreen(
-            state = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/whisp.jpg"), ViewerPosition(1, 3)),
+            state = ViewerUiState.Showing(OpenedWhisp("d-1", "md-1", "u-maya", MediaKind.PHOTO, "/whisp.jpg"), ViewerPosition(0, 2)),
             items = ViewerItems,
             onDrawn = {},
             onDisplayed = {},
@@ -691,7 +688,7 @@ class ScreenshotTest {
     @Config(qualifiers = "w900dp-h640dp-xhdpi")
     fun viewerWide() = capture("viewer_wide") {
         ViewerScreen(
-            state = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/whisp.jpg"), ViewerPosition(1, 3)),
+            state = ViewerUiState.Showing(OpenedWhisp("d-1", "md-1", "u-maya", MediaKind.PHOTO, "/whisp.jpg"), ViewerPosition(0, 2)),
             items = ViewerItems,
             onDrawn = {},
             onDisplayed = {},
@@ -805,8 +802,8 @@ class ScreenshotTest {
     @Test
     fun viewerAdvanceBurnMid() = viewerFrame(
         "viewer_advance_burn_mid",
-        from = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/d1.jpg"), ViewerPosition(0, 2)),
-        to = ViewerUiState.Showing(OpenedWhisp("d2", "m2", "u1", MediaKind.PHOTO, "/d2.jpg"), ViewerPosition(1, 2)),
+        from = ViewerUiState.Showing(OpenedWhisp("d-1", "md-1", "u-maya", MediaKind.PHOTO, "/d1.jpg"), ViewerPosition(0, 2)),
+        to = ViewerUiState.Showing(OpenedWhisp("d-2", "md-2", "u-maya", MediaKind.PHOTO, "/d2.jpg"), ViewerPosition(1, 2)),
         afterMs = 320,
     )
 
@@ -814,7 +811,7 @@ class ScreenshotTest {
     @Test
     fun viewerAdvanceOpeningBurnMid() = viewerFrame(
         "viewer_advance_opening_burn_mid",
-        from = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/d1.jpg"), ViewerPosition(0, 2)),
+        from = ViewerUiState.Showing(OpenedWhisp("d-1", "md-1", "u-maya", MediaKind.PHOTO, "/d1.jpg"), ViewerPosition(0, 2)),
         to = ViewerUiState.Opening(ViewerPosition(1, 2)),
         afterMs = 500,
     )
@@ -823,7 +820,7 @@ class ScreenshotTest {
     @Test
     fun viewerLastBurnMid() = viewerFrame(
         "viewer_last_burn_mid",
-        from = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/d1.jpg"), ViewerPosition(0, 1)),
+        from = ViewerUiState.Showing(OpenedWhisp("d-1", "md-1", "u-maya", MediaKind.PHOTO, "/d1.jpg"), ViewerPosition(0, 1)),
         to = ViewerUiState.Closed,
         afterMs = 320,
         beneath = { FriendsScreen(FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now) },
@@ -846,10 +843,10 @@ class ScreenshotTest {
     @Test
     fun viewerGroup() = capture("viewer_group") {
         ViewerScreen(
-            state = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.PHOTO, "/whisp.jpg", groupId = "g1"), ViewerPosition(0, 2)),
+            state = ViewerUiState.Showing(OpenedWhisp("gd-1", "mgd-1", "u-theo", MediaKind.PHOTO, "/whisp.jpg", groupId = "g-climb"), ViewerPosition(0, 2)),
             items = listOf(
-                ViewerItem("d1", "u1", "Avery", SendTarget.Group("g1", "climbing crew"), receivedAtMillis = Now.minusSeconds(60).toEpochMilli()),
-                ViewerItem("d2", "u4", "Riley", SendTarget.Group("g1", "climbing crew"), receivedAtMillis = Now.toEpochMilli()),
+                ViewerItem("gd-1", "u-theo", "Theo Park", SendTarget.Group("g-climb", "Climbing crew"), receivedAtMillis = Now.minusSeconds(900).toEpochMilli()),
+                ViewerItem("gd-2", "u-maya", "Maya Chen", SendTarget.Group("g-climb", "Climbing crew"), receivedAtMillis = Now.minusSeconds(3_000).toEpochMilli()),
             ),
             onDrawn = {},
             onDisplayed = {},
@@ -865,10 +862,10 @@ class ScreenshotTest {
     fun viewerVideo() = capture("viewer_video") {
         ViewerScreen(
             state = ViewerUiState.Showing(
-                OpenedWhisp("d1", "m1", "u1", MediaKind.VIDEO, "/whisp.mp4", durationMs = 8_000uL),
+                OpenedWhisp("d-3", "md-3", "u-priya", MediaKind.VIDEO, "/whisp.mp4", durationMs = 8_000uL),
                 ViewerPosition(0, 1),
             ),
-            items = listOf(ViewerItem("d1", "u4", "Riley", SendTarget.Friend("u4", "Riley"), receivedAtMillis = Now.minusSeconds(300).toEpochMilli())),
+            items = listOf(ViewerItem("d-3", "u-priya", "Priya Natarajan", SendTarget.Friend("u-priya", "Priya Natarajan"), receivedAtMillis = Now.minusSeconds(10_800).toEpochMilli())),
             onDrawn = {},
             onDisplayed = {},
             onNext = {},
@@ -907,21 +904,11 @@ class ScreenshotTest {
         )
     }
 
+    /** A results state with a stranger, a pending request and a friend (the shared directory). */
     @Test
     fun addFriends() = capture("add_friends") {
         AddFriendsScreen(
-            AddFriendsUiState(
-                query = "bea",
-                search = UserSearch.Results(
-                    "bea",
-                    listOf(
-                        UserSearchResult("u7", "bea", null, Relationship.NONE),
-                        UserSearchResult("u8", "beatrix", null, Relationship.REQUEST_PENDING),
-                        UserSearchResult("u9", "beau", null, Relationship.FRIEND),
-                    ),
-                ),
-                requests = listOf(FriendRequest("r1", "u9", "Zoe"), FriendRequest("r2", "u10", "Yan")),
-            ),
+            AddFriendsUiState(query = "a", search = UserSearch.Results("a", Fixture.directory), requests = Fixture.requests),
             SnackbarHostState(),
             AddFriendsActions(),
         )
@@ -930,7 +917,7 @@ class ScreenshotTest {
     @Test
     fun addFriendsSearching() = capture("add_friends_searching") {
         AddFriendsScreen(
-            AddFriendsUiState(query = "bea", search = UserSearch.Searching("bea"), requests = listOf(FriendRequest("r1", "u9", "Zoe"))),
+            AddFriendsUiState(query = "bea", search = UserSearch.Searching("bea"), requests = Fixture.requests.take(1)),
             SnackbarHostState(),
             AddFriendsActions(),
         )
@@ -939,33 +926,33 @@ class ScreenshotTest {
     @Test
     fun addFriendsDarkLargeText() = capture("add_friends_dark_large_text", dark = true, fontScale = 2f) {
         AddFriendsScreen(
-            AddFriendsUiState(requests = listOf(FriendRequest("r1", "u9", "Zoe"))),
+            AddFriendsUiState(requests = Fixture.requests.take(1)),
             SnackbarHostState(),
             AddFriendsActions(),
-            username = "augie",
+            username = Fixture.account.discordUsername,
         )
     }
 
     /** Nothing typed and nobody asking: the invitation with your shareable @username fills the page. */
     @Test
     fun addFriendsIdle() = capture("add_friends_idle") {
-        AddFriendsScreen(AddFriendsUiState(), SnackbarHostState(), AddFriendsActions(), username = "augie")
+        AddFriendsScreen(AddFriendsUiState(), SnackbarHostState(), AddFriendsActions(), username = Fixture.account.discordUsername)
     }
 
     @Test
     fun addFriendsRequestsDark() = capture("add_friends_requests_dark", dark = true) {
         AddFriendsScreen(
-            AddFriendsUiState(requests = listOf(FriendRequest("r1", "u9", "Zoe"), FriendRequest("r2", "u10", "Yan"))),
+            AddFriendsUiState(requests = Fixture.requests),
             SnackbarHostState(),
             AddFriendsActions(),
-            username = "augie",
+            username = Fixture.account.discordUsername,
         )
     }
 
     @Test
     fun addFriendsNoResults() = capture("add_friends_no_results") {
         AddFriendsScreen(
-            AddFriendsUiState(query = "mayaa", search = UserSearch.Results("mayaa", emptyList())),
+            AddFriendsUiState(query = "mayaa", search = UserSearch.Results("mayaa", emptyList()), requests = Fixture.requests),
             SnackbarHostState(),
             AddFriendsActions(),
         )
@@ -976,8 +963,8 @@ class ScreenshotTest {
         Shell(TopLevel.Friends) {
             GroupScreen(
                 state = GroupUiState(details = Load.Loaded(GroupDetailsSample)),
-                initialName = "climbing crew",
-                myId = "me",
+                initialName = "Climbing crew",
+                myId = Account.id,
                 onBack = {}, onRefresh = {}, onOpen = {}, onSend = {}, onSettings = {},
                 now = Now,
             )
@@ -989,10 +976,10 @@ class ScreenshotTest {
         GroupSettingsScreen(
             GroupSettingsUiState(
                 details = Load.Loaded(GroupDetailsSample),
-                name = "climbing crew at dawn",
+                name = "Family time at the lake",
                 encryption = ConversationEncryption.PostQuantum,
             ),
-            myId = "me",
+            myId = Account.id,
             snackbarHostState = SnackbarHostState(),
             onBack = {}, onNameChange = {}, onRename = {}, onAddMembers = {}, onLeave = {}, onRetry = {},
         )
@@ -1021,7 +1008,7 @@ class ScreenshotTest {
         val listDetail = rememberListDetailSceneStrategy<NavKey>()
         Shell(TopLevel.Friends, unread = RailState.totalUnread) {
             NavDisplay(
-                backStack = listOf<NavKey>(Route.Friends, Route.Group("g1", "climbing crew")),
+                backStack = listOf<NavKey>(Route.Friends, Route.Group("g-climb", "Climbing crew")),
                 sceneStrategies = listOf(listDetail),
                 onBack = {},
                 entryProvider = entryProvider {
@@ -1032,10 +1019,10 @@ class ScreenshotTest {
                         GroupScreen(
                             state = GroupUiState(
                                 details = Load.Loaded(GroupDetailsSample),
-                                unread = listOf(InboxItem("d1", "m1", "u1", null, Now.minusSeconds(600), MediaKind.PHOTO, "g1")),
+                                unread = Fixture.groupInbox,
                             ),
-                            initialName = "climbing crew",
-                            myId = "me",
+                            initialName = "Climbing crew",
+                            myId = Account.id,
                             onBack = {}, onRefresh = {}, onOpen = {}, onSend = {}, onSettings = {},
                             now = Now,
                         )
@@ -1075,14 +1062,10 @@ class ScreenshotTest {
         GroupScreen(
             state = GroupUiState(
                 details = Load.Loaded(GroupDetailsSample),
-                unread = listOf(
-                    InboxItem("d1", "m1", "u1", null, Now.minusSeconds(600), MediaKind.PHOTO, "g1"),
-                    InboxItem("d2", "m2", "u1", null, Now.minusSeconds(300), MediaKind.PHOTO, "g1"),
-                    InboxItem("d3", "m3", "u4", null, Now.minusSeconds(60), MediaKind.VIDEO, "g1"),
-                ),
+                unread = Fixture.groupInbox,
             ),
-            initialName = "climbing crew",
-            myId = "me",
+            initialName = "Climbing crew",
+            myId = Account.id,
             onBack = {}, onRefresh = {}, onOpen = {}, onSend = {}, onSettings = {},
             now = Now,
         )
@@ -1093,10 +1076,10 @@ class ScreenshotTest {
         GroupSettingsScreen(
             GroupSettingsUiState(
                 details = Load.Loaded(GroupDetailsSample),
-                name = "climbing crew",
-                encryption = ConversationEncryption.Downgraded(listOf("u2")),
+                name = "Climbing crew",
+                encryption = Fixture.groupEncryption("g-climb"),
             ),
-            myId = "me",
+            myId = Account.id,
             snackbarHostState = SnackbarHostState(),
             onBack = {}, onNameChange = {}, onRename = {}, onAddMembers = {}, onLeave = {}, onRetry = {},
         )
@@ -1105,7 +1088,7 @@ class ScreenshotTest {
     @Test
     fun createGroup() = capture("create_group") {
         MemberPickerScreen(
-            MemberPickerUiState(friends = Load.Loaded(Friends), selected = listOf("u1", "u2")),
+            MemberPickerUiState(friends = Load.Loaded(Friends), selected = listOf("u-maya", "u-theo")),
             creating = true,
             canSubmit = false,
             onBack = {}, onName = {}, onQuery = {}, onToggle = {}, onSubmit = {}, onRetry = {},
@@ -1115,7 +1098,7 @@ class ScreenshotTest {
     @Test
     fun createGroupName() = capture("create_group_name") {
         MemberPickerScreen(
-            MemberPickerUiState(friends = Load.Loaded(Friends), selected = listOf("u1", "u2"), name = "weekend", step = PickerStep.Name),
+            MemberPickerUiState(friends = Load.Loaded(Friends), selected = listOf("u-maya", "u-theo"), name = "weekend", step = PickerStep.Name),
             creating = true,
             canSubmit = true,
             onBack = {}, onName = {}, onQuery = {}, onToggle = {}, onSubmit = {}, onRetry = {},
@@ -1125,7 +1108,7 @@ class ScreenshotTest {
     @Test
     fun groupAddMembers() = capture("group_add_members") {
         MemberPickerScreen(
-            MemberPickerUiState(friends = Load.Loaded(Friends), existing = setOf("u1", "u2", "u4"), selected = listOf("u5"), groupName = "climbing crew"),
+            MemberPickerUiState(friends = Load.Loaded(Friends), existing = Fixture.groupDetails.getValue("g-climb").members.map { it.id }.toSet(), selected = listOf("u-noah"), groupName = "Climbing crew"),
             creating = false,
             canSubmit = true,
             onBack = {}, onName = {}, onQuery = {}, onToggle = {}, onSubmit = {}, onRetry = {},
@@ -1135,7 +1118,7 @@ class ScreenshotTest {
     @Test
     fun groupAddMembersEveryone() = capture("group_add_members_everyone") {
         MemberPickerScreen(
-            MemberPickerUiState(friends = Load.Loaded(Friends), existing = Friends.map { it.id }.toSet(), groupName = "climbing crew"),
+            MemberPickerUiState(friends = Load.Loaded(Friends), existing = Friends.map { it.id }.toSet(), groupName = "Climbing crew"),
             creating = false,
             canSubmit = false,
             onBack = {}, onName = {}, onQuery = {}, onToggle = {}, onSubmit = {}, onRetry = {},
@@ -1150,7 +1133,7 @@ class ScreenshotTest {
             state = ProfileUiState(
                 profile = Load.Loaded(
                     DiscordProfile(
-                        "Augie", "augie", null,
+                        "Alex Rivera", "alexr", null,
                         DiscordCosmetics(
                             bannerUrl = null,
                             accentColor = 0x3A2F6Bu,
@@ -1177,10 +1160,10 @@ class ScreenshotTest {
     fun profileDark() = capture("profile_dark", dark = true) {
         ProfileScreen(
             state = ProfileUiState(
-                profile = Load.Loaded(DiscordProfile("Augie", "augie", null, null, false)),
+                profile = Load.Loaded(DiscordProfile("Alex Rivera", "alexr", null, null, false)),
                 safety = SafetyStatus.Allowed,
-                stats = ProfileStats(friends = 12, groups = 3, bestStreak = 41),
-                outbox = OutboxSummary(sending = 2, paused = 1, failed = 0),
+                stats = ProfileStats.of(Fixture.friends, Fixture.groups),
+                outbox = OutboxSummary.of(Fixture.outbox),
             ),
             account = Account,
             build = Build,
@@ -1193,19 +1176,7 @@ class ScreenshotTest {
     @Test
     fun sending() = capture("sending") {
         SendingScreen(
-            SendingUiState(
-                items = listOf(
-                    OutboxItem("j1", MediaKind.PHOTO, listOf("u2", "u4"), Now.minusSeconds(20), OutboxStatus.Sending(null)),
-                    OutboxItem("j2", MediaKind.PHOTO, listOf("u7"), Now.minusSeconds(3_600), OutboxStatus.Blocked("offline", FailureReason.OFFLINE)),
-                    OutboxItem(
-                        "j3", MediaKind.PHOTO, listOf("u1", "u6"), Now.minusSeconds(5_400), OutboxStatus.Sent,
-                        recipients = listOf(RecipientDelivery("u1", RecipientStatus.DELIVERED), RecipientDelivery("u6", RecipientStatus.SKIPPED)),
-                    ),
-                    OutboxItem("j4", MediaKind.VIDEO, emptyList(), Now.minusSeconds(7_200), OutboxStatus.Sent, groupId = "g1"),
-                ),
-                friends = Friends,
-                groups = Groups,
-            ),
+            SendingUiState(items = Fixture.outbox, friends = Friends, groups = Groups),
             SnackbarHostState(),
             onBack = {}, onRetry = {}, onDismiss = {},
             now = Now,
@@ -1223,7 +1194,7 @@ class ScreenshotTest {
     fun profileSuspended() = capture("profile_suspended") {
         ProfileScreen(
             state = ProfileUiState(
-                profile = Load.Loaded(DiscordProfile("Augie", "augie", null, null, false)),
+                profile = Load.Loaded(DiscordProfile("Alex Rivera", "alexr", null, null, false)),
                 safety = SafetyStatus.Suspended,
                 stats = ProfileStats(friends = 1, groups = 0, bestStreak = 0),
             ),
@@ -1242,18 +1213,18 @@ class ScreenshotTest {
             state = FriendProfileUiState(
                 profile = Load.Loaded(
                     DiscordProfile(
-                        "Riley", "riley", null,
-                        DiscordCosmetics(null, 0x1F6F5Cu, null, GuildTag("WSP", null), null, listOf("HypeSquad Balance", "Active Developer"), Now),
+                        "Maya Chen", "maya", null,
+                        DiscordCosmetics(null, 0xC2410Cu, null, GuildTag("WHSP", null), null, listOf("HypeSquad Balance", "Active Developer"), Now),
                         needsRefresh = false,
                     ),
                 ),
-                friend = Friends.first().copy(discordId = "100000000000000004"),
-                unread = listOf(InboxItem("d1", "m1", "u4", "Riley", Now.minusSeconds(300), MediaKind.VIDEO), InboxItem("d2", "m2", "u4", "Riley", Now.minusSeconds(60), MediaKind.PHOTO)),
+                friend = Fixture.friend("u-maya").copy(discordId = "100000000000000001"),
+                unread = Fixture.inbox.filter { it.senderId == "u-maya" }.sortedBy { it.receivedAt },
                 encryption = ConversationEncryption.PostQuantum,
             ),
-            userId = "u4",
-            name = "Riley",
-            myId = "me",
+            userId = "u-maya",
+            name = "Maya Chen",
+            myId = Account.id,
             snackbarHostState = SnackbarHostState(),
             onBack = {}, onOpenWhisps = {}, onSend = {}, onDiscord = {}, onRemove = {}, onReport = {}, onBlock = {},
             now = Now,
@@ -1269,12 +1240,7 @@ class ScreenshotTest {
     fun devices() = capture("devices") {
         DevicesScreen(
             DevicesUiState(
-                devices = Load.Loaded(
-                    listOf(
-                        RegisteredDevice("d1", "Pixel 9", Now.minusSeconds(86_400 * 30), isCurrent = true),
-                        RegisteredDevice("d2", "iPhone", Now.minusSeconds(86_400 * 200), isCurrent = false),
-                    ),
-                ),
+                devices = Load.Loaded(Fixture.devices),
             ),
             SnackbarHostState(),
             onBack = {}, onRevoke = {}, onRetry = {},
@@ -1292,8 +1258,8 @@ class ScreenshotTest {
     fun groupLoadingDark() = capture("group_loading_dark", dark = true) {
         GroupScreen(
             state = GroupUiState(details = Load.Loading),
-            initialName = "climbing crew",
-            myId = "me",
+            initialName = "Climbing crew",
+            myId = Account.id,
             onBack = {}, onRefresh = {}, onOpen = {}, onSend = {}, onSettings = {},
             now = Now,
         )
@@ -1317,7 +1283,7 @@ class ScreenshotTest {
     @Test
     fun blocked() = capture("blocked") {
         BlockedAccountsScreen(
-            BlockedUiState(users = Load.Loaded(listOf(whisp.chat.core.BlockedUser("u-spam", "Definitely Not Spam", null)))),
+            BlockedUiState(users = Load.Loaded(Fixture.blocked)),
             SnackbarHostState(), {}, {}, {},
         )
     }
@@ -1377,7 +1343,7 @@ class ScreenshotTest {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
                 ReportForm(
-                    SafetyPrompt.Report(SafetyUser("u4", "Riley"), reason = ReportReason.HARASSMENT, details = "Keeps sending threats"),
+                    SafetyPrompt.Report(SafetyUser("u-maya", "Maya Chen"), reason = ReportReason.HARASSMENT, details = "Keeps sending threats"),
                     onReason = {}, onDetails = {}, onSubmit = {},
                 )
             }
@@ -1411,6 +1377,11 @@ class ScreenshotTest {
         }
     }
 
+    /** A string as the app shows it (camera notices use the real copy). */
+    private fun string(id: Int, vararg args: Any): String =
+        org.robolectric.RuntimeEnvironment.getApplication().getString(id, *args)
+
+    /** Everything below is the shared fixture (docs/native/fixtures.json), as on iOS. */
     private companion object {
         /** A portrait "photo": a tall gradient with a bright subject band, so fitting shows. */
         val PortraitPhoto: androidx.compose.ui.graphics.ImageBitmap by lazy {
@@ -1427,121 +1398,52 @@ class ScreenshotTest {
             canvas.drawCircle(androidx.compose.ui.geometry.Offset(180f, 300f), 90f, androidx.compose.ui.graphics.Paint().apply { color = Color(0xFFF6E7C8) })
             bitmap
         }
-        val Now: Instant = Instant.parse("2026-12-05T12:00:00Z")
+        val Now: Instant get() = Fixture.now
+        val Account get() = Fixture.account
         val Build = BuildInfo("0.3.0 (1)", "0.1.0", "whisp.chat.dev", "http://10.0.2.2:3000", true, false, null, "2026-09-21.1", true)
-        val Account = Account("me", "Augie", null, "augie")
         val PreviewMedia = CapturedMedia(File("/capture.jpg"), MediaKind.PHOTO)
-        val Friends = listOf(
-            Friend(
-                "u4", "Riley", null, 41u,
-                unreadCount = 2u,
-                activity = FriendActivity.Received(MediaKind.VIDEO, Now.minusSeconds(300), unread = true),
-            ),
-            Friend(
-                "u1", "Avery", null, 12u,
-                streakExpiresAt = Now.plusSeconds(2 * 3_600),
-                activity = FriendActivity.Sent(MediaKind.PHOTO, Now.minusSeconds(3_600), opened = true),
-            ),
-            Friend(
-                "u2", "Jordan", null, 3u,
-                activity = FriendActivity.Sending(MediaKind.PHOTO, PendingSendState.UPLOADING),
-            ),
-            Friend("u3", "Sam", null, 0u, activity = FriendActivity.SendFailed(MediaKind.PHOTO, FailureReason.EXPIRED)),
-            Friend(
-                "u5", "Morgan", null, 0u,
-                activity = FriendActivity.Received(MediaKind.PHOTO, Now.minusSeconds(90_000), unread = false),
-            ),
-            Friend(
-                "u7", "Casey", null, 0u,
-                activity = FriendActivity.Sending(MediaKind.PHOTO, PendingSendState.BLOCKED),
-            ),
-            Friend("u6", "Quinn", null, 0u, encryptionReady = false),
-        )
-        val Groups = listOf(
-            GroupSummary(
-                "g1", "climbing crew", 4u,
-                listOf(GroupMemberAvatar("u1", null), GroupMemberAvatar("u2", null), GroupMemberAvatar("u4", null)),
-                Now.minusSeconds(900), lastSentByMe = false, unreadCount = 3u,
-            ),
-            GroupSummary("g2", "roommates", 2u, listOf(GroupMemberAvatar("u5", null)), null, false, 0u),
-        )
-        val GroupDetailsSample = GroupDetails(
-            "g1", "climbing crew", "u1",
-            listOf(
-                GroupMember("me", "Augie", null, null),
-                GroupMember("u1", "Avery", null, null),
-                GroupMember("u2", "Jordan", null, null),
-                GroupMember("u4", "Riley", null, null),
-            ),
-        )
-        val ViewerItems = listOf("d1", "d2", "d3").map {
-            ViewerItem(it, "u1", "Avery", SendTarget.Friend("u1", "Avery"), receivedAtMillis = Now.minusSeconds(120).toEpochMilli())
-        }
-        val HearthSample = Hearth(
-            count = 3,
-            faces = listOf(HearthFace("u10", "maya", null), HearthFace("u11", "theo", null), HearthFace("u4", "Riley", null)),
-        )
-        val RailFriends = listOf(
-            Friend(
-                "u10", "maya", null, 41u,
-                unreadCount = 3u,
-                activity = FriendActivity.Received(MediaKind.PHOTO, Now.minusSeconds(120), unread = true),
-            ),
-            Friend(
-                "u11", "theo", null, 5u,
-                unreadCount = 1u,
-                activity = FriendActivity.Received(MediaKind.VIDEO, Now.minusSeconds(600), unread = true),
-            ),
-            Friend(
-                "u1", "avery", null, 12u,
-                streakExpiresAt = Now.plusSeconds(2 * 3_600),
-                activity = FriendActivity.Sent(MediaKind.PHOTO, Now.minusSeconds(60), opened = false),
-            ),
-        )
-        val RailState = FriendsUiState(
-            friends = RailFriends,
-            groups = listOf(
-                GroupSummary(
-                    "g1", "climbing crew", 4u,
-                    listOf(GroupMemberAvatar("u10", null, "maya"), GroupMemberAvatar("u11", null, "theo"), GroupMemberAvatar("u9", null)),
-                    Now.minusSeconds(300), lastSentByMe = false, unreadCount = 2u,
-                ),
-            ),
-            inbox = listOf(
-                InboxItem("d1", "m1", "u10", "maya", Now.minusSeconds(240), MediaKind.PHOTO),
-                InboxItem("d2", "m2", "u10", "maya", Now.minusSeconds(180), MediaKind.PHOTO),
-                InboxItem("d3", "m3", "u10", "maya", Now.minusSeconds(120), MediaKind.PHOTO),
-                InboxItem("d4", "m4", "u11", "theo", Now.minusSeconds(600), MediaKind.VIDEO),
-            ),
-            requestCount = 2,
-            loading = false,
-        )
-        val StatusFriends = listOf(
-            Friend("s1", "riley", null, 41u, unreadCount = 1u, activity = FriendActivity.Received(MediaKind.PHOTO, Now.minusSeconds(300), unread = true)),
-            Friend("s2", "jules", null, 0u, unreadCount = 1u, activity = FriendActivity.Received(MediaKind.VIDEO, Now.minusSeconds(300), unread = true)),
-            Friend("s3", "morgan", null, 0u, activity = FriendActivity.Received(MediaKind.PHOTO, Now.minusSeconds(90_000), unread = false)),
-            Friend("s4", "avery", null, 12u, activity = FriendActivity.Sent(MediaKind.PHOTO, Now.minusSeconds(60), opened = false)),
-            Friend("s5", "kai", null, 7u, activity = FriendActivity.Sent(MediaKind.VIDEO, Now.minusSeconds(3_600), opened = true)),
-            Friend("s6", "jordan", null, 3u, activity = FriendActivity.Sending(MediaKind.PHOTO, PendingSendState.UPLOADING)),
-            Friend("s7", "noor", null, 0u, activity = FriendActivity.Sending(MediaKind.PHOTO, PendingSendState.RETRYING)),
-            Friend(
-                "s8", "casey", null, 4u,
-                streakExpiresAt = Now.plusSeconds(3 * 3_600),
-                activity = FriendActivity.Sending(MediaKind.PHOTO, PendingSendState.BLOCKED),
-            ),
-            Friend("s9", "sam", null, 0u, activity = FriendActivity.SendFailed(MediaKind.PHOTO, FailureReason.EXPIRED)),
-            Friend("s10", "dave", null, 0u, activity = FriendActivity.SendFailed(MediaKind.PHOTO, FailureReason.RECIPIENT_UPDATE_REQUIRED)),
-            Friend("s11", "carol", null, 0u),
-        )
-        val FriendsList = FriendsUiState(
-            friends = Friends,
-            groups = Groups,
-            inbox = listOf(InboxItem("d1", "m1", "u4", "Riley", Now.minusSeconds(300), MediaKind.VIDEO)),
-            outbox = listOf(
-                OutboxItem("j2", MediaKind.PHOTO, listOf("u3"), Now, OutboxStatus.Blocked("Recipient keys missing", FailureReason.RECIPIENT_UPDATE_REQUIRED)),
-            ),
-            requestCount = 2,
-            loading = false,
-        )
+        val Friends: List<Friend> get() = Fixture.friends
+        val Groups: List<GroupSummary> get() = Fixture.groups
+        val GroupDetailsSample: GroupDetails get() = Fixture.groupDetails.getValue("g-climb")
+
+        /** The viewer: Maya's two photos, oldest first. */
+        val ViewerItems: List<ViewerItem>
+            get() = Fixture.viewerDeliveries.map { id ->
+                val item = Fixture.inbox.first { it.deliveryId == id }
+                ViewerItem(
+                    id, item.senderId, item.senderName,
+                    SendTarget.Friend(item.senderId, item.senderName.orEmpty()),
+                    receivedAtMillis = item.receivedAt.toEpochMilli(),
+                )
+            }
+
+        /** The camera's hearth: everyone with whisps waiting. */
+        val HearthSample: Hearth
+            get() = Hearth(
+                count = FriendsList.totalUnread,
+                faces = FriendsList.newRail.mapNotNull { item ->
+                    when (item) {
+                        is whisp.chat.feature.friends.RailItem.FromFriend -> HearthFace(item.friend.id, item.friend.name, null)
+                        else -> null
+                    }
+                },
+            )
+
+        /** Friends main: the whole roster, both groups, the inbox and the outbox (one active, one paused, one needs-update send). */
+        val FriendsList: FriendsUiState
+            get() = FriendsUiState(
+                friends = Fixture.friends,
+                groups = Fixture.groups,
+                inbox = Fixture.inbox + Fixture.groupInbox,
+                outbox = Fixture.outbox,
+                requestCount = Fixture.requests.size,
+                loading = false,
+            )
+
+        /** The rail and the shell: the same state as Friends main. */
+        val RailState: FriendsUiState get() = FriendsList
+
+        /** Every row state in the grammar, nothing else on screen. */
+        val StatusFriends: List<Friend> get() = Fixture.friends
     }
 }
