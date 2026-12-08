@@ -15,12 +15,34 @@ struct AddFriendsSheet: View {
   @State private var blocking: SafetySubject?
   @State private var accepted = 0
   @State private var requested = 0
+  @State private var toast: Toast?
+  @FocusState private var fieldFocused: Bool
+
+  /// What a request or an accept did, said back.
+  enum Outcome {
+    case requested(String)
+    case accepted(String)
+
+    var text: String {
+      switch self {
+      case .requested(let name): "Friend request sent to \(name)"
+      case .accepted(let name): "You and \(name) are now friends"
+      }
+    }
+  }
+
+  /// The username typed, without spaces or a leading "@" (the field shows its own).
+  static func username(from text: String) -> String {
+    let trimmed = text.trimmingCharacters(in: .whitespaces)
+    return trimmed.hasPrefix("@") ? String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces) : trimmed
+  }
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     NavigationStack {
       List {
+        fieldSection
         if trimmed.isEmpty {
           if !model.requests.isEmpty { requestsSection }
           introSection
@@ -32,11 +54,10 @@ struct AddFriendsSheet: View {
       .animation(.glass(reduceMotion: reduceMotion), value: model.requests.map(\.requestId))
       .navigationTitle("Add Friends")
       .navigationBarTitleDisplayMode(.inline)
-      .searchable(
-        text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Username")
-      .textInputAutocapitalization(.never)
-      .autocorrectionDisabled()
-      .task(id: query) { await runSearch() }
+      .task(id: trimmed) { await runSearch() }
+      .overlay(alignment: .bottom) {
+        ToastView(toast: $toast, edge: .bottom).padding(.horizontal, 16).padding(.bottom, 8)
+      }
       .refreshable { await model.refreshRequests() }
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
@@ -53,7 +74,32 @@ struct AddFriendsSheet: View {
     .problemAlert($problem)
   }
 
-  private var trimmed: String { query.trimmingCharacters(in: .whitespaces) }
+  private var trimmed: String { Self.username(from: query) }
+
+  /// "@" and the username, as on Discord.
+  private var fieldSection: some View {
+    Section {
+      HStack(spacing: 2) {
+        Text("@").foregroundStyle(.secondary).accessibilityHidden(true)
+        TextField("username", text: $query)
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+          .textContentType(.username)
+          .submitLabel(.search)
+          .focused($fieldFocused)
+          .accessibilityLabel("Username")
+        if !query.isEmpty {
+          Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
+            .labelStyle(.iconOnly)
+            .foregroundStyle(.tertiary)
+            .buttonStyle(.plain)
+        }
+      }
+      .font(.body.weight(.medium))
+    } footer: {
+      Text("Their @username, the same as on Discord.")
+    }
+  }
 
   /// Nothing typed yet: how adding works, and your own username to share.
   private var introSection: some View {
@@ -61,7 +107,7 @@ struct AddFriendsSheet: View {
       VStack(spacing: 4) {
         EmptyState(
           systemImage: "person.badge.plus", title: model.requests.isEmpty ? "Find your friends" : "Add someone new",
-          message: "Search for their username exactly as it appears on their profile. Once they accept, you can send each other whisps.",
+          message: "Type someone's @username to send a request. Once they accept, you can send each other whisps.",
           isWarm: true)
         if let username = model.account?.discordUsername {
           ShareLink(item: "Add me on whisp: @\(username)") {
@@ -118,8 +164,8 @@ struct AddFriendsSheet: View {
     case .loaded(let results)? where results.isEmpty:
       Section {
         EmptyState(
-          systemImage: "person.fill.questionmark", title: "No one by that name",
-          message: "Usernames are exact. Check the spelling with them, or ask them to share it from Add Friends.")
+          systemImage: "person.fill.questionmark", title: "No one is @\(trimmed)",
+          message: "Check the spelling with them. Display names don't work here, only the @username.")
       }
       .listRowBackground(Color.clear)
     case .loaded(let results)?:
@@ -167,7 +213,7 @@ struct AddFriendsSheet: View {
   }
 
   private func runSearch() async {
-    let trimmed = query.trimmingCharacters(in: .whitespaces)
+    let trimmed = trimmed
     guard !trimmed.isEmpty else {
       search = nil
       return
@@ -192,6 +238,7 @@ struct AddFriendsSheet: View {
     do {
       try await model.core.sendFriendRequest(userId: user.id)
       requested += 1
+      toast = Toast(text: Outcome.requested(user.name).text, systemImage: "paperplane.fill")
       if case .loaded(var results)? = search, let index = results.firstIndex(where: { $0.id == user.id }) {
         results[index].relationship = .requestPending
         withAnimation(.glass(reduceMotion: reduceMotion)) { search = .loaded(results) }
@@ -207,6 +254,7 @@ struct AddFriendsSheet: View {
       if accept {
         try await model.core.acceptFriendRequest(requestId: request.requestId)
         accepted += 1
+        toast = Toast(text: Outcome.accepted(request.fromName).text, systemImage: "person.2.fill")
         await model.refreshFriends()
       } else {
         try await model.core.declineFriendRequest(requestId: request.requestId)
@@ -309,18 +357,20 @@ private struct RequestRow: View {
       // The section already says these are requests: the name gets the room.
       HStack(spacing: 14) {
         Avatar(name: request.fromName, imageURL: nil, size: 52)
-        Text(request.fromName)
-          .font(.body.weight(.semibold))
-          .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(request.fromName)
+            .font(.body.weight(.semibold))
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+          Text("Wants to be friends").font(.subheadline).foregroundStyle(.secondary)
+        }
       }
       .accessibilityElement(children: .combine)
       .accessibilityLabel("\(request.fromName) wants to be friends")
       if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 4) }
       HStack(spacing: 8) {
-        Button("Decline", systemImage: "xmark", action: decline)
-          .labelStyle(.iconOnly)
+        Button("Decline", action: decline)
+          .font(.headline)
           .buttonStyle(.glass)
-          .buttonBorderShape(.circle)
           .accessibilityLabel("Decline \(request.fromName)")
         Button("Accept", action: accept)
           .font(.headline.bold())

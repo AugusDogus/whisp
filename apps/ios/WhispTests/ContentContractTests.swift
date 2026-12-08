@@ -314,3 +314,16 @@ private final class ProfileCore: StubCore, @unchecked Sendable {
     return await MainActor.run { PreviewData.profile(for: userId, name: "Alex Rivera") }
   }
 }
+
+@Suite struct AddFriendsContractTests {
+  @Test func theFieldTakesAUsernameWithOrWithoutTheAt() {
+    #expect(AddFriendsSheet.username(from: "  @maya ") == "maya")
+    #expect(AddFriendsSheet.username(from: "maya") == "maya")
+    #expect(AddFriendsSheet.username(from: "@") == "")
+  }
+
+  @Test func successSaysWhatHappened() {
+    #expect(AddFriendsSheet.Outcome.requested("Bea Alvarez").text == "Friend request sent to Bea Alvarez")
+    #expect(AddFriendsSheet.Outcome.accepted("Riley Brooks").text == "You and Riley Brooks are now friends")
+  }
+}
