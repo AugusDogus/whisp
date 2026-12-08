@@ -105,6 +105,7 @@ import whisp.chat.feature.groups.PickerStep
 import whisp.chat.feature.onboarding.OnboardingScreen
 import whisp.chat.feature.onboarding.OnboardingState
 import whisp.chat.feature.onboarding.PermissionStep
+import whisp.chat.feature.onboarding.PolicyProblem
 import whisp.chat.feature.profile.AccountScreen
 import whisp.chat.feature.profile.BlockedAccountsScreen
 import whisp.chat.feature.profile.BlockedUiState
@@ -1316,6 +1317,11 @@ class ScreenshotTest {
     @Test
     fun onboardingPolicyDark() = capture("onboarding_policy_dark", dark = true) {
         OnboardingScreen(OnboardingState.Policy(), {}, {}, {}, {}, {})
+    }
+
+    @Test
+    fun onboardingPolicyCheckFailed() = capture("onboarding_policy_check_failed") {
+        OnboardingScreen(OnboardingState.Policy(problem = PolicyProblem.CheckFailed(UiError.Offline)), {}, {}, {}, {}, {})
     }
 
     @Test

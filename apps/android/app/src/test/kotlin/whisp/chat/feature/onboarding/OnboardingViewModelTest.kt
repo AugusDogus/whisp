@@ -59,4 +59,23 @@ class OnboardingViewModelTest {
         assertEquals(OnboardingState.Finished, vm.state.value)
         assertTrue(core.calls.none { it == "acceptContentPolicy" })
     }
+
+    @Test
+    fun `a failed account check says so and can check again`() = runTest(main.dispatcher) {
+        var fail = true
+        val core = whisp.chat.testing.FakeCore().apply {
+            onSafetyStatus = { if (fail) throw whisp.chat.core.CoreException.Network("offline") else whisp.chat.core.SafetyStatus.AcceptanceRequired("v1") }
+        }
+        val vm = OnboardingViewModel(core, emptyList()) {}
+        advanceUntilIdle()
+        org.junit.Assert.assertEquals(
+            OnboardingState.Policy(problem = PolicyProblem.CheckFailed(whisp.chat.data.UiError.Offline)),
+            vm.state.value,
+        )
+
+        fail = false
+        vm.retryCheck()
+        advanceUntilIdle()
+        org.junit.Assert.assertEquals(OnboardingState.Policy(), vm.state.value)
+    }
 }

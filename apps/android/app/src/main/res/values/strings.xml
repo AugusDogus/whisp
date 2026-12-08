@@ -49,11 +49,11 @@
 
     <!-- Sign-in -->
     <string name="sign_in_wordmark">whisp</string>
-    <string name="sign_in_tagline">Photos and videos for your friends that disappear after one look.</string>
-    <string name="sign_in_promise">End-to-end encrypted. Not even whisp can see them.</string>
+    <string name="sign_in_tagline">Photos and videos for your friends.\nSeen once, then gone.</string>
+    <string name="sign_in_promise">End-to-end encrypted</string>
     <string name="sign_in_discord">Continue with Discord</string>
     <string name="sign_in_waiting">Finish signing in with your browser</string>
-    <string name="sign_in_finishing">Signing you in</string>
+    <string name="sign_in_finishing">Signing in</string>
     <string name="sign_in_cancel">Cancel</string>
     <string name="sign_in_no_browser_title">No browser to sign in with</string>
     <string name="sign_in_unavailable_title">Sign-in isn’t ready</string>
@@ -183,9 +183,8 @@
     <string name="terms_link">Terms of Service</string>
     <string name="privacy_link">Privacy Policy</string>
     <string name="terms_accept_send">Agree and send</string>
-    <string name="terms_saving">Saving</string>
+    <string name="terms_saving">Saving…</string>
     <string name="terms_title">Before you share</string>
-    <string name="terms_body">By continuing, you confirm you\'re 13 or older and agree to our terms.</string>
     <string name="terms_agree">Agree and continue</string>
     <string name="terms_callout">Accept the Terms of Service to share on whisp.</string>
     <string name="terms_accept">Accept terms</string>
@@ -480,13 +479,17 @@
     <string name="notification_new_whisp">New whisp</string>
 
     <!-- Onboarding -->
-    <string name="onboarding_camera_title">Camera access</string>
-    <string name="onboarding_camera_body">whisp needs your camera to capture photos and videos for your friends.</string>
-    <string name="onboarding_mic_title">Microphone access</string>
-    <string name="onboarding_mic_body">Allow the microphone to record videos with sound. You can still record silent videos without it.</string>
-    <string name="onboarding_notifications_title">Stay in the loop</string>
-    <string name="onboarding_notifications_body">Get notified when friends send you whisps or accept your friend requests.</string>
-    <string name="onboarding_allow">Allow</string>
+    <string name="onboarding_camera_title">Snap for your friends</string>
+    <string name="onboarding_camera_body">whisp opens to the camera. Take a photo or hold to record, then send it to friends.</string>
+    <string name="onboarding_mic_title">Add your voice</string>
+    <string name="onboarding_mic_body">Record videos with sound. The microphone is only on while you hold the shutter.</string>
+    <string name="onboarding_notifications_title">Know when they send</string>
+    <string name="onboarding_notifications_body">Get a heads-up when friends send you whisps or accept your friend requests. Notifications never show the photo.</string>
+    <string name="onboarding_allow_microphone">Allow microphone</string>
+    <string name="onboarding_requesting">One moment…</string>
+    <string name="onboarding_terms_body">By continuing, you confirm you\'re 13 or older and agree to whisp\'s terms. Be kind: every whisp is seen once, by real friends.</string>
+    <string name="terms_check_failed">Couldn\'t check your account. %1$s You can accept later from Profile.</string>
+    <string name="terms_save_failed">Couldn\'t save your acceptance. %1$s</string>
     <string name="onboarding_skip">Maybe later</string>
     <plurals name="onboarding_step">
         <item quantity="one">Step %1$d of %2$d</item>

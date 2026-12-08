@@ -121,6 +121,7 @@ fun OnboardingRoute(viewModel: OnboardingViewModel, onNotificationsGranted: () -
         onAcceptPolicy = viewModel::acceptPolicy,
         onSkipPolicy = viewModel::skipPolicy,
         onOpenUrl = context::openUrl,
+        onRetryCheck = viewModel::retryCheck,
     )
 }
 
@@ -132,7 +133,7 @@ private fun PermissionStep.content() = when (this) {
     PermissionStep.Notifications -> StepContent(Icons.Rounded.Notifications, R.string.onboarding_notifications_title, R.string.onboarding_notifications_body, MaterialShapes.Sunny)
 }
 
-private val PolicyContent = StepContent(Icons.Rounded.Gavel, R.string.terms_title, R.string.terms_body, MaterialShapes.Cookie12Sided)
+private val PolicyContent = StepContent(Icons.Rounded.Gavel, R.string.terms_title, R.string.onboarding_terms_body, MaterialShapes.Cookie12Sided)
 
 @Composable
 fun OnboardingScreen(
@@ -142,6 +143,7 @@ fun OnboardingScreen(
     onAcceptPolicy: () -> Unit,
     onSkipPolicy: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    onRetryCheck: () -> Unit = {},
 ) {
     val content = when (state) {
         is OnboardingState.Permission -> state.step.content()
@@ -216,9 +218,12 @@ fun OnboardingScreen(
                             TextButton(onClick = { onOpenUrl(TERMS_URL) }) { Text(stringResource(R.string.terms_link)) }
                             TextButton(onClick = { onOpenUrl(PRIVACY_URL) }) { Text(stringResource(R.string.privacy_link)) }
                         }
-                        state.error?.let { error ->
+                        state.problem?.let { problem ->
                             Text(
-                                error.message(),
+                                when (problem) {
+                                    is PolicyProblem.CheckFailed -> stringResource(R.string.terms_check_failed, problem.error.message())
+                                    is PolicyProblem.SaveFailed -> stringResource(R.string.terms_save_failed, problem.error.message())
+                                },
                                 color = MaterialTheme.colorScheme.error,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -230,11 +235,29 @@ fun OnboardingScreen(
             val height = ButtonDefaults.MediumContainerHeight
             when (state) {
                 is OnboardingState.Permission -> {
+                    // The system dialog is up until the step changes: say so, and don't ask twice.
+                    var requesting by remember(state.step) { mutableStateOf(false) }
                     Button(
-                        onClick = { onAllow(state.step) },
+                        onClick = {
+                            requesting = true
+                            onAllow(state.step)
+                        },
+                        enabled = !requesting,
                         shapes = ButtonDefaults.shapesFor(height),
                         modifier = Modifier.fillMaxWidth().height(height),
-                    ) { Text(stringResource(R.string.onboarding_allow), style = ButtonDefaults.textStyleFor(height)) }
+                    ) {
+                        Text(
+                            stringResource(
+                                when {
+                                    requesting -> R.string.onboarding_requesting
+                                    state.step == PermissionStep.Camera -> R.string.camera_permission_grant
+                                    state.step == PermissionStep.Microphone -> R.string.onboarding_allow_microphone
+                                    else -> R.string.notifications_turn_on
+                                },
+                            ),
+                            style = ButtonDefaults.textStyleFor(height),
+                        )
+                    }
                     Box(Modifier.height(56.dp), contentAlignment = Alignment.Center) {
                         if (state.step == PermissionStep.Notifications) {
                             // The quiet way out: neutral, so it never competes with Allow.
@@ -245,7 +268,16 @@ fun OnboardingScreen(
                         }
                     }
                 }
-                is OnboardingState.Policy -> {
+                is OnboardingState.Policy -> if (state.problem is PolicyProblem.CheckFailed) {
+                    Button(
+                        onClick = onRetryCheck,
+                        shapes = ButtonDefaults.shapesFor(height),
+                        modifier = Modifier.fillMaxWidth().height(height),
+                    ) { Text(stringResource(R.string.action_try_again), style = ButtonDefaults.textStyleFor(height)) }
+                    Box(Modifier.height(56.dp), contentAlignment = Alignment.Center) {
+                        TextButton(onClick = onSkipPolicy) { Text(stringResource(R.string.action_not_now)) }
+                    }
+                } else {
                     Button(
                         onClick = onAcceptPolicy,
                         enabled = !state.saving,

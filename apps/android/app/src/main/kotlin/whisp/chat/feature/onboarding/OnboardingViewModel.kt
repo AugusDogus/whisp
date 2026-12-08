@@ -21,9 +21,17 @@ sealed interface OnboardingState {
     data object CheckingPolicy : OnboardingState
 
     /** The content policy (Expo "Before you share"); skippable, sending asks again. */
-    data class Policy(val saving: Boolean = false, val error: UiError? = null) : OnboardingState
+    data class Policy(val saving: Boolean = false, val problem: PolicyProblem? = null) : OnboardingState
 
     data object Finished : OnboardingState
+}
+
+/** Why the policy step shows a problem. */
+sealed interface PolicyProblem {
+    /** Whether the account still has to accept couldn't be checked: check again, or accept later from Profile. */
+    data class CheckFailed(val error: UiError) : PolicyProblem
+
+    data class SaveFailed(val error: UiError) : PolicyProblem
 }
 
 /**
@@ -60,9 +68,15 @@ class OnboardingViewModel(
         viewModelScope.launch {
             when (val outcome = CoreOutcome.of { core.acceptContentPolicy() }) {
                 is CoreOutcome.Success -> finish()
-                is CoreOutcome.Failure -> _state.value = OnboardingState.Policy(error = outcome.error)
+                is CoreOutcome.Failure -> _state.value = OnboardingState.Policy(problem = PolicyProblem.SaveFailed(outcome.error))
             }
         }
+    }
+
+    /** "Try again" after the account check failed. */
+    fun retryCheck() {
+        val policy = _state.value as? OnboardingState.Policy ?: return
+        if (policy.problem is PolicyProblem.CheckFailed) checkPolicy()
     }
 
     /** "Not now": the send flow asks again before the first send. */
@@ -76,6 +90,10 @@ class OnboardingViewModel(
             _state.value = OnboardingState.Permission(missing[index], index, missing.size)
             return
         }
+        checkPolicy()
+    }
+
+    private fun checkPolicy() {
         _state.value = OnboardingState.CheckingPolicy
         viewModelScope.launch {
             when (val outcome = CoreOutcome.of { core.safetyStatus() }) {
@@ -84,7 +102,7 @@ class OnboardingViewModel(
                     SafetyStatus.Allowed, SafetyStatus.Suspended, SafetyStatus.Unavailable -> finish()
                 }
                 // Expo shows the policy with the error and lets the user continue.
-                is CoreOutcome.Failure -> _state.value = OnboardingState.Policy(error = outcome.error)
+                is CoreOutcome.Failure -> _state.value = OnboardingState.Policy(problem = PolicyProblem.CheckFailed(outcome.error))
             }
         }
     }
