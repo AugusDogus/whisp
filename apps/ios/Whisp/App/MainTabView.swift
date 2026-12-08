@@ -62,6 +62,8 @@ struct MainTabView: View {
       EmberTabBadges(refresh: [
         model.unreadCount, router.tab.hashValue, model.activeSends, router.viewer == nil ? 0 : 1,
         model.camera.capture == nil ? 0 : 1, model.camera.isRecording ? 1 : 0,
+        // Your own color arriving recolors the badges.
+        Int(PersonalSignal.shared.palette.signal),
       ])
     }
     // The camera always shows the whole bar: its Friends badge is the way to
@@ -122,7 +124,7 @@ private struct ProfileTabFace: View {
   }
 }
 
-/// Tab badges in the unread color: violet with white digits (4.84:1), as
+/// Tab badges in the unread color: the signal with white digits (4.84:1), as
 /// count badges are everywhere else. SwiftUI has no badge color
 /// and resets the bar's appearance when a tab changes its color scheme (the
 /// camera's dark bar), so each item is tinted directly, after every change.

@@ -9,20 +9,26 @@ final class DiscordProfileModel {
   private(set) var profile: Loadable<DiscordProfile> = .loading
   @ObservationIgnored private let core: any WhispCoreProtocol
   @ObservationIgnored private var refreshed = false
+  /// Every profile loaded or refreshed, so your own color follows a new accent or avatar.
+  @ObservationIgnored private let onProfile: @MainActor (DiscordProfile) async -> Void
 
-  init(userId: String, core: any WhispCoreProtocol) {
+  init(userId: String, core: any WhispCoreProtocol, onProfile: @escaping @MainActor (DiscordProfile) async -> Void = { _ in }) {
     self.userId = userId
     self.core = core
+    self.onProfile = onProfile
   }
 
   func load() async {
     do {
       let saved = try await core.discordProfile(userId: userId)
       profile = .loaded(saved)
+      await onProfile(saved)
       guard saved.needsRefresh, !refreshed else { return }
       refreshed = true
       do {
-        profile = .loaded(try await core.refreshDiscordProfile(userId: userId, mode: .ifStale))
+        let fresh = try await core.refreshDiscordProfile(userId: userId, mode: .ifStale)
+        profile = .loaded(fresh)
+        await onProfile(fresh)
       } catch {
         // Discord unreachable: keep showing the saved profile.
       }

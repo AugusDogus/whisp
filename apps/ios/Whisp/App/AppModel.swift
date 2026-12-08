@@ -219,6 +219,13 @@ final class AppModel {
     let wasSignedIn = account != nil
     let previousId = account?.id
     session = state
+    // Your own color: at sign-in, and again when the account changes (a new avatar).
+    if case .signedIn(let account) = state {
+      let core = core
+      Task { await PersonalSignal.shared.signedIn(account, core: core) }
+    } else if case .signedOut = state {
+      PersonalSignal.shared.signedOut()
+    }
     switch state {
     case .signedIn(let account) where !wasSignedIn || account.id != previousId:
       startupProblem = nil

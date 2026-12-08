@@ -60,15 +60,18 @@
     private let state: Mutex<State>
     private let workDirectory: URL
     private let latency: Duration
+    /// Saved Discord profiles by user ID, in place of the sample ones.
+    private let profiles: [String: DiscordProfile]
 
     init(
       behavior: Behavior = .working, storedSession: SessionState = .signedIn(account: PreviewData.account),
       friends: [Friend] = PreviewData.friends(), inbox: [InboxItem] = PreviewData.inbox(),
       outbox: [OutboxItem] = [], requests: [FriendRequest] = PreviewData.requests,
       groups: [GroupSummary] = PreviewData.groups(), safety: SafetyStatus = .allowed,
-      latency: Duration = .milliseconds(450)
+      latency: Duration = .milliseconds(450), profiles: [String: DiscordProfile] = [:]
     ) {
       self.behavior = behavior
+      self.profiles = profiles
       self.latency = latency
       state = Mutex(
         State(
@@ -170,12 +173,12 @@
 
     func discordProfile(userId: String) async throws -> DiscordProfile {
       try await network("discord_profile")
-      return PreviewData.profile(for: userId, name: name(of: userId))
+      return profiles[userId] ?? PreviewData.profile(for: userId, name: name(of: userId))
     }
 
     func refreshDiscordProfile(userId: String, mode: ProfileRefresh) async throws -> DiscordProfile {
       try await network("refresh_discord_profile")
-      return PreviewData.profile(for: userId, name: name(of: userId))
+      return profiles[userId] ?? PreviewData.profile(for: userId, name: name(of: userId))
     }
 
     // MARK: Friends

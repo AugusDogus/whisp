@@ -830,7 +830,7 @@ import WhispCore
     return controllers.isEmpty ? nil : controllers.allSatisfy(\.sidebar.isHidden)
   }
 
-  private func render(
+  func render(
     _ name: String, style: UIUserInterfaceStyle = .light, landscape: Bool = false, phoneHeight: CGFloat? = nil,
     settle: Duration = .seconds(1), changeThreshold: Double = SnapshotComparison.changeThreshold,
     check: (UIWindow) -> Void = { _ in }, @ViewBuilder _ content: () -> some View

@@ -18,12 +18,15 @@ enum Theme {
 
   // MARK: Accent (waiting for you), all from `Accent.current`
 
+  // Reading these in a view body observes `PersonalSignal`, so screens
+  // recolor when the signed-in person's color changes.
+
   /// Unread rings, glyph fills, count badges (white digits on it).
-  static let signal = Accent.current.fill
+  @MainActor static var signal: Color { Accent.current.fill }
   /// The ring gradient's sheen stop, 3:1 on the surface it sits on.
-  static let signalLight = Accent.current.sheen
+  @MainActor static var signalLight: Color { Accent.current.sheen }
   /// Accent text on surfaces ("New whisp", "New video").
-  static let signalInk = Accent.current.ink
+  @MainActor static var signalInk: Color { Accent.current.ink }
 
   // MARK: Monochrome
 
@@ -78,27 +81,31 @@ enum Theme {
 /// reads `Theme.signal`, `Theme.signalLight` or `Theme.signalInk`, which come
 /// from `current`; nothing else names an accent color.
 ///
-/// Today `current` is whisp violet. Seam for a personal color: a future "your
-/// own color" source (the signed-in user's Discord accent color, else their
-/// avatar's dominant color, else violet) resolves here, tone-mapped to the same
-/// floors as violet: `fill` 3:1 on light and dark surfaces with white digits
-/// 4.5:1 on it, `sheen` 3:1 on its surface, `ink` 7:1 as text. Nothing
-/// downstream changes.
-struct Accent {
+/// `current` is the signed-in person's own color (`PersonalSignal`: their
+/// Discord accent, else their avatar's dominant color, else whisp violet),
+/// the violet design tone-mapped to that hue (`SignalPalette`) so it keeps
+/// violet's floors: `fill` 3:1 on light and dark surfaces with white digits
+/// 4.5:1 on it, `sheen` 3:1 on its surface, `ink` 7:1 as text.
+struct Accent: Sendable {
   let fill: Color
   let sheen: Color
   let ink: Color
+
+  init(_ palette: SignalPalette) {
+    fill = Color(hex: palette.signal)
+    sheen = palette.signalSheen.color
+    ink = palette.signalInk.color
+  }
 
   /// oklch(0.57 0.20 292) fill: 4.84:1 on white, 3.51:1 on #1C1C1E, white
   /// digits 4.84:1. Sheen oklch(0.48 0.20 292) on light surfaces, lilac
   /// oklch(0.74 0.13 292) on dark. Ink oklch(0.48 0.20 292) light (7.2:1 on
   /// white, 6.45:1 on #F2F2F7), oklch(0.78 0.12 292) dark (8.24:1 on #1C1C1E).
-  static let violet = Accent(
-    fill: Color(hex: 0x7E57E1),
-    sheen: Color(light: 0x6539C2, dark: 0xAD9BF6),
-    ink: Color(light: 0x6539C2, dark: 0xB9A9FE, increasedContrastLight: 0x5528A9, increasedContrastDark: 0xD1C9FF))
+  static let violet = Accent(.violet)
 
-  static let current = violet
+  /// The accent every screen wears now. Reading it in a view body observes
+  /// `PersonalSignal`, so screens recolor when it changes.
+  @MainActor static var current: Accent { PersonalSignal.shared.accent }
 }
 
 extension Color {

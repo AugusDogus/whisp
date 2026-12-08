@@ -134,7 +134,9 @@ struct ProfileScreen: View {
       .background(alignment: .top) {
         if let account = model.account {
           let height = scroll.contentTop + ProfileHero<EmptyView>.behindHeight
-          ProfileBanner(person: person(account), cosmetics: profile?.profile.value?.cosmetics)
+          ProfileBanner(
+            person: person(account), cosmetics: profile?.profile.value?.cosmetics,
+            ownColor: PersonalSignal.shared.hue == .violet ? nil : PersonalSignal.shared.palette.signal)
             .frame(height: height + max(0, -scroll.offset))
             .offset(y: min(0, -scroll.offset))
             .frame(maxHeight: .infinity, alignment: .top)
@@ -178,7 +180,9 @@ struct ProfileScreen: View {
     }
     .task(id: model.account?.id) {
       guard let account = model.account else { return }
-      let profile = DiscordProfileModel(userId: account.id, core: model.core)
+      let profile = DiscordProfileModel(userId: account.id, core: model.core) { loaded in
+        await PersonalSignal.shared.offer(userId: account.id, profile: loaded)
+      }
       self.profile = profile
       await profile.load()
     }

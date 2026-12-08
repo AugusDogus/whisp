@@ -40,7 +40,7 @@ struct StatusGlyph: View {
   }
 }
 
-extension FriendStatus {
+@MainActor extension FriendStatus {
   /// The glyph's symbol and tint, for drawing it inside text (at accessibility
   /// sizes it sits inline with the first line instead of hanging beside it).
   var glyph: (name: String, tint: Color)? {
@@ -93,7 +93,7 @@ extension MediaKind? {
   /// Ring and glyph fill: the accent, for photos and videos alike (the glyph's
   /// shape tells them apart). Decorative, never text (text uses
   /// `Theme.signalInk`).
-  var fill: Color {
+  @MainActor var fill: Color {
     Theme.signal
   }
 }

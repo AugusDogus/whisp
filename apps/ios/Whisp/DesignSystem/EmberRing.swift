@@ -167,7 +167,7 @@ struct EmberRing<Content: View>: View {
 
 /// The unread ring's gradient stops: the accent and its sheen, for photos and
 /// videos alike (the play glyph tells a video apart).
-enum UnreadAccent {
+@MainActor enum UnreadAccent {
   static var colors: (Color, Color) { (Theme.signal, Theme.signalLight) }
 }
 

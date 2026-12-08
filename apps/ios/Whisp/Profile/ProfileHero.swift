@@ -114,6 +114,10 @@ struct ProfileHero<Below: View>: View {
 struct ProfileBanner: View {
   let person: Person
   let cosmetics: DiscordCosmetics?
+  /// Your own profile: without a Discord banner or accent, your signal color
+  /// (`0xRRGGBB`), as Discord derives a banner color from the avatar. Nil
+  /// keeps the photo or mesh.
+  var ownColor: UInt32? = nil
 
   var body: some View {
     if let url = cosmetics?.bannerUrl.flatMap(URL.init(string:)) {
@@ -123,9 +127,9 @@ struct ProfileBanner: View {
         }
         .clipped()
         .accessibilityLabel("\(person.name)'s Discord banner")
-    } else if let accent = cosmetics?.accentColor {
+    } else if let color = cosmetics?.accentColor ?? ownColor {
       LinearGradient(
-        colors: [Color(rgb: accent).mix(with: .white, by: 0.15), Color(rgb: accent).mix(with: .black, by: 0.2)],
+        colors: [Color(rgb: color).mix(with: .white, by: 0.15), Color(rgb: color).mix(with: .black, by: 0.2)],
         startPoint: .topLeading, endPoint: .bottomTrailing
       )
       .accessibilityHidden(true)

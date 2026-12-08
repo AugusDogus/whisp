@@ -6,7 +6,7 @@ import WhispCore
 
 /// whisp spends one accent on "waiting for you" (design.md 2.1, 3.2).
 @Suite struct AccentTests {
-  @Test func videosShareThePhotoAccent() {
+  @Test @MainActor func videosShareThePhotoAccent() {
     #expect(MediaKind?.some(.video).fill == MediaKind?.some(.photo).fill)
     #expect(UnreadAccent.colors == (Theme.signal, Theme.signalLight))
     let video = FriendStatus.received(.video, at: .now, unread: true)

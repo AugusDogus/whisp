@@ -7,6 +7,7 @@ struct AppPreferences: @unchecked Sendable {
 
   private static let onboardingKey = "whisp.onboarding.complete"
   private static let installationKey = "whisp.push.installationId"
+  private static let personalColorKey = "whisp.signal.personalColor"
 
   init(defaults: UserDefaults) {
     self.defaults = defaults
@@ -28,6 +29,17 @@ struct AppPreferences: @unchecked Sendable {
   var onboardingComplete: Bool {
     get { defaults.bool(forKey: Self.onboardingKey) }
     nonmutating set { defaults.set(newValue, forKey: Self.onboardingKey) }
+  }
+
+  /// The personal color last derived for the signed-in account, so a launch
+  /// paints it before the profile loads. Cleared on sign-out.
+  var personalColor: DerivedPersonalColor? {
+    get { defaults.string(forKey: Self.personalColorKey).flatMap(DerivedPersonalColor.init(encoded:)) }
+    nonmutating set {
+      if let newValue { defaults.set(newValue.encoded, forKey: Self.personalColorKey) } else {
+        defaults.removeObject(forKey: Self.personalColorKey)
+      }
+    }
   }
 
   /// A UUID generated once per install, sent with push registration as Expo's `deviceId`.
