@@ -65,7 +65,7 @@ The ember palette above was replaced. The user's decisions, which this spec foll
 
 - **whisp is monochrome.** Brand neutrals with a faint cool violet tint (oklch hue 285.9, chroma about 0.005) for every surface; primary buttons are ink (near-black in light, near-white in dark). The user called it "clean af". No orange anywhere except the burn, which keeps real fire colors. No per-friend colors.
 - **One accent**, only for "waiting for you" marks (unread rings, count badges, the New rail, the "New whisp" glyph and text, the aimed camera) and a few small necessary accents. Videos use the same accent; the play glyph tells a video apart.
-- **One source of truth per app** for the accent (`Accent.current` on iOS, `rememberSignalHue` on Android), so it can later become "your own color" (the signed-in user's Discord accent color, else their avatar's dominant color, else the default). Today: whisp violet on iOS; on Android the Material You accent when available (the user liked the wallpaper-matching renders), else whisp violet. A tone mapper keeps the contrast floors (3:1 marks, AA text) in light and dark.
+- **One source of truth per app** for the accent (`Accent.current` on iOS, `rememberSignalHue` on Android). **The accent is the signed-in user's own color**: their Discord accent color, else their own avatar's dominant color, else whisp violet; near-gray falls back to violet, and error-red hues move to the nearer edge. Android's Material You wallpaper accent stays in code behind a stored preference, not the default and with no UI. A tone mapper keeps the contrast floors (3:1 marks, AA text) in light and dark. Section 2 has the rule.
 - **Less accent in dark.** Dark Android read as "too much purple": in dark, rings are thinner, halos faint and accent text only where it says something (status words, not times or header counts). Unread stays obvious through the ring, the turn and the count badge. iOS follows the same rule.
 - **Sign in**: the current layout, no glow on the mark; the glow sits behind and around the sign-in button, which is ink, not Discord blurple.
 - **Viewer**: plain, with no sender color tint.
@@ -87,6 +87,16 @@ The ember palette above was replaced. The user's decisions, which this spec foll
 
 ## 2. Tokens
 
+**Your color (both platforms).** whisp shows one accent, and it is the signed-in person's own. Surfaces and actions stay brand monochrome; only the "waiting for you" family takes it (unread rings, halos and badges, the New rail, "New whisp" and "New video" ink, the unread glyph, the aimed camera's ring, the tab badge). Photos and videos share it; the play glyph tells a video apart. The source, in order:
+
+1. the Discord accent (banner color, `DiscordCosmetics.accentColor`), if set;
+2. otherwise the dominant color of your own avatar, picked as Material You picks a wallpaper seed (quantize the circle a face shows, then Material Color Utilities' `Score`; Android uses `com.materialkolor`, iOS a small port in `AvatarColor.swift` and `Hct.swift`), as Discord derives a default banner color;
+3. otherwise whisp violet.
+
+A source below OKLCH chroma 0.03 (near black, near white, a black and white photo) is violet. A gray accent is a choice, so it does not fall through to the avatar. A hue inside error red (OKLCH 12° to 47°; whisp's error and the system red sit near 28°) moves to the nearer edge, raspberry or orange, so "new" never reads as "failed". The violet design is then tone-mapped to that hue (`SignalHue` on both platforms): every stop turned in OKLCH at its own relative luminance, chroma kept as far as sRGB allows, so every floor holds (marks 3:1 on light and dark, white digits 4.5:1, inks 7:1, Increase Contrast inks deeper). Without a Discord banner or accent, your own profile's banner is your color.
+
+`PersonalSignal` (both platforms) derives the color once per profile and caches it with the accent or avatar URL it came from, so a launch paints it before the session is restored. It derives again when either changes (sign-in, account updates, every Profile load or refresh) and clears on sign-out. It feeds the one accent source (`Accent.current` on iOS, `rememberSignalHue` on Android). Notifications keep violet. Android keeps the Material You accent in code as the stored preference "Match my wallpaper" (`SignalPreference.MatchWallpaper`); it is not the default and no screen offers it. Renders: Android goldens `personal_<user>_<screen>`, iOS references `personal-<user>-<screen>`, for a teal accent `#1ABC9C`, a parrot photo with no accent (orange), a black and white photo (violet) and a near-black accent `#202225` (violet).
+
 ### 2.1 Color, iOS (`DesignSystem/Theme.swift`)
 
 Tokens are code: light, dark and Increase Contrast resolve through a `UIColor` provider. Contrast is against the stated background.
@@ -106,16 +116,16 @@ Tokens are code: light, dark and Increase Contrast resolve through a `UIColor` p
 | `Fire.ember` / `flare` / `char`        | `#F96A3E` / `#FFB38A` / `#2A0E04` | same                      | the burn only                                                          | decorative                                   |
 | `discord`                              | `#5865F2`                     | same                          | links that leave for Discord (not the sign-in button)                  | white 4.61:1                                 |
 
-`signal`, `signalLight` and `signalInk` all read `Accent.current`, the one accent source: a future personal color resolves there, tone-mapped to the same floors, and nothing downstream changes. Failure uses system `.red`; confirmations use system `.green`. With `colorSchemeContrast == .increased`: `signalInk` becomes `#5528A9` light and `#D1C9FF` dark, `ash` becomes `#4D4D52` and `#BABAC0`, and rings go to 4pt.
+`signal`, `signalLight` and `signalInk` all read `Accent.current`, the one accent source: your color (above), tone-mapped from the violet values in this table. Failure uses system `.red`; confirmations use system `.green`. With `colorSchemeContrast == .increased`: `signalInk` becomes `#5528A9` light and `#D1C9FF` dark, `ash` becomes `#4D4D52` and `#BABAC0`, and rings go to 4pt.
 
 ### 2.2 Color, Android (`ui/theme/WhispColorSchemes.kt`, `WhispBrand.kt`, `SignalHue.kt`)
 
-Surfaces and actions are always whisp's: brand neutrals (oklch hue 285.9, chroma about 0.005) and monochrome buttons (`primary` near-black in light, near-white in dark). The wallpaper never tints them. Only the accent follows Material You.
+Surfaces and actions are always whisp's: brand neutrals (oklch hue 285.9, chroma about 0.005) and monochrome buttons (`primary` near-black in light, near-white in dark). Nothing tints them; only the accent takes a hue.
 
-- **One source**: `rememberSignalHue` picks the accent's hue: on Android 12+ with dynamic color, the hue of `system_accent1_500`; otherwise, or on a near-gray accent (OKLCH chroma below 0.03), whisp violet. `WhispTheme` passes it to `WhispBrand.inSignalHue` and `ColorScheme.inSignalHue`, so every accent color derives from it. A future personal color (Discord accent, else avatar color) becomes the first source checked there, through `SignalHue.of`, with no change downstream.
+- **One source**: `rememberSignalHue` picks the accent's hue from `SignalColor`: by default `Personal`, your color (above) as `PersonalSignal` derived it; with the stored "Match my wallpaper" preference, `Wallpaper`, the hue of `system_accent1_500` on Android 12+ with dynamic color, else violet. `WhispTheme` passes it to `WhispBrand.inSignalHue` and `ColorScheme.inSignalHue`, so every accent color derives from it.
 - **Tone mapping**: each stop of the violet family is turned to the source's hue at exactly its own relative luminance, so contrast never moves (signal 4.84:1 on white and 3.51:1 on `#1C1C1E`, white digits 4.84:1 on it, inks 7:1 or more), keeping whisp's chroma as far as sRGB allows.
 - Notifications keep whisp violet (`WhispSignal`).
-- Goldens `friends_rail_<seed>`, `friends_rail_dark_<seed>`, `send_sheet_<seed>` and `sign_in_<seed>` render blue `#3B6FD8`, green `#3E8E5A` and pink `#D3487F` wallpapers through Material Color Utilities (tonal spot).
+- Goldens `friends_rail_<seed>`, `friends_rail_dark_<seed>`, `send_sheet_<seed>` and `sign_in_<seed>` render the "Match my wallpaper" path for blue `#3B6FD8`, green `#3E8E5A` and pink `#D3487F` wallpapers through Material Color Utilities (tonal spot).
 
 | Token (`WhispTheme.brand` / scheme)     | Value (violet)                 | Use                                                        |
 | --------------------------------------- | ------------------------------ | ---------------------------------------------------------- |
