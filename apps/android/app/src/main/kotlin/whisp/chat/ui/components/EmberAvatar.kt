@@ -109,6 +109,11 @@ fun EmberAvatar(
     val unread = ring as? AvatarRing.Unread
     val darkSurface = scheme.surface.luminance() < 0.5f
     val accent = if (unread?.kind == MediaKind.VIDEO) brand.video else brand.signal
+    // The sweep's sheen stays at 3:1 on its surface: deeper on light, lilac on dark.
+    val sheen = when {
+        unread?.kind == MediaKind.VIDEO -> if (darkSurface) brand.videoLight else brand.videoDeep
+        else -> if (darkSurface) brand.signalLight else brand.signalDeep
+    }
 
     // Delivered pulse: a whisp you were sending landed while you watched.
     val pulse = remember { Animatable(0f) }
@@ -171,7 +176,7 @@ fun EmberAvatar(
                                 translate(inset, inset) {
                                     drawOutline(
                                         outline,
-                                        brush = Brush.sweepGradient(listOf(accent, if (unread?.kind == MediaKind.VIDEO) brand.videoLight else brand.signalLight, accent), center = androidx.compose.ui.geometry.Offset(faceSize.width / 2, faceSize.height / 2)),
+                                        brush = Brush.sweepGradient(listOf(accent, sheen, accent), center = androidx.compose.ui.geometry.Offset(faceSize.width / 2, faceSize.height / 2)),
                                         style = Stroke(stroke.toPx() / outlineScale),
                                     )
                                 }

@@ -127,14 +127,16 @@ private fun avatarRequest(context: PlatformContext, url: String): ImageRequest =
 /**
  * A face's fallback tone: top and bottom of its gradient and its label, for light
  * and dark surfaces. Muted (chroma 22 to 30) and kept away from whisp's meaning
- * hues, ember (35) and video violet (301): a resting face never looks unread.
+ * hues, the violet signal and the orchid video tone (290 to 320): a resting face
+ * never looks unread.
  * Every label is at least 4.5:1 on both stops.
  */
 @Immutable
 data class AvatarTone(val light: Triple<Color, Color, Color>, val dark: Triple<Color, Color, Color>) {
     companion object {
         // Material Color Utilities tonal palettes at hues 250, 225, 195, 150, 115,
-        // 85, 5 and 335: light tones 92 / 80 with a tone 25 label, dark 42 / 28 with 92.
+        // 85 and 5, then whisp's brand neutral (oklch hue 285.9, chroma 0.005):
+        // light tones 92 / 80 with a tone 25 label, dark 42 / 28 with 92.
         val All = listOf(
             AvatarTone(Triple(Color(0xFFD9EAFF), Color(0xFFA6CAF1), Color(0xFF273D53)), Triple(Color(0xFF4F657D), Color(0xFF1F4565), Color(0xFFD9EAFF))),
             AvatarTone(Triple(Color(0xFFCAEEFE), Color(0xFF98CEE5), Color(0xFF1C404C)), Triple(Color(0xFF466876), Color(0xFF00485C), Color(0xFFCAEEFE))),
@@ -143,7 +145,7 @@ data class AvatarTone(val light: Triple<Color, Color, Color>, val dark: Triple<C
             AvatarTone(Triple(Color(0xFFEAECB8), Color(0xFFC7CB87), Color(0xFF3B3E19)), Triple(Color(0xFF63663D), Color(0xFF41450F), Color(0xFFEAECB8))),
             AvatarTone(Triple(Color(0xFFFFE5B6), Color(0xFFE5C27C), Color(0xFF4A3913)), Triple(Color(0xFF756037), Color(0xFF563E03), Color(0xFFFFE5B6))),
             AvatarTone(Triple(Color(0xFFFFE1E5), Color(0xFFFBB3C2), Color(0xFF553139)), Triple(Color(0xFF825861), Color(0xFF65323F), Color(0xFFFFE1E5))),
-            AvatarTone(Triple(Color(0xFFFFDFFA), Color(0xFFE7B8E4), Color(0xFF4C334B)), Triple(Color(0xFF765A75), Color(0xFF59365A), Color(0xFFFFDFFA))),
+            AvatarTone(Triple(Color(0xFFE4E4E8), Color(0xFFC8C8CE), Color(0xFF2F2F33)), Triple(Color(0xFF5E5E64), Color(0xFF46464C), Color(0xFFE4E4E8))),
         )
 
         /** The tone for [id]: stable across launches and devices (djb2, as on iOS). */

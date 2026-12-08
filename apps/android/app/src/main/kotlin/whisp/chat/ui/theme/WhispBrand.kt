@@ -25,14 +25,18 @@ import androidx.compose.ui.platform.LocalInspectionMode
 data class WhispBrand(
     /** oklch(0.57 0.20 292): unread cookie and halo, count badges. 4.84:1 on white, 3.51:1 on #1C1C1E. */
     val signal: Color = Color(0xFF7E57E1),
-    /** oklch(0.74 0.13 292): the unread ring's highlight stop. Decorative. */
+    /** oklch(0.74 0.13 292): the unread ring's sheen stop on dark surfaces (7.13:1 on #1C1C1E). */
     val signalLight: Color = Color(0xFFAD9BF6),
+    /** oklch(0.48 0.20 292): the unread ring's sheen stop on light surfaces (7.2:1 on white). */
+    val signalDeep: Color = Color(0xFF6539C2),
     /** Digits and glyphs on [signal] (4.84:1) and [video] (4.91:1). */
     val onSignal: Color = Color.White,
     /** oklch(0.57 0.19 318), orchid: video cookie, halo and badge. 3.46:1 on #1C1C1E. */
     val video: Color = Color(0xFFA449BE),
-    /** oklch(0.74 0.13 318): the video ring's highlight stop. Decorative. */
+    /** oklch(0.74 0.13 318): the video ring's sheen stop on dark surfaces. */
     val videoLight: Color = Color(0xFFCD90E0),
+    /** oklch(0.48 0.18 318): the video ring's sheen stop on light surfaces. */
+    val videoDeep: Color = Color(0xFF85309D),
     /** "New video" text on light surfaces (7.22:1 on white). */
     val videoInkLight: Color = Color(0xFF85309D),
     /** "New video" text on dark surfaces (8.15:1 on #1C1C1E). */

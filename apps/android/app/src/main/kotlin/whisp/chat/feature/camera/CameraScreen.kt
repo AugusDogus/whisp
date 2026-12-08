@@ -1200,7 +1200,7 @@ fun FakeViewfinder() {
             .fillMaxSize()
             .background(
                 Brush.linearGradient(
-                    listOf(Color(0xFF1C1F2B), Color(0xFF4B5466), Color(0xFF9AA6B5)),
+                    listOf(Color(0xFF2B1A3F), Color(0xFF8A3B2A), Color(0xFFF2A65A)),
                 ),
             ),
     )

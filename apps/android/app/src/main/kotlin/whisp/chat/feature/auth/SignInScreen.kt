@@ -396,7 +396,7 @@ private fun BrandMark(animate: Boolean) {
             .size(280.dp)
             .drawBehind {
                 drawCircle(
-                    Brush.radialGradient(listOf(glow.copy(alpha = 0.22f), Color.Transparent)),
+                    Brush.radialGradient(listOf(glow.copy(alpha = 0.3f), Color.Transparent)),
                     radius = size.minDimension / 2,
                 )
             },
@@ -409,12 +409,12 @@ private fun BrandMark(animate: Boolean) {
                     shape = MorphShape(morphs[step], progress.value)
                     clip = true
                 }
-                .background(MaterialTheme.colorScheme.primaryContainer),
+                .background(MaterialTheme.colorScheme.primary),
         )
         Image(
             painter = painterResource(R.drawable.whisp_flame),
             contentDescription = null,
-            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onPrimaryContainer),
+            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onPrimary),
             modifier = Modifier.height(132.dp),
         )
     }
