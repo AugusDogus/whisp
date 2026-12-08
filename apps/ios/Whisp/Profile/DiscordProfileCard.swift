@@ -328,7 +328,7 @@ struct FriendProfileSheet: View {
         }
       }
     } message: {
-      Text("\(person.name) will be removed from your friends. You can add them again later.")
+      Text("You'll stop seeing each other's whisps and your streak ends. You can add them again later.")
     }
     .safetyActions(reporting: $reporting, blocking: $blocking) { _ in dismiss() }
     .problemAlert($problem)

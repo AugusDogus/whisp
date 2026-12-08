@@ -9,6 +9,7 @@ struct MainTabView: View {
   @Environment(Router.self) private var router
   @Namespace private var viewerNamespace
   @Environment(\.horizontalSizeClass) private var sizeClass
+  @Environment(\.colorScheme) private var colorScheme
   @State private var isLandscape = false
 
   /// Capture review and recording are full bleed: the camera hides the tab
@@ -38,8 +39,14 @@ struct MainTabView: View {
       Tab("Camera", systemImage: "camera.fill", value: AppTab.camera) {
         CameraScreen()
       }
-      Tab("Profile", systemImage: "person.crop.circle.fill", value: AppTab.profile) {
+      Tab(value: AppTab.profile) {
         ProfileScreen()
+      } label: {
+        Label {
+          Text("Profile")
+        } icon: {
+          profileIcon
+        }
       }
       Tab(value: AppTab.search, role: .search) {
         SearchScreen()
@@ -85,6 +92,33 @@ struct MainTabView: View {
       }
     }
     .sensoryFeedback(.selection, trigger: router.tab)
+  }
+}
+
+extension MainTabView {
+  /// Your own face as the Profile tab's icon, ringed while Profile is open.
+  /// Tab bar items draw images, so the face is rendered to one.
+  @MainActor fileprivate var profileIcon: Image {
+    guard let account = model.account else { return Image(systemName: "person.crop.circle.fill") }
+    let renderer = ImageRenderer(
+      content: ProfileTabFace(person: model.person(for: account.id), selected: router.tab == .profile)
+        .environment(\.colorScheme, colorScheme))
+    renderer.scale = 3
+    guard let image = renderer.uiImage else { return Image(systemName: "person.crop.circle.fill") }
+    return Image(uiImage: image.withRenderingMode(.alwaysOriginal))
+  }
+}
+
+/// A 26 pt face; selected, a ring in the label color around it.
+private struct ProfileTabFace: View {
+  let person: Person
+  let selected: Bool
+
+  var body: some View {
+    Avatar(person, size: selected ? 22 : 26)
+      .padding(selected ? 2 : 0)
+      .overlay { if selected { Circle().strokeBorder(Color.primary, lineWidth: 1.5) } }
+      .frame(width: 28, height: 28)
   }
 }
 

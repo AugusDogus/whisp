@@ -45,7 +45,11 @@ struct LaunchView: View {
       if let problem = model.startupProblem {
         VStack {
           Spacer()
-          ProblemCard(problem: problem) {
+          // Locked is expected and says what to do; anything else is a failure to start.
+          ProblemCard(
+            problem: problem.kind == .locked
+              ? problem : Problem(kind: problem.kind, title: "whisp couldn't start", message: problem.message)
+          ) {
             if problem.kind != .locked {
               HStack {
                 Button("Sign Out", role: .destructive) {
