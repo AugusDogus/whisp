@@ -104,6 +104,8 @@ import whisp.chat.feature.profile.ProfileRoute
 import whisp.chat.feature.profile.ProfileViewModel
 import whisp.chat.feature.safety.UserSafetyViewModel
 import whisp.chat.feature.send.SendTarget
+import whisp.chat.feature.send.SendingRoute
+import whisp.chat.feature.send.SendingViewModel
 import whisp.chat.feature.viewer.ViewerExit
 import whisp.chat.feature.viewer.ViewerItem
 import whisp.chat.ui.components.BURN_MS
@@ -430,6 +432,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                         onDevices = { navigator.push(Route.Profile, Route.Devices) },
                         onEncryption = { navigator.push(Route.Profile, Route.EncryptionRecovery) },
                         onNotifications = { navigator.push(Route.Profile, Route.Notifications) },
+                        onSending = { navigator.push(Route.Profile, Route.Sending) },
                     ),
                 )
             }
@@ -439,6 +442,9 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     account = account,
                     onBack = { navigator.pop(Route.Account) },
                 )
+            }
+            entry<Route.Sending>(metadata = Panes.profileDetail) {
+                SendingRoute(viewModel { SendingViewModel(container.core, container.sendScheduler) }) { navigator.pop(Route.Sending) }
             }
             entry<Route.BlockedAccounts>(metadata = Panes.profileDetail) {
                 BlockedAccountsRoute(viewModel { BlockedAccountsViewModel(container.core) }) { navigator.pop(Route.BlockedAccounts) }

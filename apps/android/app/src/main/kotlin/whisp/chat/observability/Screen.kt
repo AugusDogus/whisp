@@ -32,7 +32,7 @@ enum class Screen(val routeName: String) {
     ENCRYPTION_RECOVERY("EncryptionRecovery"),
     BLOCKED_ACCOUNTS("BlockedAccounts"),
 
-    /** The iOS outbox list under Profile. Android shows sends on the friends list and never reports it. */
+    /** The Sending list under Profile. */
     OUTBOX("Outbox"),
     ;
 
@@ -68,6 +68,7 @@ enum class Screen(val routeName: String) {
                 Route.Devices -> DEVICES
                 Route.EncryptionRecovery -> ENCRYPTION_RECOVERY
                 Route.BlockedAccounts -> BLOCKED_ACCOUNTS
+                Route.Sending -> OUTBOX
                 // A key from outside the signed-in graph: report the root rather than guess.
                 else -> CAMERA
             }

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Description
@@ -129,6 +130,7 @@ import whisp.chat.core.SafetyStatus
 import whisp.chat.data.UiError
 import whisp.chat.data.message
 import whisp.chat.feature.groups.Load
+import whisp.chat.feature.send.OutboxSummary
 import whisp.chat.feature.send.PRIVACY_URL
 import whisp.chat.feature.send.TERMS_URL
 import whisp.chat.feature.send.openUrl
@@ -262,6 +264,7 @@ data class ProfileNavigation(
     val onDevices: () -> Unit,
     val onEncryption: () -> Unit,
     val onNotifications: () -> Unit,
+    val onSending: () -> Unit = {},
 )
 
 @Composable
@@ -329,6 +332,9 @@ fun ProfileScreen(
             val profile = (state.profile as? Load.Loaded)?.value
             DiscordProfileCard(profile = profile, account = account)
         }
+        state.outbox?.let { outbox ->
+            item(key = "sending") { SendingRow(outbox, navigation.onSending) }
+        }
         state.stats?.let { stats ->
             item(key = "stats") { StatTiles(stats, Modifier.padding(top = 8.dp)) }
         }
@@ -394,6 +400,27 @@ fun ProfileScreen(
                 onSignOut()
             },
             onDismiss = { confirmSignOut = false },
+        )
+    }
+}
+
+/** The outbox at a glance: a spinner while anything is in flight, and what still needs you. */
+@Composable
+private fun SendingRow(outbox: OutboxSummary, onClick: () -> Unit) {
+    Box(Modifier.padding(top = 8.dp)) {
+        SettingsRow(
+            icon = Icons.AutoMirrored.Rounded.Send,
+            label = stringResource(R.string.sending_title),
+            index = 0,
+            count = 1,
+            onClick = onClick,
+            supporting = outbox.text(LocalResources.current),
+            trailing = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (outbox.sending > 0) LoadingIndicator(Modifier.size(28.dp))
+                    Chevron()
+                }
+            },
         )
     }
 }

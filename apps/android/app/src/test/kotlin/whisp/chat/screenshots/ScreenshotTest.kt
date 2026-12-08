@@ -126,6 +126,11 @@ import whisp.chat.feature.send.SendRefusal
 import whisp.chat.feature.send.SendSheetContent
 import whisp.chat.feature.send.SendStatus
 import whisp.chat.feature.send.SendTarget
+import whisp.chat.feature.send.OutboxSummary
+import whisp.chat.feature.send.SendingScreen
+import whisp.chat.feature.send.SendingUiState
+import whisp.chat.core.RecipientDelivery
+import whisp.chat.core.RecipientStatus
 import whisp.chat.feature.send.TermsDialog
 import whisp.chat.feature.viewer.ViewerItem
 import whisp.chat.feature.viewer.ViewerPosition
@@ -1070,6 +1075,7 @@ class ScreenshotTest {
                 profile = Load.Loaded(DiscordProfile("Augie", "augie", null, null, false)),
                 safety = SafetyStatus.Allowed,
                 stats = ProfileStats(friends = 12, groups = 3, bestStreak = 41),
+                outbox = OutboxSummary(sending = 2, paused = 1, failed = 0),
             ),
             account = Account,
             build = BuildInfo("0.1.0 (1)", "0.1.0", "http://10.0.2.2:3000", "debug"),
@@ -1077,6 +1083,33 @@ class ScreenshotTest {
             navigation = profileNavigation,
             onRefresh = {}, onAcceptTerms = {}, onSignOut = {}, onOpenUrl = {},
         )
+    }
+
+    @Test
+    fun sending() = capture("sending") {
+        SendingScreen(
+            SendingUiState(
+                items = listOf(
+                    OutboxItem("j1", MediaKind.PHOTO, listOf("u2", "u4"), Now.minusSeconds(20), OutboxStatus.Sending(null)),
+                    OutboxItem("j2", MediaKind.PHOTO, listOf("u7"), Now.minusSeconds(3_600), OutboxStatus.Blocked("offline", FailureReason.OFFLINE)),
+                    OutboxItem(
+                        "j3", MediaKind.PHOTO, listOf("u1", "u6"), Now.minusSeconds(5_400), OutboxStatus.Sent,
+                        recipients = listOf(RecipientDelivery("u1", RecipientStatus.DELIVERED), RecipientDelivery("u6", RecipientStatus.SKIPPED)),
+                    ),
+                    OutboxItem("j4", MediaKind.VIDEO, emptyList(), Now.minusSeconds(7_200), OutboxStatus.Sent, groupId = "g1"),
+                ),
+                friends = Friends,
+                groups = Groups,
+            ),
+            SnackbarHostState(),
+            onBack = {}, onRetry = {}, onDismiss = {},
+            now = Now,
+        )
+    }
+
+    @Test
+    fun sendingEmpty() = capture("sending_empty") {
+        SendingScreen(SendingUiState(), SnackbarHostState(), onBack = {}, onRetry = {}, onDismiss = {}, now = Now)
     }
 
     @Test

@@ -24,6 +24,8 @@ import whisp.chat.data.CoreOutcome
 import whisp.chat.data.UiError
 import whisp.chat.data.friendSnapshots
 import whisp.chat.data.groupSnapshots
+import whisp.chat.data.outboxSnapshots
+import whisp.chat.feature.send.OutboxSummary
 import whisp.chat.feature.groups.Load
 
 // ---------------------------------------------------------------- Profile
@@ -38,6 +40,8 @@ data class ProfileUiState(
     val signingOut: Boolean = false,
     /** Friends, groups and the best running streak; null until the core has lists. */
     val stats: ProfileStats? = null,
+    /** What the outbox holds; null while it is empty (no Sending row). */
+    val outbox: OutboxSummary? = null,
 )
 
 /** The numbers on Profile's tiles. */
@@ -68,6 +72,11 @@ class ProfileViewModel(private val core: WhispCoreInterface, private val userId:
         viewModelScope.launch {
             combine(core.friendSnapshots(), core.groupSnapshots(), ProfileStats::of)
                 .collect { stats -> _state.update { it.copy(stats = stats) } }
+        }
+        viewModelScope.launch {
+            core.outboxSnapshots().collect { items ->
+                _state.update { it.copy(outbox = items.takeIf { list -> list.isNotEmpty() }?.let(OutboxSummary::of)) }
+            }
         }
     }
 

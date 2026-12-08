@@ -54,4 +54,7 @@ sealed interface Route : NavKey {
 
     @Serializable
     data object BlockedAccounts : Route
+
+    @Serializable
+    data object Sending : Route
 }

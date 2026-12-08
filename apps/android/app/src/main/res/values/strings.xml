@@ -489,4 +489,21 @@
     <string name="viewer_already_opened_body">You already saw this whisp. Each whisp can be viewed once.</string>
     <string name="viewer_announce_photo">Photo from %1$s, whisp %2$d of %3$d</string>
     <string name="viewer_announce_video">Video from %1$s, whisp %2$d of %3$d</string>
+
+    <!-- Sending (outbox) -->
+    <string name="sending_title">Sending</string>
+    <string name="sending_count_sending">%1$d sending</string>
+    <string name="sending_count_paused">%1$d paused</string>
+    <string name="sending_count_failed">%1$d failed</string>
+    <string name="sending_all_sent">All sent</string>
+    <string name="sending_photo_to">Photo to %1$s</string>
+    <string name="sending_video_to">Video to %1$s</string>
+    <string name="sending_delivered">Delivered</string>
+    <string name="sending_delivered_partly">Delivered. %1$s</string>
+    <string name="sending_empty_title">Nothing sending</string>
+    <string name="sending_empty_body">whisps you send show up here until they\'re delivered.</string>
+    <plurals name="recipients_and_others">
+        <item quantity="one">%1$s and %2$d other</item>
+        <item quantity="other">%1$s and %2$d others</item>
+    </plurals>
 </resources>
