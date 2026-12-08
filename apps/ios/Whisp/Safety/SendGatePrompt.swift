@@ -18,14 +18,16 @@ extension View {
 /// "Accept terms to send" (Expo `useSendWithTerms` dialog), as a compact sheet.
 struct SendGatePromptSheet: View {
   let gate: SendGate
+  @Environment(AppModel.self) private var model
+  @Environment(\.openURL) private var openURL
 
   var body: some View {
     VStack(spacing: 18) {
       switch gate.prompt {
       case .terms(let saving, let error):
         terms(saving: saving, error: error)
-      case .unavailable(let title, let message, let canRetry):
-        unavailable(title: title, message: message, canRetry: canRetry)
+      case .unavailable(let title, let message, let recovery):
+        unavailable(title: title, message: message, recovery: recovery)
       case nil:
         EmptyView()
       }
@@ -47,7 +49,9 @@ struct SendGatePromptSheet: View {
         Text("Accept terms to send")
           .font(.title2.weight(.bold))
           .accessibilityAddTraits(.isHeader)
-        Text("You only need to do this once. By continuing, you confirm you're 13 or older and agree to whisp's terms.")
+        Text(
+          "You only need to do this once. By continuing, you confirm you're 13 or older and agree to the Terms of Service and Privacy Policy."
+        )
           .font(.body)
           .foregroundStyle(.secondary)
           .multilineTextAlignment(.center)
@@ -67,7 +71,7 @@ struct SendGatePromptSheet: View {
         } label: {
           HStack {
             if saving { ProgressView() }
-            Text(saving ? "Saving…" : "Accept and Send")
+            Text(saving ? "Saving…" : "Agree and Send")
           }
           .font(.headline)
           .frame(maxWidth: .infinity)
@@ -75,7 +79,7 @@ struct SendGatePromptSheet: View {
         .buttonStyle(.glassProminent)
         .controlSize(.large)
         .disabled(saving)
-        Button("Cancel", role: .cancel) { gate.cancel() }
+        Button("Not Now", role: .cancel) { gate.cancel() }
           .buttonStyle(.glass)
           .controlSize(.large)
           .disabled(saving)
@@ -83,7 +87,7 @@ struct SendGatePromptSheet: View {
     }
   }
 
-  private func unavailable(title: String, message: String, canRetry: Bool) -> some View {
+  private func unavailable(title: String, message: String, recovery: SendGate.Recovery) -> some View {
     Group {
       Image(systemName: "exclamationmark.triangle.fill")
         .font(.system(size: 40))
@@ -95,20 +99,46 @@ struct SendGatePromptSheet: View {
       }
       Spacer(minLength: 0)
       VStack(spacing: 10) {
-        if canRetry {
-          Button {
-            Task { await gate.retry() }
-          } label: {
-            Text("Try Again").font(.headline).frame(maxWidth: .infinity)
-          }
-          .buttonStyle(.glassProminent)
-          .controlSize(.large)
-          .disabled(gate.isChecking)
+        Button {
+          recover(recovery)
+        } label: {
+          Text(recovery.title).font(.headline).frame(maxWidth: .infinity)
         }
+        .buttonStyle(.glassProminent)
+        .controlSize(.large)
+        .disabled(gate.isChecking)
         Button("Close", role: .cancel) { gate.cancel() }
           .buttonStyle(.glass)
           .controlSize(.large)
       }
+    }
+  }
+
+  private func recover(_ recovery: SendGate.Recovery) {
+    switch recovery {
+    case .retry:
+      Task { await gate.retry() }
+    case .learnMore:
+      if let terms = Links.terms { openURL(terms) }
+    case .signInAgain:
+      gate.cancel()
+      Task {
+        do {
+          try await model.signOut()
+        } catch {
+          model.sendNotice = Toast(text: Problem(error).message, systemImage: "exclamationmark.circle", tone: .failure)
+        }
+      }
+    }
+  }
+}
+
+extension SendGate.Recovery {
+  var title: String {
+    switch self {
+    case .retry: "Try Again"
+    case .learnMore: "Learn More"
+    case .signInAgain: "Sign In Again"
     }
   }
 }

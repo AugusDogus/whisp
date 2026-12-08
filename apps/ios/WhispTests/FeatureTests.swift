@@ -35,11 +35,11 @@ import WhispCore
 
     await gate.accept()
 
-    guard case .unavailable(_, _, let canRetry)? = gate.prompt else {
+    guard case .unavailable(_, _, let recovery)? = gate.prompt else {
       Issue.record("expected the suspension prompt")
       return
     }
-    #expect(!canRetry)
+    #expect(recovery == .learnMore)
     gate.cancel()
     #expect(await result.value == false)
   }
@@ -56,7 +56,7 @@ import WhispCore
     let gate = SendGate(core: SafetyCore([.failure(.Network(reason: "offline")), .success(.allowed)]))
     let result = Task { await gate.confirm() }
     try await waitUntil { gate.prompt != nil }
-    guard case .unavailable(_, _, true)? = gate.prompt else {
+    guard case .unavailable(_, _, .retry)? = gate.prompt else {
       Issue.record("expected a retryable prompt")
       return
     }

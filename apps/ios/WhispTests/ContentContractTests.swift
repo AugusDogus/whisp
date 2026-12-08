@@ -110,3 +110,30 @@ final class RecordedSends: SendScheduling {
   private(set) var runs: [[String]?] = []
   func runNow(jobIds: [String]?) { runs.append(jobIds) }
 }
+
+@Suite @MainActor struct SendRefusalTests {
+  private func prompt(for status: SafetyStatus) async throws -> SendGate.Prompt? {
+    let gate = SendGate(core: SafetyCore([.success(status)]))
+    let result = Task { await gate.confirm() }
+    try await waitUntil { gate.prompt != nil }
+    let prompt = gate.prompt
+    gate.cancel()
+    _ = await result.value
+    return prompt
+  }
+
+  @Test func anUnverifiedAccountIsOfferedSignInAgain() async throws {
+    #expect(
+      try await prompt(for: .unavailable)
+        == .unavailable(
+          title: "Couldn't verify your account", message: "Sign in again before sending. Nothing was sent.",
+          recovery: .signInAgain))
+  }
+
+  @Test func aSuspendedAccountCanLearnMore() async throws {
+    guard case .unavailable("Sharing is suspended", _, .learnMore)? = try await prompt(for: .suspended) else {
+      Issue.record("expected the suspension prompt with Learn more")
+      return
+    }
+  }
+}

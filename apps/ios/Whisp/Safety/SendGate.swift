@@ -10,8 +10,18 @@ final class SendGate {
   enum Prompt: Equatable {
     /// Terms must be accepted first. `saving` while the acceptance is in flight.
     case terms(saving: Bool, error: String?)
-    /// Sending isn't possible right now.
-    case unavailable(title: String, message: String, canRetry: Bool)
+    /// Sending isn't possible right now; `recovery` is the one way forward.
+    case unavailable(title: String, message: String, recovery: Recovery)
+  }
+
+  /// What the person can do about a refused send.
+  enum Recovery: Equatable {
+    /// The check itself failed: check again.
+    case retry
+    /// Suspended: read the terms that explain why.
+    case learnMore
+    /// The server couldn't verify the account: sign out and back in.
+    case signInAgain
   }
 
   private(set) var isChecking = false
@@ -70,7 +80,7 @@ final class SendGate {
     } catch {
       guard pending != nil else { return }
       prompt = .unavailable(
-        title: "Couldn't check sharing", message: "Nothing was sent. \(Problem(error).message)", canRetry: true)
+        title: "Couldn't check sharing", message: "Nothing was sent. \(Problem(error).message)", recovery: .retry)
       return
     }
     guard pending != nil else { return }
@@ -83,11 +93,11 @@ final class SendGate {
       prompt = .unavailable(
         title: "Sharing is suspended",
         message: "This account can still receive whisps but can't send them. Contact whisp support to appeal.",
-        canRetry: false)
+        recovery: .learnMore)
     case .unavailable:
       prompt = .unavailable(
         title: "Couldn't verify your account", message: "Sign in again before sending. Nothing was sent.",
-        canRetry: false)
+        recovery: .signInAgain)
     }
   }
 
