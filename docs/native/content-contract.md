@@ -298,3 +298,7 @@ Section order (both): refresh problem, New rail, Needs attention, requests row, 
 ## 17. Platform status
 
 Each platform adds a short status note here as its fixes land.
+
+### ios status
+
+- Section 14 fixture lives in `docs/native/fixtures.json` (account, roster covering all 11 row states, groups, outbox with one sending, one paused and one needs-update send, clock 2026-12-05T12:00Z). iOS `PreviewData` mirrors it and `FixtureSpecTests` checks the match; Android can check its fixture against the same file.
