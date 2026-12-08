@@ -50,6 +50,7 @@ struct MainTabView: View {
     .defaultAdaptableTabBarPlacement(isLandscape ? .sidebar : .tabBar)
     .onGeometryChange(for: Bool.self, of: { $0.size.width > $0.size.height }) { isLandscape = $0 }
     .background { TabSidebarHidden(isHidden: cameraIsFullBleed, isLandscape: isLandscape) }
+    .background { TabBarGlassResample(tab: router.tab) }
     .background {
       EmberTabBadges(refresh: [
         model.unreadCount, router.tab.hashValue, model.activeSends, router.viewer == nil ? 0 : 1,
@@ -186,6 +187,43 @@ private struct TabSidebarHidden: UIViewRepresentable {
         } else if !isHidden, coordinator.hid.remove(id) != nil {
           controller.sidebar.isHidden = false
         }
+      }
+    }
+  }
+}
+
+/// Makes the tab bar's glass take its look from the new tab once the camera
+/// is left. Leaving the camera's dark bar for a light tab often (most of the
+/// time after the system appearance changed) left the glass dark gray, with
+/// light-mode items, over the light list until another tab was picked,
+/// though the bar's traits and appearance were all light. Hiding and showing
+/// the bar in one pass, which never draws, rebuilds its glass.
+private struct TabBarGlassResample: UIViewRepresentable {
+  let tab: AppTab
+
+  final class Coordinator {
+    var previous: AppTab?
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+
+  func makeUIView(context: Context) -> UIView {
+    let view = UIView()
+    view.isUserInteractionEnabled = false
+    view.isAccessibilityElement = false
+    return view
+  }
+
+  func updateUIView(_ view: UIView, context: Context) {
+    let coordinator = context.coordinator
+    defer { coordinator.previous = tab }
+    guard coordinator.previous == .camera, tab != .camera else { return }
+    // Once SwiftUI has applied the selection.
+    Task { @MainActor in
+      guard let root = view.window?.rootViewController else { return }
+      for controller in UITabBarController.all(under: root) where !controller.isTabBarHidden {
+        controller.setTabBarHidden(true, animated: false)
+        controller.setTabBarHidden(false, animated: false)
       }
     }
   }
