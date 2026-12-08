@@ -93,7 +93,7 @@ struct GroupScreen: View {
               .listRowBackground(Color.clear)
           }
         } else {
-          Section("Waiting for you") {
+          Section("New whisps") {
             ForEach(GroupInboxSender.grouped(items)) { group in
               senderRow(group)
             }
@@ -305,7 +305,7 @@ private struct NothingNew: View {
       VStack(spacing: 4) {
         Text("No new whisps")
           .font(.system(.headline, design: .rounded, weight: .bold))
-        Text("New whisps from \(name) land here. Each one can be viewed once.")
+        Text("whisps from \(name) land here. Each one can be viewed once.")
           .font(.subheadline)
           .foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
@@ -333,6 +333,7 @@ struct GroupSettingsScreen: View {
   @State private var reporting: SafetySubject?
   @State private var blocking: SafetySubject?
   @State private var saved = 0
+  @State private var toast: Toast?
   @State private var encryption: ConversationEncryption?
   @FocusState private var nameFocused: Bool
 
@@ -357,11 +358,25 @@ struct GroupSettingsScreen: View {
     .confirmationDialog("Leave \(details.value?.name ?? "this group")?", isPresented: $confirmingLeave, titleVisibility: .visible) {
       Button("Leave Group", role: .destructive) { Task { await leave() } }
     } message: {
-      Text("You'll stop getting this group's whisps. If you're the last member, the group is deleted.")
+      Text(
+        "You'll stop getting this group's whisps. If you're the last member, the group is deleted. Someone in the group can add you back."
+      )
     }
     .safetyActions(reporting: $reporting, blocking: $blocking) { _ in Task { await load() } }
     .sensoryFeedback(.success, trigger: saved)
+    .overlay(alignment: .bottom) {
+      ToastView(toast: $toast, edge: .bottom).padding(.horizontal, 16).padding(.bottom, 8)
+    }
     .problemAlert($problem)
+  }
+
+  /// You, then whoever created the group, then everyone else by name.
+  nonisolated static func ordered(_ members: [GroupMember], me: String?, creator: String) -> [GroupMember] {
+    func rank(_ member: GroupMember) -> Int { member.id == me ? 0 : member.id == creator ? 1 : 2 }
+    return members.sorted { a, b in
+      if rank(a) != rank(b) { return rank(a) < rank(b) }
+      return a.name.localizedStandardCompare(b.name) == .orderedAscending
+    }
   }
 
   private func form(_ group: GroupDetails) -> some View {
@@ -378,7 +393,7 @@ struct GroupSettingsScreen: View {
         .accessibilityElement(children: .combine)
       }
       .listRowBackground(Color.clear)
-      Section("Name") {
+      Section {
         HStack {
           TextField("Group name", text: $name)
             .font(.body.weight(.semibold))
@@ -394,9 +409,20 @@ struct GroupSettingsScreen: View {
               .disabled(isSaving)
           }
         }
+      } header: {
+        Text("Group name")
+      } footer: {
+        // The limit shows as it nears.
+        if name.count >= 54 { Text("\(name.count)/64").monospacedDigit() }
       }
       Section {
-        ForEach(group.members, id: \.id) { member in
+        Button {
+          router.friendsPath.append(.addMembers(groupId))
+        } label: {
+          TileLabel("Add Members", systemImage: "person.badge.plus", color: Theme.graphite)
+        }
+        .foregroundStyle(.primary)
+        ForEach(Self.ordered(group.members, me: model.account?.id, creator: group.createdById), id: \.id) { member in
           HStack(spacing: 12) {
             Avatar(name: member.name, imageURL: member.imageUrl.flatMap(URL.init(string:)), size: 40)
             VStack(alignment: .leading, spacing: 1) {
@@ -420,14 +446,8 @@ struct GroupSettingsScreen: View {
             }
           }
         }
-        Button {
-          router.friendsPath.append(.addMembers(groupId))
-        } label: {
-          TileLabel("Add Members", systemImage: "person.badge.plus", color: Theme.graphite)
-        }
-        .foregroundStyle(.primary)
       } header: {
-        Text("Members (\(group.members.count))")
+        Text("Members")
       }
       EncryptionSection(encryption: encryption) { id in
         id == model.account?.id ? "you" : group.members.first { $0.id == id }?.name ?? model.knownName(for: id)
@@ -463,6 +483,7 @@ struct GroupSettingsScreen: View {
       try await model.core.renameGroup(groupId: groupId, name: name.trimmingCharacters(in: .whitespacesAndNewlines))
       nameFocused = false
       saved += 1
+      toast = Toast(text: "Group renamed", systemImage: "checkmark.circle.fill")
       await load()
     } catch {
       problem = Problem(error)
@@ -483,6 +504,11 @@ struct GroupSettingsScreen: View {
 /// The chosen faces join the group's faces at the top; one button adds them.
 struct AddMembersScreen: View {
   let groupId: String
+
+  nonisolated static func addTitle(_ count: Int) -> String {
+    count == 1 ? "Add 1 friend" : "Add \(count) friends"
+  }
+
   @Environment(AppModel.self) private var model
   @Environment(Router.self) private var router
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -527,9 +553,7 @@ struct AddMembersScreen: View {
                 if isAdding {
                   ProgressView().tint(.white)
                 } else {
-                  Label(
-                    selection.count == 1 ? "Add 1 to the group" : "Add \(selection.count) to the group",
-                    systemImage: "person.badge.plus")
+                  Label(Self.addTitle(selection.count), systemImage: "person.badge.plus")
                 }
               }
               .font(.headline.bold())
@@ -772,6 +796,7 @@ struct FriendPicker<Header: View>: View {
             HStack(spacing: 14) {
               EmberRing(Person(friend), diameter: 44, state: RingState(ring: selected ? .selected : .none))
               Text(friend.name).font(.body.weight(.semibold))
+              if friend.streak > 0 { StreakBadge(friend: friend).fixedSize() }
               Spacer()
               Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                 .font(.title2)

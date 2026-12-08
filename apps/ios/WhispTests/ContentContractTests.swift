@@ -366,3 +366,20 @@ private final class ProfileCore: StubCore, @unchecked Sendable {
     #expect(SendSheet.friendOrder(friends).map(\.id) == ["j", "m", "a", "b", "l"])
   }
 }
+
+@Suite struct GroupContractTests {
+  @Test func membersListYouThenTheCreatorThenByName() {
+    let members = [
+      GroupMember(id: "u-theo", name: "Theo Park", imageUrl: nil, discordId: nil),
+      GroupMember(id: "u-noah", name: "Noah Kim", imageUrl: nil, discordId: nil),
+      GroupMember(id: "u-me", name: "Alex Rivera", imageUrl: nil, discordId: nil),
+      GroupMember(id: "u-ava", name: "Ava Thompson", imageUrl: nil, discordId: nil),
+    ]
+    #expect(GroupSettingsScreen.ordered(members, me: "u-me", creator: "u-noah").map(\.id) == ["u-me", "u-noah", "u-ava", "u-theo"])
+  }
+
+  @Test func addMembersButtonCountsFriends() {
+    #expect(AddMembersScreen.addTitle(1) == "Add 1 friend")
+    #expect(AddMembersScreen.addTitle(3) == "Add 3 friends")
+  }
+}

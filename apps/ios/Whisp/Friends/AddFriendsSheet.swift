@@ -32,7 +32,7 @@ struct AddFriendsSheet: View {
   }
 
   /// The username typed, without spaces or a leading "@" (the field shows its own).
-  static func username(from text: String) -> String {
+  nonisolated static func username(from text: String) -> String {
     let trimmed = text.trimmingCharacters(in: .whitespaces)
     return trimmed.hasPrefix("@") ? String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces) : trimmed
   }

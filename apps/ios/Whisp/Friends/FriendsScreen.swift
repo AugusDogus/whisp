@@ -37,7 +37,7 @@ struct FriendsScreen: View {
   static func sideMargin(_ width: CGFloat) -> CGFloat { max(16, (width - readableWidth) / 2) }
 
   /// The large title's subtitle: "3 new whisps", nothing when all is seen.
-  static func subtitle(unread: Int) -> String? {
+  nonisolated static func subtitle(unread: Int) -> String? {
     switch unread {
     case ...0: nil
     case 1: "1 new whisp"

@@ -11,7 +11,7 @@ struct AccountScreen: View {
   @State private var problem: Problem?
 
   /// Deletion is enabled only once DELETE is typed.
-  static func confirms(_ typed: String) -> Bool {
+  nonisolated static func confirms(_ typed: String) -> Bool {
     typed.trimmingCharacters(in: .whitespaces) == "DELETE"
   }
 
@@ -444,7 +444,7 @@ struct EncryptionRecoveryScreen: View {
     .problemAlert($problem)
   }
 
-  static func confirmation(unsent: UInt32) -> String {
+  nonisolated static func confirmation(unsent: UInt32) -> String {
     let loss =
       switch unsent {
       case 0: "No unsent whisps will be lost."

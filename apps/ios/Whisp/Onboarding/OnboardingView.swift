@@ -33,7 +33,7 @@ struct OnboardingView: View {
   }
 
   /// "Step 2 of 3" among the missing permissions; nil when there is only one.
-  static func progress(of step: Step, in steps: [Step]) -> String? {
+  nonisolated static func progress(of step: Step, in steps: [Step]) -> String? {
     guard steps.count > 1, let index = steps.firstIndex(of: step) else { return nil }
     return "Step \(index + 1) of \(steps.count)"
   }
