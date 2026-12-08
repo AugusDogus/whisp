@@ -54,6 +54,15 @@ fn request_timeout() -> Duration {
     patience()
 }
 
+/// The harness's HTTP clients (tRPC and uploads) start from this. Pooled
+/// connections are dropped before the dev server's 5 s keep-alive closes them,
+/// as in `whisp_core`, so a mutation never lands on a closing connection.
+fn http_client() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .timeout(request_timeout())
+        .pool_idle_timeout(Duration::from_secs(4))
+}
+
 /// Failures a loaded but correct stack produces: the connection failed or
 /// timed out, or the server was busy (HTTP 408/425/429/5xx, including 503 when
 /// the database rolled back a transaction and nothing was saved). Everything
@@ -170,10 +179,7 @@ impl Stack {
     pub async fn connect() -> Option<Arc<Stack>> {
         let api_url =
             std::env::var("NATIVE_E2E_API_URL").unwrap_or_else(|_| "http://localhost:3000".into());
-        let http = reqwest::Client::builder()
-            .timeout(request_timeout())
-            .build()
-            .expect("HTTP client");
+        let http = http_client().build().expect("HTTP client");
         let healthy = http
             .get(format!("{api_url}/api/health"))
             // A loaded stack answers slowly; it must not be mistaken for a stopped one.
@@ -201,10 +207,9 @@ impl Stack {
             )
         });
         // Native transfers never follow redirects.
-        let uploads = reqwest::Client::builder()
+        let uploads = http_client()
             .add_root_certificate(reqwest::Certificate::from_pem(&ca).expect("CA certificate PEM"))
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(request_timeout())
             .build()
             .expect("upload client");
         Some(Arc::new(Stack {
@@ -537,4 +542,63 @@ fn uuid_like() -> String {
         out.push_str(&format!("{:016x}", hasher.finish()));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        io::{BufRead, BufReader, Write},
+        net::TcpListener,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+
+    /// A keep-alive server that answers every request with `{}`. Returns its
+    /// base URL and the number of connections it has accepted.
+    fn keep_alive_server() -> (String, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let base_url = format!("http://{}", listener.local_addr().expect("address"));
+        let connections = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&connections);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { return };
+                counter.fetch_add(1, Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+                    let mut writer = stream;
+                    loop {
+                        let mut line = String::new();
+                        loop {
+                            line.clear();
+                            if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                                return;
+                            }
+                            if line == "\r\n" {
+                                break;
+                            }
+                        }
+                        let response = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\n{}";
+                        if writer.write_all(response.as_bytes()).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        (base_url, connections)
+    }
+
+    /// The dev server (Node) closes a keep-alive connection after 5 s idle. A
+    /// request that reuses it just as it closes fails in transport, and a tRPC
+    /// mutation is never retried then, so the client must drop it first.
+    #[tokio::test]
+    async fn a_connection_idle_near_the_servers_keep_alive_timeout_is_not_reused() {
+        let (base_url, connections) = keep_alive_server();
+        let client = http_client().build().expect("client");
+        client.get(&base_url).send().await.expect("first request");
+        tokio::time::sleep(Duration::from_millis(4_500)).await;
+        client.get(&base_url).send().await.expect("second request");
+        assert_eq!(connections.load(Ordering::SeqCst), 2);
+    }
 }
