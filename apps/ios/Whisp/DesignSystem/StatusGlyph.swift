@@ -113,7 +113,7 @@ struct StreakBadge: View {
   var body: some View {
     HStack(spacing: 2) {
       if let expiresAt {
-        let hoursLeft = max(0, expiresAt.timeIntervalSinceNow / 3600)
+        let hoursLeft = max(0, expiresAt.timeIntervalSince(AppClock.now) / 3600)
         Image(systemName: "flame", variableValue: min(1, hoursLeft / 24))
           .symbolVariableValueMode(.draw)
           .foregroundStyle(Theme.primary)

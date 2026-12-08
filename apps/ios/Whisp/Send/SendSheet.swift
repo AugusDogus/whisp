@@ -324,7 +324,7 @@ struct SendSheet: View {
           if friend.streak > 0, let expiresAt = friend.streakExpiresAt {
             // At risk: the flame drains with the hours left, then the hourglass.
             HStack(spacing: 2) {
-              Image(systemName: "flame", variableValue: min(1, max(0, expiresAt.timeIntervalSinceNow / 3600) / 24))
+              Image(systemName: "flame", variableValue: min(1, max(0, expiresAt.timeIntervalSince(AppClock.now) / 3600) / 24))
                 .symbolVariableValueMode(.draw)
                 .foregroundStyle(.primary)
               Text("\(friend.streak)").font(.number(.caption2))

@@ -74,7 +74,7 @@ struct FriendRows: Equatable, Sendable {
 /// Compact relative times, as in Expo `friendsTime.ts`: "Just now", "3m ago",
 /// "2h ago", "1d ago", "2w ago", then a short date.
 enum RelativeTime {
-  static func short(_ date: Date, now: Date = .now) -> String {
+  static func short(_ date: Date, now: Date = AppClock.now) -> String {
     let seconds = now.timeIntervalSince(date)
     let minutes = Int(seconds / 60)
     if seconds < 0 || minutes < 1 { return "Just now" }

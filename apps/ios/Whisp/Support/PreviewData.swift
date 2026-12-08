@@ -3,10 +3,16 @@
   import UIKit
   import WhispCore
 
+  /// The shared snapshot fixture, docs/native/fixtures.json (content contract
+  /// section 14): Android renders the same people, groups and states.
+  /// `FixtureSpecTests` checks this mirrors that file.
   enum PreviewData {
+    /// The fixture's fixed instant, 2026-12-05T12:00Z.
+    static let clock = Date(timeIntervalSince1970: 1_796_472_000)
+
     static let account = Account(id: "u-me", name: "Alex Rivera", imageUrl: nil, discordUsername: "alexr")
 
-    static func friends(now: Date = .now) -> [Friend] {
+    static func friends(now: Date = AppClock.now) -> [Friend] {
       [
         Friend(
           id: "u-maya", name: "Maya Chen", imageUrl: nil, streak: 12, discordId: "100000000000000001",
@@ -34,10 +40,13 @@
         Friend(
           id: "u-omar", name: "Omar Haddad", imageUrl: nil, streak: 9,
           activity: .sending(mediaKind: .photo, state: .blocked)),
+        Friend(
+          id: "u-eli", name: "Eli Novak", imageUrl: nil, streak: 0, activity: .sending(mediaKind: .photo, state: .retrying)),
+        Friend(id: "u-iris", name: "Iris Moreau", imageUrl: nil, streak: 0),
       ]
     }
 
-    static func inbox(now: Date = .now) -> [InboxItem] {
+    static func inbox(now: Date = AppClock.now) -> [InboxItem] {
       [
         InboxItem(
           deliveryId: "d-1", messageId: "m-1", senderId: "u-maya", senderName: "Maya Chen",
@@ -51,7 +60,7 @@
       ]
     }
 
-    static func outbox(now: Date = .now) -> [OutboxItem] {
+    static func outbox(now: Date = AppClock.now) -> [OutboxItem] {
       [
         OutboxItem(
           jobId: "j-1", mediaKind: .photo, recipientIds: ["u-theo", "u-ava"], createdAt: now.addingTimeInterval(-20),
@@ -59,6 +68,9 @@
         OutboxItem(
           jobId: "j-2", mediaKind: .photo, recipientIds: ["u-omar"], createdAt: now.addingTimeInterval(-3600),
           status: .blocked(reason: "Device key is not registered.", failure: .deviceUnavailable)),
+        OutboxItem(
+          jobId: "j-5", mediaKind: .photo, recipientIds: ["u-lena"], createdAt: now.addingTimeInterval(-4000),
+          status: .failed(reason: "Recipient keys missing.", failure: .recipientUpdateRequired)),
         OutboxItem(
           jobId: "j-4", mediaKind: .photo, recipientIds: ["u-sam", "u-noah"], createdAt: now.addingTimeInterval(-5400),
           status: .sent,
@@ -83,7 +95,7 @@
       UserSearchResult(id: "u-quinn", name: "Quinn Ellis", imageUrl: nil, relationship: .requestPending),
     ]
 
-    static func groups(now: Date = .now) -> [GroupSummary] {
+    static func groups(now: Date = AppClock.now) -> [GroupSummary] {
       [
         GroupSummary(
           id: "g-climb", name: "Climbing crew", memberCount: 5,
@@ -123,7 +135,7 @@
       .group(groupId: "g-climb"): .downgraded(classicalUserIds: ["u-priya", "u-me"]),
     ]
 
-    static func groupInbox(now: Date = .now) -> [String: [InboxItem]] {
+    static func groupInbox(now: Date = AppClock.now) -> [String: [InboxItem]] {
       [
         "g-climb": [
           InboxItem(
@@ -138,7 +150,7 @@
 
     static let blocked: [BlockedUser] = [BlockedUser(id: "u-spam", name: "Definitely Not Spam", imageUrl: nil)]
 
-    static func devices(now: Date = .now) -> [RegisteredDevice] {
+    static func devices(now: Date = AppClock.now) -> [RegisteredDevice] {
       [
         RegisteredDevice(id: "dev-1", name: "Alex's iPhone", createdAt: now.addingTimeInterval(-40 * 86400), isCurrent: true),
         RegisteredDevice(id: "dev-2", name: "Pixel 9", createdAt: now.addingTimeInterval(-12 * 86400), isCurrent: false),
@@ -146,7 +158,7 @@
       ]
     }
 
-    static func profile(for userId: String, name: String, now: Date = .now) -> DiscordProfile {
+    static func profile(for userId: String, name: String, now: Date = AppClock.now) -> DiscordProfile {
       DiscordProfile(
         name: name, username: name.split(separator: " ").first.map { $0.lowercased() }, avatarUrl: nil,
         cosmetics: DiscordCosmetics(

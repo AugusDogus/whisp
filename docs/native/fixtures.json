@@ -1,0 +1,54 @@
+{
+  "about": "The shared snapshot fixture (content-contract.md section 14). iOS PreviewData and Android FakeCore/screenshot data mirror this file, and a test on each side checks they match. Times are seconds before (negative) or after (positive) the clock.",
+  "clock": "2026-12-05T12:00:00Z",
+  "account": { "id": "u-me", "name": "Alex Rivera", "username": "alexr" },
+  "friends": [
+    { "id": "u-maya", "name": "Maya Chen", "streak": 12, "unread": 2, "activity": { "kind": "received", "media": "photo", "at": -120, "unread": true } },
+    { "id": "u-theo", "name": "Theo Park", "streak": 4, "streakEndsAt": 9000, "activity": { "kind": "sending", "state": "uploading" } },
+    { "id": "u-jordan", "name": "Jordan Lee", "streak": 0, "activity": { "kind": "sent", "media": "video", "at": -2400, "opened": true } },
+    { "id": "u-priya", "name": "Priya Natarajan", "streak": 27, "unread": 1, "activity": { "kind": "received", "media": "video", "at": -10800, "unread": true } },
+    { "id": "u-sam", "name": "Sam Okafor", "streak": 0, "activity": { "kind": "sent", "media": "photo", "at": -18000, "opened": false } },
+    { "id": "u-ava", "name": "Ava Thompson", "streak": 3, "activity": { "kind": "failed", "media": "photo", "failure": "expired" } },
+    { "id": "u-noah", "name": "Noah Kim", "streak": 0, "activity": { "kind": "received", "media": "photo", "at": -93600, "unread": false } },
+    { "id": "u-lena", "name": "Lena Fischer", "streak": 0, "encryptionReady": false },
+    { "id": "u-omar", "name": "Omar Haddad", "streak": 9, "activity": { "kind": "sending", "state": "blocked" } },
+    { "id": "u-eli", "name": "Eli Novak", "streak": 0, "activity": { "kind": "sending", "state": "retrying" } },
+    { "id": "u-iris", "name": "Iris Moreau", "streak": 0 }
+  ],
+  "inbox": [
+    { "deliveryId": "d-1", "senderId": "u-maya", "media": "photo", "at": -1800 },
+    { "deliveryId": "d-2", "senderId": "u-maya", "media": "photo", "at": -120 },
+    { "deliveryId": "d-3", "senderId": "u-priya", "media": "video", "at": -10800 }
+  ],
+  "outbox": [
+    { "jobId": "j-1", "media": "photo", "to": ["u-theo", "u-ava"], "at": -20, "status": "sending" },
+    { "jobId": "j-2", "media": "photo", "to": ["u-omar"], "at": -3600, "status": "paused", "failure": "deviceUnavailable" },
+    { "jobId": "j-5", "media": "photo", "to": ["u-lena"], "at": -4000, "status": "failed", "failure": "recipientUpdateRequired" },
+    { "jobId": "j-4", "media": "photo", "to": ["u-sam", "u-noah"], "at": -5400, "status": "sent", "skipped": ["u-noah"] },
+    { "jobId": "j-3", "media": "video", "group": "g-climb", "at": -7200, "status": "sent" }
+  ],
+  "requests": [
+    { "requestId": "r-1", "fromUserId": "u-riley", "fromName": "Riley Brooks" },
+    { "requestId": "r-2", "fromUserId": "u-kai", "fromName": "Kai Nakamura" }
+  ],
+  "directory": [
+    { "id": "u-bea", "name": "Bea Alvarez", "relationship": "none" },
+    { "id": "u-maya", "name": "Maya Chen", "relationship": "friend" },
+    { "id": "u-quinn", "name": "Quinn Ellis", "relationship": "requestPending" }
+  ],
+  "groups": [
+    { "id": "g-climb", "name": "Climbing crew", "createdBy": "u-me", "members": ["u-me", "u-maya", "u-theo", "u-priya", "u-jordan"], "lastMessageAt": -900, "lastSentByMe": false, "unread": 2, "encryption": { "kind": "downgraded", "classical": ["u-priya", "u-me"] } },
+    { "id": "g-fam", "name": "Family", "createdBy": "u-noah", "members": ["u-me", "u-noah", "u-lena"], "lastMessageAt": -21600, "lastSentByMe": true, "unread": 0 }
+  ],
+  "groupInbox": [
+    { "deliveryId": "gd-1", "groupId": "g-climb", "senderId": "u-theo", "media": "photo", "at": -900 },
+    { "deliveryId": "gd-2", "groupId": "g-climb", "senderId": "u-maya", "media": "video", "at": -3000 }
+  ],
+  "blocked": [{ "id": "u-spam", "name": "Definitely Not Spam" }],
+  "devices": [
+    { "id": "dev-1", "name": "Alex's iPhone", "at": -3456000, "current": true },
+    { "id": "dev-2", "name": "Pixel 9", "at": -1036800, "current": false },
+    { "id": "dev-3", "at": -7776000, "current": false }
+  ],
+  "viewer": { "sender": "u-maya", "deliveries": ["d-1", "d-2"], "failure": "offline" }
+}
