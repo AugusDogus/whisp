@@ -101,6 +101,7 @@ import whisp.chat.feature.groups.GroupUiState
 import whisp.chat.feature.groups.Load
 import whisp.chat.feature.groups.MemberPickerScreen
 import whisp.chat.feature.groups.MemberPickerUiState
+import whisp.chat.feature.groups.PickerStep
 import whisp.chat.feature.onboarding.OnboardingScreen
 import whisp.chat.feature.onboarding.OnboardingState
 import whisp.chat.feature.onboarding.PermissionStep
@@ -973,10 +974,11 @@ class ScreenshotTest {
         )
     }
 
+    /** No friends yet: nothing to pick, so the one way forward is Add friends. */
     @Test
     fun createGroupEmptyDark() = capture("create_group_empty_dark", dark = true) {
         MemberPickerScreen(
-            MemberPickerUiState(friends = Load.Loaded(Friends)),
+            MemberPickerUiState(friends = Load.Loaded(emptyList())),
             creating = true,
             canSubmit = false,
             onBack = {}, onName = {}, onQuery = {}, onToggle = {}, onSubmit = {}, onRetry = {},
@@ -1054,9 +1056,39 @@ class ScreenshotTest {
     @Test
     fun createGroup() = capture("create_group") {
         MemberPickerScreen(
-            MemberPickerUiState(friends = Load.Loaded(Friends), selected = listOf("u1", "u2"), name = "weekend"),
+            MemberPickerUiState(friends = Load.Loaded(Friends), selected = listOf("u1", "u2")),
+            creating = true,
+            canSubmit = false,
+            onBack = {}, onName = {}, onQuery = {}, onToggle = {}, onSubmit = {}, onRetry = {},
+        )
+    }
+
+    @Test
+    fun createGroupName() = capture("create_group_name") {
+        MemberPickerScreen(
+            MemberPickerUiState(friends = Load.Loaded(Friends), selected = listOf("u1", "u2"), name = "weekend", step = PickerStep.Name),
             creating = true,
             canSubmit = true,
+            onBack = {}, onName = {}, onQuery = {}, onToggle = {}, onSubmit = {}, onRetry = {},
+        )
+    }
+
+    @Test
+    fun groupAddMembers() = capture("group_add_members") {
+        MemberPickerScreen(
+            MemberPickerUiState(friends = Load.Loaded(Friends), existing = setOf("u1", "u2", "u4"), selected = listOf("u5"), groupName = "climbing crew"),
+            creating = false,
+            canSubmit = true,
+            onBack = {}, onName = {}, onQuery = {}, onToggle = {}, onSubmit = {}, onRetry = {},
+        )
+    }
+
+    @Test
+    fun groupAddMembersEveryone() = capture("group_add_members_everyone") {
+        MemberPickerScreen(
+            MemberPickerUiState(friends = Load.Loaded(Friends), existing = Friends.map { it.id }.toSet(), groupName = "climbing crew"),
+            creating = false,
+            canSubmit = false,
             onBack = {}, onName = {}, onQuery = {}, onToggle = {}, onSubmit = {}, onRetry = {},
         )
     }

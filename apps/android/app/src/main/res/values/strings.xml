@@ -288,42 +288,48 @@
     <string name="group_settings">Group settings</string>
     <string name="group_leave">Leave group</string>
     <string name="group_leave_title">Leave %1$s?</string>
-    <string name="group_leave_body">You\'ll stop getting whisps sent to this group. Someone in the group can add you back.</string>
+    <string name="group_leave_body">You\'ll stop getting this group\'s whisps. If you\'re the last member, the group is deleted. Someone in the group can add you back.</string>
     <string name="group_left">Left %1$s</string>
     <string name="group_failed">Couldn\'t load this group</string>
     <string name="group_no_unread">No new whisps</string>
-    <string name="group_no_unread_body_named">Whisps from %1$s land here. Each one can be viewed once.</string>
+    <string name="group_no_unread_body_named">whisps from %1$s land here. Each one can be viewed once.</string>
     <string name="list_and">%1$s and %2$s</string>
-    <string name="group_no_unread_body">Whisps sent to the group show up here until you open them.</string>
-    <string name="group_send">Send to group</string>
+    <string name="group_send">Send to %1$s</string>
     <string name="group_members_title">Members</string>
     <string name="group_unread">New whisps</string>
     <string name="group_name">Group name</string>
-    <string name="group_rename">Rename</string>
+    <string name="group_rename">Save</string>
     <string name="group_renamed">Group renamed</string>
     <string name="group_add_members">Add members</string>
-    <string name="group_you">You</string>
-    <string name="group_creator">Creator</string>
+    <string name="group_you">you</string>
+    <string name="group_member_you">%1$s (you)</string>
     <string name="group_created_by">Created the group</string>
     <string name="group_create_title">New group</string>
     <string name="group_name_placeholder">Name your group</string>
-    <plurals name="group_create_with">
-        <item quantity="one">Create with %d friend</item>
-        <item quantity="other">Create with %d friends</item>
+    <string name="group_create">Create</string>
+    <string name="group_next">Next</string>
+    <string name="group_name_title">Name your group</string>
+    <string name="group_step_one">Step 1 of 2</string>
+    <string name="group_step_two">Step 2 of 2</string>
+    <string name="group_selected">%1$d selected</string>
+    <string name="group_choose_members">Choose who\'s in it</string>
+    <string name="group_choose_to_add">Choose friends to add</string>
+    <plurals name="group_adding">
+        <item quantity="one">Adding %d friend</item>
+        <item quantity="other">Adding %d friends</item>
     </plurals>
-    <string name="group_people_just_you">Just you so far</string>
+    <string name="group_need_friends_title">Groups need friends</string>
+    <string name="group_need_friends_body">Add a few friends first, then start a group to send whisps to all of them at once.</string>
+    <string name="group_everyone_here_title">Everyone\'s already here</string>
+    <string name="group_everyone_here_body">All your friends are in %1$s. Add more friends to invite them.</string>
+    <string name="group_no_match">No friends match “%1$s”</string>
     <string name="group_pick_at_least_one">Pick at least 1 friend</string>
     <string name="group_name_first">Name the group to create it</string>
     <string name="group_search_friends">Search friends</string>
-    <plurals name="group_people_count">
-        <item quantity="one">You and %d friend</item>
-        <item quantity="other">You and %d friends</item>
-    </plurals>
     <plurals name="group_add_button">
         <item quantity="one">Add %d friend</item>
         <item quantity="other">Add %d friends</item>
     </plurals>
-    <string name="group_all_friends_in">All your friends are already in this group.</string>
 
     <!-- Safety -->
     <string name="safety_block">Block</string>

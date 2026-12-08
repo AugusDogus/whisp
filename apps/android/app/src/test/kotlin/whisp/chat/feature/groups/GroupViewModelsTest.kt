@@ -144,4 +144,29 @@ class GroupViewModelsTest {
         assertTrue("createGroup:crew:u1" in core.calls)
         assertEquals(MemberPickerResult.Created("g9", "crew"), vm.results.first())
     }
+
+    @Test
+    fun `creating a group picks friends first, then names them`() = runTest(main.dispatcher) {
+        val vm = MemberPickerViewModel(core, MemberPickerMode.Create)
+        advanceUntilIdle()
+        assertEquals(PickerStep.Pick, vm.state.value.step)
+
+        vm.next()
+        assertEquals(PickerStep.Pick, vm.state.value.step)
+        vm.toggle("u1")
+        vm.next()
+        assertEquals(PickerStep.Name, vm.state.value.step)
+
+        assertTrue(vm.back())
+        assertEquals(PickerStep.Pick, vm.state.value.step)
+        assertEquals(listOf("u1"), vm.state.value.selected)
+        assertFalse(vm.back())
+    }
+
+    @Test
+    fun `adding members knows the group's name for when everyone is already in it`() = runTest(main.dispatcher) {
+        val vm = MemberPickerViewModel(core, MemberPickerMode.AddTo("g1"))
+        advanceUntilIdle()
+        assertEquals("climbers", vm.state.value.groupName)
+    }
 }

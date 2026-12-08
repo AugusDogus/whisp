@@ -457,6 +457,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     },
                     onSend = { navigator.openCamera(SendTarget.Group(route.groupId, route.name)) },
                     onSettings = { navigator.push(route, Route.GroupSettings(route.groupId)) },
+                    onOpenMember = { member -> navigator.push(route, Route.FriendProfile(member.id, member.name)) },
                 )
             }
             entry<Route.GroupSettings>(metadata = Panes.friendsDetail) { route ->
@@ -480,6 +481,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                 MemberPickerRoute(
                     viewModel = viewModel { MemberPickerViewModel(container.core, MemberPickerMode.Create) },
                     onBack = { navigator.pop(Route.CreateGroup) },
+                    onAddFriends = { navigator.replace(Route.CreateGroup, Route.AddFriends) },
                     onDone = { result ->
                         if (result is MemberPickerResult.Created) {
                             navigator.replace(Route.CreateGroup, Route.Group(result.groupId, result.name))

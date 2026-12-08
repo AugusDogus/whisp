@@ -227,8 +227,14 @@ sealed interface MemberPickerMode {
     data class AddTo(val groupId: String) : MemberPickerMode
 }
 
+/** Creating a group takes two steps: pick friends, then name the group. */
+enum class PickerStep { Pick, Name }
+
 data class MemberPickerUiState(
     val friends: Load<List<Friend>> = Load.Loading,
+    val step: PickerStep = PickerStep.Pick,
+    /** The group members are added to (add mode), for "All your friends are in <group>". */
+    val groupName: String? = null,
     /** Members already in the group (add mode); not offered again. */
     val existing: Set<String> = emptySet(),
     val selected: List<String> = emptyList(),
@@ -273,7 +279,10 @@ class MemberPickerViewModel(
             val existing = (mode as? MemberPickerMode.AddTo)?.let { add -> async { CoreOutcome.of { core.group(add.groupId) } } }
             val members: Set<String> = when (val group = existing?.await()) {
                 null -> emptySet()
-                is CoreOutcome.Success -> group.value.members.map(GroupMember::id).toSet()
+                is CoreOutcome.Success -> {
+                    _state.update { it.copy(groupName = group.value.name) }
+                    group.value.members.map(GroupMember::id).toSet()
+                }
                 is CoreOutcome.Failure -> {
                     _state.update { it.copy(friends = Load.Failed(group.error)) }
                     return@launch
@@ -298,6 +307,18 @@ class MemberPickerViewModel(
     fun setName(name: String) = _state.update { it.copy(name = name.take(GroupName.MAX), error = null) }
 
     fun setQuery(query: String) = _state.update { it.copy(query = query) }
+
+    /** Picking is done: on to naming (creating only, with someone picked). */
+    fun next() = _state.update {
+        if (mode == MemberPickerMode.Create && it.selected.isNotEmpty()) it.copy(step = PickerStep.Name, error = null) else it
+    }
+
+    /** Back from naming to picking; false when there is no earlier step (leave the screen). */
+    fun back(): Boolean {
+        if (_state.value.step != PickerStep.Name) return false
+        _state.update { it.copy(step = PickerStep.Pick, error = null) }
+        return true
+    }
 
     val canSubmit: Boolean
         get() {
