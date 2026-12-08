@@ -327,3 +327,11 @@ private final class ProfileCore: StubCore, @unchecked Sendable {
     #expect(AddFriendsSheet.Outcome.accepted("Riley Brooks").text == "You and Riley Brooks are now friends")
   }
 }
+
+@Suite struct OnboardingContractTests {
+  @Test func theStepCountCountsOnlyMissingPermissions() {
+    #expect(OnboardingView.progress(of: .microphone, in: [.camera, .microphone, .notifications]) == "Step 2 of 3")
+    #expect(OnboardingView.progress(of: .notifications, in: [.microphone, .notifications]) == "Step 2 of 2")
+    #expect(OnboardingView.progress(of: .camera, in: [.camera]) == nil, "one step needs no count")
+  }
+}

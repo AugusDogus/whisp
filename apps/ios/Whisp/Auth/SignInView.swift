@@ -30,7 +30,6 @@ struct SignInView: View {
   private var mark: CGFloat { dynamicTypeSize.isAccessibilitySize ? 56 : min(markHeight, 120) }
 
   var body: some View {
-    @Bindable var model = model
     ZStack {
       AmbientBackground(colors: Self.backdrop)
       GeometryReader { proxy in
@@ -75,7 +74,6 @@ struct SignInView: View {
     }
     // Signed out, this is the root view, so alerts and the web sheet go dark too.
     .preferredColorScheme(.dark)
-    .problemAlert(showingDeveloperSignIn ? .constant(nil) : $model.signInProblem)
     .onAppear {
       guard !ignited else { return }
       if isStill { ignited = true } else { withAnimation(Motion.reveal(reduceMotion).delay(0.1)) { ignited = true } }
@@ -110,6 +108,9 @@ struct SignInView: View {
 
   private var notices: some View {
     VStack(spacing: 16) {
+      if let problem = model.signInProblem, !showingDeveloperSignIn {
+        failure(problem)
+      }
       ForEach(model.signedOutNotices, id: \.self) { notice in
         Label {
           VStack(alignment: .leading, spacing: 2) {
@@ -128,6 +129,34 @@ struct SignInView: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
       }
     }
+  }
+
+  /// A sign-in that didn't finish: what happened, inline, and the way to try again.
+  private func failure(_ problem: Problem) -> some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Label {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Couldn't sign in").font(.subheadline.weight(.semibold))
+          Text(problem.message).font(.footnote).foregroundStyle(.white.opacity(0.7))
+        }
+        .fixedSize(horizontal: false, vertical: true)
+      } icon: {
+        Image(systemName: problem.systemImage).foregroundStyle(.white)
+      }
+      .accessibilityElement(children: .combine)
+      Button("Try Again") {
+        model.signInProblem = nil
+        Task { await model.signIn(authenticate: authenticate) }
+      }
+      .font(.subheadline.weight(.semibold))
+      .buttonStyle(.glass)
+      .foregroundStyle(.white)
+    }
+    .foregroundStyle(.white)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(18)
+    .glassEffect(.regular, in: .rect(cornerRadius: 28))
+    .transition(.move(edge: .bottom).combined(with: .opacity))
   }
 
   private var actions: some View {

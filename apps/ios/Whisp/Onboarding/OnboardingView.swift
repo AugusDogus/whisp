@@ -20,12 +20,22 @@ struct OnboardingView: View {
   /// Permissions given so far: each one brightens the ember below.
   @State private var granted: Set<Step>
   @State private var grants = 0
+  /// The permissions that were missing when onboarding began: the step count
+  /// counts only these.
+  @State private var steps: [Step]
 
   /// `initialStep` skips the permission check (previews and snapshots); the
   /// steps before it count as granted.
   init(initialStep: Step? = nil) {
     _step = State(initialValue: initialStep)
     _granted = State(initialValue: Set(Step.permissions.filter { $0.rawValue < (initialStep?.rawValue ?? 0) }))
+    _steps = State(initialValue: Step.permissions)
+  }
+
+  /// "Step 2 of 3" among the missing permissions; nil when there is only one.
+  static func progress(of step: Step, in steps: [Step]) -> String? {
+    guard steps.count > 1, let index = steps.firstIndex(of: step) else { return nil }
+    return "Step \(index + 1) of \(steps.count)"
   }
 
   var body: some View {
@@ -49,13 +59,14 @@ struct OnboardingView: View {
     .task {
       guard step == nil else { return }
       granted = await Self.alreadyGranted()
+      steps = await Self.missingPermissions()
       step = await Self.firstStep(after: nil)
     }
   }
 
   private func permission(_ step: Step) -> some View {
     VStack(spacing: 0) {
-      StepTrack(current: step, granted: granted)
+      StepTrack(current: step, steps: steps, granted: granted)
         .padding(.top, 20)
 
       Spacer(minLength: 16)
@@ -116,6 +127,19 @@ struct OnboardingView: View {
     if now.contains(current), !granted.contains(current) { grants += 1 }
     granted = now
     step = await Self.firstStep(after: current)
+  }
+
+  /// The permission steps onboarding will ask for, in order.
+  static func missingPermissions() async -> [Step] {
+    let notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    return Step.permissions.filter { step in
+      switch step {
+      case .camera: AVCaptureDevice.authorizationStatus(for: .video) != .authorized
+      case .microphone: AVCaptureDevice.authorizationStatus(for: .audio) != .authorized
+      case .notifications: notifications == .notDetermined
+      case .terms: false
+      }
+    }
   }
 
   /// The permissions this install already has.
@@ -238,11 +262,26 @@ private struct StepCard: View {
 /// a check, the current one outlined, the rest dim.
 private struct StepTrack: View {
   let current: OnboardingView.Step
+  let steps: [OnboardingView.Step]
   let granted: Set<OnboardingView.Step>
 
   var body: some View {
+    if let progress = OnboardingView.progress(of: current, in: steps) {
+      VStack(spacing: 10) {
+        discs
+        Text(progress)
+          .font(.footnote.weight(.semibold))
+          .foregroundStyle(.white.opacity(0.75))
+      }
+      .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+      .accessibilityElement()
+      .accessibilityLabel("\(progress), \(granted.count) allowed")
+    }
+  }
+
+  private var discs: some View {
     HStack(spacing: 10) {
-      ForEach(OnboardingView.Step.permissions, id: \.self) { step in
+      ForEach(steps, id: \.self) { step in
         let done = granted.contains(step)
         Image(systemName: done ? "checkmark" : step.symbol)
           .font(.system(size: 13, weight: .bold))
@@ -252,16 +291,14 @@ private struct StepTrack: View {
           .background(done ? Theme.mediaAction : .clear, in: .circle)
           .overlay { if step == current, !done { Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1.5) } }
           .glassEffect(.regular, in: .circle)
-        if step != OnboardingView.Step.permissions.last {
+        if step != steps.last {
           Capsule()
             .fill(done ? Theme.mediaAction.opacity(0.8) : .white.opacity(0.2))
             .frame(width: 18, height: 2)
         }
       }
     }
-    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-    .accessibilityElement()
-    .accessibilityLabel("Step \(current.rawValue + 1) of 3, \(granted.count) allowed")
+    .accessibilityHidden(true)
   }
 }
 
