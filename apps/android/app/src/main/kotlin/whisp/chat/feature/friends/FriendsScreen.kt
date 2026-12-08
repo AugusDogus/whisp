@@ -90,6 +90,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
@@ -176,9 +177,11 @@ fun FriendsScreen(
                 title = { Text(stringResource(R.string.friends_title)) },
                 subtitle = if (unread > 0) {
                     {
+                        // In dark the rings and badges already carry the accent; the count reads neutral.
+                        val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
                         Text(
                             pluralStringResource(R.plurals.inbox_new_count, unread, unread),
-                            color = WhispTheme.signalInk,
+                            color = if (dark) MaterialTheme.colorScheme.onSurfaceVariant else WhispTheme.signalInk,
                         )
                     }
                 } else {

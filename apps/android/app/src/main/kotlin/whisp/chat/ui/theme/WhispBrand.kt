@@ -11,37 +11,27 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 
 /**
- * Colors that carry whisp's meaning. Dusk: whisp is monochrome, and one violet
- * drawn from the brand hue (oklch 285.9) means "waiting for you". Photos are
- * violet, videos a second tone of the same family, orchid. Under dynamic color
- * the signal family turns to the system accent's hue ([inSignalHue]); the
- * defaults here are the violet design. Only the burn keeps real fire.
+ * Colors that carry whisp's meaning. whisp is monochrome, and one accent means
+ * "waiting for you": unread rings, count badges, the New rail, "New whisp".
+ * Photos and videos share it (the play glyph tells them apart). The defaults
+ * here are whisp violet, drawn from the brand hue (oklch 285.9); the accent
+ * itself comes from one place, [rememberSignalHue], which turns the signal
+ * family to its hue ([inSignalHue]). Only the burn keeps real fire.
  */
 @Immutable
 data class WhispBrand(
     /** oklch(0.57 0.20 292): unread cookie and halo, count badges. 4.84:1 on white, 3.51:1 on #1C1C1E. */
-    val signal: Color = Color(0xFF7E57E1),
+    val signal: Color = WhispSignal,
     /** oklch(0.74 0.13 292): the unread ring's sheen stop on dark surfaces (7.13:1 on #1C1C1E). */
     val signalLight: Color = Color(0xFFAD9BF6),
     /** oklch(0.48 0.20 292): the unread ring's sheen stop on light surfaces (7.2:1 on white). */
     val signalDeep: Color = Color(0xFF6539C2),
-    /** Digits and glyphs on [signal] (4.84:1) and [video] (4.91:1). */
+    /** Digits and glyphs on [signal] (4.84:1). */
     val onSignal: Color = Color.White,
-    /** oklch(0.57 0.19 318), orchid: video cookie, halo and badge. 3.46:1 on #1C1C1E. */
-    val video: Color = Color(0xFFA449BE),
-    /** oklch(0.74 0.13 318): the video ring's sheen stop on dark surfaces. */
-    val videoLight: Color = Color(0xFFCD90E0),
-    /** oklch(0.48 0.18 318): the video ring's sheen stop on light surfaces. */
-    val videoDeep: Color = Color(0xFF85309D),
-    /** "New video" text on light surfaces (7.22:1 on white). */
-    val videoInkLight: Color = Color(0xFF85309D),
-    /** "New video" text on dark surfaces (8.15:1 on #1C1C1E). */
-    val videoInkDark: Color = Color(0xFFD5A1E5),
     /** The burn's real fire: glow and sparks. Only the burn-away uses it. */
     val fireEmber: Color = Color(0xFFF96A3E),
     /** The burn's hot edge. */
@@ -52,7 +42,7 @@ data class WhispBrand(
 
 internal val LocalWhispBrand = staticCompositionLocalOf { WhispBrand() }
 
-/** The signal's hue: violet, or the system accent's under dynamic color. */
+/** The signal's hue, from [rememberSignalHue]. */
 internal val LocalSignalHue = staticCompositionLocalOf<SignalHue> { SignalHue.Violet }
 
 /** The system contrast step; rings thicken above standard (spec 9.6). */
@@ -80,15 +70,10 @@ object WhispTheme {
         @Composable @ReadOnlyComposable
         get() = LocalWhispContrast.current
 
-    /** Unread photo text: the scheme's tertiary, the signal ink at the current contrast. */
+    /** Unread text ("New whisp", "New video"): the scheme's tertiary, the signal ink at the current contrast. */
     val signalInk: Color
         @Composable @ReadOnlyComposable
         get() = MaterialTheme.colorScheme.tertiary
-
-    /** Unread video text: the video ink for the surface it sits on. */
-    val videoInk: Color
-        @Composable @ReadOnlyComposable
-        get() = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) brand.videoInkDark else brand.videoInkLight
 }
 
 /** Animations off in developer options / accessibility (remove animations). */

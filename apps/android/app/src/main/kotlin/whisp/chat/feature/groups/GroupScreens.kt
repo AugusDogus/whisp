@@ -83,11 +83,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -108,7 +111,6 @@ import whisp.chat.core.MediaKind
 import whisp.chat.data.UiError
 import whisp.chat.data.message
 import whisp.chat.feature.friends.SearchField
-import whisp.chat.feature.friends.mediaKindColor
 import whisp.chat.feature.profile.SettingsRow
 import whisp.chat.feature.safety.SafetyMenuButton
 import whisp.chat.feature.safety.SafetyMessage
@@ -298,17 +300,21 @@ private fun GroupContent(
                 },
                 supportingContent = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        WhispTile(kind, seen = false, tint = mediaKindColor(kind))
+                        WhispTile(kind, seen = false, tint = WhispTheme.signalInk)
+                        val status = stringResource(if (kind == MediaKind.VIDEO) R.string.activity_new_video else R.string.activity_new_whisp)
+                        val time = newest.receivedAt.relativeToNow(now)
+                        val ash = MaterialTheme.colorScheme.onSurfaceVariant
                         Text(
-                            "${stringResource(if (kind == MediaKind.VIDEO) R.string.activity_new_video else R.string.activity_new_whisp)} · " +
-                                newest.receivedAt.relativeToNow(now),
-                            color = mediaKindColor(kind),
-                            fontWeight = FontWeight.SemiBold,
+                            buildAnnotatedString {
+                                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(status) }
+                                withStyle(SpanStyle(color = ash)) { append(" · $time") }
+                            },
+                            color = WhispTheme.signalInk,
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
                 },
-                trailingContent = { CountBadge(count, kind) },
+                trailingContent = { CountBadge(count) },
                 modifier = Modifier
                     .animateItem()
                     .semantics(mergeDescendants = true) { contentDescription = label },

@@ -54,17 +54,6 @@ class WhispMeaningTest {
         assertTrue("pink ${hue(Wallpaper.Pink)}", hue(Wallpaper.Pink) in 340f..360f || hue(Wallpaper.Pink) in 0f..15f)
     }
 
-    @Test
-    fun videoNeverTurnsRed() {
-        for (hue in hues) {
-            val video = Oklch.of(WhispBrand().inSignalHue(hue).video)
-            assertTrue("video at ${video.h} for signal ${hue.hue}", video.h !in 5f..60f)
-        }
-        // Blue and green keep orchid's side of the signal.
-        val blue = (SignalHue.of(Wallpaper.Blue.accent) as SignalHue.System)
-        assertEquals(blue.hue + 26f, Oklch.of(WhispBrand().inSignalHue(blue).video).h, 4f)
-    }
-
     /** Every hue keeps the violet design's contrast at every stop (spec 9.6). */
     @Test
     fun everyHueKeepsTheSignalsContrast() {
@@ -76,18 +65,14 @@ class WhispMeaningTest {
             // Unread cookie and halo, 3:1 on both themes; white digits on it, 4.5:1.
             assertAtLeast("signal on white $at", 4.5f, contrast(brand.signal, white))
             assertAtLeast("signal on dark $at", 3.4f, contrast(brand.signal, darkCard))
-            assertAtLeast("video on white $at", 4.5f, contrast(brand.video, white))
-            assertAtLeast("video on dark $at", 3.3f, contrast(brand.video, darkCard))
             // The rings' sheen stops, on the surface they are drawn for.
             assertAtLeast("signalDeep on white $at", 7f, contrast(brand.signalDeep, white))
             assertAtLeast("signalLight on dark $at", 7f, contrast(brand.signalLight, darkCard))
-            // "New whisp" and "New video" text.
+            // "New whisp" and "New video" text, one ink.
             val light = whispColorScheme(dark = false, contrast = WhispContrast.Standard).inSignalHue(hue)
             val dark = whispColorScheme(dark = true, contrast = WhispContrast.Standard).inSignalHue(hue)
             assertAtLeast("light ink $at", 7f, contrast(light.tertiary, white))
             assertAtLeast("dark ink $at", 8f, contrast(dark.tertiary, darkCard))
-            assertAtLeast("light video ink $at", 7f, contrast(brand.videoInkLight, white))
-            assertAtLeast("dark video ink $at", 8f, contrast(brand.videoInkDark, darkCard))
         }
     }
 

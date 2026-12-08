@@ -76,9 +76,12 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -224,9 +227,9 @@ fun NewRow(item: RailItem, index: Int, count: Int, actions: FriendsActions, modi
                 is RailItem.FromGroup -> null
             }
             StatusRow(
-                leading = { WhispTile(kind, seen = false, tint = mediaKindColor(kind)) },
+                leading = { WhispTile(kind, seen = false, tint = WhispTheme.signalInk) },
                 text = pluralStringResource(R.plurals.inbox_new_count, item.count, item.count),
-                color = mediaKindColor(kind),
+                color = WhispTheme.signalInk,
                 bold = true,
             )
         },
@@ -325,7 +328,7 @@ fun FriendRow(
                 ActivityLine(friend.activity, now, needsUpdate = ring == AvatarRing.NeedsUpdate)
             },
             trailingContent = if (unread > 0) {
-                { CountBadge(unread, (friend.activity as? FriendActivity.Received)?.mediaKind) }
+                { CountBadge(unread) }
             } else {
                 null
             },
@@ -419,10 +422,10 @@ fun GroupRow(
         supportingContent = {
             if (unread > 0) {
                 StatusRow(
-                    leading = { WhispTile(null, seen = false, tint = mediaKindColor(null)) },
+                    leading = { WhispTile(null, seen = false, tint = WhispTheme.signalInk) },
                     text = stringResource(R.string.activity_new_whisp),
                     time = group.lastMessageAt?.relativeToNow(now),
-                    color = mediaKindColor(null),
+                    color = WhispTheme.signalInk,
                     bold = true,
                 )
             } else {
@@ -452,12 +455,6 @@ fun GroupRow(
 }
 
 // ---------------------------------------------------------------- Status grammar
-
-@Composable
-fun mediaKindColor(kind: MediaKind?): Color = when (kind) {
-    MediaKind.VIDEO -> WhispTheme.videoInk
-    MediaKind.PHOTO, null -> WhispTheme.signalInk
-}
 
 @Composable
 private fun StatusGlyph(icon: ImageVector, tint: Color) {
@@ -529,7 +526,7 @@ fun ActivityLine(
                 WhispTile(
                     activity.mediaKind,
                     seen = !activity.unread,
-                    tint = if (activity.unread) mediaKindColor(activity.mediaKind) else ash,
+                    tint = if (activity.unread) WhispTheme.signalInk else ash,
                 )
             },
             text = stringResource(
@@ -540,7 +537,7 @@ fun ActivityLine(
                 },
             ),
             time = activity.at.relativeToNow(now),
-            color = if (activity.unread) mediaKindColor(activity.mediaKind) else ash,
+            color = if (activity.unread) WhispTheme.signalInk else ash,
             bold = activity.unread,
         )
         null -> Text(stringResource(R.string.activity_none), color = ash, style = MaterialTheme.typography.bodyMedium)
@@ -566,15 +563,19 @@ private fun StatusRow(
     ) {
         // Stacked, the glyph stays beside the first line rather than between the two.
         Box(if (stacked) Modifier.height(lineHeight) else Modifier, contentAlignment = Alignment.Center) { leading() }
+        // The time is always ash: only the status itself carries the accent (spec 3.1).
+        val ash = MaterialTheme.colorScheme.onSurfaceVariant
         Column {
             Text(
-                text = if (time != null && !stacked) "$text · $time" else text,
+                text = buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight = if (bold) FontWeight.SemiBold else null)) { append(text) }
+                    if (time != null && !stacked) withStyle(SpanStyle(color = ash)) { append(" · $time") }
+                },
                 color = color,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (bold) FontWeight.SemiBold else null,
             )
             if (stacked && time != null) {
-                Text(time, color = color, style = MaterialTheme.typography.bodyMedium)
+                Text(time, color = ash, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
@@ -619,7 +620,7 @@ fun AttentionCard(
     val paused = status is OutboxStatus.Blocked
     val canRetry = paused && !needsUpdate
     val scheme = MaterialTheme.colorScheme
-    // Paused is warm and calm, not tertiary: in whisp's scheme tertiary is video violet.
+    // Paused is calm, not tertiary: in whisp's scheme tertiary is the accent ink.
     val (container, content) = if (paused || needsUpdate) {
         scheme.secondaryContainer to scheme.onSecondaryContainer
     } else {

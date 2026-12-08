@@ -845,11 +845,12 @@ private fun BoxScope.DecryptingHero(item: ViewerItem?, unknownSender: String, so
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            // The halo: violet light behind the cookie, so the hero glows rather than sits.
+            // The halo: faint accent light behind the cookie, so the hero glows rather
+            // than sits. Faint because the viewer is always dark (spec 3.2).
             Box(
                 Modifier
                     .size(HeroHalo)
-                    .background(Brush.radialGradient(listOf(brand.signal.copy(alpha = 0.35f), Color.Transparent))),
+                    .background(Brush.radialGradient(listOf(brand.signal.copy(alpha = 0.14f), Color.Transparent))),
             )
             Box(
                 Modifier

@@ -75,7 +75,7 @@ val EmberAvatarInset: Dp = RingStroke + RingGap + 1.dp
 
 /**
  * Every person and group face in whisp, wearing its [AvatarRing] state: a turning
- * violet cookie with a halo while whisps wait, a wavy ring while sending, ash and
+ * accent cookie with a halo while whisps wait, a wavy ring while sending, ash and
  * red for stalled and failed sends, desaturated when they need to update.
  *
  * [size] is the face; the component is [size] + 2 x [EmberAvatarInset] so rings
@@ -108,12 +108,10 @@ fun EmberAvatar(
     val ambient = WhispTheme.ambientMotion
     val unread = ring as? AvatarRing.Unread
     val darkSurface = scheme.surface.luminance() < 0.5f
-    val accent = if (unread?.kind == MediaKind.VIDEO) brand.video else brand.signal
+    // Photo and video share the accent; the play glyph in the status line tells them apart.
+    val accent = brand.signal
     // The sweep's sheen stays at 3:1 on its surface: deeper on light, lilac on dark.
-    val sheen = when {
-        unread?.kind == MediaKind.VIDEO -> if (darkSurface) brand.videoLight else brand.videoDeep
-        else -> if (darkSurface) brand.signalLight else brand.signalDeep
-    }
+    val sheen = if (darkSurface) brand.signalLight else brand.signalDeep
 
     // Delivered pulse: a whisp you were sending landed while you watched.
     val pulse = remember { Animatable(0f) }
@@ -145,7 +143,8 @@ fun EmberAvatar(
     val unreadOutline = unreadShape.toShape()
     val total = size + EmberAvatarInset * 2
     // Increased contrast thickens rings into the gap; the outer edge stays put (spec 9.6).
-    val stroke = if (WhispTheme.contrast == WhispContrast.Standard) RingStroke else RingStroke + 1.dp
+    val contrast = WhispTheme.contrast
+    val stroke = if (contrast == WhispContrast.Standard) RingStroke else RingStroke + 1.dp
 
     Box(
         modifier = modifier
@@ -155,12 +154,12 @@ fun EmberAvatar(
                 val inset = EmberAvatarInset.toPx()
                 when (ring) {
                     is AvatarRing.Unread -> {
-                        val intensity = unreadIntensity(ring.count)
+                        val weight = UnreadWeight.of(ring.count, darkSurface, contrast)
                         val radius = this.size.minDimension / 2 * 1.35f
                         drawCircle(
                             brush = Brush.radialGradient(
-                                0f to accent.copy(alpha = 0.35f * intensity),
-                                0.7f to accent.copy(alpha = 0.18f * intensity),
+                                0f to accent.copy(alpha = weight.halo),
+                                0.7f to accent.copy(alpha = weight.halo / 2),
                                 1f to Color.Transparent,
                                 center = center,
                                 radius = radius,
@@ -168,7 +167,7 @@ fun EmberAvatar(
                             radius = radius,
                         )
                         // The cookie's outline, a ring's width outside the face.
-                        val outlineScale = (this.size.minDimension - stroke.toPx()) / (this.size.minDimension - inset * 2)
+                        val outlineScale = (this.size.minDimension - weight.stroke.toPx()) / (this.size.minDimension - inset * 2)
                         rotate(rotation?.value ?: 0f) {
                             scale(outlineScale) {
                                 val faceSize = androidx.compose.ui.geometry.Size(this.size.width - inset * 2, this.size.height - inset * 2)
@@ -177,7 +176,7 @@ fun EmberAvatar(
                                     drawOutline(
                                         outline,
                                         brush = Brush.sweepGradient(listOf(accent, sheen, accent), center = androidx.compose.ui.geometry.Offset(faceSize.width / 2, faceSize.height / 2)),
-                                        style = Stroke(stroke.toPx() / outlineScale),
+                                        style = Stroke(weight.stroke.toPx() / outlineScale),
                                     )
                                 }
                             }
@@ -275,7 +274,7 @@ private fun CornerBadge(ring: AvatarRing, showCount: Boolean, modifier: Modifier
         AvatarRing.Failed -> GlyphBadge(Icons.Rounded.PriorityHigh, scheme.error, scheme.onError, modifier)
         AvatarRing.NeedsUpdate -> GlyphBadge(Icons.Rounded.Download, scheme.secondaryContainer, scheme.onSecondaryContainer, modifier)
         AvatarRing.Paused -> GlyphBadge(Icons.Rounded.Pause, scheme.surfaceContainerHighest, scheme.onSurfaceVariant, modifier)
-        is AvatarRing.Unread -> if (showCount) CountBadge(ring.count, ring.kind, modifier.offset(x = 2.dp, y = (-2).dp))
+        is AvatarRing.Unread -> if (showCount) CountBadge(ring.count, modifier.offset(x = 2.dp, y = (-2).dp))
         else -> Unit
     }
 }
@@ -294,14 +293,12 @@ private fun GlyphBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, co
     }
 }
 
-/**
- * Unread count capsule: violet with white digits (4.84:1), or orchid with white
- * digits (4.91:1) for video. Tabular rounded digits.
- */
+/** Unread count capsule: the accent with white digits (4.84:1), for photos and videos alike. Tabular rounded digits. */
 @Composable
-fun CountBadge(count: Int, kind: MediaKind? = null, modifier: Modifier = Modifier) {
+fun CountBadge(count: Int, modifier: Modifier = Modifier) {
     val brand = WhispTheme.brand
-    val (container, content) = if (kind == MediaKind.VIDEO) brand.video to brand.onSignal else brand.signal to brand.onSignal
+    val container = brand.signal
+    val content = brand.onSignal
     // Fixed size: a count is part of the avatar, not running text.
     val fontSize = with(LocalDensity.current) { 12.dp.toSp() }
     Box(

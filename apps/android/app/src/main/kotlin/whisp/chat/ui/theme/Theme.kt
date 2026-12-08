@@ -20,10 +20,10 @@ import androidx.compose.ui.platform.LocalContext
  *
  * Surfaces and actions are always whisp's: brand neutrals, near-black and
  * near-white buttons. The wallpaper never tints them (spec 2.2). Only the
- * "waiting for you" signal follows the phone: with dynamic color (Android 12+)
- * it takes the system accent's hue, tone-mapped so every stop keeps its
- * contrast ([SignalHue]); without it, and on a gray system accent, it is
- * whisp violet. Medium and high system contrast pick whisp's contrast schemes.
+ * "waiting for you" accent follows the phone: [rememberSignalHue] is its one
+ * source (the system accent under dynamic color, Android 12+), tone-mapped so
+ * every stop keeps its contrast ([SignalHue]); without it, and on a gray system
+ * accent, it is whisp violet. Medium and high system contrast pick whisp's contrast schemes.
  */
 @Composable
 fun WhispTheme(
@@ -40,13 +40,7 @@ fun WhispTheme(
     accent: Color? = null,
     content: @Composable () -> Unit,
 ) {
-    val context = LocalContext.current
-    val source = accent ?: if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        Color(context.getColor(android.R.color.system_accent1_500))
-    } else {
-        null
-    }
-    val hue = remember(source) { source?.let(SignalHue::of) ?: SignalHue.Violet }
+    val hue = rememberSignalHue(dynamicColor, accent)
     val colorScheme = remember(darkTheme, contrast, hue) { whispColorScheme(darkTheme, contrast).inSignalHue(hue) }
     ProvideWhispLocals(reduceMotion, contrast, hue) {
         MaterialExpressiveTheme(

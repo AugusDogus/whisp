@@ -1,8 +1,12 @@
 package whisp.chat.ui.theme
 
+import android.os.Build
 import androidx.compose.material3.ColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import kotlin.math.atan2
 import kotlin.math.cbrt
 import kotlin.math.cos
@@ -11,50 +15,32 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * The hue whisp's one signal ("waiting for you") takes (spec 2.2).
+ * The hue whisp's one accent ("waiting for you") takes (spec 2.2).
  *
- * whisp's signal family is designed in violet: the signal and its sheen stops,
- * the "New whisp" inks at each contrast step, and orchid for video. Under
- * Material You it follows the phone: every color of the family is turned so
- * violet lands on the system accent's hue, at the same luminance. Same
- * luminance means the same contrast against anything, so the tone mapping
- * keeps each stop's guarantee (the signal 3:1 on light and dark surfaces,
- * white digits 4.5:1 on it, the inks 7:1). Chroma stays whisp's, as far as
- * sRGB allows at that hue and luminance, so the signal stays vivid against the
- * brand neutrals. Surfaces and actions never take the hue.
+ * whisp's signal family is designed in violet: the signal, its sheen stops and
+ * the "New whisp" inks at each contrast step. Under Material You it follows the
+ * phone: every color of the family is turned so violet lands on the source's
+ * hue, at the same luminance. Same luminance means the same contrast against
+ * anything, so the tone mapping keeps each stop's guarantee (the signal 3:1 on
+ * light and dark surfaces, white digits 4.5:1 on it, the inks 7:1). Chroma
+ * stays whisp's, as far as sRGB allows at that hue and luminance, so the
+ * signal stays vivid against the brand neutrals. Surfaces and actions never
+ * take the hue. Photos and videos share it.
  */
 @Immutable
 sealed interface SignalHue {
-    /** whisp violet: no dynamic color, or a system accent too gray to carry meaning. */
+    /** whisp violet: no accent source, or one too gray to carry meaning. */
     data object Violet : SignalHue
 
-    /** The system's dynamic accent hue, in OKLCH degrees. */
+    /** An accent source's hue, in OKLCH degrees. */
     data class System(val hue: Float) : SignalHue {
         /** How far the violet family turns to land on [hue]. */
         internal val turn: Float get() = hue - VIOLET_HUE
-
-        /**
-         * How far the video tones (orchid, designed at [VIDEO_HUE]) turn. They
-         * sit the same 26° from the signal as orchid from violet, on orchid's
-         * side, unless that lands in red, error's hue: then on the other side,
-         * so a pink phone's video is magenta rather than an alarm.
-         */
-        internal val videoTurn: Float
-            get() {
-                val video = ((hue + VIDEO_HUE - VIOLET_HUE) % 360f + 360f) % 360f
-                return if (video in RED) turn - 2 * (VIDEO_HUE - VIOLET_HUE) else turn
-            }
     }
 
     companion object {
         /** The OKLCH hue whisp's signal family is designed at. */
         const val VIOLET_HUE = 292f
-
-        /** The OKLCH hue of orchid, the video tone in the violet design. */
-        const val VIDEO_HUE = 318f
-
-        /** OKLCH hues that read as red: error and recording live here. */
-        private val RED = 5f..60f
 
         /**
          * Below this OKLCH chroma the system accent reads as gray (a monochrome
@@ -63,12 +49,38 @@ sealed interface SignalHue {
          */
         const val MIN_ACCENT_CHROMA = 0.03f
 
-        /** The signal hue for a system accent, such as `system_accent1_500`. */
+        /** The signal hue for an accent source color, such as `system_accent1_500`. */
         fun of(accent: Color): SignalHue {
             val lch = Oklch.of(accent)
             return if (lch.c < MIN_ACCENT_CHROMA) Violet else System(lch.h)
         }
     }
+}
+
+/**
+ * The one source of whisp's accent on Android: every accent color in the app
+ * (rings, badges, the "New whisp" ink, the sign-in glow, the aimed camera)
+ * derives from the hue this returns, through [WhispTheme].
+ *
+ * Today the source is [accent] when given (tests), else the system's dynamic
+ * accent (`system_accent1_500`, Android 12+) when [dynamicColor] is on, else
+ * whisp violet. A gray source keeps violet.
+ *
+ * Seam for a personal color: a future "your own color" source (the signed-in
+ * user's Discord accent color, else their avatar's dominant color) slots in
+ * here as the first source checked. Passing its color through [SignalHue.of]
+ * gives it the same tone mapping, contrast floors and gray fallback; nothing
+ * downstream changes.
+ */
+@Composable
+fun rememberSignalHue(dynamicColor: Boolean, accent: Color?): SignalHue {
+    val context = LocalContext.current
+    val source = accent ?: if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Color(context.getColor(android.R.color.system_accent1_500))
+    } else {
+        null
+    }
+    return remember(source) { source?.let(SignalHue::of) ?: SignalHue.Violet }
 }
 
 /**
@@ -83,19 +95,11 @@ fun Color.inSignalHue(hue: SignalHue): Color = when (hue) {
 /** The signal family of whisp's tokens in [hue]; everything else is untouched. */
 fun WhispBrand.inSignalHue(hue: SignalHue): WhispBrand = when (hue) {
     SignalHue.Violet -> this
-    is SignalHue.System -> {
-        fun Color.video() = Oklch.turn(this, hue.videoTurn)
-        copy(
-            signal = signal.inSignalHue(hue),
-            signalLight = signalLight.inSignalHue(hue),
-            signalDeep = signalDeep.inSignalHue(hue),
-            video = video.video(),
-            videoLight = videoLight.video(),
-            videoDeep = videoDeep.video(),
-            videoInkLight = videoInkLight.video(),
-            videoInkDark = videoInkDark.video(),
-        )
-    }
+    is SignalHue.System -> copy(
+        signal = signal.inSignalHue(hue),
+        signalLight = signalLight.inSignalHue(hue),
+        signalDeep = signalDeep.inSignalHue(hue),
+    )
 }
 
 /** The tertiary family (whisp's signal inks) of this scheme in [hue]; surfaces and actions stay brand. */
