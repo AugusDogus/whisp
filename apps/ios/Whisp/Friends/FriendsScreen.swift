@@ -88,7 +88,7 @@ struct FriendsScreen: View {
         perform { try await model.removeFriend(friend.id) }
       }
     } message: { friend in
-      Text("\(friend.name) will be removed from your friends. You can add them again later.")
+      Text("You'll stop seeing each other's whisps and your streak ends. You can add them again later.")
     }
     .confirmationDialog(
       leaving.map { "Leave \($0.name)?" } ?? "", isPresented: isPresented($leaving), titleVisibility: .visible,
@@ -98,7 +98,9 @@ struct FriendsScreen: View {
         perform { try await leave(group) }
       }
     } message: { _ in
-      Text("You'll stop getting this group's whisps. If you're the last member, the group is deleted.")
+      Text(
+        "You'll stop getting this group's whisps. If you're the last member, the group is deleted. Someone in the group can add you back."
+      )
     }
     .confirmationDialog(
       more?.friend.name ?? "", isPresented: isPresented($more), titleVisibility: .visible, presenting: more
@@ -149,11 +151,17 @@ struct FriendsScreen: View {
           router.friendsSheet = .addFriends
         } label: {
           Label("Add Friends", systemImage: "person.fill.badge.plus")
-          if !model.requests.isEmpty {
-            Text(model.requests.count == 1 ? "1 request" : "\(model.requests.count) requests")
-          }
+          Text(
+            model.requests.isEmpty
+              ? "Find someone by their username"
+              : model.requests.count == 1 ? "1 friend request" : "\(model.requests.count) friend requests")
         }
-        Button("New Group", systemImage: "person.3.fill") { router.friendsSheet = .createGroup }
+        Button {
+          router.friendsSheet = .createGroup
+        } label: {
+          Label("New Group", systemImage: "person.3.fill")
+          Text("Send whisps to a few friends at once")
+        }
       } label: {
         Label("Add", systemImage: "plus")
       }
@@ -469,7 +477,7 @@ struct FriendsScreen: View {
     }
     if row.isFriend {
       Button("Send whisp", systemImage: "camera") { router.compose(to: .friends([friend.id])) }
-      Button("View Profile", systemImage: "person.crop.circle") {
+      Button("Profile", systemImage: "person.crop.circle") {
         router.friendsSheet = .profile(Person(friend))
       }
       if let discordId = friend.discordId, let url = Links.discordProfile(discordId) {
@@ -497,7 +505,7 @@ struct FriendsScreen: View {
     }
     if row.isFriend {
       Button("Send whisp") { router.compose(to: .friends([friend.id])) }
-      Button("View Profile") { router.friendsSheet = .profile(Person(friend)) }
+      Button("Profile") { router.friendsSheet = .profile(Person(friend)) }
     }
     if FriendStatus(friend).isPaused {
       Button("Retry Sending") { retry(friend) }
@@ -512,10 +520,10 @@ struct FriendsScreen: View {
   @ViewBuilder
   private func groupMenu(_ group: GroupSummary) -> some View {
     Button("Open Group", systemImage: "person.3") { router.friendsPath.append(.group(group.id)) }
-    Button("Send whisp", systemImage: "camera") { router.compose(to: .group(group.id)) }
     Button("Group Settings", systemImage: "gearshape") {
       router.friendsPath.append(contentsOf: [.group(group.id), .groupSettings(group.id)])
     }
+    Button("Send whisp", systemImage: "camera") { router.compose(to: .group(group.id)) }
     Divider()
     Button("Leave Group", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { leaving = group }
   }
@@ -871,7 +879,7 @@ private struct FewFriendsCard: View {
       .frame(height: 72)
       .accessibilityHidden(true)
       VStack(spacing: 4) {
-        Text("whisp is better with friends")
+        Text("whisp is better with friends.")
           .font(.system(.headline, design: .rounded, weight: .bold))
         Text("Add someone by their username.")
           .font(.subheadline)
@@ -1009,9 +1017,7 @@ private struct NothingChosen: View {
         }
       } else {
         mark
-        text(
-          title: "All caught up",
-          message: "Nothing new right now. Send someone a whisp, or pick a group to see its members and settings.")
+        text(title: "All caught up", message: nil)
         cameraButton(prominent: true)
       }
     }
@@ -1028,16 +1034,18 @@ private struct NothingChosen: View {
     .animation(isStill ? nil : .smooth(duration: 0.4), value: count == 0)
   }
 
-  private func text(title: String, message: String) -> some View {
+  private func text(title: String, message: String?) -> some View {
     VStack(spacing: 8) {
       Text(title)
         .font(.system(.title, design: .rounded, weight: .bold))
         .contentTransition(.numericText())
         .accessibilityAddTraits(.isHeader)
-      Text(message)
-        .font(.body)
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
+      if let message {
+        Text(message)
+          .font(.body)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
     }
     .multilineTextAlignment(.center)
   }

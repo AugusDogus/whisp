@@ -32,7 +32,7 @@ struct SafetyActions: ViewModifier {
         }
       } message: { _ in
         Text(
-          "They won't be able to send you whisps or friend requests, and you won't see each other's whisps in shared groups. This also removes your friendship. Unblocking later won't restore it."
+          "They won't be able to send you whisps or friend requests, and you won't see each other's whisps in shared groups. This also removes your friendship. Unblocking later won't restore it. You can unblock them from Profile."
         )
       }
       .problemAlert($problem)
