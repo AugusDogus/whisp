@@ -48,7 +48,7 @@ struct LaunchView: View {
           // Locked is expected and says what to do; anything else is a failure to start.
           ProblemCard(
             problem: problem.kind == .locked
-              ? problem : Problem(kind: problem.kind, title: "whisp couldn't start", message: problem.message)
+              ? problem : Problem(kind: problem.kind, title: "whisp couldn't start", message: FailureCopy.cause(problem))
           ) {
             if problem.kind != .locked {
               HStack {

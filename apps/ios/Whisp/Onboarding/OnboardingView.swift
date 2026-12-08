@@ -352,7 +352,7 @@ struct ContentPolicyView: View {
             .foregroundStyle(.white.opacity(0.75))
             .multilineTextAlignment(.center)
           TermsLinks().tint(.white)
-          if let message = error ?? status.problem.map({ "Couldn't check your account. \($0.message) You can accept later from Profile." }) {
+          if let message = error ?? status.problem.map({ "Couldn't check your account. \(FailureCopy.cause($0)) You can accept later from Profile." }) {
             Text(message)
               .font(.footnote)
               .foregroundStyle(.orange)

@@ -251,7 +251,7 @@ struct DevicesScreen: View {
             Label {
               VStack(alignment: .leading, spacing: 2) {
                 Text("Couldn't load your devices").font(.body.weight(.semibold))
-                Text(problem.message).font(.subheadline).foregroundStyle(.secondary)
+                Text(FailureCopy.cause(problem)).font(.subheadline).foregroundStyle(.secondary)
               }
             } icon: {
               Image(systemName: problem.systemImage)

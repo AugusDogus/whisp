@@ -137,7 +137,7 @@ struct SignInView: View {
       Label {
         VStack(alignment: .leading, spacing: 2) {
           Text("Couldn't sign in").font(.subheadline.weight(.semibold))
-          Text(problem.message).font(.footnote).foregroundStyle(.white.opacity(0.7))
+          Text(FailureCopy.cause(problem)).font(.footnote).foregroundStyle(.white.opacity(0.7))
         }
         .fixedSize(horizontal: false, vertical: true)
       } icon: {

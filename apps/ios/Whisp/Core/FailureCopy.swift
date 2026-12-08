@@ -35,6 +35,17 @@ enum FailureCopy {
     }
   }
 
+  /// No connection, on a screen that isn't about sends (Android `error_offline`).
+  static let offline = "Can't reach whisp. Check your connection and try again."
+
+  /// The cause under a failure's own title on a screen that isn't about sends
+  /// (sign-in, startup, devices, the terms check): offline says whisp can't be
+  /// reached, without the outbox's "Anything queued is kept." or a send's
+  /// wording; anything else is the problem's message.
+  static func cause(_ problem: Problem) -> String {
+    problem.kind == .offline ? offline : problem.message
+  }
+
   /// Opening a whisp this account already viewed.
   static let alreadyOpened = Problem(
     kind: .failure, title: "Already opened", message: "You already saw this whisp. Each whisp can be viewed once.")
@@ -50,8 +61,7 @@ enum FailureCopy {
     switch problem.kind {
     case .offline:
       // Names what failed, then the cause; queued sends don't apply here.
-      return Problem(
-        kind: .offline, title: "Couldn't open this whisp", message: "Can't reach whisp. Check your connection and try again.")
+      return Problem(kind: .offline, title: "Couldn't open this whisp", message: offline)
     case .signedOut, .locked, .finishingUpdate:
       return problem
     case .failure, .unavailable:

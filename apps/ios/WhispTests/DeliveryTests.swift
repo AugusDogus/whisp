@@ -32,6 +32,20 @@ import WhispCore
     #expect(problem.message == "Can't reach whisp. Check your connection and try again.")
   }
 
+  /// Screens that aren't about sends (sign-in, startup, devices, the terms
+  /// check) say whisp can't be reached, as Android does, and never mention
+  /// queued whisps; anything else keeps its own cause.
+  @Test func aCauseAwayFromSendsLeavesQueuedWhispsOut() {
+    let offline = "Can't reach whisp. Check your connection and try again."
+    #expect(FailureCopy.cause(Problem(CoreError.Network(reason: "offline"))) == offline)
+    #expect(FailureCopy.cause(Problem(URLError(.notConnectedToInternet))) == offline)
+    let serverOffline = Problem(
+      CoreError.Server(operation: "sign_in", status: 503, reason: "no route", failure: .offline))
+    #expect(FailureCopy.cause(serverOffline) == offline)
+    let locked = Problem(CoreError.ProtectedDataUnavailable)
+    #expect(FailureCopy.cause(locked) == locked.message)
+  }
+
   @Test func serverTextStaysOutOfTheMessageOnceThereIsAReason() {
     let viewed = Problem(
       CoreError.Server(operation: "mls.open", status: 409, reason: "delivery d-1 already viewed", failure: .alreadyViewed))
