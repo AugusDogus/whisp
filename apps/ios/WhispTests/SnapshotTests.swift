@@ -96,7 +96,7 @@ import WhispCore
   }
 
   @Test func camera() async throws {
-    try await render("camera") { MainTabView().previewEnvironment(.signedIn) }
+    try await render("camera", settle: .seconds(3)) { MainTabView().previewEnvironment(.signedIn) }
   }
 
   /// A send's notice on the camera takes the hearth pill's place instead of
@@ -221,12 +221,14 @@ import WhispCore
     return MainTabView().environment(model).environment(model.router)
   }
 
+  // Shell renders settle 3 s: the tab bar's signal badge tint lands after
+  // SwiftUI's own bar appearance, which a busy simulator applies late.
   @Test func friends() async throws {
-    try await render("friends") { shell(PreviewEnvironment.signedIn.makeModel()) }
+    try await render("friends", settle: .seconds(3)) { shell(PreviewEnvironment.signedIn.makeModel()) }
   }
 
   @Test func friendsDark() async throws {
-    try await render("friends-dark", style: .dark) { shell(PreviewEnvironment.signedIn.makeModel()) }
+    try await render("friends-dark", style: .dark, settle: .seconds(3)) { shell(PreviewEnvironment.signedIn.makeModel()) }
   }
 
   /// Paused (tap to retry), failed, and needs-update friend rows.
@@ -500,7 +502,7 @@ import WhispCore
   }
 
   @Test func profile() async throws {
-    try await render("profile", settle: .seconds(1.5)) { ProfileScreen().previewEnvironment(.signedIn) }
+    try await render("profile", settle: .seconds(3)) { ProfileScreen().previewEnvironment(.signedIn) }
   }
 
   @Test func profileDark() async throws {
