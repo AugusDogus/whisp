@@ -8,6 +8,7 @@ struct ProfileScreen: View {
   @Environment(Router.self) private var router
   @State private var profile: DiscordProfileModel?
   @State private var confirmingSignOut = false
+  @State private var isSigningOut = false
   @State private var showingEnvironment = false
   @State private var problem: Problem?
 
@@ -56,7 +57,7 @@ struct ProfileScreen: View {
           }
         }
 
-        Section("You") {
+        Section("Account") {
           NavigationLink(value: ProfileRoute.account) {
             TileLabel("Account", systemImage: "person.crop.circle.fill", color: .gray)
           }
@@ -88,8 +89,16 @@ struct ProfileScreen: View {
         }
 
         Section {
-          Button("Sign Out", role: .destructive) { confirmingSignOut = true }
+          Button(role: .destructive) {
+            confirmingSignOut = true
+          } label: {
+            HStack(spacing: 8) {
+              if isSigningOut { ProgressView() }
+              Text(isSigningOut ? "Signing Out…" : "Sign Out")
+            }
             .frame(maxWidth: .infinity)
+          }
+          .disabled(isSigningOut)
         }
 
         Section {
@@ -102,7 +111,7 @@ struct ProfileScreen: View {
           .accessibilityHint("Shows build details")
           LabeledContent("Core", value: coreVersion())
         } header: {
-          Text("Build")
+          Text("About")
         } footer: {
           Label(
             "Photos and videos are end-to-end encrypted with MLS. Only your friends' devices can open them.",
@@ -154,7 +163,12 @@ struct ProfileScreen: View {
         case .outbox: OutboxScreen()
         }
       }
-      .refreshable { await profile?.load() }
+      .refreshable {
+        do { try await profile?.refresh() } catch {
+          let cause = Problem(error)
+          problem = Problem(kind: cause.kind, title: "Couldn't refresh from Discord", message: cause.message)
+        }
+      }
     }
     .task(id: model.account?.id) {
       guard let account = model.account else { return }
@@ -165,11 +179,13 @@ struct ProfileScreen: View {
     .confirmationDialog("Sign out of whisp?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
       Button("Sign Out", role: .destructive) {
         Task {
+          isSigningOut = true
+          defer { isSigningOut = false }
           do { try await model.signOut() } catch { problem = Problem(error) }
         }
       }
     } message: {
-      Text("whisps you queued stay on this iPhone and send when you sign back in.")
+      Text("whisps still sending stay on this \(DeviceNoun.current) and finish when you sign back in.")
     }
     .sheet(isPresented: $showingEnvironment) { BuildInfoSheet() }
     .problemAlert($problem)

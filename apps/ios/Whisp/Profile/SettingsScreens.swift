@@ -6,8 +6,14 @@ import WhispCore
 struct AccountScreen: View {
   @Environment(AppModel.self) private var model
   @State private var confirmingDelete = false
+  @State private var typed = ""
   @State private var isDeleting = false
   @State private var problem: Problem?
+
+  /// Deletion is enabled only once DELETE is typed.
+  static func confirms(_ typed: String) -> Bool {
+    typed.trimmingCharacters(in: .whitespaces) == "DELETE"
+  }
 
   var body: some View {
     Form {
@@ -28,7 +34,7 @@ struct AccountScreen: View {
         Section("Account information") {
           LabeledContent("Display name", value: account.name)
           if let username = account.discordUsername {
-            LabeledContent("Username", value: "@\(username)")
+            LabeledContent("Discord username", value: "@\(username)")
           }
           LabeledContent {
             HStack(spacing: 6) {
@@ -48,6 +54,7 @@ struct AccountScreen: View {
       }
       Section {
         Button(role: .destructive) {
+          typed = ""
           confirmingDelete = true
         } label: {
           HStack {
@@ -65,11 +72,15 @@ struct AccountScreen: View {
     }
     .navigationTitle("Account")
     .alert("Delete your whisp account?", isPresented: $confirmingDelete) {
+      TextField("DELETE", text: $typed)
+        .textInputAutocapitalization(.characters)
+        .autocorrectionDisabled()
       Button("Delete Account", role: .destructive) { Task { await delete() } }
+        .disabled(!Self.confirms(typed))
       Button("Cancel", role: .cancel) {}
     } message: {
       Text(
-        "This removes your account, whisps, groups you created, friendships, and reports involving you. Cloud files are queued for deletion. This can't be undone.\n\nA confirmed serious-abuse decision may keep a protected account identifier until its suspension ends. Contact augie@luebbers.email to appeal or object to retention."
+        "This removes your account, whisps, groups you created, friendships, and reports involving you. Cloud files are queued for deletion. It can't be undone.\n\nA confirmed serious-abuse decision may keep a protected account identifier until its suspension ends. Contact augie@luebbers.email to appeal or object to retention.\n\nYour Discord account stays active. Type DELETE to confirm."
       )
     }
     .problemAlert($problem)
@@ -89,15 +100,15 @@ struct AccountScreen: View {
 }
 
 /// Accounts you blocked, with unblock (Expo `blocked-accounts.tsx`).
+/// Unblocking is immediate, with Undo right after.
 struct BlockedAccountsScreen: View {
   @Environment(AppModel.self) private var model
-  @State private var users: Loadable<[BlockedUser]> = .loading
-  @State private var unblocking: BlockedUser?
+  @State private var blocked: BlockedAccountsModel?
   @State private var problem: Problem?
 
   var body: some View {
     Group {
-      switch users {
+      switch blocked?.users ?? .loading {
       case .loading:
         List {
           ForEach(0..<3, id: \.self) { _ in
@@ -109,7 +120,7 @@ struct BlockedAccountsScreen: View {
         .accessibilityLabel("Loading blocked accounts")
       case .failed(let problem):
         EmptyState(systemImage: problem.systemImage, title: "Couldn't load blocked accounts", message: problem.message) {
-          Button("Try Again") { Task { await load() } }.buttonStyle(.glass)
+          Button("Try Again") { Task { await blocked?.load() } }.buttonStyle(.glass)
         }
         .refreshablePlaceholder()
         .background(Color(.systemGroupedBackground))
@@ -123,7 +134,9 @@ struct BlockedAccountsScreen: View {
         List {
           Section {
             ForEach(list, id: \.id) { user in
-              BlockedRow(name: user.name, imageURL: user.imageUrl.flatMap(URL.init(string:))) { unblocking = user }
+              BlockedRow(name: user.name, imageURL: user.imageUrl.flatMap(URL.init(string:))) {
+                perform { try await blocked?.unblock(user) }
+              }
             }
           } footer: {
             Text("Unblocking lets them send you friend requests again. It won't restore your friendship or old whisps.")
@@ -132,31 +145,61 @@ struct BlockedAccountsScreen: View {
       }
     }
     .navigationTitle("Blocked Accounts")
-    .task { await load() }
-    .refreshable { await load() }
-    .confirmationDialog(
-      unblocking.map { "Unblock \($0.name)?" } ?? "", isPresented: isPresented($unblocking), titleVisibility: .visible,
-      presenting: unblocking
-    ) { user in
-      Button("Unblock") { Task { await unblock(user) } }
-    } message: { _ in
-      Text("They'll be able to send you friend requests again.")
+    .overlay(alignment: .bottom) {
+      if let undo = blocked?.undo {
+        UndoToast(text: "Unblocked \(undo.user.name)") {
+          perform { try await blocked?.undoUnblock() }
+        } expire: {
+          blocked?.forgetUndo()
+        }
+        .id(undo.user.id)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+      }
     }
+    .animation(.smooth(duration: 0.3), value: blocked?.undo)
+    .task {
+      if blocked == nil { blocked = BlockedAccountsModel(core: model.core) }
+      await blocked?.load()
+    }
+    .refreshable { await blocked?.load() }
     .problemAlert($problem)
   }
 
-  private func load() async {
-    do { users = .loaded(try await model.core.blockedUsers()) } catch {
-      if users.value == nil { users = .failed(Problem(error)) }
+  private func perform(_ action: @escaping @MainActor () async throws -> Void) {
+    Task {
+      do { try await action() } catch { problem = Problem(error) }
     }
   }
+}
 
-  private func unblock(_ user: BlockedUser) async {
-    do {
-      try await model.core.unblockUser(userId: user.id)
-      await load()
-    } catch {
-      problem = Problem(error)
+/// A notice with one Undo action, which expires after a few seconds.
+struct UndoToast: View {
+  let text: String
+  let undo: () -> Void
+  let expire: () -> Void
+
+  var body: some View {
+    HStack(spacing: 12) {
+      Label(text, systemImage: "checkmark.circle.fill")
+        .font(.subheadline.weight(.semibold))
+        .lineLimit(2)
+      Spacer(minLength: 8)
+      Button("Undo", action: undo)
+        .font(.subheadline.weight(.bold))
+        .buttonStyle(.glass)
+    }
+    .padding(.leading, 18)
+    .padding(.trailing, 8)
+    .padding(.vertical, 8)
+    .glassEffect(.regular, in: .capsule)
+    .accessibilityElement(children: .combine)
+    .accessibilityAction(named: "Undo", undo)
+    .task {
+      AccessibilityNotification.Announcement(text).post()
+      do { try await Task.sleep(for: .seconds(6)) } catch { return }
+      expire()
     }
   }
 }
@@ -205,7 +248,14 @@ struct DevicesScreen: View {
           .accessibilityLabel("Loading devices")
         case .failed(let problem):
           VStack(alignment: .leading, spacing: 8) {
-            Label(problem.message, systemImage: problem.systemImage)
+            Label {
+              VStack(alignment: .leading, spacing: 2) {
+                Text("Couldn't load your devices").font(.body.weight(.semibold))
+                Text(problem.message).font(.subheadline).foregroundStyle(.secondary)
+              }
+            } icon: {
+              Image(systemName: problem.systemImage)
+            }
             Button("Try Again") { Task { await load() } }.buttonStyle(.glass)
           }
         case .loaded(let list):
@@ -238,7 +288,9 @@ struct DevicesScreen: View {
     ) { device in
       Button("Remove Device", role: .destructive) { Task { await revoke(device) } }
     } message: { _ in
-      Text("This device will stop receiving new whisps. whisps it already downloaded can't be recalled.")
+      Text(
+        "It stops receiving new whisps right away. whisps it already downloaded can't be recalled. Signing in on it again sets it up as a new device."
+      )
     }
     .problemAlert($problem)
   }
@@ -337,8 +389,8 @@ struct EncryptionRecoveryScreen: View {
               .accessibilityAddTraits(.isHeader)
             Text(
               phase == .done
-                ? "This iPhone has new keys and can send and receive whisps again."
-                : "If whisp says your encryption keys are missing or damaged, resetting gives this iPhone new keys so you can send and receive whisps again."
+                ? "This \(DeviceNoun.current) has new keys and can send and receive whisps again."
+                : "If whisps on this \(DeviceNoun.current) keep failing to open or send, resetting creates new encryption keys for this device."
             )
             .font(.subheadline)
             .foregroundStyle(.secondary)
@@ -352,7 +404,7 @@ struct EncryptionRecoveryScreen: View {
       if phase != .done {
         Section {
           Label {
-            Text("whisps you received before the reset won't open on this iPhone.")
+            Text("whisps you received before the reset won't open on this \(DeviceNoun.current).")
           } icon: {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
           }
@@ -393,12 +445,13 @@ struct EncryptionRecoveryScreen: View {
   }
 
   static func confirmation(unsent: UInt32) -> String {
-    let base = "whisps you received before now won't open on this iPhone. This can't be undone."
-    switch unsent {
-    case 0: return base
-    case 1: return "\(base) 1 unsent whisp will be deleted."
-    default: return "\(base) \(unsent) unsent whisps will be deleted."
-    }
+    let loss =
+      switch unsent {
+      case 0: "No unsent whisps will be lost."
+      case 1: "1 unsent whisp will be deleted."
+      default: "\(unsent) unsent whisps will be deleted."
+      }
+    return "\(loss) This can't be undone."
   }
 
   private func startReset() async {
@@ -421,7 +474,7 @@ struct EncryptionRecoveryScreen: View {
       phase = .idle
       problem = Problem(
         kind: .failure, title: "Nothing was reset",
-        message: "This iPhone's encryption changed while you were confirming. Review the reset again.")
+        message: "This \(DeviceNoun.current)'s encryption changed while you were confirming. Review the reset again.")
     } catch {
       phase = .idle
       problem = Problem(
@@ -432,18 +485,16 @@ struct EncryptionRecoveryScreen: View {
 }
 
 /// Push permission and per-category preferences (Expo `notification-settings.tsx`).
+/// When notifications are on, just the toggles.
 struct NotificationSettingsScreen: View {
   @Environment(AppModel.self) private var model
   @Environment(\.push) private var push
   @Environment(\.openURL) private var openURL
   @Environment(\.scenePhase) private var scenePhase
+  /// Set by snapshots, which can't ask the system.
+  var initialPermission: UNAuthorizationStatus?
   @State private var permission: UNAuthorizationStatus?
-  @State private var preferences = NotificationPreferences(messages: true, friendActivity: true)
-  @State private var loaded = false
-  /// One write at a time, so the server sees changes in order and a failed
-  /// write can't undo a later one.
-  @State private var saving = false
-  @State private var problem: Problem?
+  @State private var settings: NotificationSettingsModel?
 
   var body: some View {
     Form {
@@ -467,56 +518,69 @@ struct NotificationSettingsScreen: View {
         }
         .listRowBackground(Color.clear)
       }
-      Section {
-        Toggle(isOn: binding(\.messages)) {
-          TileLabel("New whisps", systemImage: "flame.fill", color: Theme.graphite)
+      if let problem = settings?.preferences.problem {
+        Section {
+          EmptyState(systemImage: problem.systemImage, title: problem.title, message: problem.message) {
+            Button("Try Again") { Task { await settings?.load() } }.buttonStyle(.glass)
+          }
         }
-        Toggle(isOn: binding(\.friendActivity)) {
-          TileLabel("Friend requests", systemImage: "person.badge.plus", color: .blue)
-        }
-      } header: {
-        Text("Push notifications")
-      } footer: {
-        Text("Notifications never include your photos or videos.")
+        .listRowBackground(Color.clear)
+      } else {
+        toggles
       }
-      .disabled(!loaded || saving)
     }
     .navigationTitle("Notifications")
-    .task { await load() }
-    .onChange(of: scenePhase) { _, phase in
-      if phase == .active { Task { await refreshPermission() } }
+    .task {
+      permission = initialPermission
+      if settings == nil { settings = NotificationSettingsModel(core: model.core) }
+      if initialPermission == nil { await refreshPermission() }
+      await settings?.load()
     }
-    .problemAlert($problem)
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .active, initialPermission == nil { Task { await refreshPermission() } }
+    }
+  }
+
+  private var toggles: some View {
+    let preferences = settings?.preferences.value
+    return Section {
+      Toggle(isOn: binding(\.messages)) {
+        row("New whisps", detail: "When a friend or group sends you a whisp", systemImage: "flame.fill", color: Theme.graphite)
+      }
+      Toggle(isOn: binding(\.friendActivity)) {
+        row("Friend activity", detail: "Friend requests and accepted requests", systemImage: "person.badge.plus", color: .blue)
+      }
+    } header: {
+      Text("Notify me about")
+    } footer: {
+      VStack(alignment: .leading, spacing: 6) {
+        if let error = settings?.writeError {
+          Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+        }
+        Text("Notifications never include your photos or videos.")
+      }
+    }
+    // A skeleton until the preferences arrive.
+    .redacted(reason: preferences == nil ? .placeholder : [])
+    .disabled(preferences == nil || settings?.isSaving == true)
+  }
+
+  private func row(_ title: String, detail: String, systemImage: String, color: Color) -> some View {
+    Label {
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title)
+        Text(detail).font(.footnote).foregroundStyle(.secondary)
+      }
+    } icon: {
+      SettingsTile(systemImage: systemImage, color: color)
+    }
   }
 
   private func binding(_ key: WritableKeyPath<NotificationPreferences, Bool>) -> Binding<Bool> {
     Binding {
-      preferences[keyPath: key]
+      settings?.preferences.value?[keyPath: key] ?? true
     } set: { value in
-      guard !saving else { return }
-      let previous = preferences
-      preferences[keyPath: key] = value
-      let next = preferences
-      saving = true
-      Task {
-        defer { saving = false }
-        do {
-          try await model.core.setNotificationPreferences(preferences: next)
-        } catch {
-          preferences = previous
-          problem = Problem(error)
-        }
-      }
-    }
-  }
-
-  private func load() async {
-    await refreshPermission()
-    do {
-      preferences = try await model.core.notificationPreferences()
-      loaded = true
-    } catch {
-      problem = Problem(error)
+      Task { await settings?.set(key, to: value) }
     }
   }
 

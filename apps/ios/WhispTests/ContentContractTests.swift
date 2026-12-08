@@ -190,3 +190,127 @@ private final class AlreadyOpenedCore: StubCore, @unchecked Sendable {
     throw CoreError.Server(operation: "open_whisp", status: 409, reason: "viewed", failure: .alreadyViewed)
   }
 }
+
+@Suite @MainActor struct NotificationSettingsTests {
+  @Test func aFailedLoadSaysSoAndTryAgainLoads() async {
+    let core = PreferencesCore(loads: [.failure(.Network(reason: "offline")), .success(.init(messages: true, friendActivity: false))])
+    let settings = NotificationSettingsModel(core: core)
+    await settings.load()
+    #expect(settings.preferences.problem?.title == "Couldn't load notification settings")
+
+    await settings.load()
+    #expect(settings.preferences == .loaded(NotificationPreferences(messages: true, friendActivity: false)))
+  }
+
+  @Test func aFailedWriteRevertsAndSaysSoInline() async {
+    let core = PreferencesCore(
+      loads: [.success(.init(messages: true, friendActivity: true))], write: .failure(.Network(reason: "offline")))
+    let settings = NotificationSettingsModel(core: core)
+    await settings.load()
+
+    await settings.set(\.messages, to: false)
+
+    #expect(settings.preferences == .loaded(NotificationPreferences(messages: true, friendActivity: true)))
+    #expect(settings.writeError == "Couldn't save that change. Check your connection and try again. Anything queued is kept.")
+  }
+}
+
+private final class PreferencesCore: StubCore, @unchecked Sendable {
+  private let loads: Mutex<[Result<NotificationPreferences, CoreError>]>
+  private let write: Result<Void, CoreError>
+
+  init(loads: [Result<NotificationPreferences, CoreError>], write: Result<Void, CoreError> = .success(())) {
+    self.loads = Mutex(loads)
+    self.write = write
+  }
+
+  override func notificationPreferences() async throws -> NotificationPreferences {
+    let next = loads.withLock { $0.isEmpty ? nil : $0.removeFirst() }
+    guard let next else { throw stub("notification_preferences") }
+    return try next.get()
+  }
+
+  override func setNotificationPreferences(preferences: NotificationPreferences) async throws {
+    try write.get()
+  }
+}
+
+@Suite @MainActor struct SettingsContractTests {
+  @Test func theResetConfirmationCountsWhatIsLost() {
+    #expect(EncryptionRecoveryScreen.confirmation(unsent: 0) == "No unsent whisps will be lost. This can't be undone.")
+    #expect(EncryptionRecoveryScreen.confirmation(unsent: 1) == "1 unsent whisp will be deleted. This can't be undone.")
+    #expect(EncryptionRecoveryScreen.confirmation(unsent: 3) == "3 unsent whisps will be deleted. This can't be undone.")
+  }
+
+  @Test func deletingTheAccountNeedsDELETETyped() {
+    #expect(!AccountScreen.confirms(""))
+    #expect(!AccountScreen.confirms("delete"))
+    #expect(AccountScreen.confirms("DELETE"))
+    #expect(AccountScreen.confirms(" DELETE "))
+  }
+
+  @Test func unblockingIsImmediateAndUndoBlocksAgain() async throws {
+    let core = BlockingCore()
+    let blocked = BlockedAccountsModel(core: core)
+    await blocked.load()
+    let user = BlockedUser(id: "u-spam", name: "Definitely Not Spam", imageUrl: nil)
+
+    try await blocked.unblock(user)
+    #expect(core.calls == ["unblock u-spam"])
+    #expect(blocked.undo == .init(user: user))
+    #expect(blocked.users.value?.isEmpty == true)
+
+    try await blocked.undoUnblock()
+    #expect(core.calls == ["unblock u-spam", "block u-spam"])
+    #expect(blocked.undo == nil)
+  }
+}
+
+private final class BlockingCore: StubCore, @unchecked Sendable {
+  private let state = Mutex<(blocked: [BlockedUser], calls: [String])>(
+    ([BlockedUser(id: "u-spam", name: "Definitely Not Spam", imageUrl: nil)], []))
+  var calls: [String] { state.withLock { $0.calls } }
+
+  override func blockedUsers() async throws -> [BlockedUser] { state.withLock { $0.blocked } }
+  override func unblockUser(userId: String) async throws {
+    state.withLock {
+      $0.calls.append("unblock \(userId)")
+      $0.blocked.removeAll { $0.id == userId }
+    }
+  }
+  override func blockUser(userId: String) async throws {
+    state.withLock {
+      $0.calls.append("block \(userId)")
+      $0.blocked.append(BlockedUser(id: userId, name: "Definitely Not Spam", imageUrl: nil))
+    }
+  }
+}
+
+@Suite @MainActor struct ProfileRefreshTests {
+  @Test func pullingProfileForcesARefreshFromDiscord() async throws {
+    let core = ProfileCore()
+    let profile = DiscordProfileModel(userId: "u-me", core: core)
+    try await profile.refresh()
+    #expect(core.modes == [.force])
+    #expect(profile.profile.value?.name == "Alex Rivera")
+  }
+
+  @Test func aFailedRefreshSaysWhy() async {
+    let core = ProfileCore(fails: true)
+    let profile = DiscordProfileModel(userId: "u-me", core: core)
+    await #expect(throws: Problem.self) { try await profile.refresh() }
+  }
+}
+
+private final class ProfileCore: StubCore, @unchecked Sendable {
+  private let recorded = Mutex<[ProfileRefresh]>([])
+  let fails: Bool
+  init(fails: Bool = false) { self.fails = fails }
+  var modes: [ProfileRefresh] { recorded.withLock { $0 } }
+
+  override func refreshDiscordProfile(userId: String, mode: ProfileRefresh) async throws -> DiscordProfile {
+    recorded.withLock { $0.append(mode) }
+    if fails { throw CoreError.Network(reason: "offline") }
+    return await MainActor.run { PreviewData.profile(for: userId, name: "Alex Rivera") }
+  }
+}

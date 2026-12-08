@@ -76,7 +76,7 @@ import WhispCore
         == "No connection. whisp will send it when you're back online.")
     #expect(
       item(.blocked(reason: "device key missing", failure: .deviceUnavailable)).statusText(names: names)
-        == "whisp is still setting up on this iPhone. Reopen whisp, then try again. Swipe to retry.")
+        == "whisp is still setting up on this \(DeviceNoun.current). Reopen whisp, then try again. Swipe to retry.")
     #expect(
       item(.failed(reason: "no keys", failure: .recipientUpdateRequired)).statusText(names: names)
         == "Sam and Noah need to update whisp before they can get encrypted whisps.")

@@ -65,8 +65,8 @@ struct Problem: Error, Equatable, Hashable, Sendable {
         message: "Sign in again to continue. Queued whisps are kept.")
     case .ProtectedDataUnavailable:
       self.init(
-        kind: .locked, title: "Unlock your iPhone",
-        message: "whisp needs your iPhone unlocked to use its encryption keys.")
+        kind: .locked, title: "Unlock your \(DeviceNoun.current)",
+        message: "Unlock your \(DeviceNoun.current) to use whisp's encryption keys.")
     case .SignInFailed:
       self.init(kind: .failure, title: "Sign-in didn't finish", message: "\(text) Try again.")
     case .Server(_, _, _, .alreadyViewed?):

@@ -22,14 +22,14 @@ enum FailureCopy {
     case .offline: "No connection. whisp will send it when you're back online."
     case .signedOut: "Sign in again to finish sending this whisp."
     case .sharingRestricted: "You can't send whisps right now. Check Profile for details."
-    case .deviceUnavailable: "whisp is still setting up on this iPhone. Reopen whisp, then try again."
+    case .deviceUnavailable: "whisp is still setting up on this \(DeviceNoun.current). Reopen whisp, then try again."
     case .recipientUpdateRequired: needsUpdate(names)
     case .recipientsChanged: "Someone you picked can't get whisps from you right now. Try sending it again."
     case .expired: "This whisp expired before it could send. Take it again."
     case .rejected: "This whisp couldn't be uploaded. Take it again."
     case .serverUnavailable: "whisp is having trouble right now. It will keep trying."
     case .compression: "This photo or video couldn't be prepared. Take it again."
-    case .storage: "Your iPhone is low on storage. Free up some space, then try again."
+    case .storage: "Your \(DeviceNoun.current) is low on storage. Free up some space, then try again."
     case .alreadyViewed, .unknown:
       paused ? "This whisp is paused until you retry it." : "This whisp couldn't be sent. Try sending it again."
     }

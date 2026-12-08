@@ -30,6 +30,17 @@ final class DiscordProfileModel {
       if profile.value == nil { profile = .failed(Problem(error)) }
     }
   }
+
+  /// Fetches from Discord now, whatever the saved profile's age (pull to
+  /// refresh). The saved profile stays on screen when it fails.
+  func refresh() async throws(Problem) {
+    do {
+      profile = .loaded(try await core.refreshDiscordProfile(userId: userId, mode: .force))
+      refreshed = true
+    } catch {
+      throw Problem(error)
+    }
+  }
 }
 
 /// Discord-style profile card: banner or accent color, avatar with its
