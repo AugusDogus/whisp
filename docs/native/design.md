@@ -159,7 +159,7 @@ Android (shape carries meaning; uses `MaterialShapes` and the existing `MorphSha
 | Person with unread whisps | `Cookie9Sided`, turning 360 degrees every 14 s                                            |
 | Selected in send sheet    | `Cookie9Sided` (morph 0 to 1, `fastSpatialSpec`)                                          |
 | Group                     | `Clover4Leaf` container with up to 3 faces                                                |
-| Streak at risk            | flame on a 20dp `Sunny` in `errorContainer`                                               |
+| Streak at risk            | flame on a 20dp `Sunny` in `surfaceContainerHighest`                                      |
 | Sent / delivered pulse    | one-shot `SoftBurst` and back to `Circle`                                                 |
 | Sign-in hero              | `Cookie12Sided`                                                                           |
 | Settings tiles            | `Cookie4Sided` (exists)                                                                   |
@@ -263,7 +263,7 @@ Android `EmberAvatar` is also the shared-element key owner: `Modifier.sharedElem
 ### 3.4 Badges
 
 - Count capsule: `signal` fill with white rounded bold digits (4.84:1), for photos and videos alike. Numeric content transition on change. Minimum 20 x 20, horizontal padding 6.
-- Streak: `flame.fill` (iOS, `.symbolColorRenderingMode(.gradient)`, `primary`) / `LocalFireDepartment` + rounded count. At risk (`streakExpiresAt != nil`): iOS `flame` with `variableValue = hoursLeft / 24`, `.symbolVariableValueMode(.draw)`, `.symbolEffect(.breathe)`, plus `hourglass` in `signalInk`; Android the flame sits on a 20dp `Sunny` in `errorContainer` that wiggles plus or minus 6 degrees twice every 8 s, plus `HourglassBottom`.
+- Streak: `flame.fill` (iOS, `.symbolColorRenderingMode(.gradient)`, `primary`) / `LocalFireDepartment` + rounded count. At risk (`streakExpiresAt != nil`): iOS `flame` with `variableValue = hoursLeft / 24`, `.symbolVariableValueMode(.draw)`, `.symbolEffect(.breathe)`, plus `hourglass` in `signalInk`; Android the `onSurface` flame sits on a 20dp `Sunny` in `surfaceContainerHighest` that wiggles plus or minus 6 degrees twice every 8 s, plus `HourglassBottom` in `signalInk`. Never error colors: a streak running out is not an error.
 
 ### 3.5 Hearth glow (iOS `EmberGlow`, Android `HearthGlow`)
 

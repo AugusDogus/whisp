@@ -503,7 +503,7 @@
     </plurals>
 
     <!-- Viewer -->
-    <string name="viewer_next">Next whisp</string>
+    <string name="viewer_next">Next</string>
     <string name="viewer_position">whisp %1$d of %2$d</string>
     <string name="viewer_video_from">Video from %1$s</string>
 

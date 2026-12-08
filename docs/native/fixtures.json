@@ -50,5 +50,14 @@
     { "id": "dev-2", "name": "Pixel 9", "at": -1036800, "current": false },
     { "id": "dev-3", "at": -7776000, "current": false }
   ],
-  "viewer": { "sender": "u-maya", "deliveries": ["d-1", "d-2"], "failure": "offline" }
+  "viewer": { "sender": "u-maya", "deliveries": ["d-1", "d-2"], "failure": "offline" },
+  "cosmetics": {
+    "u-me": { "accentColor": "#5B3FD0", "guildTag": "WHSP", "badges": ["HypeSquad Balance", "Active Developer", "Early Supporter"] },
+    "u-maya": { "accentColor": "#C2410C", "guildTag": "WHSP", "badges": ["HypeSquad Balance", "Active Developer", "Early Supporter"] }
+  },
+  "camera": {
+    "captions": [{ "text": "golden hour at the crag", "y": 0.18 }, { "text": "send it!!", "y": 0.62 }],
+    "replyTarget": "g-climb"
+  },
+  "notificationPrefs": { "messages": true, "friendActivity": true }
 }

@@ -41,6 +41,10 @@ object GroupName {
     fun isValid(name: String): Boolean = name.trim().length in 1..MAX
 }
 
+/** The hero's member strip: you, then everyone by name (content contract 12). */
+fun memberStrip(members: List<GroupMember>, myId: String): List<GroupMember> =
+    members.sortedWith(compareBy<GroupMember>({ it.id != myId }, { it.name.lowercase() }))
+
 /** One member's unread whisps in a group, oldest first. */
 data class SenderWhisps(val senderId: String, val name: String, val imageUrl: String?, val items: List<InboxItem>)
 
@@ -49,7 +53,7 @@ data class GroupUiState(
     val unread: List<InboxItem> = emptyList(),
     val refreshing: Boolean = false,
 ) {
-    /** Unread whisps grouped by sender, the sender with the oldest unread first. */
+    /** Unread whisps grouped by sender, the sender with the newest unread first. */
     val bySender: List<SenderWhisps>
         get() {
             val members = (details as? Load.Loaded)?.value?.members.orEmpty().associateBy { it.id }
@@ -63,7 +67,7 @@ data class GroupUiState(
                         items = items.sortedBy { it.receivedAt },
                     )
                 }
-                .sortedBy { it.items.first().receivedAt }
+                .sortedByDescending { it.items.last().receivedAt }
         }
 }
 

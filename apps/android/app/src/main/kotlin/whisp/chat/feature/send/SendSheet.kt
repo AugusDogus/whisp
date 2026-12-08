@@ -369,7 +369,7 @@ private fun SelectedChips(
                 InputChip(
                     selected = true,
                     onClick = { onRemove(friend.id) },
-                    label = { Text(friend.name) },
+                    label = { Text(friend.name.substringBefore(' ')) },
                     avatar = {
                         Avatar(name = friend.name, id = friend.id, imageUrl = friend.imageUrl, size = InputChipDefaults.AvatarSize)
                     },
@@ -548,7 +548,7 @@ private fun RecentFace(friend: Friend, selected: Boolean, now: Instant, selected
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (atRisk) {
-                    Icon(Icons.Rounded.HourglassBottom, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(12.dp))
+                    Icon(Icons.Rounded.HourglassBottom, contentDescription = null, tint = WhispTheme.signalInk, modifier = Modifier.size(12.dp))
                 }
             }
         }
@@ -560,7 +560,7 @@ private fun Streak(days: UInt, atRisk: Boolean) {
     val description = pluralStringResource(R.plurals.send_streak, days.toInt(), days.toInt())
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.semantics(mergeDescendants = true) {},
+        modifier = Modifier.clearAndSetSemantics { contentDescription = description },
     ) {
         Icon(
             Icons.Rounded.LocalFireDepartment,
@@ -569,12 +569,12 @@ private fun Streak(days: UInt, atRisk: Boolean) {
             modifier = Modifier.size(16.dp),
         )
         Spacer(Modifier.width(4.dp))
-        Text(description, style = MaterialTheme.typography.bodyMedium)
+        Text(days.toString(), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
         if (atRisk) {
             Icon(
                 Icons.Rounded.HourglassBottom,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
+                tint = WhispTheme.signalInk,
                 modifier = Modifier.padding(start = 4.dp).size(14.dp),
             )
         }

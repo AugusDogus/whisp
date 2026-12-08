@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -74,9 +75,8 @@ import androidx.core.content.ContextCompat
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.math.abs
 import whisp.chat.R
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import whisp.chat.data.message
 import whisp.chat.feature.send.PRIVACY_URL
 import whisp.chat.feature.send.TERMS_URL
@@ -310,7 +310,7 @@ fun OnboardingScreen(
 /**
  * The step's icon on an expressive shape that morphs into the next step's shape
  * and turns slowly; its fill warms from a neutral tone to ember as steps are
- * taken ([warmth] 0..1).
+ * taken ([warmth] 0..1). No halo: the accent is kept for whisps waiting for you.
  */
 @Composable
 private fun StepMark(content: StepContent, warmth: Float) {
@@ -329,10 +329,10 @@ private fun StepMark(content: StepContent, warmth: Float) {
     val morph = remember(from, to) { Morph(from, to) }
     val heat by animateFloatAsState(warmth, motion.slowEffectsSpec(), label = "warmth")
     val scheme = MaterialTheme.colorScheme
-    val brand = WhispTheme.brand
     // Warmed all the way it is the brand mark: primary with an onPrimary glyph.
     val fill = lerp(scheme.secondaryContainer, scheme.primary, heat)
-    val glyph = lerp(scheme.onSecondaryContainer, scheme.onPrimary, heat)
+    // Lerping the glyph too would turn both gray midway: take whichever ink stands out on the fill.
+    val glyph = listOf(scheme.onSecondaryContainer, scheme.onPrimary).maxBy { abs(it.luminance() - fill.luminance()) }
     val turn = if (WhispTheme.ambientMotion) {
         rememberInfiniteTransition(label = "onboarding-turn").animateFloat(
             initialValue = 0f,
@@ -344,12 +344,6 @@ private fun StepMark(content: StepContent, warmth: Float) {
         null
     }
     Box(Modifier.size(260.dp), contentAlignment = Alignment.Center) {
-        // The mark's violet halo grows with its warmth, as on sign-in.
-        Box(
-            Modifier
-                .size(260.dp)
-                .background(Brush.radialGradient(listOf(brand.signal.copy(alpha = 0.26f * heat), Color.Transparent))),
-        )
         Box(
             Modifier
                 .size(200.dp)

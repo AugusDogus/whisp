@@ -47,6 +47,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.OutlinedTextField
@@ -82,6 +83,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -333,7 +335,7 @@ private fun GroupContent(
 
 /**
  * The group's face: its clover of members (turning while whisps wait), its name,
- * how many are in it, and the members themselves, you first, each face opening
+ * how many are in it, and the members themselves, you first then by name, each face opening
  * that person's profile.
  */
 @Composable
@@ -342,7 +344,7 @@ private fun GroupHero(group: GroupDetails, unread: Int, myId: String, onOpenMemb
     val avatars = (others.take(3) + group.members.filter { it.id == myId }).take(4)
         .map { GroupMemberAvatar(it.id, it.imageUrl, it.name) }
     val ring = if (unread > 0) AvatarRing.Unread(unread, null) else AvatarRing.None
-    val strip = group.members.filter { it.id == myId } + others
+    val strip = memberStrip(group.members, myId)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -1063,17 +1065,22 @@ private fun PickRow(friend: Friend, checked: Boolean, index: Int, count: Int, on
     }
 }
 
-/** "41 day streak" under a friend's name, the flame in ember. */
+/** Flame and day count under a friend's name, spoken as "41 day streak". */
 @Composable
 private fun StreakLine(days: Int) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    val description = pluralStringResource(R.plurals.send_streak, days, days)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.clearAndSetSemantics { contentDescription = description },
+    ) {
         Icon(
             Icons.Rounded.LocalFireDepartment,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(16.dp),
         )
-        Text(pluralStringResource(R.plurals.send_streak, days, days))
+        Text(days.toString(), style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"))
     }
 }
 

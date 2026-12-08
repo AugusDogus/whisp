@@ -50,6 +50,29 @@ class GroupViewModelsTest {
     }
 
     @Test
+    fun `the sender with the newest whisp comes first`() = runTest(main.dispatcher) {
+        // Avery's only whisp is older than Bea's: Bea first, as on iOS and the Friends rail.
+        core.onGroupInbox = { listOf(item("a1", "u1", 50), item("b1", "u2", 15), item("b0", "u2", 40)) }
+        val vm = GroupViewModel(core, "g1")
+        advanceUntilIdle()
+
+        val senders = vm.state.value.bySender
+        assertEquals(listOf("u2", "u1"), senders.map { it.senderId })
+        assertEquals(listOf("b0", "b1"), senders.first().items.map { it.deliveryId })
+    }
+
+    @Test
+    fun `the member strip is you, then everyone by name`() {
+        val members = listOf(
+            GroupMember("u-maya", "Maya Chen", null, null),
+            GroupMember("me", "Alex Rivera", null, null),
+            GroupMember("u-theo", "Theo Park", null, null),
+            GroupMember("u-jordan", "jordan Lee", null, null),
+        )
+        assertEquals(listOf("me", "u-jordan", "u-maya", "u-theo"), memberStrip(members, myId = "me").map { it.id })
+    }
+
+    @Test
     fun `group whisps follow the core's group inbox without reloading`() = runTest(main.dispatcher) {
         var loads = 0
         core.onGroupInbox = {

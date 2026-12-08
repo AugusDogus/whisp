@@ -31,7 +31,8 @@ import whisp.chat.ui.theme.WhispTheme
 
 /**
  * Flame and day count. While the streak is about to expire, the flame sits on a
- * Sunny in errorContainer that wiggles twice every 8 s, with an hourglass.
+ * neutral Sunny that wiggles twice every 8 s, with an hourglass in the signal
+ * ink: running out is a nudge, not an error.
  */
 @Composable
 fun StreakBadge(days: UInt, hoursLeft: Long?, modifier: Modifier = Modifier) {
@@ -64,7 +65,7 @@ fun StreakBadge(days: UInt, hoursLeft: Long?, modifier: Modifier = Modifier) {
             Icon(
                 Icons.Rounded.HourglassBottom,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
+                tint = WhispTheme.signalInk,
                 modifier = Modifier.size(14.dp),
             )
         }
@@ -91,13 +92,13 @@ private fun AtRiskFlame() {
         modifier = Modifier
             .size(22.dp)
             .graphicsLayer { rotationZ = wiggle.value }
-            .background(MaterialTheme.colorScheme.errorContainer, shape),
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest, shape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             Icons.Rounded.LocalFireDepartment,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onErrorContainer,
+            tint = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(14.dp),
         )
     }

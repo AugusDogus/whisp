@@ -123,6 +123,8 @@ import whisp.chat.feature.profile.ProfileScreen
 import whisp.chat.feature.profile.ProfileStats
 import whisp.chat.feature.profile.ProfileUiState
 import whisp.chat.feature.safety.ReportForm
+import whisp.chat.feature.safety.SafetyMenuButton
+import whisp.chat.feature.safety.UserSafetyViewModel
 import whisp.chat.feature.safety.SafetyPrompt
 import whisp.chat.feature.safety.SafetyUser
 import whisp.chat.feature.send.FriendsState
@@ -144,6 +146,7 @@ import whisp.chat.feature.viewer.ViewerScreen
 import whisp.chat.feature.viewer.ViewerUiState
 import whisp.chat.migration.MigrationNotice
 import whisp.chat.R
+import whisp.chat.testing.FakeCore
 import whisp.chat.testing.Fixture
 import whisp.chat.testing.Wallpaper
 import whisp.chat.ui.app.ChromeMode
@@ -324,13 +327,18 @@ class ScreenshotTest {
     }
 
     @Test
-    fun cameraReview() = capture("camera_review") {
+    fun cameraReview() = review("camera_review", Captions())
+
+    /** The review with the shared fixture's captions, as iOS's caption editor shows them. */
+    @Test
+    fun captionEditor() = review(
+        "caption_editor",
+        Captions(Fixture.cameraCaptions.mapIndexed { i, (text, y) -> Caption(i + 1, text, y) }, nextId = Fixture.cameraCaptions.size + 1),
+    )
+
+    private fun review(name: String, captions: Captions) = capture(name) {
         CameraScreen(
-            stage = CaptureStage.Review(
-                PreviewMedia,
-                Captions(listOf(Caption(1, "first try at the bouldering gym", 0.7f), Caption(2, "day 12", 0.18f))),
-                RecipientPicker(FriendsState.Loaded(Friends, Groups)),
-            ),
+            stage = CaptureStage.Review(PreviewMedia, captions, RecipientPicker(FriendsState.Loaded(Friends, Groups))),
             account = Account,
             target = null,
             hearth = Hearth(),
@@ -343,6 +351,28 @@ class ScreenshotTest {
             viewfinder = { FakeViewfinder() },
             reviewMedia = { FakeViewfinder() },
         )
+    }
+
+    /** Replying to a group: the camera aimed at it. */
+    @Test
+    fun cameraReplyTarget() = capture("camera_reply_target") {
+        val group = Fixture.group(Fixture.cameraReplyTarget)
+        Shell(TopLevel.Camera, unread = FriendsList.totalUnread, chrome = ChromeMode.Floating) {
+            CameraScreen(
+                stage = CaptureStage.Viewfinder,
+                account = Account,
+                target = SendTarget.Group(group.id, group.name),
+                hearth = HearthSample,
+                lens = Lens.Back,
+                flash = FlashMode.Off,
+                availability = CameraAvailability.Ready,
+                shutter = ShutterState.Idle,
+                snackbarHostState = SnackbarHostState(),
+                actions = CameraActions(),
+                viewfinder = { FakeViewfinder() },
+                zoom = ZoomState(1f, 0.5f, 10f),
+            )
+        }
     }
 
     /** A camera notice a second in (its clock held, so it is still up). */
@@ -552,6 +582,39 @@ class ScreenshotTest {
         )
     }
 
+    /** Three friends, one waiting: the footer asks for more friends (as iOS friends-few). */
+    @Test
+    @Config(qualifiers = "w411dp-h1080dp-xxhdpi")
+    fun friendsFew() = capture("friends_few") {
+        val few = FriendsUiState(
+            friends = Fixture.friends.filter { it.id in setOf("u-maya", "u-jordan", "u-noah") },
+            inbox = Fixture.inbox.filter { it.senderId == "u-maya" },
+            loading = false,
+        )
+        Shell(TopLevel.Friends, unread = few.totalUnread) {
+            FriendsScreen(few, Account, SnackbarHostState(), FriendsActions(), now = Now)
+        }
+    }
+
+    /** Everything opened: no rail, the hearth cold. */
+    @Test
+    fun friendsNothingUnread() = capture("friends_nothing_unread") {
+        val read = FriendsList.copy(
+            friends = Fixture.friends.map { f ->
+                val activity = f.activity
+                f.copy(
+                    unreadCount = 0u,
+                    activity = if (activity is FriendActivity.Received && activity.unread) activity.copy(unread = false) else activity,
+                )
+            },
+            groups = Fixture.groups.map { it.copy(unreadCount = 0u) },
+            inbox = emptyList(),
+        )
+        Shell(TopLevel.Friends) {
+            FriendsScreen(read, Account, SnackbarHostState(), FriendsActions(), now = Now)
+        }
+    }
+
     @Test
     fun friendsEmpty() = capture("friends_empty") {
         FriendsScreen(FriendsUiState(loading = false), Account, SnackbarHostState(), FriendsActions(), now = Now)
@@ -686,6 +749,7 @@ class ScreenshotTest {
             onRetry = {},
             now = Now,
             image = { _, _, displayed -> Shown(displayed) { FakeViewfinder() } },
+            safetyMenu = { ViewerSafetyMenu(it) },
         )
     }
 
@@ -883,17 +947,36 @@ class ScreenshotTest {
     }
 
     @Test
-    fun viewerFailed() = capture("viewer_failed") {
+    fun viewerFailed() = viewerFailure("viewer_failed", UiError.Offline, ViewerPosition(0, 2))
+
+    /** Opened while the update from the old app is still finishing. */
+    @Test
+    fun viewerFinishingUpdate() = viewerFailure("viewer_finishing_update", UiError.FinishingUpdate, ViewerPosition(0, 1))
+
+    /** A core without viewing yet. */
+    @Test
+    fun viewerNotAvailable() = viewerFailure("viewer_not_available", UiError.NotAvailableYet, ViewerPosition(0, 1))
+
+    private fun viewerFailure(name: String, error: UiError, position: ViewerPosition) = capture(name) {
         ViewerScreen(
-            ViewerUiState.Failed(UiError.Offline, ViewerPosition(0, 2)),
-            items = ViewerItems,
+            ViewerUiState.Failed(error, position),
+            items = ViewerItems.take(position.count),
             onDrawn = {},
             onDisplayed = {},
             onNext = {},
             onClose = {},
             onRetry = {},
             now = Now,
+            safetyMenu = { ViewerSafetyMenu(it) },
         )
+    }
+
+    /** The viewer's header overflow (Report, Block), as the app wires it. */
+    @Composable
+    private fun ViewerSafetyMenu(index: Int) {
+        ViewerItems.getOrNull(index)?.let { item ->
+            SafetyMenuButton(SafetyUser(item.senderId, item.senderName.orEmpty()), Safety, tint = Color.White)
+        }
     }
 
     @Test
@@ -988,6 +1071,7 @@ class ScreenshotTest {
             myId = Account.id,
             snackbarHostState = SnackbarHostState(),
             onBack = {}, onNameChange = {}, onRename = {}, onAddMembers = {}, onLeave = {}, onRetry = {},
+            safetyMenu = { SafetyMenuButton(it, Safety) },
         )
     }
 
@@ -1088,13 +1172,14 @@ class ScreenshotTest {
             myId = Account.id,
             snackbarHostState = SnackbarHostState(),
             onBack = {}, onNameChange = {}, onRename = {}, onAddMembers = {}, onLeave = {}, onRetry = {},
+            safetyMenu = { SafetyMenuButton(it, Safety) },
         )
     }
 
     @Test
     fun createGroup() = capture("create_group") {
         MemberPickerScreen(
-            MemberPickerUiState(friends = Load.Loaded(Friends), selected = listOf("u-maya", "u-theo")),
+            MemberPickerUiState(friends = Load.Loaded(Friends.sortedBy { it.name.lowercase() })),
             creating = true,
             canSubmit = false,
             onBack = {}, onName = {}, onQuery = {}, onToggle = {}, onSubmit = {}, onRetry = {},
@@ -1104,7 +1189,7 @@ class ScreenshotTest {
     @Test
     fun createGroupName() = capture("create_group_name") {
         MemberPickerScreen(
-            MemberPickerUiState(friends = Load.Loaded(Friends), selected = listOf("u-maya", "u-theo"), name = "weekend", step = PickerStep.Name),
+            MemberPickerUiState(friends = Load.Loaded(Friends.sortedBy { it.name.lowercase() }), selected = listOf("u-maya", "u-theo"), name = "weekend", step = PickerStep.Name),
             creating = true,
             canSubmit = true,
             onBack = {}, onName = {}, onQuery = {}, onToggle = {}, onSubmit = {}, onRetry = {},
@@ -1133,26 +1218,32 @@ class ScreenshotTest {
 
     private val profileNavigation = ProfileNavigation({}, {}, {}, {}, {})
 
+    /** Terms required, with the account's cosmetics and stats (as iOS profile-terms). */
     @Test
     fun profile() = capture("profile") {
         ProfileScreen(
             state = ProfileUiState(
-                profile = Load.Loaded(
-                    DiscordProfile(
-                        "Alex Rivera", "alexr", null,
-                        DiscordCosmetics(
-                            bannerUrl = null,
-                            accentColor = 0x3A2F6Bu,
-                            avatarDecorationUrl = null,
-                            guildTag = GuildTag("WSP", null),
-                            nameplateUrl = null,
-                            badges = listOf("Active Developer", "HypeSquad Balance", "Early Nitro Supporter", "Verified Bot"),
-                            lastSyncedAt = Now,
-                        ),
-                        needsRefresh = false,
-                    ),
-                ),
+                profile = Load.Loaded(DiscordProfile(Account.name, Account.discordUsername, null, Fixture.cosmetics(Account.id), needsRefresh = false)),
                 safety = SafetyStatus.AcceptanceRequired("2026-09-21.1"),
+                stats = ProfileStats.of(Fixture.friends, Fixture.groups),
+            ),
+            account = Account,
+            build = Build,
+            snackbarHostState = SnackbarHostState(),
+            navigation = profileNavigation,
+            onRefresh = {}, onAcceptTerms = {}, onSignOut = {}, onOpenUrl = {},
+        )
+    }
+
+    /** Allowed, with stats and the Sending row (as iOS profile). */
+    @Test
+    fun profileSending() = capture("profile_sending") {
+        ProfileScreen(
+            state = ProfileUiState(
+                profile = Load.Loaded(DiscordProfile(Account.name, Account.discordUsername, null, Fixture.cosmetics(Account.id), needsRefresh = false)),
+                safety = SafetyStatus.Allowed,
+                stats = ProfileStats.of(Fixture.friends, Fixture.groups),
+                outbox = OutboxSummary.of(Fixture.outbox),
             ),
             account = Account,
             build = Build,
@@ -1214,22 +1305,26 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
-    fun friendProfile() = capture("friend_profile") {
+    fun friendProfile() = friendProfile("friend_profile", "u-maya", ConversationEncryption.PostQuantum)
+
+    /** A friend on an older whisp: the conversation falls back to classical encryption (as iOS, Noah). */
+    @Test
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    fun friendProfileDowngraded() = friendProfile("friend_profile_downgraded", "u-noah", ConversationEncryption.Downgraded(listOf("u-noah")))
+
+    private fun friendProfile(name: String, id: String, encryption: ConversationEncryption) = capture(name) {
+        val friend = Fixture.friend(id)
         FriendProfileScreen(
             state = FriendProfileUiState(
                 profile = Load.Loaded(
-                    DiscordProfile(
-                        "Maya Chen", "maya", null,
-                        DiscordCosmetics(null, 0xC2410Cu, null, GuildTag("WHSP", null), null, listOf("HypeSquad Balance", "Active Developer"), Now),
-                        needsRefresh = false,
-                    ),
+                    DiscordProfile(friend.name, friend.name.substringBefore(' ').lowercase(), null, Fixture.cosmetics("u-maya"), needsRefresh = false),
                 ),
-                friend = Fixture.friend("u-maya").copy(discordId = "100000000000000001"),
-                unread = Fixture.inbox.filter { it.senderId == "u-maya" }.sortedBy { it.receivedAt },
-                encryption = ConversationEncryption.PostQuantum,
+                friend = friend.copy(discordId = "100000000000000001"),
+                unread = Fixture.inbox.filter { it.senderId == id }.sortedBy { it.receivedAt },
+                encryption = encryption,
             ),
-            userId = "u-maya",
-            name = "Maya Chen",
+            userId = id,
+            name = friend.name,
             myId = Account.id,
             snackbarHostState = SnackbarHostState(),
             onBack = {}, onOpenWhisps = {}, onSend = {}, onDiscord = {}, onRemove = {}, onReport = {}, onBlock = {},
@@ -1312,7 +1407,7 @@ class ScreenshotTest {
     @Test
     fun notifications() = capture("notifications") {
         NotificationSettingsScreen(
-            NotificationsUiState(preferences = Load.Loaded(NotificationPreferences(messages = true, friendActivity = false))),
+            NotificationsUiState(preferences = Load.Loaded(Fixture.notificationPreferences)),
             permitted = false,
             pushConfigured = false,
             onBack = {}, onTurnOn = {}, onMessages = {}, onFriendActivity = {}, onRetry = {},
@@ -1322,7 +1417,7 @@ class ScreenshotTest {
     @Test
     fun notificationsOnDark() = capture("notifications_on_dark", dark = true) {
         NotificationSettingsScreen(
-            NotificationsUiState(preferences = Load.Loaded(NotificationPreferences(messages = true, friendActivity = false))),
+            NotificationsUiState(preferences = Load.Loaded(Fixture.notificationPreferences)),
             permitted = true,
             pushConfigured = true,
             onBack = {}, onTurnOn = {}, onMessages = {}, onFriendActivity = {}, onRetry = {},
@@ -1332,6 +1427,11 @@ class ScreenshotTest {
     @Test
     fun onboardingCamera() = capture("onboarding_camera") {
         OnboardingScreen(OnboardingState.Permission(PermissionStep.Camera, 0, 3), {}, {}, {}, {}, {})
+    }
+
+    @Test
+    fun onboardingMicrophone() = capture("onboarding_microphone") {
+        OnboardingScreen(OnboardingState.Permission(PermissionStep.Microphone, 1, 3), {}, {}, {}, {}, {})
     }
 
     @Test
@@ -1405,6 +1505,9 @@ class ScreenshotTest {
             bitmap
         }
         val Now: Instant get() = Fixture.now
+
+        /** Menus only: nothing is reported or blocked in a render. */
+        val Safety by lazy { UserSafetyViewModel(FakeCore()) }
         val Account get() = Fixture.account
         val Build = BuildInfo("0.3.0 (1)", "0.1.0", "whisp.chat.dev", "http://10.0.2.2:3000", true, false, null, "2026-09-21.1", true)
         val PreviewMedia = CapturedMedia(File("/capture.jpg"), MediaKind.PHOTO)

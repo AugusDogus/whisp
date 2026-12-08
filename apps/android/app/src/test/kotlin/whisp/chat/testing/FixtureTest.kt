@@ -6,6 +6,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import whisp.chat.core.ConversationEncryption
+import whisp.chat.core.NotificationPreferences
 import whisp.chat.core.OutboxStatus
 import whisp.chat.core.RecipientStatus
 import whisp.chat.ui.components.AvatarRing
@@ -36,5 +37,17 @@ class FixtureTest {
         assertEquals(1, statuses.count { it is OutboxStatus.Sending })
         assertEquals(1, statuses.count { it is OutboxStatus.Blocked })
         assertEquals(RecipientStatus.SKIPPED, Fixture.outbox.first { it.jobId == "j-4" }.recipients.last().status)
+    }
+
+    @Test
+    fun `reads the shared cosmetics, camera and notification settings`() {
+        val me = Fixture.cosmetics("u-me")
+        assertEquals(0x5B3FD0u, me.accentColor)
+        assertEquals("WHSP", me.guildTag?.tag)
+        assertEquals(listOf("HypeSquad Balance", "Active Developer", "Early Supporter"), me.badges)
+        assertEquals(0xC2410Cu, Fixture.cosmetics("u-maya").accentColor)
+        assertEquals(listOf("golden hour at the crag" to 0.18f, "send it!!" to 0.62f), Fixture.cameraCaptions)
+        assertEquals("g-climb", Fixture.cameraReplyTarget)
+        assertEquals(NotificationPreferences(messages = true, friendActivity = true), Fixture.notificationPreferences)
     }
 }

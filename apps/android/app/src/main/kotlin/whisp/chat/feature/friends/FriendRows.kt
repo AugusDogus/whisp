@@ -31,7 +31,6 @@ import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -195,8 +194,9 @@ private fun RailFace(item: RailItem, index: Int, actions: FriendsActions, modifi
             )
         }
         Spacer(Modifier.height(4.dp))
+        // First names under the faces, as in the Recent row; the spoken label keeps the full name.
         Text(
-            text = name,
+            text = item.waitingName(LocalResources.current),
             style = MaterialTheme.typography.labelLargeEmphasized,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -652,7 +652,8 @@ fun recipientsLabel(item: OutboxItem, state: FriendsUiState): String {
 /**
  * A send that stopped: paused (calm, can retry), waiting on a recipient's update
  * (calm, nothing to retry until they update) or failed (error). The hero glyph
- * sits on a Sunny; Retry and Dismiss are a connected button group.
+ * sits on a Sunny. Paused offers Retry; failed offers Dismiss (Got it when
+ * waiting on an update), since the core only clears finished or failed sends.
  */
 @Composable
 fun AttentionCard(
@@ -722,31 +723,23 @@ fun AttentionCard(
             )
             Spacer(Modifier.height(16.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween, Alignment.End),
+                horizontalArrangement = Arrangement.End,
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                // The core only clears a send that finished or failed: a paused one offers Retry alone.
                 if (canRetry) {
                     FilledTonalButton(
                         onClick = onRetry,
-                        shapes = ButtonDefaults.shapes(
-                            shape = ButtonGroupDefaults.connectedLeadingButtonShape,
-                            pressedShape = ButtonGroupDefaults.connectedLeadingButtonPressShape,
-                        ),
+                        shapes = ButtonDefaults.shapes(),
                         colors = ButtonDefaults.filledTonalButtonColors(containerColor = content, contentColor = container),
                     ) { Text(stringResource(R.string.outbox_retry)) }
+                } else {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = content),
+                    ) { Text(stringResource(if (needsUpdate) R.string.outbox_got_it else R.string.outbox_dismiss)) }
                 }
-                OutlinedButton(
-                    onClick = onDismiss,
-                    shapes = if (canRetry) {
-                        ButtonDefaults.shapes(
-                            shape = ButtonGroupDefaults.connectedTrailingButtonShape,
-                            pressedShape = ButtonGroupDefaults.connectedTrailingButtonPressShape,
-                        )
-                    } else {
-                        ButtonDefaults.shapes()
-                    },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = content),
-                ) { Text(stringResource(if (needsUpdate) R.string.outbox_got_it else R.string.outbox_dismiss)) }
             }
         }
     }

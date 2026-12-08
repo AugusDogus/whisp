@@ -5,6 +5,7 @@ import org.json.JSONObject
 import whisp.chat.core.Account
 import whisp.chat.core.BlockedUser
 import whisp.chat.core.ConversationEncryption
+import whisp.chat.core.DiscordCosmetics
 import whisp.chat.core.FailureReason
 import whisp.chat.core.Friend
 import whisp.chat.core.FriendActivity
@@ -13,8 +14,10 @@ import whisp.chat.core.GroupDetails
 import whisp.chat.core.GroupMember
 import whisp.chat.core.GroupMemberAvatar
 import whisp.chat.core.GroupSummary
+import whisp.chat.core.GuildTag
 import whisp.chat.core.InboxItem
 import whisp.chat.core.MediaKind
+import whisp.chat.core.NotificationPreferences
 import whisp.chat.core.OutboxItem
 import whisp.chat.core.OutboxStatus
 import whisp.chat.core.PendingSendState
@@ -188,6 +191,33 @@ object Fixture {
     /** The viewer state both apps render: the sender and the deliveries queued from them. */
     val viewerSender: String by lazy { json.getJSONObject("viewer").getString("sender") }
     val viewerDeliveries: List<String> by lazy { json.getJSONObject("viewer").getJSONArray("deliveries").strings() }
+
+    /** Discord cosmetics for the account and u-maya (Profile, friend profile), as iOS PreviewData has them. */
+    fun cosmetics(userId: String): DiscordCosmetics {
+        val c = json.getJSONObject("cosmetics").getJSONObject(userId)
+        return DiscordCosmetics(
+            bannerUrl = null,
+            accentColor = c.getString("accentColor").removePrefix("#").toUInt(16),
+            avatarDecorationUrl = null,
+            guildTag = GuildTag(c.getString("guildTag"), null),
+            nameplateUrl = null,
+            badges = c.getJSONArray("badges").strings(),
+            lastSyncedAt = now,
+        )
+    }
+
+    /** The caption editor's captions: text and height (0 top to 1 bottom). */
+    val cameraCaptions: List<Pair<String, Float>> by lazy {
+        json.getJSONObject("camera").getJSONArray("captions").objects().map { it.getString("text") to it.getDouble("y").toFloat() }
+    }
+
+    /** The group the camera replies to. */
+    val cameraReplyTarget: String by lazy { json.getJSONObject("camera").getString("replyTarget") }
+
+    val notificationPreferences: NotificationPreferences by lazy {
+        val n = json.getJSONObject("notificationPrefs")
+        NotificationPreferences(messages = n.getBoolean("messages"), friendActivity = n.getBoolean("friendActivity"))
+    }
 
     fun friend(id: String): Friend = friends.first { it.id == id }
 

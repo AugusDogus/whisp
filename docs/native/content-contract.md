@@ -63,9 +63,10 @@ Section order (both): refresh problem, New rail, Needs attention, requests row, 
 | Rows | Unread (newest first), sending/paused/failed (by name), then latest exchange, then name | None |
 | Refresh problem | Card: title + message + "Try again" | None |
 | Full-load failure | "Couldn't load your friends" + cause + "Try again" | None |
-| New rail | Includes strangers ("Someone" fallback) | None. Strangers never appear as Friends rows |
-| Needs attention | One card per paused/failed send: "To X", FailureCopy, "Retry" / "Dismiss" (or "Got it"). Avatar state: paused ring + pause badge (Retry), red ring + "!" (Dismiss), needs update: no ring, dimmed, download badge (Got it). Buttons are spoken with the recipient ("Retry sending to Omar Haddad") | None |
+| New rail | Includes strangers ("Someone" fallback); first names under the faces (groups by name) | None. Strangers never appear as Friends rows |
+| Needs attention | One card per paused/failed send: "To X", FailureCopy, one action: "Retry" (paused), "Dismiss" (failed), "Got it" (needs update). A paused send has no Dismiss: whisp-core only clears finished or failed sends. Avatar state: paused ring + pause badge (Retry), red ring + "!" (Dismiss), needs update: no ring, dimmed, download badge (Got it). Buttons are spoken with the recipient ("Retry sending to Omar Haddad") | None |
 | Friend row status | Grammar in section 0; compact time | None |
+| Streak | Flame + day count everywhere (rows, Recent, pickers), spoken "N day streak". At risk adds an hourglass in the accent ink, never error red: running out is not an error | Flame drawing (variable symbol vs Sunny) |
 | Group row subtitle | Glyph + "Sent · 6h ago" / "Received · 15m ago"; "N members" if no activity | None |
 | Row swipe | Leading full swipe "Send whisp" on friend AND group rows | None |
 | Friend actions (menu) | View whisps, Send whisp, Profile, Open in Discord, Retry sending (if paused), Remove friend, Report, Block. Report not red | Context menu with preview (iOS) vs bottom sheet (Android) |
@@ -136,14 +137,14 @@ Section order (both): refresh problem, New rail, Needs attention, requests row, 
 | Flash button | Hidden when lens has no flash and no screen flash | None |
 | Review, unaddressed | "Send to" | Android collapses to icon after 2 s |
 | Review, addressed | Clearable chip + "Send to maya" + "Choose" (opens sheet preselected) | None |
-| Save | Label and notice per platform noun; failure "This couldn't be saved to your photos. It's still here to send." | **P** iOS "Save to Photos" / "Saved to Photos"; Android one noun for label and notice |
+| Save | Label and notice per platform noun; failure "This couldn't be saved to your photos. It's still here to send." | **P** iOS "Save to Photos" / "Saved to Photos"; Android "Save to your photos" / "Saved to your photos" |
 
 ## 10. Send sheet
 
 | Item | Contract (both) | Exception |
 |---|---|---|
 | Friend order | Latest exchange first, needs-update last, then name | None |
-| Recent row | First names | None |
+| Recent row, selection chips | First names | None |
 | Send control | Empty "Choose who gets this whisp"; "Send to riley", "Send to riley and 2 others", "Send to climbing crew" | Shape (circle vs full-width CTA) |
 | Needs update | "X needs to update whisp before they can get encrypted whisps. Ask them to update, then try again." | **P** popover vs dialog |
 | Suspended | "Sharing is suspended" / "...Contact whisp support to appeal." + "Learn more" | Prompt sheet vs in-sheet card |
@@ -167,8 +168,8 @@ Section order (both): refresh problem, New rail, Needs attention, requests row, 
 
 | Screen / item | Contract (both) | Exception |
 |---|---|---|
-| Group hero | Faces, name, "N members", member strip (first names, "you" first), face opens friend profile | None |
-| Unread header | "New whisps" | None |
+| Group hero | Faces, name, "N members", member strip (first names; "you" first, then by name), face opens friend profile | None |
+| Unread header | "New whisps"; one row per sender, the sender with the newest whisp first; each sender's whisps open oldest first | None |
 | Send button | "Send to <group name>" | None |
 | Nothing new | "No new whisps" / "whisps from <name> land here. Each one can be viewed once." | None |
 | Loading | Skeleton | None |
@@ -223,10 +224,10 @@ Section order (both): refresh problem, New rail, Needs attention, requests row, 
 | Friends main | Same data, same tab-shell framing; one active send, one paused, one needs-update |
 | Status coverage | All 11 row grammar states (Android list) on both, incl. retrying and idle |
 | Requests / search | Shared requests; render idle and a results state incl. none, pending and friend results |
-| Camera | Shared viewfinder art, captions, targets, notice text; Android uses real string resources |
+| Camera | Shared viewfinder art, captions (`camera.captions`), reply target (`camera.replyTarget`), notice text; Android uses real string resources |
 | Viewer | Same sender, queue position, failure kind (offline); add Android wide cases, iOS burn frames |
-| Profile | Same two states: terms required + cosmetics; allowed + stats + Sending |
-| Settings | Same normal + one edge state per screen; iOS notifications permission set explicitly |
+| Profile | Same two states, both with the account's `cosmetics` and stats (11 friends, 2 groups, top streak 27): terms required; allowed + Sending |
+| Settings | Same normal + one edge state per screen; notification toggles from `notificationPrefs`; iOS notifications permission set explicitly |
 | Groups pickers | "empty" means no friends on both; Android adds an add-members golden |
 | Pipeline | iOS snapshots committed and verified like Roborazzi goldens |
 
@@ -313,3 +314,4 @@ Each platform adds a short status note here as its fixes land.
 - P2 iOS done for every row that applies to iOS. Deviations: a paused send's card offers Retry only, because whisp-core's `dismiss_send` ignores active jobs; Reply is hidden for non-friends (group whisps reply to the group).
 - P3 iOS: snapshots render on the fixture with the clock fixed and compare against 1x references in `apps/ios/WhispTests/__Snapshots__/{iPhone,iPad}` (1 px shift, 0.5% of pixels; the playing video allows 20%). Re-record with `TEST_RUNNER_WHISP_RECORD_SNAPSHOTS=1 xcodebuild test ...`.
 - Parity pass (iOS): offline viewer failure uses the section 11 title and cause; Sending rows show the full status; the + menu's request badge wears the accent; Needs attention cards use per-state rings and recipient-named spoken labels, drawn as separate cards; friend rows break sending/paused/failed ties by name; the Profile Sending summary is neutral, under the title; onboarding heroes and floor are neutral (no accent). Sign-in references hide the debug-only Developer Sign-In. New references: sign-in-failure, startup-failure, onboarding-terms-check-failed, friends-refresh-problem, friends-add-menu, add-friends-searching, create-group-name, group-loading, group-add-members-everyone, profile-suspended, send-sheet-suspended, outbox-empty, encryption-confirm, encryption-done, devices-failure. iOS has no send-sheet "sent" state: a send closes the sheet and the camera shows the notice (`camera-send-notice`).
+- Parity pass (Android): paused Needs attention cards offer Retry alone (Dismiss was a no-op on a paused job); the at-risk streak is neutral with an accent hourglass; New rail labels and send sheet chips use first names; send sheet and picker rows show flame + number; viewer says "Next"; group senders are newest first and the member strip is you, then by name; Sending rows keep the glyph on the first line and never truncate; the onboarding mark has no accent halo and its glyph stays legible mid-warmth; the personal color survives the core's Unknown session at launch. Screenshot data now also reads `cosmetics`, `camera` and `notificationPrefs` from `fixtures.json` (values as in iOS PreviewData; iOS does not read these blocks yet). New goldens: profile_sending, onboarding_microphone, friends_few, friends_nothing_unread, friend_profile_downgraded, camera_reply_target, caption_editor, viewer_finishing_update, viewer_not_available; viewer and group settings renders include the safety menus. Viewfinder art still differs (Android gradient, iOS sunset).
