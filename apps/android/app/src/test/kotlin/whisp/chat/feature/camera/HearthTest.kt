@@ -29,7 +29,7 @@ class HearthTest {
         assertEquals(listOf("u1", "u2"), hearth.faces.map { it.id })
         assertEquals(listOf("d1", "d2", "d3"), hearth.direct.map { it.deliveryId })
         // Reply only where it can be delivered: friends, not strangers.
-        assertEquals(SendTarget.Friend("u1", "maya"), hearth.direct[1].replyTo)
+        assertEquals(SendTarget.Friend("u1", "maya", "https://cdn.example/m.png"), hearth.direct[1].replyTo)
         assertEquals(null, hearth.direct[0].replyTo)
     }
 

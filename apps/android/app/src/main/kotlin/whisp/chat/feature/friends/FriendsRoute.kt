@@ -24,6 +24,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -120,7 +121,7 @@ fun FriendsRoute(
     DisposableEffect(Unit) { onDispose { onFriendProfileChange(false) } }
     val openWhisps = { friend: Friend, source: String? ->
         // No Reply to someone who can't get whisps from you yet.
-        val reply = SendTarget.Friend(friend.id, friend.name).takeIf { friend.encryptionReady }
+        val reply = SendTarget.Friend(friend.id, friend.name, friend.imageUrl).takeIf { friend.encryptionReady }
         val items = state.unreadFrom(friend.id).map {
             ViewerItem(
                 it.deliveryId, it.senderId, it.senderName ?: friend.name,
@@ -294,7 +295,12 @@ private fun FriendMenu(
     onBlock: () -> Unit,
     onReport: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    // Opens straight to its full height: a short menu, never a half-open stop first.
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
             ListItem(
                 leadingContent = { Avatar(friend.name, friend.id, friend.imageUrl, size = 48.dp, shape = CircleShape) },
@@ -329,7 +335,12 @@ private fun GroupMenu(
     onSettings: () -> Unit,
     onLeave: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    // Opens straight to its full height: a short menu, never a half-open stop first.
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
             ListItem(
                 leadingContent = { GroupAvatar(group.name, group.memberAvatars, size = 48.dp, more = group.moreMembers) },

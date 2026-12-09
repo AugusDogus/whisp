@@ -22,17 +22,20 @@ import kotlin.math.roundToInt
  * shows (review and viewer both crop), so text never runs into cropped-off edges.
  */
 object CaptionBand {
+    // The Expo caption editor's look (and iOS's): regular 18dp text with 6dp above
+    // and below and 12dp at the sides, on 60% black, on a 411dp-wide phone.
+
     /** Text size as a fraction of the frame width. */
-    const val TEXT_SIZE = 0.048f
+    const val TEXT_SIZE = 18f / 411f
 
     /** Vertical padding above and below the text, as a multiple of the text size. */
-    const val PADDING = 0.55f
+    const val PADDING = 6f / 18f
 
     /** Horizontal text inset as a fraction of the frame width. */
-    const val INSET = 0.05f
+    const val INSET = 12f / 411f
 
-    /** Band color: black at 55%. */
-    const val BAND_ALPHA = 0.55f
+    /** Band color: black at 60%. */
+    const val BAND_ALPHA = 0.6f
 
     /** Keeps the whole band inside the frame. */
     fun clampedCenter(position: Float, bandHeight: Float, frameHeight: Float): Float {
@@ -67,7 +70,7 @@ object CaptionBand {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             this.textSize = textSize
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = Typeface.DEFAULT
         }
         val inset = visible.width * INSET
         val wrapWidth = (visible.width - 2 * inset).roundToInt().coerceAtLeast(1)

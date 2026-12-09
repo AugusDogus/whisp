@@ -35,11 +35,6 @@ struct CameraScreen: View {
   /// The zoom stops show while pinching and for a moment after.
   @State private var showsZoom = false
   @State private var zoomTouches = 0
-  /// A discarded photo burning away over the returning viewfinder.
-  @State private var burningPhoto: BurningPhoto?
-  /// A discarded video shrinking away before its file is deleted.
-  @State private var videoLeaving = false
-  @State private var discards = 0
   @State private var savedCapture: Capture.ID?
   @State private var saves = 0
   /// The white edge vignette that confirms a photo was taken.
@@ -71,13 +66,6 @@ struct CameraScreen: View {
   var body: some View {
     ZStack {
       viewfinder
-      if let burningPhoto {
-        Burning(style: .photo, duration: 0.36, onFinish: { self.burningPhoto = nil }) {
-          Color.clear.overlay { Image(uiImage: burningPhoto.image).resizable().scaledToFill() }.clipped()
-        }
-        .ignoresSafeArea()
-        .id(burningPhoto.id)
-      }
       if frontFlash {
         Color.white.ignoresSafeArea().transition(.opacity)
       }
@@ -146,7 +134,6 @@ struct CameraScreen: View {
     .sensoryFeedback(.stop, trigger: camera.isRecording) { was, recording in was && !recording }
     .sensoryFeedback(.impact(weight: .light, intensity: 0.5), trigger: recordingTicks)
     .sensoryFeedback(.warning, trigger: recordingWarnings)
-    .sensoryFeedback(.impact(weight: .light), trigger: discards)
     .sensoryFeedback(.success, trigger: saves)
     .sensoryFeedback(.selection, trigger: zoomTouches)
     .sensoryFeedback(.levelChange, trigger: Int(camera.zoom)) { _, _ in pinchBase != nil }
@@ -164,9 +151,6 @@ struct CameraScreen: View {
       .overlay {
         if let capture = camera.capture {
           media(capture)
-            .scaleEffect(videoLeaving ? 0.96 : 1)
-            .opacity(videoLeaving ? 0 : 1)
-            .transition(.opacity)
         } else {
           switch camera.source {
           case .live(let engine):
@@ -309,10 +293,15 @@ struct CameraScreen: View {
         Spacer()
         if camera.capture != nil, editingCaption == nil {
           VStack(spacing: 12) {
-            GlassIconButton(systemImage: "textformat", label: "Add caption") {
-              let caption = Caption(y: CaptionStyle.clampedY(0.4, text: "", canvas: canvas))
-              captions.append(caption)
-              editingCaption = caption.id
+            // Edits the caption you already wrote; tapping the photo adds another.
+            GlassIconButton(systemImage: "textformat", label: captions.isEmpty ? "Add caption" : "Edit caption") {
+              if let last = captions.last {
+                editingCaption = last.id
+              } else {
+                let caption = Caption(y: CaptionStyle.clampedY(0.4, text: "", canvas: canvas))
+                captions.append(caption)
+                editingCaption = caption.id
+              }
             }
             GlassIconButton(
               systemImage: savedCapture == camera.capture?.id ? "checkmark" : "square.and.arrow.down",
@@ -693,23 +682,13 @@ struct CameraScreen: View {
     }
   }
 
-  /// Burns a photo away (the viewfinder returns beneath it) or shrinks a
-  /// video away, then deletes the capture.
+  /// Deletes the capture. It is your own, so it just goes: the viewfinder is
+  /// there at once, with no animation.
   private func discard() {
-    guard let capture = camera.capture, burningPhoto == nil, !videoLeaving else { return }
-    discards += 1
-    switch capture.media {
-    case .photo(let image):
-      burningPhoto = BurningPhoto(image: image)
-      withAnimation(.glass(reduceMotion: reduceMotion)) { camera.discard() }
-    case .video:
-      withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.3)) {
-        videoLeaving = true
-      } completion: {
-        withAnimation(.glass(reduceMotion: reduceMotion)) { camera.discard() }
-        videoLeaving = false
-      }
-    }
+    guard camera.capture != nil else { return }
+    var transaction = Transaction()
+    transaction.disablesAnimations = true
+    withTransaction(transaction) { camera.discard() }
   }
 
   /// A light tick every 10 s while recording, and a warning 3 s before the end.
@@ -893,12 +872,6 @@ private struct RecordingTimer: View {
       .accessibilityLabel("Recording, \(seconds) seconds")
     }
   }
-}
-
-/// A discarded photo, held while it burns away.
-private struct BurningPhoto: Identifiable {
-  let id = UUID()
-  let image: UIImage
 }
 
 /// "Maya", "Maya and Theo", "Maya and 3 others".

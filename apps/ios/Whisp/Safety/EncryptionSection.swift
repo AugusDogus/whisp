@@ -3,27 +3,21 @@ import SwiftUI
 import WhispCore
 
 /// How a conversation is protected, in plain words (docs/native/pq-mls.md).
-/// A downgrade is explained calmly: whisps stay end-to-end encrypted. Same
-/// wording as Android's `encryption_*` strings.
+/// Every whisp is end-to-end encrypted, so that goes unsaid; only a
+/// post-quantum downgrade is worth a line, explained calmly: whisps stay
+/// end-to-end encrypted. Same wording as Android's `encryption_*` strings.
 struct EncryptionCopy: Equatable {
   let title: String
   let message: String
   let systemImage: String
 
-  /// Nil when there is nothing to say yet (no conversation).
-  /// `names` resolves user IDs (the current account as "you"); nil means unknown.
+  /// Nil when there is nothing to say: no conversation yet, or the usual
+  /// protection. `names` resolves user IDs (the current account as "you");
+  /// nil means unknown.
   init?(_ encryption: ConversationEncryption, names: (String) -> String?) {
     switch encryption {
-    case .notEstablished:
+    case .notEstablished, .postQuantum, .classical:
       return nil
-    case .postQuantum:
-      title = "Post-quantum encrypted"
-      message = "End-to-end encrypted, with protection against future quantum computers."
-      systemImage = "lock.shield"
-    case .classical:
-      title = "End-to-end encrypted"
-      message = "Post-quantum protection turns on once everyone here updates whisp."
-      systemImage = "lock"
     case .downgraded(let userIds):
       title = "Post-quantum protection is off"
       var people: [String] = []
@@ -35,7 +29,7 @@ struct EncryptionCopy: Equatable {
   }
 }
 
-/// A list section describing a conversation's encryption, once loaded.
+/// A list section warning that a conversation lost post-quantum protection.
 struct EncryptionSection: View {
   let encryption: ConversationEncryption?
   /// Names for user IDs; the current account reads as "you".

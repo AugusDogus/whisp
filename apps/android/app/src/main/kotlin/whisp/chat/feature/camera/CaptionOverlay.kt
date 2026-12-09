@@ -39,7 +39,10 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -144,15 +147,23 @@ private fun CaptionBandEditor(
         val style = TextStyle(
             color = Color.White,
             fontSize = textSize,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Normal,
             textAlign = TextAlign.Center,
         )
         if (editing) {
             val focus = remember { FocusRequester() }
             LaunchedEffect(Unit) { focus.requestFocus() }
+            // Editing an existing caption continues where it ends: the cursor starts at the end.
+            var field by remember { mutableStateOf(TextFieldValue(caption.text, TextRange(caption.text.length))) }
             BasicTextField(
-                value = caption.text,
-                onValueChange = { actions.onText(caption.id, it.replace('\n', ' ')) },
+                value = field,
+                onValueChange = { next ->
+                    // The field owns its text while editing (the model only stores it), so
+                    // typing never waits a frame for the model and the cursor never jumps.
+                    val text = next.text.replace('\n', ' ').take(Captions.MAX_LENGTH)
+                    field = next.copy(text = text)
+                    actions.onText(caption.id, text)
+                },
                 textStyle = style,
                 cursorBrush = SolidColor(Color.White),
                 keyboardOptions = KeyboardOptions(

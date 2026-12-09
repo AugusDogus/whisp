@@ -253,10 +253,10 @@ private final class RecordingSends: SendScheduling {
         == "Turned off by an older whisp on a device belonging to Bea, someone, and you. whisps here stay end-to-end encrypted.")
   }
 
-  @Test func otherStatesReadPlainly() {
+  @Test func onlyADowngradeIsWorthSaying() {
     #expect(EncryptionCopy(.notEstablished, names: names) == nil)
-    #expect(EncryptionCopy(.postQuantum, names: names)?.title == "Post-quantum encrypted")
-    #expect(EncryptionCopy(.classical, names: names)?.title == "End-to-end encrypted")
+    #expect(EncryptionCopy(.postQuantum, names: names) == nil)
+    #expect(EncryptionCopy(.classical, names: names) == nil)
   }
 }
 

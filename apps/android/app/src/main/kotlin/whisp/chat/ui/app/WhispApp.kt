@@ -362,7 +362,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                         val friend = friends.friends.firstOrNull { it.id == item.senderId }
                         ViewerItem(
                             item.deliveryId, item.senderId, item.senderName ?: friend?.name,
-                            replyTo = friend?.takeIf { it.encryptionReady }?.let { SendTarget.Friend(it.id, it.name) },
+                            replyTo = friend?.takeIf { it.encryptionReady }?.let { SendTarget.Friend(it.id, it.name, it.imageUrl) },
                             senderImageUrl = friend?.imageUrl,
                             receivedAtMillis = item.receivedAt.toEpochMilli(),
                         )
@@ -407,7 +407,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             sendNotices = container.sendNotices.notices,
             navigation = FriendsNavigation(
                 onOpenWhisps = { items, source -> navigator.push(Route.Friends, Route.Viewer(items, source)) },
-                onSendTo = { friend -> navigator.openCamera(SendTarget.Friend(friend.id, friend.name)) },
+                onSendTo = { friend -> navigator.openCamera(SendTarget.Friend(friend.id, friend.name, friend.imageUrl)) },
                 onSendToGroup = { group -> navigator.openCamera(SendTarget.Group(group.id, group.name)) },
                 onOpenGroup = { group ->
                     navigator.push(Route.Friends, Route.Group(group.id, group.name, autoOpenUnread = group.unreadCount > 0u))
@@ -508,7 +508,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     onBack = { navigator.pop(route) },
                     onOpenWhisps = { unread, friend ->
                         val name = friend?.name ?: route.name
-                        val reply = friend?.takeIf { it.encryptionReady }?.let { SendTarget.Friend(it.id, it.name) }
+                        val reply = friend?.takeIf { it.encryptionReady }?.let { SendTarget.Friend(it.id, it.name, it.imageUrl) }
                         val items = unread.map {
                             ViewerItem(
                                 it.deliveryId, it.senderId, it.senderName ?: name,
@@ -529,7 +529,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     username = account.discordUsername,
                     onSendTo = { user ->
                         navigator.pop(Route.AddFriends)
-                        navigator.openCamera(SendTarget.Friend(user.id, user.name))
+                        navigator.openCamera(SendTarget.Friend(user.id, user.name, user.imageUrl))
                     },
                 )
             }

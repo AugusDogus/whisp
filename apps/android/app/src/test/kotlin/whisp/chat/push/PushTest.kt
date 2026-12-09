@@ -99,7 +99,7 @@ class PushTest {
 
         val routes = routesFor(core, NotificationTarget.Whisp("u1", "d1"))
 
-        val reply = SendTarget.Friend("u1", "Avery")
+        val reply = SendTarget.Friend("u1", "Avery", "https://cdn.example/a.png")
         assertEquals(
             listOf(
                 Route.Friends,

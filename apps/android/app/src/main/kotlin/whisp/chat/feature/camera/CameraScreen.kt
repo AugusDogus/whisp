@@ -1,5 +1,7 @@
 package whisp.chat.feature.camera
 
+import androidx.compose.material3.Button
+import androidx.compose.animation.EnterTransition
 import androidx.camera.core.ImageCapture
 import android.view.WindowManager
 import android.os.Looper
@@ -28,13 +30,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.stateDescription
 import whisp.chat.feature.send.SendFace
 import whisp.chat.feature.send.SentBurst
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.core.EaseIn
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,8 +46,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
-import whisp.chat.ui.components.BURN_MS
-import whisp.chat.ui.components.burnOut
 import whisp.chat.ui.theme.LocalReduceMotion
 import whisp.chat.dev.DemoMode
 import whisp.chat.ui.theme.WhispDarkScope
@@ -602,19 +597,9 @@ fun CameraScreen(
                 targetState = review != null || fabSent,
                 transitionSpec = {
                     val leavingReview = initialState && !targetState
-                    val photo = lastReview?.media?.kind == MediaKind.PHOTO
                     when {
-                        leavingReview && discarding && !reduceMotion && photo -> ContentTransform(
-                            targetContentEnter = fadeIn(motion.defaultEffectsSpec()),
-                            // The photo burns on top while the viewfinder fades in beneath.
-                            initialContentExit = ExitTransition.KeepUntilTransitionsFinished,
-                            targetContentZIndex = -1f,
-                        )
-                        leavingReview && discarding -> ContentTransform(
-                            targetContentEnter = fadeIn(motion.defaultEffectsSpec()),
-                            initialContentExit = fadeOut(tween(300)) + scaleOut(tween(300), targetScale = 0.96f),
-                            targetContentZIndex = -1f,
-                        )
+                        // Your own capture, thrown away: it just goes, the viewfinder is there at once.
+                        leavingReview && discarding -> EnterTransition.None togetherWith ExitTransition.None
                         else -> fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut()
                     }
                 },
@@ -625,19 +610,12 @@ fun CameraScreen(
                 } else {
                     Modifier.sharedBounds(rememberSharedContentState(PRIMARY_CTA), this@AnimatedContent)
                 }
+                val doneLabel = stringResource(R.string.caption_done)
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val shown = lastReview
                     if (reviewing && shown != null) {
                         val kind = shown.media.kind
-                        val burn by transition.animateFloat(
-                            transitionSpec = { tween(BURN_MS, easing = EaseIn) },
-                            label = "burn",
-                        ) { state -> if (state == EnterExitState.PostExit && discarding && kind == MediaKind.PHOTO) 1f else 0f }
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .burnOut({ burn }, shader = kind == MediaKind.PHOTO),
-                        ) {
+                        Box(Modifier.fillMaxSize()) {
                             reviewMedia(shown.media)
                             ScrimEdges()
                         }
@@ -649,6 +627,23 @@ fun CameraScreen(
                             modifier = Modifier.imePadding(),
                         )
                         val editingCaption = shown.captions.editingId != null
+                        // Typing a caption: a plain Done at the top, where the keyboard never covers it.
+                        AnimatedVisibility(
+                            visible = editingCaption,
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .safeDrawingPadding()
+                                .padding(top = 8.dp, end = 16.dp),
+                        ) {
+                            Button(
+                                onClick = actions.captions.onDone,
+                                shapes = ButtonDefaults.shapes(),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                                modifier = Modifier.semantics { contentDescription = doneLabel },
+                            ) { Text(stringResource(R.string.action_done)) }
+                        }
                         // The target is cleared once queued; the button keeps its name while it confirms.
                         var shownTarget by remember { mutableStateOf(target) }
                         if (target != null) shownTarget = target
@@ -665,11 +660,19 @@ fun CameraScreen(
                             saved = saved,
                             onDiscard = {
                                 discarding = true
-                                if (kind == MediaKind.PHOTO && !reduceMotion) haptics.gestureEnd()
                                 actions.onDiscard()
                             },
                             onSave = actions.onSave,
-                            onCaption = { if (editingCaption) actions.captions.onDone() else actions.captions.onAdd(null) },
+                            // The text button edits the caption you already wrote; tapping the
+                            // media is how to add another band.
+                            onCaption = {
+                                val last = shown.captions.items.lastOrNull()
+                                when {
+                                    editingCaption -> actions.captions.onDone()
+                                    last != null -> actions.captions.onEdit(last.id)
+                                    else -> actions.captions.onAdd(null)
+                                }
+                            },
                             onSend = {
                                 actions.captions.onDone()
                                 // Addressed (spec 5.5): the button sends; the sheet is for choosing.
@@ -1068,7 +1071,13 @@ private fun BoxScope.ReviewControls(
             ) {
                 Icon(
                     Icons.Rounded.TextFields,
-                    contentDescription = stringResource(if (editingCaption) R.string.caption_done else R.string.caption_add),
+                    contentDescription = stringResource(
+                        when {
+                            editingCaption -> R.string.caption_done
+                            hasCaption -> R.string.caption_edit
+                            else -> R.string.caption_add
+                        },
+                    ),
                 )
             }
         }

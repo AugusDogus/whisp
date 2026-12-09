@@ -28,7 +28,7 @@ suspend fun routesFor(core: WhispCoreInterface, target: NotificationTarget): Lis
                         it.deliveryId,
                         it.senderId,
                         it.senderName,
-                        replyTo = friend?.let { f -> SendTarget.Friend(f.id, f.name) },
+                        replyTo = friend?.let { f -> SendTarget.Friend(f.id, f.name, f.imageUrl) },
                         senderImageUrl = friend?.imageUrl,
                         receivedAtMillis = it.receivedAt.toEpochMilli(),
                     )

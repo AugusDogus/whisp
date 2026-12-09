@@ -123,9 +123,6 @@ import whisp.chat.ui.components.sectionHeader
 import whisp.chat.ui.theme.WhispTheme
 import java.time.Instant
 
-/** Fewer friends than this get the "better with friends" footer card (both apps). */
-private const val FEW_FRIENDS = 8
-
 /** Everything the friends list can ask for. Defaults keep previews and screenshots terse. */
 data class FriendsActions(
     val onRefresh: () -> Unit = {},
@@ -421,7 +418,9 @@ private fun FriendsList(
                 )
             }
         }
-        if (state.friends.size < FEW_FRIENDS && state.query.isBlank()) {
+        // Only for someone with no friends yet (groups or requests fill the list): with
+        // friends, an invitation under them reads as nagging (both apps).
+        if (state.friends.isEmpty() && state.query.isBlank()) {
             item(key = "few-friends", contentType = "footer") {
                 FewFriendsCard(actions.onAddFriends, Modifier.padding(top = 20.dp).animateItem())
             }

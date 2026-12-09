@@ -29,8 +29,6 @@ struct FriendsScreen: View {
   /// A group whose whisps are loading for the viewer (one at a time).
   @State private var openingGroup: String?
 
-  /// The add menu and the footer card invite more friends below this many.
-  static let fewFriends = 8
   /// The widest the list grows on iPad.
   static let readableWidth: CGFloat = 640
 
@@ -326,7 +324,9 @@ struct FriendsScreen: View {
           }
         }
       }
-      if friendCount < Self.fewFriends {
+      // Only for someone with no friends yet (groups or requests fill the list):
+      // with friends, an invitation under them reads as nagging (both apps).
+      if friendCount == 0 {
         Section {
           FewFriendsCard { router.friendsSheet = .addFriends }
         }

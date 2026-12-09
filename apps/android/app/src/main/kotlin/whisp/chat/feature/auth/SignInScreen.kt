@@ -1,5 +1,11 @@
 package whisp.chat.feature.auth
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.CircleShape
 import whisp.chat.migration.MigrationNotice
 import whisp.chat.ui.components.MigrationNoticeCard
@@ -199,8 +205,10 @@ private fun SignInAction(state: SignInUiState, onSignIn: () -> Unit, onCancel: (
             disabledContainerColor = scheme.primary.copy(alpha = 0.82f),
             disabledContentColor = scheme.onPrimary,
         ),
-        contentPadding = ButtonDefaults.contentPaddingFor(height),
-        modifier = Modifier.heightIn(min = height),
+        contentPadding = if (busy) PaddingValues(0.dp) else ButtonDefaults.contentPaddingFor(height),
+        modifier = Modifier
+            .heightIn(min = height)
+            .then(if (busy) Modifier.size(height) else Modifier),
     ) {
         AnimatedContent(
             targetState = state,
@@ -222,27 +230,36 @@ private fun SignInAction(state: SignInUiState, onSignIn: () -> Unit, onCancel: (
                             style = ButtonDefaults.textStyleFor(height),
                         )
                     }
+                    // Busy, the pill folds to a circle of progress (as on iOS); what is
+                    // happening reads underneath, so the button never grows.
                     else -> {
-                        ContainedLoadingIndicator(
-                            containerColor = scheme.onPrimary.copy(alpha = 0.14f),
-                            indicatorColor = scheme.onPrimary,
-                            modifier = Modifier.size(40.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(
-                                if (current == SignInUiState.Finishing) {
-                                    R.string.sign_in_finishing
-                                } else {
-                                    R.string.sign_in_waiting
-                                },
-                            ),
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        val signingIn = stringResource(R.string.sign_in_finishing)
+                        LoadingIndicator(
+                            color = scheme.onPrimary,
+                            modifier = Modifier.size(32.dp).semantics { contentDescription = signingIn },
                         )
                     }
                 }
             }
+        }
+    }
+    val status = when (state) {
+        SignInUiState.WaitingForBrowser -> R.string.sign_in_waiting
+        SignInUiState.Finishing -> R.string.sign_in_finishing
+        else -> null
+    }
+    // Fading out, the line keeps the words it had.
+    var lastStatus by remember { mutableStateOf(R.string.sign_in_waiting) }
+    if (status != null) lastStatus = status
+    Box(Modifier.heightIn(min = 32.dp).padding(top = 12.dp), contentAlignment = Alignment.Center) {
+        AnimatedVisibility(visible = status != null, enter = fadeIn(), exit = fadeOut()) {
+            Text(
+                text = stringResource(lastStatus),
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
     }
     Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {

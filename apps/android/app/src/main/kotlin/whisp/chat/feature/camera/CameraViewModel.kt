@@ -110,7 +110,7 @@ data class Hearth(
             )
             // Reply only where it can be delivered: friends, not strangers.
             return hearth.copy(
-                direct = direct.map { hearth.viewerItem(it, byId[it.senderId]?.let { f -> SendTarget.Friend(f.id, f.name) }) },
+                direct = direct.map { hearth.viewerItem(it, byId[it.senderId]?.let { f -> SendTarget.Friend(f.id, f.name, f.imageUrl) }) },
             )
         }
     }

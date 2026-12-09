@@ -11,16 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,9 +30,10 @@ import whisp.chat.R
 import whisp.chat.core.ConversationEncryption
 
 /**
- * How a direct or group conversation is protected (whisp-core's
- * `conversationEncryption`), explaining a post-quantum downgrade by naming whose
- * older whisp caused it. Shows nothing before the conversation exists.
+ * A warning that a direct or group conversation lost post-quantum protection
+ * (whisp-core's `conversationEncryption`), naming whose older whisp caused it.
+ * Every whisp is end-to-end encrypted, so the usual protection goes unsaid:
+ * nothing shows unless the conversation was downgraded.
  */
 @Composable
 fun EncryptionRow(
@@ -47,17 +44,7 @@ fun EncryptionRow(
     modifier: Modifier = Modifier,
 ) {
     val (icon, title, body) = when (encryption) {
-        ConversationEncryption.NotEstablished -> return
-        ConversationEncryption.PostQuantum -> Triple(
-            Icons.Rounded.Shield,
-            stringResource(R.string.encryption_post_quantum),
-            stringResource(R.string.encryption_post_quantum_body),
-        )
-        ConversationEncryption.Classical -> Triple(
-            Icons.Rounded.Lock,
-            stringResource(R.string.encryption_classical),
-            stringResource(R.string.encryption_classical_body),
-        )
+        ConversationEncryption.NotEstablished, ConversationEncryption.PostQuantum, ConversationEncryption.Classical -> return
         is ConversationEncryption.Downgraded -> {
             val you = stringResource(R.string.encryption_you)
             val someone = stringResource(R.string.inbox_unknown_sender)

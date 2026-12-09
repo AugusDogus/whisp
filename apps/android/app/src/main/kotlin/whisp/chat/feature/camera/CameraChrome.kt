@@ -342,7 +342,7 @@ fun TargetChip(target: SendTarget, onClear: () -> Unit, modifier: Modifier = Mod
             modifier = Modifier.padding(start = 6.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
         ) {
             when (target) {
-                is SendTarget.Friend -> whisp.chat.ui.components.Avatar(target.name, target.id, null, size = 28.dp, shape = CircleShape)
+                is SendTarget.Friend -> whisp.chat.ui.components.Avatar(target.name, target.id, target.imageUrl, size = 28.dp, shape = CircleShape)
                 is SendTarget.Group -> whisp.chat.ui.components.GroupAvatar(target.name, emptyList(), size = 28.dp)
             }
             Text(
