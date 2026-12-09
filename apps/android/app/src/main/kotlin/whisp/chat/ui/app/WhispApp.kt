@@ -348,6 +348,11 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
         account = account,
         onSelect = navigator::select,
         overMedia = overMedia,
+        pagePosition = if (home) {
+            { pager.currentPage + pager.currentPageOffsetFraction }
+        } else {
+            null
+        },
     ) {
     SharedTransitionLayout {
     CompositionLocalProvider(LocalSharedTransitionScope provides this) {

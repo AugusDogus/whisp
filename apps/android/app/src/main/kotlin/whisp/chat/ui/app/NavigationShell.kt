@@ -1,5 +1,15 @@
 package whisp.chat.ui.app
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.updateTransition
@@ -33,9 +43,6 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarItem
-import androidx.compose.material3.ShortNavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.WideNavigationRail
 import androidx.compose.material3.WideNavigationRailItem
@@ -99,7 +106,7 @@ enum class ChromeMode {
 }
 
 /**
- * whisp's navigation suite: a [ShortNavigationBar] on phones and a collapsed
+ * whisp's navigation suite: a bar on phones ([PagedBar]) and a collapsed
  * [WideNavigationRail] from 600dp, with Friends, Camera and Profile. Over the home
  * pager the bar is solid on Friends and Profile and transparent over the camera,
  * blending as the pages swipe; it slides away while recording, in review and in
@@ -114,6 +121,8 @@ fun NavigationShell(
     onSelect: (TopLevel) -> Unit,
     /** How much of the camera's media is under the [ChromeMode.Paged] bar: 0 none, 1 all. */
     overMedia: () -> Float = { 0f },
+    /** The home pager's page plus offset (0 Friends to 2 Profile); null rests on [selected]. */
+    pagePosition: (() -> Float)? = null,
     content: @Composable () -> Unit,
 ) {
     val haptics = rememberWhispHaptics()
@@ -146,7 +155,7 @@ fun NavigationShell(
                 Box(Modifier.weight(1f).fillMaxHeight()) { content() }
             }
         } else {
-            CompactShell(selected, chrome, unreadCount, account, select, overMedia, content)
+            CompactShell(selected, chrome, unreadCount, account, select, overMedia, pagePosition, content)
         }
     }
 }
@@ -159,6 +168,7 @@ private fun CompactShell(
     account: Account,
     onSelect: (TopLevel) -> Unit,
     overMedia: () -> Float,
+    pagePosition: (() -> Float)?,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -196,32 +206,96 @@ private fun CompactShell(
             val m = media()
             val scheme = MaterialTheme.colorScheme
             val ink = lerp(scheme.onSurfaceVariant, Color.White, m)
-            ShortNavigationBar(
-                containerColor = scheme.surfaceContainer.copy(alpha = 1f - m),
-                contentColor = ink,
-                modifier = Modifier.onSizeChanged { barHeight = with(density) { it.height.toDp() } },
-            ) {
-                val defaults = ShortNavigationBarItemDefaults.colors()
-                val colors = ShortNavigationBarItemDefaults.colors(
-                    selectedIconColor = lerp(defaults.selectedIconColor, Color.White, m),
-                    selectedTextColorTopIconPosition = lerp(defaults.selectedTextColor, Color.White, m),
-                    selectedIndicatorColor = lerp(defaults.selectedIndicatorColor, Color.White.copy(alpha = 0.22f), m),
-                    unselectedIconColor = lerp(defaults.unselectedIconColor, Color.White.copy(alpha = 0.85f), m),
-                    unselectedTextColor = lerp(defaults.unselectedTextColor, Color.White.copy(alpha = 0.85f), m),
-                )
-                TopLevel.entries.forEach { tab ->
-                    ShortNavigationBarItem(
-                        selected = tab == selected,
-                        onClick = { onSelect(tab) },
-                        icon = { TabIcon(tab, tab == selected, unreadCount, account, if (m > 0.5f) Color.White else Color.Unspecified) },
-                        label = { Text(stringResource(tab.label)) },
-                        colors = colors,
+            PagedBar(
+                position = { pagePosition?.invoke() ?: selected.ordinal.toFloat() },
+                selected = selected,
+                media = m,
+                unreadCount = unreadCount,
+                account = account,
+                onSelect = onSelect,
+                modifier = Modifier
+                    .background(scheme.surfaceContainer.copy(alpha = 1f - m))
+                    .onSizeChanged { barHeight = with(density) { it.height.toDp() } },
+            )
+        }
+    }
+}
+
+/**
+ * The phone navigation bar: Friends, Camera and Profile with Material's pill
+ * indicator, except that the pill rides [position] (the home pager's page and
+ * offset), so it slides under the finger mid-swipe and glides when a tab is
+ * tapped, and each tab's ink follows how near its page is. [media] (0 to 1)
+ * blends it to white over the camera.
+ */
+@Composable
+private fun PagedBar(
+    position: () -> Float,
+    selected: TopLevel,
+    media: Float,
+    unreadCount: Int,
+    account: Account,
+    onSelect: (TopLevel) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val indicator = lerp(scheme.secondaryContainer, Color.White.copy(alpha = 0.22f), media)
+    val selectedInk = lerp(scheme.onSecondaryContainer, Color.White, media)
+    val ink = lerp(scheme.onSurfaceVariant, Color.White.copy(alpha = 0.85f), media)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            // Balanced: the pill gets as much room above as the label has below.
+            .padding(top = 12.dp, bottom = 8.dp)
+            .selectableGroup(),
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val itemWidth = maxWidth / TopLevel.entries.size
+            Box(
+                Modifier
+                    .offset { IntOffset(((itemWidth.toPx() * position()) + (itemWidth - IndicatorWidth).toPx() / 2).roundToInt(), 0) }
+                    .size(IndicatorWidth, IndicatorHeight)
+                    .background(indicator, CircleShape),
+            )
+        }
+        Row(Modifier.fillMaxWidth()) {
+            TopLevel.entries.forEach { tab ->
+                // 1 on its own page, 0 a page or more away.
+                val near = (1f - abs(position() - tab.ordinal)).coerceIn(0f, 1f)
+                val color = lerp(ink, selectedInk, near)
+                val label = stringResource(tab.label)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f)
+                        .selectable(
+                            selected = tab == selected,
+                            onClick = { onSelect(tab) },
+                            role = Role.Tab,
+                            interactionSource = null,
+                            indication = null,
+                        ),
+                ) {
+                    Box(Modifier.size(IndicatorWidth, IndicatorHeight), contentAlignment = Alignment.Center) {
+                        CompositionLocalProvider(LocalContentColor provides color) {
+                            TabIcon(tab, near > 0.5f, unreadCount, account, if (media > 0.5f) Color.White else Color.Unspecified)
+                        }
+                    }
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = lerp(ink, lerp(scheme.onSurface, Color.White, media), near),
+                        modifier = Modifier.padding(top = 4.dp),
                     )
                 }
             }
         }
     }
 }
+
+private val IndicatorWidth = 56.dp
+private val IndicatorHeight = 32.dp
 
 private val TopLevel.label: Int
     get() = when (this) {
