@@ -5,7 +5,7 @@ import { APIError } from "better-auth/api";
 
 import { DiscordProfile } from "./discord-profile";
 
-// Better Auth excludes input:false fields even from provider mappings.
+// Better Auth 1.6 excludes input:false fields even from provider mappings.
 // Carry validated server data in request state and merge it only at the DB boundary.
 const profileState = defineRequestState<DiscordProfile | null>(() => null);
 
@@ -38,13 +38,7 @@ const databaseHooks: NonNullable<BetterAuthOptions["databaseHooks"]> = {
   session: {
     create: {
       before: async (session, context) => {
-        // Better Auth 1.7 completes proxied sign-ins at `/callback/:id/oauth-proxy`;
-        // the deprecated `/oauth-proxy-callback` stays for in-flight relays.
-        if (
-          context?.path !== "/callback/:id/oauth-proxy" &&
-          context?.path !== "/oauth-proxy-callback"
-        )
-          return;
+        if (context?.path !== "/oauth-proxy-callback") return;
         const skipSync = (reason: string) => {
           context.context.logger.warn(
             "Preview Discord cosmetics sync skipped. Sign-in will continue with saved cosmetics; stale profiles can retry through automatic sync.",
