@@ -7,6 +7,8 @@
 //!    OAuth state cookie, which stays in memory until the callback.
 //! 2. The browser opens `/api/auth/expo-authorization-proxy?authorizationURL=...
 //!    [&oauthState=...]`, which plants the state cookie and redirects to Discord.
+//!    A preview answers `browserHandoff: false` instead: its OAuth proxy keeps
+//!    the state in the provider URL, so the browser opens Discord directly.
 //! 3. The server redirects to `<scheme>://...?cookie=<Set-Cookie>`; the cookie
 //!    is merged into the jar and validated with `/api/auth/get-session`.
 use crate::{
@@ -74,7 +76,11 @@ impl WhispCore {
         let provider_url = provider_url(&response.body)?;
         let mut jar = CookieJar::new();
         merge_auth_cookies(&mut jar, &response);
-        let authorize_url = authorize_url(self.api.base_url(), &provider_url, &jar)?;
+        let authorize_url = if response.body.get("browserHandoff") == Some(&Value::Bool(false)) {
+            provider_url
+        } else {
+            authorize_url(self.api.base_url(), &provider_url, &jar)?
+        };
         *self.pending_sign_in.lock().map_err(|_| poisoned())? = Some(PendingSignIn {
             jar,
             started_at: Instant::now(),

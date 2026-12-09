@@ -80,6 +80,29 @@ async fn begin_sign_in_uses_the_expo_handoff() {
 }
 
 #[tokio::test]
+async fn begin_sign_in_opens_the_provider_directly_when_the_server_skips_the_handoff() {
+    let server = MockServer::start(|request| match request.path.as_str() {
+        "/api/auth/sign-in/social" => Response::json(
+            200,
+            &json!({"url": PROVIDER_URL, "redirect": true, "browserHandoff": false}),
+        )
+        .with_header(
+            "Set-Cookie",
+            "better-auth.oauth_state=st%3Date; Max-Age=600; Path=/; HttpOnly",
+        ),
+        _ => Response::json(404, &Value::Null),
+    });
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = core_at(&server, root.path(), &MemoryStore::default());
+    let request = core
+        .begin_sign_in(AuthProvider::Discord)
+        .await
+        .expect("begin");
+    assert_eq!(request.authorize_url, PROVIDER_URL);
+    assert_eq!(request.callback_scheme, "whisp");
+}
+
+#[tokio::test]
 async fn complete_sign_in_persists_the_callback_session() {
     let server = auth_server();
     let root = tempfile::tempdir().expect("temp dir");

@@ -552,7 +552,9 @@ history, and `packages/auth/src/expo-oauth-proxy.ts`):
    `x-whisp-auth-client: 1.6`), keeps any Better Auth `Set-Cookie` (OAuth state)
    in memory, and returns `authorizeUrl` =
    `<base>/api/auth/expo-authorization-proxy?authorizationURL=<provider url>[&oauthState=...]`.
-   Better Auth accepts any path under a trusted custom scheme (`whisp://`,
+   A preview server answers `browserHandoff: false`; `authorizeUrl` is then the
+   provider URL itself, because the OAuth proxy carries the state in it (and
+   Vercel denies the handoff on `*.vercel.app` hosts). Better Auth accepts any path under a trusted custom scheme (`whisp://`,
    `whisp-preview://`); only the scheme matters to the native web session.
 2. Native opens `authorizeUrl` in `ASWebAuthenticationSession`
    (`callbackURLScheme: callbackScheme`, `prefersEphemeralWebBrowserSession = false`)
