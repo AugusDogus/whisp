@@ -1,5 +1,6 @@
 package whisp.chat.feature.friends
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -25,10 +25,8 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Error
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PauseCircle
-import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -41,10 +39,7 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedListItem
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,7 +47,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,9 +76,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import whisp.chat.R
 import whisp.chat.core.FailureReason
 import whisp.chat.core.Friend
@@ -105,7 +97,6 @@ import whisp.chat.ui.components.moreMembers
 import whisp.chat.ui.components.PersonEmberAvatar
 import whisp.chat.ui.components.StreakBadge
 import whisp.chat.ui.components.relativeToNow
-import whisp.chat.ui.components.rememberWhispHaptics
 import whisp.chat.ui.theme.WhispTheme
 import java.time.Instant
 
@@ -256,8 +247,8 @@ private fun RailItem.open(actions: FriendsActions) = when (this) {
 // ---------------------------------------------------------------- Rows
 
 /**
- * A friend: their face in its ring, name and streak, and the status line. Swipe
- * right to send them a whisp, left for more. Nothing destructive on swipe.
+ * A friend: their face in its ring, name and streak, and the status line. Tap to
+ * open or send, long-press for more; horizontal swipes belong to the home pager.
  */
 @Composable
 fun FriendRow(
@@ -270,12 +261,6 @@ fun FriendRow(
 ) {
     val unread = friend.unreadCount.toInt()
     val ring = AvatarRing.of(friend)
-    val haptics = rememberWhispHaptics()
-    val scope = rememberCoroutineScope()
-    val swipe = rememberSwipeToDismissBoxState()
-    LaunchedEffect(swipe.targetValue) {
-        if (swipe.targetValue != SwipeToDismissBoxValue.Settled) haptics.threshold()
-    }
     val shapes = ListItemDefaults.segmentedShapes(index = index, count = count)
     val sendLabel = stringResource(R.string.friends_swipe_send)
     val moreLabel = stringResource(R.string.friends_more_actions)
@@ -288,17 +273,7 @@ fun FriendRow(
             else -> actions.onSendTo(friend)
         }
     }
-    SwipeToDismissBox(
-        state = swipe,
-        backgroundContent = { SwipeBackground(swipe.dismissDirection, shapes.shape) },
-        onDismiss = { direction ->
-            when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> actions.onSendTo(friend)
-                SwipeToDismissBoxValue.EndToStart -> actions.onFriendMenu(friend)
-                SwipeToDismissBoxValue.Settled -> Unit
-            }
-            scope.launch { swipe.reset() }
-        },
+    Box(
         modifier = modifier.semantics {
             customActions = buildList {
                 add(CustomAccessibilityAction(sendLabel) { actions.onSendTo(friend); true })
@@ -361,41 +336,6 @@ private fun Modifier.failedAccent(color: Color): Modifier = drawBehind {
 }
 
 @Composable
-private fun SwipeBackground(direction: SwipeToDismissBoxValue, shape: androidx.compose.ui.graphics.Shape) {
-    val (container, content, icon, label, alignment) = when (direction) {
-        SwipeToDismissBoxValue.EndToStart -> SwipeLook(
-            MaterialTheme.colorScheme.surfaceContainerHighest,
-            MaterialTheme.colorScheme.onSurface,
-            Icons.Rounded.MoreHoriz,
-            stringResource(R.string.friends_swipe_more),
-            Alignment.CenterEnd,
-        )
-        else -> SwipeLook(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, Icons.Rounded.PhotoCamera, stringResource(R.string.friends_swipe_send), Alignment.CenterStart)
-    }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(container, shape)
-            .padding(horizontal = 24.dp),
-        contentAlignment = alignment,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(icon, contentDescription = null, tint = content)
-            // White on emberCta is 4.29:1: bold 16sp+ only (large text).
-            Text(label, color = content, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        }
-    }
-}
-
-private data class SwipeLook(
-    val container: Color,
-    val content: Color,
-    val icon: ImageVector,
-    val label: String,
-    val alignment: Alignment,
-)
-
-@Composable
 fun GroupRow(
     group: GroupSummary,
     index: Int,
@@ -404,30 +344,14 @@ fun GroupRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Swipe right (or the accessibility action) to send the group a whisp. */
+    /** The accessibility action that sends the group a whisp. */
     onSend: () -> Unit = {},
 ) {
     val unread = group.unreadCount.toInt()
-    val haptics = rememberWhispHaptics()
-    val scope = rememberCoroutineScope()
-    val swipe = rememberSwipeToDismissBoxState()
-    LaunchedEffect(swipe.targetValue) {
-        if (swipe.targetValue != SwipeToDismissBoxValue.Settled) haptics.threshold()
-    }
     val shapes = ListItemDefaults.segmentedShapes(index = index, count = count)
     val sendLabel = stringResource(R.string.friends_swipe_send)
     val moreLabel = stringResource(R.string.friends_more_actions)
-    SwipeToDismissBox(
-        state = swipe,
-        backgroundContent = { SwipeBackground(swipe.dismissDirection, shapes.shape) },
-        onDismiss = { direction ->
-            when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> onSend()
-                SwipeToDismissBoxValue.EndToStart -> onLongClick()
-                SwipeToDismissBoxValue.Settled -> Unit
-            }
-            scope.launch { swipe.reset() }
-        },
+    Box(
         modifier = modifier.semantics {
             customActions = listOf(
                 CustomAccessibilityAction(sendLabel) { onSend(); true },
@@ -693,7 +617,7 @@ fun AttentionCard(
                 Box(
                     Modifier
                         .size(44.dp)
-                        .background(content, MaterialShapes.Sunny.toShape()),
+                        .background(content, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(

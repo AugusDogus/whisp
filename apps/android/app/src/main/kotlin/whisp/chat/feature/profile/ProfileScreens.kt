@@ -54,7 +54,6 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -69,7 +68,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumFlexibleTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -119,9 +118,7 @@ import java.time.Instant
 import whisp.chat.R
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.foundation.layout.RowScope
-import whisp.chat.ui.components.Tooltipped
 import androidx.compose.foundation.layout.heightIn
 import whisp.chat.BuildConfig
 import androidx.compose.ui.text.font.FontWeight
@@ -170,40 +167,45 @@ data class BuildInfo(
 
 // ---------------------------------------------------------------- Shared settings layout
 
+/**
+ * A settings page: a small bar with its title and back arrow over a segmented
+ * list. The Profile root ([onBack] null) has no bar: its card heads the page and
+ * scrolls away with it.
+ */
 @Composable
 fun SettingsScaffold(
     title: String,
-    /** Null on a top-level root (Profile), which never shows a back arrow. */
+    /** Null on a top-level root (Profile), which shows no bar. */
     onBack: (() -> Unit)?,
     snackbarHostState: SnackbarHostState? = null,
-    /** Top app bar actions, such as Profile's refresh. */
+    /** Top app bar actions. */
     actions: @Composable RowScope.() -> Unit = {},
     /** Pull to refresh, when the page has it. */
     refreshing: Boolean = false,
     onRefresh: (() -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         topBar = {
-            MediumFlexibleTopAppBar(
-                title = { Text(title) },
-                navigationIcon = {
-                    if (onBack != null) {
+            if (onBack != null) {
+                TopAppBar(
+                    title = { Text(title) },
+                    navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
                         }
-                    }
-                },
-                actions = actions,
-                scrollBehavior = scrollBehavior,
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ),
-            )
+                    },
+                    actions = actions,
+                    scrollBehavior = scrollBehavior,
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ),
+                )
+            }
         },
         snackbarHost = { snackbarHostState?.let { SnackbarHost(it) } },
     ) { padding ->
@@ -212,7 +214,7 @@ fun SettingsScaffold(
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
-                    top = padding.calculateTopPadding(),
+                    top = padding.calculateTopPadding() + if (onBack == null) 8.dp else 0.dp,
                     bottom = padding.calculateBottomPadding() + 32.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
@@ -243,21 +245,14 @@ fun SettingsRow(
     val color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     val shapes = ListItemDefaults.segmentedShapes(index = index, count = count)
     val colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface)
+    // A plain icon, as Android's own settings lists draw them.
     val leading: @Composable () -> Unit = {
-        Box(
-            Modifier
-                .size(40.dp)
-                .clip(MaterialShapes.Cookie4Sided.toShape())
-                .background(if (destructive) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = if (destructive) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(22.dp),
-            )
-        }
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(24.dp),
+        )
     }
     val support: (@Composable () -> Unit)? = supporting?.let { { Text(it) } }
     if (onClick != null) {
@@ -344,23 +339,13 @@ fun ProfileScreen(
     val supportTitle = stringResource(R.string.profile_support)
     val aboutTitle = stringResource(R.string.profile_section_about)
     var showingBuild by rememberSaveable { mutableStateOf(false) }
-    val refreshLabel = stringResource(R.string.profile_refresh)
     SettingsScaffold(
         stringResource(R.string.profile_title),
         onBack = null,
         snackbarHostState,
-        actions = {
-            // Refresh from Discord lives in the bar, named by a tooltip, not floating on the banner.
-            Tooltipped(refreshLabel) {
-                IconButton(onClick = onRefresh, enabled = !state.refreshing, shapes = IconButtonDefaults.shapes()) {
-                    if (state.refreshing) {
-                        LoadingIndicator(Modifier.size(24.dp))
-                    } else {
-                        Icon(Icons.Rounded.Refresh, contentDescription = refreshLabel)
-                    }
-                }
-            }
-        },
+        // Your profile refreshes from Discord when it is stale; pulling down refreshes it now.
+        refreshing = state.refreshing,
+        onRefresh = onRefresh,
     ) {
         item(key = "card") {
             val profile = (state.profile as? Load.Loaded)?.value
@@ -512,11 +497,13 @@ private fun BuildInfoSheet(build: BuildInfo, onDismiss: () -> Unit) {
         Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.profile_developer), style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.semantics { heading() })
             androidx.compose.foundation.text.selection.SelectionContainer {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Label over value: values such as the server URL are long, and side by
+                // side they squeezed the labels into a column of letters.
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     rows.forEach { (label, value) ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                            Text(value, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
+                        Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+                            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(value, style = MaterialTheme.typography.bodyLarge)
                         }
                     }
                 }
@@ -955,7 +942,7 @@ fun DevicesScreen(
         }
         when (val load = state.devices) {
             Load.Loading -> item(key = "loading") {
-                SkeletonRows(stringResource(R.string.devices_loading), count = 2, faceShape = MaterialShapes.Cookie4Sided.toShape())
+                SkeletonRows(stringResource(R.string.devices_loading), count = 2, faceShape = MaterialShapes.Circle.toShape())
             }
             is Load.Failed -> item(key = "failed") { ErrorPane(stringResource(R.string.devices_failed), load.error, onRetry) }
             is Load.Loaded -> itemsIndexed(load.value, key = { _, device -> device.id }) { index, device ->
@@ -1144,9 +1131,8 @@ fun BlockedAccountsScreen(
 ) {
     SettingsScaffold(stringResource(R.string.blocked_title), onBack, snackbarHostState, refreshing = state.refreshing, onRefresh = onRefresh) {
         when (val load = state.users) {
-            Load.Loading -> item(key = "loading") {
-                SkeletonRows(stringResource(R.string.blocked_loading), count = 3)
-            }
+            // Short enough to need no placeholder: the page stays empty until the list arrives.
+            Load.Loading -> Unit
             is Load.Failed -> item(key = "failed") { ErrorPane(stringResource(R.string.blocked_failed), load.error, onRetry) }
             is Load.Loaded -> if (load.value.isEmpty()) {
                 item(key = "empty") {
@@ -1245,7 +1231,7 @@ fun NotificationSettingsScreen(
         sectionHeader("notify", notifyTitle)
         when (val load = state.preferences) {
             Load.Loading -> item(key = "loading") {
-                SkeletonRows(stringResource(R.string.notifications_loading), count = 2, faceShape = MaterialShapes.Cookie4Sided.toShape())
+                SkeletonRows(stringResource(R.string.notifications_loading), count = 2, faceShape = MaterialShapes.Circle.toShape())
             }
             is Load.Failed -> item(key = "failed") { ErrorPane(stringResource(R.string.notifications_failed), load.error, onRetry) }
             is Load.Loaded -> {
@@ -1318,7 +1304,7 @@ private fun NotificationsHero(canAsk: Boolean, onTurnOn: () -> Unit, modifier: M
         Box(
             Modifier
                 .size(96.dp)
-                .clip(MaterialShapes.Sunny.toShape())
+                .clip(CircleShape)
                 .background(scheme.secondaryContainer),
             contentAlignment = Alignment.Center,
         ) {

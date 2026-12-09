@@ -110,14 +110,9 @@ struct BlockedAccountsScreen: View {
     Group {
       switch blocked?.users ?? .loading {
       case .loading:
-        List {
-          ForEach(0..<3, id: \.self) { _ in
-            BlockedRow(name: "Placeholder Name", imageURL: nil) {}
-          }
-        }
-        .redacted(reason: .placeholder)
-        .disabled(true)
-        .accessibilityLabel("Loading blocked accounts")
+        // Short enough to need no placeholder: the page stays empty until the list arrives.
+        Color(.systemGroupedBackground)
+          .accessibilityLabel("Loading blocked accounts")
       case .failed(let problem):
         EmptyState(systemImage: problem.systemImage, title: "Couldn't load blocked accounts", message: problem.message) {
           Button("Try Again") { Task { await blocked?.load() } }.buttonStyle(.glass)

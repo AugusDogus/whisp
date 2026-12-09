@@ -125,7 +125,7 @@ class PersonalColorScreenshotTest {
     private fun Shell(me: Me, selected: TopLevel, chrome: ChromeMode = ChromeMode.Docked, content: @Composable () -> Unit) {
         NavigationShell(
             selected = selected, chrome = chrome, unreadCount = Rail.totalUnread, account = me.account,
-            onSelect = {}, content = content,
+            onSelect = {}, overMedia = { if (selected == TopLevel.Camera) 1f else 0f }, content = content,
         )
     }
 
@@ -170,7 +170,7 @@ class PersonalColorScreenshotTest {
 
     /** Aimed at maya: the target ring, the hearth's faces and the Friends badge wear the signal. */
     private fun camera(me: Me) = capture(me, "camera") {
-        Shell(me, TopLevel.Camera, chrome = ChromeMode.Floating) {
+        Shell(me, TopLevel.Camera, chrome = ChromeMode.Paged) {
             CameraScreen(
                 stage = CaptureStage.Viewfinder,
                 account = me.account,

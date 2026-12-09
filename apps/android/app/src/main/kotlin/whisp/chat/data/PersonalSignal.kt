@@ -75,6 +75,8 @@ class PersonalSignal(
     /** Reads a profile photo for its dominant color; null when it cannot be loaded right now. */
     private val loadAvatar: suspend (url: String) -> Bitmap?,
     private val compute: CoroutineDispatcher = Dispatchers.Default,
+    /** Starts loading the profile banner into the image cache, so Profile shows it at once. */
+    private val warmBanner: (url: String) -> Unit = {},
 ) {
     // Before the session is restored: the last account's color, usually the same account.
     private val _hue = MutableStateFlow(preferences.personalColor?.hue ?: SignalHue.Violet)
@@ -107,7 +109,10 @@ class PersonalSignal(
         // The accent only comes with the saved profile. Unreachable: keep the
         // cached color (or violet); the next session update or Profile visit tries again.
         val outcome = CoreOutcome.of { core.discordProfile(account.id) }
-        if (outcome is CoreOutcome.Success) derive(account.id, outcome.value.personalColor(account.imageUrl))
+        if (outcome is CoreOutcome.Success) {
+            outcome.value.cosmetics?.bannerUrl?.let(warmBanner)
+            derive(account.id, outcome.value.personalColor(account.imageUrl))
+        }
     }
 
     private fun signedOut() {

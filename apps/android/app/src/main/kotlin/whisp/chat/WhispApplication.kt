@@ -3,11 +3,15 @@ package whisp.chat
 import android.app.Application
 import android.content.Context
 import androidx.work.WorkManager
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.gif.AnimatedImageDecoder
 import whisp.chat.migration.LegacyWork
 import whisp.chat.observability.Observability
 import whisp.chat.push.WhispNotifications
 
-class WhispApplication : Application() {
+class WhispApplication : Application(), SingletonImageLoader.Factory {
     /** Created before any activity or worker runs; lives for the process. */
     lateinit var container: AppContainer
         private set
@@ -23,6 +27,12 @@ class WhispApplication : Application() {
         container.sendScheduler.installRecovery()
         WhispNotifications.createChannels(this)
     }
+
+    /** Animated images (Discord's animated banners) play instead of showing their first frame. */
+    override fun newImageLoader(context: PlatformContext): ImageLoader =
+        ImageLoader.Builder(context)
+            .components { add(AnimatedImageDecoder.Factory()) }
+            .build()
 }
 
 /** The process-wide [AppContainer]. Every component runs inside [WhispApplication]. */

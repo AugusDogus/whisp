@@ -60,6 +60,13 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalConfiguration
+import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import whisp.chat.AppContainer
@@ -284,8 +291,13 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
     var reviewingCapture by remember { mutableStateOf(false) }
     var cameraImmersive by remember { mutableStateOf(false) }
     var friendProfileOpen by remember { mutableStateOf(false) }
-    val entries = navigator.entries
-    val top = entries.lastOrNull()
+    // Phones swipe between Friends, Camera and Profile (the Expo app's top tabs);
+    // wider windows keep the rail and list-detail panes.
+    val paged = LocalConfiguration.current.screenWidthDp < 600
+    val pager = rememberPagerState(initialPage = navigator.topLevel.ordinal) { TopLevel.entries.size }
+    val entries = if (paged) navigator.pagedEntries else navigator.entries
+    val top = navigator.top
+    val home = paged && navigator.atRoot
     TrackScreen(
         Screen.of(onboarded = true, top = top, hasCapture = reviewingCapture, friendProfileOpen = friendProfileOpen && top == Route.Friends),
     )
@@ -300,21 +312,42 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
     }
     val counts by remember(container.core) { container.core.inboxCountSnapshots() }.collectAsStateWithLifecycle(null)
     val unread = counts?.let { (it.directUnread + it.groupUnread).toInt() } ?: 0
+    // How much of the camera page is in view: the bar and system icons blend with it.
+    val overMedia = {
+        if (!home) {
+            if (top is Route.Camera) 1f else 0f
+        } else {
+            val position = pager.currentPage + pager.currentPageOffsetFraction
+            (1f - abs(position - TopLevel.Camera.ordinal)).coerceIn(0f, 1f)
+        }
+    }
     val chrome = when {
         top is Route.Viewer -> ChromeMode.Covered
-        navigator.topLevel == TopLevel.Camera -> if (cameraImmersive) ChromeMode.Hidden else ChromeMode.Floating
+        navigator.topLevel == TopLevel.Camera && cameraImmersive -> ChromeMode.Hidden
+        home || navigator.topLevel == TopLevel.Camera -> ChromeMode.Paged
         else -> ChromeMode.Docked
     }
+    // A bar tap (or anything that selects a destination) turns the pager; a swipe
+    // that comes to rest selects where it landed.
+    LaunchedEffect(pager, navigator.topLevel) {
+        val page = navigator.topLevel.ordinal
+        if (pager.currentPage != page && !pager.isScrollInProgress) pager.animateScrollToPage(page)
+    }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.collect { navigator.settle(TopLevel.entries[it]) }
+    }
     // Camera, review (inside the camera route) and the viewer sit on dark media.
-    SystemBarIcons(overMedia = top is Route.Camera || top is Route.Viewer)
+    SystemBarIcons(overMedia = top is Route.Viewer || overMedia() > 0.5f)
     val motion = MaterialTheme.motionScheme
     val reduceMotion = LocalReduceMotion.current
     NavigationShell(
-        selected = navigator.topLevel,
+        // Mid-swipe, the bar follows the page most in view.
+        selected = if (home) TopLevel.entries[pager.currentPage] else navigator.topLevel,
         chrome = chrome,
         unreadCount = unread,
         account = account,
         onSelect = navigator::select,
+        overMedia = overMedia,
     ) {
     SharedTransitionLayout {
     CompositionLocalProvider(LocalSharedTransitionScope provides this) {
@@ -339,6 +372,83 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                 onOpenCamera = { navigator.select(TopLevel.Camera) },
             )
         }
+    }
+    val cameraRoot: @Composable () -> Unit = {
+        CameraRoute(
+            viewModel = viewModel {
+                CameraViewModel(
+                    core = container.core,
+                    captures = container.captures,
+                    sends = container.sendScheduler,
+                    target = navigator.cameraTarget,
+                    clearTarget = navigator::clearCameraTarget,
+                    captionBurner = MediaCaptionBurner(context.applicationContext),
+                    gallery = MediaStoreGallery(context.applicationContext),
+                )
+            },
+            account = account,
+            sendNotices = container.sendNotices.notices,
+            onOpenFriends = { navigator.select(TopLevel.Friends) },
+            // The pill's faces are newest first and the queue opens oldest first, so no
+            // face flies from it: the viewer opens with the first sender's face centered.
+            onOpenWhisps = { items -> navigator.push(Route.Camera, Route.Viewer(items)) },
+            onAddFriends = { navigator.openFromFriends(Route.AddFriends) },
+            initialLens = container.preferences.cameraLens,
+            onLensChange = { lens -> container.preferences.cameraLens = lens },
+            onReviewingChange = { reviewingCapture = it },
+            onImmersiveChange = { cameraImmersive = it },
+        )
+    }
+    val friendsRoot: @Composable () -> Unit = {
+        FriendsRoute(
+            viewModel = viewModel { FriendsViewModel(container.core, container.sendScheduler) },
+            safety = viewModel { UserSafetyViewModel(container.core) },
+            account = account,
+            sendNotices = container.sendNotices.notices,
+            navigation = FriendsNavigation(
+                onOpenWhisps = { items, source -> navigator.push(Route.Friends, Route.Viewer(items, source)) },
+                onSendTo = { friend -> navigator.openCamera(SendTarget.Friend(friend.id, friend.name)) },
+                onSendToGroup = { group -> navigator.openCamera(SendTarget.Group(group.id, group.name)) },
+                onOpenGroup = { group ->
+                    navigator.push(Route.Friends, Route.Group(group.id, group.name, autoOpenUnread = group.unreadCount > 0u))
+                },
+                onGroupSettings = { group -> navigator.push(Route.Friends, Route.GroupSettings(group.id)) },
+                onAddFriends = { navigator.push(Route.Friends, Route.AddFriends) },
+                onNewGroup = { navigator.push(Route.Friends, Route.CreateGroup) },
+                onProfile = { friend -> navigator.push(Route.Friends, Route.FriendProfile(friend.id, friend.name)) },
+            ),
+            migrationNotices = notices,
+            onDismissNotice = container.migrationNotices::dismiss,
+            onFriendProfileChange = { friendProfileOpen = it },
+        )
+    }
+    val profileRoot: @Composable () -> Unit = {
+        ProfileRoute(
+            viewModel = viewModel {
+                ProfileViewModel(container.core, account.id) { container.personalSignal.offer(account.id, it) }
+            },
+            account = account,
+            build = BuildInfo(
+                version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                coreVersion = coreVersion(),
+                bundle = BuildConfig.APPLICATION_ID,
+                server = BuildConfig.API_BASE_URL,
+                cleartextAllowed = BuildConfig.ALLOW_CLEARTEXT_API,
+                pushConfigured = container.push.configured,
+                pushProject = BuildConfig.EAS_PROJECT_ID.ifEmpty { null },
+                contentPolicy = contentPolicyVersion(),
+                debug = BuildConfig.DEBUG,
+            ),
+            navigation = ProfileNavigation(
+                onAccount = { navigator.push(Route.Profile, Route.Account) },
+                onBlocked = { navigator.push(Route.Profile, Route.BlockedAccounts) },
+                onDevices = { navigator.push(Route.Profile, Route.Devices) },
+                onEncryption = { navigator.push(Route.Profile, Route.EncryptionRecovery) },
+                onNotifications = { navigator.push(Route.Profile, Route.Notifications) },
+                onSending = { navigator.push(Route.Profile, Route.Sending) },
+                onOpenFriends = { navigator.select(TopLevel.Friends) },
+            ),
+        )
     }
     NavDisplay(
         backStack = entries,
@@ -373,55 +483,21 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             }
         },
         entryProvider = entryProvider {
-            entry<Route.Camera> {
-                CameraRoute(
-                    viewModel = viewModel {
-                        CameraViewModel(
-                            core = container.core,
-                            captures = container.captures,
-                            sends = container.sendScheduler,
-                            target = navigator.cameraTarget,
-                            clearTarget = navigator::clearCameraTarget,
-                            captionBurner = MediaCaptionBurner(context.applicationContext),
-                            gallery = MediaStoreGallery(context.applicationContext),
-                        )
-                    },
-                    account = account,
-                    sendNotices = container.sendNotices.notices,
-                    onOpenFriends = { navigator.select(TopLevel.Friends) },
-                    // The pill's faces are newest first and the queue opens oldest first, so no
-                    // face flies from it: the viewer opens with the first sender's face centered.
-                    onOpenWhisps = { items -> navigator.push(Route.Camera, Route.Viewer(items)) },
-                    onAddFriends = { navigator.openFromFriends(Route.AddFriends) },
-                    initialLens = container.preferences.cameraLens,
-                    onLensChange = { lens -> container.preferences.cameraLens = lens },
-                    onReviewingChange = { reviewingCapture = it },
-                    onImmersiveChange = { cameraImmersive = it },
-                )
+            entry<Route.Home> {
+                HomePager(
+                    pager = pager,
+                    swipeable = !cameraImmersive,
+                    onBack = navigator::back.takeIf { navigator.topLevel != TopLevel.Camera },
+                ) { tab ->
+                    when (tab) {
+                        TopLevel.Friends -> friendsRoot()
+                        TopLevel.Camera -> cameraRoot()
+                        TopLevel.Profile -> profileRoot()
+                    }
+                }
             }
-            entry<Route.Friends>(metadata = friendsListPane) {
-                FriendsRoute(
-                    viewModel = viewModel { FriendsViewModel(container.core, container.sendScheduler) },
-                    safety = viewModel { UserSafetyViewModel(container.core) },
-                    account = account,
-                    sendNotices = container.sendNotices.notices,
-                    navigation = FriendsNavigation(
-                        onOpenWhisps = { items, source -> navigator.push(Route.Friends, Route.Viewer(items, source)) },
-                        onSendTo = { friend -> navigator.openCamera(SendTarget.Friend(friend.id, friend.name)) },
-                        onSendToGroup = { group -> navigator.openCamera(SendTarget.Group(group.id, group.name)) },
-                        onOpenGroup = { group ->
-                            navigator.push(Route.Friends, Route.Group(group.id, group.name, autoOpenUnread = group.unreadCount > 0u))
-                        },
-                        onGroupSettings = { group -> navigator.push(Route.Friends, Route.GroupSettings(group.id)) },
-                        onAddFriends = { navigator.push(Route.Friends, Route.AddFriends) },
-                        onNewGroup = { navigator.push(Route.Friends, Route.CreateGroup) },
-                        onProfile = { friend -> navigator.push(Route.Friends, Route.FriendProfile(friend.id, friend.name)) },
-                    ),
-                    migrationNotices = notices,
-                    onDismissNotice = container.migrationNotices::dismiss,
-                    onFriendProfileChange = { friendProfileOpen = it },
-                )
-            }
+            entry<Route.Camera> { cameraRoot() }
+            entry<Route.Friends>(metadata = friendsListPane) { friendsRoot() }
             entry<Route.FriendProfile>(metadata = Panes.friendsDetail) { route ->
                 FriendProfileRoute(
                     viewModel = viewModel { FriendProfileViewModel(container.core, route.userId) },
@@ -510,34 +586,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     },
                 )
             }
-            entry<Route.Profile>(metadata = Panes.profileList) {
-                ProfileRoute(
-                    viewModel = viewModel {
-                        ProfileViewModel(container.core, account.id) { container.personalSignal.offer(account.id, it) }
-                    },
-                    account = account,
-                    build = BuildInfo(
-                        version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                        coreVersion = coreVersion(),
-                        bundle = BuildConfig.APPLICATION_ID,
-                        server = BuildConfig.API_BASE_URL,
-                        cleartextAllowed = BuildConfig.ALLOW_CLEARTEXT_API,
-                        pushConfigured = container.push.configured,
-                        pushProject = BuildConfig.EAS_PROJECT_ID.ifEmpty { null },
-                        contentPolicy = contentPolicyVersion(),
-                        debug = BuildConfig.DEBUG,
-                    ),
-                    navigation = ProfileNavigation(
-                        onAccount = { navigator.push(Route.Profile, Route.Account) },
-                        onBlocked = { navigator.push(Route.Profile, Route.BlockedAccounts) },
-                        onDevices = { navigator.push(Route.Profile, Route.Devices) },
-                        onEncryption = { navigator.push(Route.Profile, Route.EncryptionRecovery) },
-                        onNotifications = { navigator.push(Route.Profile, Route.Notifications) },
-                        onSending = { navigator.push(Route.Profile, Route.Sending) },
-                        onOpenFriends = { navigator.select(TopLevel.Friends) },
-                    ),
-                )
-            }
+            entry<Route.Profile>(metadata = Panes.profileList) { profileRoot() }
             entry<Route.Account>(metadata = Panes.profileDetail) {
                 AccountRoute(
                     viewModel = viewModel { AccountViewModel(container.core, beforeDelete = { container.push.unregister() }) },
@@ -587,6 +636,34 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
     )
     }
     }
+    }
+}
+
+/**
+ * Friends, Camera and Profile side by side, swiped between as in the Expo app. The
+ * navigation bar is drawn over every page; Friends and Profile end above it, and
+ * the camera runs under it. [onBack], when set, returns to the camera from another root.
+ */
+@Composable
+private fun HomePager(
+    pager: PagerState,
+    swipeable: Boolean,
+    onBack: (() -> Unit)?,
+    page: @Composable (TopLevel) -> Unit,
+) {
+    BackHandler(enabled = onBack != null) { onBack?.invoke() }
+    HorizontalPager(
+        state = pager,
+        userScrollEnabled = swipeable,
+        key = { TopLevel.entries[it].name },
+        modifier = Modifier.fillMaxSize(),
+    ) { index ->
+        val tab = TopLevel.entries[index]
+        if (tab == TopLevel.Camera) {
+            page(tab)
+        } else {
+            Box(Modifier.fillMaxSize().padding(bottom = LocalNavigationBarSpace.current)) { page(tab) }
+        }
     }
 }
 

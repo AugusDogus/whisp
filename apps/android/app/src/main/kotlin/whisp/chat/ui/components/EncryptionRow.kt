@@ -1,5 +1,6 @@
 package whisp.chat.ui.components
 
+import androidx.compose.foundation.shape.CircleShape
 import android.icu.text.ListFormatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -82,7 +83,7 @@ fun EncryptionRow(
         Box(
             Modifier
                 .size(40.dp)
-                .clip(MaterialShapes.Cookie4Sided.toShape())
+                .clip(CircleShape)
                 .background(scheme.secondaryContainer),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, contentDescription = null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(22.dp)) }

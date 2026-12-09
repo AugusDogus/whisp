@@ -290,7 +290,7 @@ class ScreenshotTest {
     @Test fun cameraPink() = cameraShellTarget("camera_pink", Wallpaper.Pink)
 
     private fun cameraShellTarget(name: String, wallpaper: Wallpaper?) = capture(name, wallpaper = wallpaper) {
-        Shell(TopLevel.Camera, unread = 3, chrome = ChromeMode.Floating) {
+        Shell(TopLevel.Camera, unread = 3, chrome = ChromeMode.Paged) {
             CameraScreen(
                 stage = CaptureStage.Viewfinder,
                 account = Account,
@@ -357,7 +357,7 @@ class ScreenshotTest {
     @Test
     fun cameraReplyTarget() = capture("camera_reply_target") {
         val group = Fixture.group(Fixture.cameraReplyTarget)
-        Shell(TopLevel.Camera, unread = FriendsList.totalUnread, chrome = ChromeMode.Floating) {
+        Shell(TopLevel.Camera, unread = FriendsList.totalUnread, chrome = ChromeMode.Paged) {
             CameraScreen(
                 stage = CaptureStage.Viewfinder,
                 account = Account,
@@ -1458,7 +1458,10 @@ class ScreenshotTest {
 
     @Composable
     private fun Shell(selected: TopLevel, unread: Int = 0, chrome: ChromeMode = ChromeMode.Docked, content: @Composable () -> Unit) {
-        NavigationShell(selected = selected, chrome = chrome, unreadCount = unread, account = Account, onSelect = {}, content = content)
+        NavigationShell(
+            selected = selected, chrome = chrome, unreadCount = unread, account = Account, onSelect = {},
+            overMedia = { if (selected == TopLevel.Camera) 1f else 0f }, content = content,
+        )
     }
 
     @Composable

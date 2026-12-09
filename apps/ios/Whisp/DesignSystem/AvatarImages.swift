@@ -1,4 +1,5 @@
 import CryptoKit
+import ImageIO
 import SwiftUI
 import UIKit
 
@@ -90,6 +91,12 @@ import UIKit
     }
   }
 
+  /// The bytes of an image already loaded to disk (an animated banner's
+  /// frames), or nil when it is not there.
+  func storedData(for url: URL) -> Data? {
+    try? Data(contentsOf: file(for: url))
+  }
+
   /// Puts a photo in memory, as a load would.
   func insert(_ image: UIImage, for url: URL) {
     memory.setObject(image, forKey: url as NSURL)
@@ -141,19 +148,27 @@ import UIKit
 
 /// A remote profile image (a blurred-photo banner, a Discord banner or
 /// cosmetic) loaded through `AvatarImages`, so an image another view already
-/// loaded draws on the first frame instead of `placeholder`.
+/// loaded draws on the first frame instead of `placeholder`. An animated one
+/// (Discord's animated banners, as animated WebP) plays frame by frame, decoded
+/// as it goes rather than held whole; still under Reduce Motion and in snapshots.
 struct CachedImage<Content: View, Placeholder: View>: View {
   let url: URL
   @ViewBuilder let content: (Image) -> Content
   @ViewBuilder let placeholder: () -> Placeholder
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.isStill) private var isStill
   /// The image this view shows, held so it stays when the shared cache drops
   /// it. Until the view's first load, an image already cached draws directly.
   @State private var loaded: (url: URL, image: UIImage)?
+  /// The current frame of an animated image.
+  @State private var frame: (url: URL, image: CGImage)?
 
   var body: some View {
     let image = loaded?.url == url ? loaded?.image : AvatarImages.shared.cached(url)
     Group {
-      if let image {
+      if let frame, frame.url == url {
+        content(Image(decorative: frame.image, scale: 1))
+      } else if let image {
         content(Image(uiImage: image))
       } else {
         placeholder()
@@ -161,6 +176,25 @@ struct CachedImage<Content: View, Placeholder: View>: View {
     }
     .task(id: url) {
       if let image = await AvatarImages.shared.image(for: url) { loaded = (url, image) }
+      guard !reduceMotion, !isStill, url.query?.contains("animated=true") == true,
+        let data = AvatarImages.shared.storedData(for: url)
+      else { return }
+      let stop = AnimationStop()
+      let status = CGAnimateImageDataWithBlock(data as CFData, nil) { _, image, halt in
+        // ImageIO calls back on the main queue.
+        MainActor.assumeIsolated {
+          if stop.requested { halt.pointee = true } else { frame = (url, image) }
+        }
+      }
+      guard status == noErr else { return }
+      // Plays until the view goes away or its URL changes.
+      while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)) }
+      stop.requested = true
     }
   }
+}
+
+/// Tells an ImageIO animation to stop at its next frame.
+@MainActor private final class AnimationStop {
+  var requested = false
 }

@@ -92,4 +92,30 @@ class NavigatorTest {
         assertEquals(TopLevel.Friends, navigator.topLevel)
         assertEquals(listOf(Route.Camera, Route.Friends, Route.Group("g1", "crew")), navigator.entries)
     }
+
+    @Test
+    fun `on the home pager the roots are one page and pushed screens sit on it`() {
+        assertEquals(listOf(Route.Home), navigator.pagedEntries)
+        navigator.select(TopLevel.Friends)
+        navigator.push(Route.Friends, Route.AddFriends)
+
+        assertEquals(listOf(Route.Home, Route.AddFriends), navigator.pagedEntries)
+    }
+
+    @Test
+    fun `swiping to a destination shows its root, but settling where a tap already went keeps its stack`() {
+        navigator.select(TopLevel.Profile)
+        navigator.push(Route.Profile, Route.Devices)
+        navigator.select(TopLevel.Camera)
+
+        navigator.settle(TopLevel.Profile)
+
+        assertEquals(TopLevel.Profile, navigator.topLevel)
+        assertEquals(listOf(Route.Home), navigator.pagedEntries)
+
+        navigator.push(Route.Profile, Route.Devices)
+        navigator.settle(TopLevel.Profile)
+
+        assertEquals(listOf(Route.Home, Route.Devices), navigator.pagedEntries)
+    }
 }

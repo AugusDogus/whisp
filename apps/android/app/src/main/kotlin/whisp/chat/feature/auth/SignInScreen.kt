@@ -1,5 +1,6 @@
 package whisp.chat.feature.auth
 
+import androidx.compose.foundation.shape.CircleShape
 import whisp.chat.migration.MigrationNotice
 import whisp.chat.ui.components.MigrationNoticeCard
 import android.content.ActivityNotFoundException
@@ -289,7 +290,7 @@ private fun ProblemCard(problem: SignInProblem?, onRetry: () -> Unit) {
                     Box(
                         Modifier
                             .size(40.dp)
-                            .background(scheme.error, MaterialShapes.Sunny.toShape()),
+                            .background(scheme.error, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(icon, contentDescription = null, tint = scheme.onError, modifier = Modifier.size(20.dp))

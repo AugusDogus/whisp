@@ -66,7 +66,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
@@ -79,7 +79,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -159,7 +158,7 @@ fun FriendsScreen(
     /** What the Expo import has to say to this account ([MigrationNotice.signedIn]). */
     notices: List<MigrationNotice> = emptyList(),
 ) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState()).followingTheList()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val unread = state.totalUnread
     BoxWithConstraints {
     // On wide windows the list is capped and centered; the title lines up with it.
@@ -171,10 +170,10 @@ fun FriendsScreen(
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
         topBar = {
-            LargeFlexibleTopAppBar(
+            TopAppBar(
                 title = { Text(stringResource(R.string.friends_title)) },
-                subtitle = if (unread > 0) {
-                    {
+                subtitle = {
+                    if (unread > 0) {
                         // In dark the rings and badges already carry the accent; the count reads neutral.
                         val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
                         Text(
@@ -182,8 +181,6 @@ fun FriendsScreen(
                             color = if (dark) MaterialTheme.colorScheme.onSurfaceVariant else WhispTheme.signalInk,
                         )
                     }
-                } else {
-                    null
                 },
                 actions = {
                     AddMenu(requestCount = state.requestCount, onAddFriends = actions.onAddFriends, onNewGroup = actions.onNewGroup)
@@ -214,8 +211,7 @@ fun FriendsScreen(
                 )
             },
         ) {
-            // The bar hears the list before pull to refresh does: scrolling back to the
-            // top opens the large title first, and only a pull past that refreshes.
+            // The bar hears the list scroll, so it takes its scrolled color under the list.
             Box(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
             val nothing = state.friends.isEmpty() && state.groups.isEmpty() && state.needsAttention.isEmpty() &&
                 state.newRail.isEmpty()
@@ -245,23 +241,6 @@ fun FriendsScreen(
             }
         }
     }
-    }
-}
-
-/**
- * The bar moves only with the list: it collapses as the list scrolls and opens
- * again only once the list is back at its top. Material's bar can also be dragged
- * open on its own, which, with the list scrolled, put the large title over the
- * list (a drag back down that started on the bar). Pinned in that one respect: the
- * pin turns off only that drag; the list's nested scroll still drives the bar.
- */
-@Composable
-private fun TopAppBarScrollBehavior.followingTheList(): TopAppBarScrollBehavior {
-    val behavior = this
-    return remember(behavior) {
-        object : TopAppBarScrollBehavior by behavior {
-            override val isPinned: Boolean get() = true
-        }
     }
 }
 
@@ -546,7 +525,7 @@ private fun RequestsRow(count: Int, onClick: () -> Unit, modifier: Modifier = Mo
             Box(
                 Modifier
                     .size(48.dp)
-                    .clip(MaterialShapes.Cookie4Sided.toShape())
+                    .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.secondaryContainer),
                 contentAlignment = Alignment.Center,
             ) {

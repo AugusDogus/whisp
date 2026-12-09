@@ -224,7 +224,6 @@
     <string name="friends_loading">Loading friends</string>
     <string name="group_loading">Loading the group</string>
     <string name="devices_loading">Loading devices</string>
-    <string name="blocked_loading">Loading blocked accounts</string>
     <string name="friends_search">Search friends and groups</string>
     <string name="friends_search_short">Search</string>
     <string name="friends_more_actions">More actions</string>
@@ -392,7 +391,6 @@
     <string name="profile_section_app">App</string>
     <string name="profile_section_about">About</string>
     <string name="profile_suspended">Sharing is suspended for this account. You can still receive whisps.</string>
-    <string name="profile_refresh">Refresh from Discord</string>
     <string name="build_version">Version</string>
     <string name="build_core">Core</string>
     <string name="build_app_version">App version</string>
@@ -522,7 +520,6 @@
     <string name="friends_footer_title">whisp is better with friends.</string>
     <string name="friends_footer_body">Add someone by their username.</string>
     <string name="friends_swipe_send">Send whisp</string>
-    <string name="friends_swipe_more">More</string>
     <string name="activity_needs_update">Needs to update whisp</string>
     <plurals name="camera_hearth_count">
         <item quantity="one">%d new</item>

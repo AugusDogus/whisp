@@ -136,3 +136,18 @@ fn accent_colors_parse_only_six_digit_hex() {
     assert_eq!(parse_color("#fff"), None);
     assert_eq!(parse_color("#gggggg"), None);
 }
+
+#[test]
+fn animated_banners_ask_for_animated_webp_and_others_pass_through() {
+    assert_eq!(
+        super::animated_banner(
+            "https://cdn.discordapp.com/banners/1/a_0123456789abcdef0123456789abcdef.gif?size=1024"
+        ),
+        "https://cdn.discordapp.com/banners/1/a_0123456789abcdef0123456789abcdef.webp?size=1024&animated=true"
+    );
+    let still =
+        "https://cdn.discordapp.com/banners/1/0123456789abcdef0123456789abcdef.webp?size=1024";
+    assert_eq!(super::animated_banner(still), still);
+    let elsewhere = "https://example.com/banners/1/a_0123456789abcdef0123456789abcdef.gif";
+    assert_eq!(super::animated_banner(elsewhere), elsewhere);
+}

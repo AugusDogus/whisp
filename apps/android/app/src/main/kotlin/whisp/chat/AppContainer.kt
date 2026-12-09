@@ -107,6 +107,8 @@ class AppContainer(context: Context) {
             .memoryCachePolicy(CachePolicy.DISABLED)
             .build()
         (SingletonImageLoader.get(appContext).execute(request) as? SuccessResult)?.image?.toBitmap()
+    }, warmBanner = { url ->
+        SingletonImageLoader.get(appContext).enqueue(ImageRequest.Builder(appContext).data(url).build())
     })
 
     init {

@@ -11,6 +11,13 @@ sealed interface Route : NavKey {
     @Serializable
     data object Camera : Route
 
+    /**
+     * Phones: Friends, Camera and Profile as one swipeable pager (the Expo app's
+     * top tabs), under whatever those roots push.
+     */
+    @Serializable
+    data object Home : Route
+
     @Serializable
     data object Friends : Route
 

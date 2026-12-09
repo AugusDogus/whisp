@@ -141,6 +141,10 @@ final class PersonalSignal {
     wear(preferences.personalColor.flatMap { $0.userId == account.id ? $0.hue : nil } ?? .violet)
     do {
       let profile = try await core.discordProfile(userId: account.id)
+      // Profile's banner is ready before Profile opens.
+      if let banner = profile.cosmetics?.bannerUrl.flatMap(URL.init(string:)) {
+        AvatarImages.shared.prefetch([banner])
+      }
       await derive(
         userId: account.id, from: PersonalColor(profile, fallbackAvatar: account.imageUrl.flatMap(URL.init(string:))))
     } catch {

@@ -58,6 +58,23 @@ class Navigator(
 
     val top: NavKey? get() = stack.lastOrNull()
 
+    /** The current destination shows its root, nothing pushed on it. */
+    val atRoot: Boolean get() = stack.size == 1
+
+    /** What `NavDisplay` shows on phones: the home pager (every root) under what the current root pushed. */
+    val pagedEntries: List<NavKey> get() = listOf<NavKey>(Route.Home) + stack.drop(1)
+
+    /**
+     * The home pager came to rest on [tab]. A swipe arrives at its root; when a tap
+     * already selected [tab] (the pager is catching up), its stack stays.
+     */
+    fun settle(tab: TopLevel) {
+        if (tab == current.value) return
+        lastChange.value = NavChange.TopLevel
+        popToRoot(stacks.getValue(tab))
+        current.value = tab
+    }
+
     /** Selects a destination; reselecting the current one returns to its root. */
     fun select(tab: TopLevel) {
         lastChange.value = NavChange.TopLevel

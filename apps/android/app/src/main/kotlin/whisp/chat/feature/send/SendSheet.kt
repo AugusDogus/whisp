@@ -709,7 +709,7 @@ private fun RefusedBar(reason: SendRefusal, onSignOut: () -> Unit) {
                 Box(
                     Modifier
                         .size(44.dp)
-                        .background(scheme.secondaryContainer, MaterialShapes.Sunny.toShape()),
+                        .background(scheme.secondaryContainer, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(icon, contentDescription = null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(22.dp))

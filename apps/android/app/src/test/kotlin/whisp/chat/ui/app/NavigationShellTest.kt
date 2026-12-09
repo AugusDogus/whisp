@@ -33,8 +33,8 @@ class NavigationShellTest {
     val compose = createComposeRule()
 
     @Test
-    fun `the floating bar leaving the camera for the viewer never turns into the light docked bar`() {
-        var chrome by mutableStateOf(ChromeMode.Floating)
+    fun `the camera's transparent bar leaving the camera for the viewer never turns into the light docked bar`() {
+        var chrome by mutableStateOf(ChromeMode.Paged)
         compose.mainClock.autoAdvance = false
         compose.setContent {
             WhispTheme(darkTheme = false, dynamicColor = false, reduceMotion = false) {
@@ -44,6 +44,7 @@ class NavigationShellTest {
                     unreadCount = 0,
                     account = Account("me", "Augie", null, "augie"),
                     onSelect = {},
+                    overMedia = { 1f },
                 ) {
                     Box(Modifier.fillMaxSize().background(Color.Black))
                 }
@@ -63,7 +64,7 @@ class NavigationShellTest {
 
     @Test
     fun `the viewer covering the camera takes the bar away at once, so no tab draws over it`() {
-        var chrome by mutableStateOf(ChromeMode.Floating)
+        var chrome by mutableStateOf(ChromeMode.Paged)
         compose.mainClock.autoAdvance = false
         compose.setContent {
             WhispTheme(darkTheme = false, dynamicColor = false, reduceMotion = false) {
@@ -73,6 +74,7 @@ class NavigationShellTest {
                     unreadCount = 0,
                     account = Account("me", "Augie", null, "augie"),
                     onSelect = {},
+                    overMedia = { 1f },
                 ) {
                     Box(Modifier.fillMaxSize().background(Color.Black))
                 }

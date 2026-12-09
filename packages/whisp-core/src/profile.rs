@@ -102,7 +102,7 @@ impl From<ProfileEnvelope> for DiscordProfile {
             username: row.username,
             avatar_url: row.avatar_url,
             cosmetics: row.cosmetics.map(|c| DiscordCosmetics {
-                banner_url: c.banner_url,
+                banner_url: c.banner_url.map(|url| animated_banner(&url)),
                 accent_color: c.accent_color.as_deref().and_then(parse_color),
                 avatar_decoration_url: c.decoration_url,
                 guild_tag: c.guild_tag.map(|tag| GuildTag {
@@ -116,6 +116,37 @@ impl From<ProfileEnvelope> for DiscordProfile {
             needs_refresh: envelope.needs_refresh,
         }
     }
+}
+
+/// Discord serves an animated banner (`a_` hash) as a GIF of several megabytes.
+/// Ask for animated WebP instead: a fraction of the size, still animated, and
+/// decoded by both platforms. Anything else passes through.
+pub(crate) fn animated_banner(url: &str) -> String {
+    let Ok(mut parsed) = reqwest::Url::parse(url) else {
+        return url.to_owned();
+    };
+    let is_animated_banner = parsed.host_str() == Some("cdn.discordapp.com")
+        && parsed.path().starts_with("/banners/")
+        && parsed
+            .path_segments()
+            .and_then(|mut segments| segments.next_back())
+            .is_some_and(|file| file.starts_with("a_") && file.ends_with(".gif"));
+    if !is_animated_banner {
+        return url.to_owned();
+    }
+    let path = format!("{}.webp", parsed.path().trim_end_matches(".gif"));
+    parsed.set_path(&path);
+    let size = parsed
+        .query_pairs()
+        .find(|(key, _)| key == "size")
+        .map(|(_, value)| value.into_owned())
+        .unwrap_or_else(|| "1024".to_owned());
+    parsed
+        .query_pairs_mut()
+        .clear()
+        .append_pair("size", &size)
+        .append_pair("animated", "true");
+    parsed.into()
 }
 
 #[uniffi::export(async_runtime = "tokio")]
