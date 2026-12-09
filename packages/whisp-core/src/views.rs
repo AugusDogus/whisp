@@ -4,7 +4,7 @@
 use crate::{
     CoreError, FailureReason, Friend, FriendActivity, InboxCountsListener, InboxItem, OutboxItem,
     OutboxStatus, PendingSendState, RecipientStatus, SessionState, Subscription, WhispCore,
-    friends::FriendRow,
+    friends::FriendRow, sent_kinds::SentKinds,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -81,11 +81,16 @@ impl WhispCore {
         let friends = rows.map(|rows| {
             let inbox = self.inbox.latest().unwrap_or_default();
             let outbox = self.outbox.latest().unwrap_or_default();
+            let sent_kinds = self
+                .sent_kinds
+                .lock()
+                .map(|kinds| kinds.clone())
+                .unwrap_or_default();
             let me = match self.session.latest() {
                 Some(SessionState::SignedIn { account }) => Some(account.id),
                 _ => None,
             };
-            let friends = friend_rows(&rows, &inbox, &outbox, me.as_deref());
+            let friends = friend_rows(&rows, &inbox, &outbox, &sent_kinds, me.as_deref());
             self.friends.publish(friends.clone());
             friends
         });
@@ -205,6 +210,7 @@ pub(crate) fn friend_rows(
     rows: &[FriendRow],
     inbox: &[InboxItem],
     outbox: &[OutboxItem],
+    sent_kinds: &SentKinds,
     me: Option<&str>,
 ) -> Vec<Friend> {
     let mut unread: HashMap<&str, Vec<&InboxItem>> = HashMap::new();
@@ -234,6 +240,7 @@ pub(crate) fn friend_rows(
                 messages,
                 latest_job.get(row.id.as_str()).copied(),
                 outbox,
+                sent_kinds,
                 me == Some(row.id.as_str()),
             );
             friend
@@ -246,6 +253,7 @@ fn activity(
     unread: &[&InboxItem],
     job: Option<&OutboxItem>,
     outbox: &[OutboxItem],
+    sent_kinds: &SentKinds,
     is_self: bool,
 ) -> Option<FriendActivity> {
     if let Some(job) = job {
@@ -300,13 +308,15 @@ fn activity(
     if effective_outgoing > 0 && effective_outgoing == latest {
         let media_kind = match sent_job {
             Some(job) => Some(job.media_kind),
-            None => row
-                .last_message_id
-                .as_deref()
-                .and_then(|id| outbox.iter().find(|job| job.job_id == id))
-                .map(|job| job.media_kind)
-                .or(last_mime_kind),
-        };
+            None => row.last_message_id.as_deref().and_then(|id| {
+                outbox
+                    .iter()
+                    .find(|job| job.job_id == id)
+                    .map(|job| job.media_kind)
+                    .or_else(|| sent_kinds.kind(id))
+            }),
+        }
+        .or(last_mime_kind);
         return Some(FriendActivity::Sent {
             media_kind,
             at,

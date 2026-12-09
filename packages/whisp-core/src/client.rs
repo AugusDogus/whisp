@@ -52,6 +52,9 @@ pub struct WhispCore {
     /// The last `friends.list` rows; friend rows are derived from them plus
     /// the inbox and outbox snapshots (`views`).
     pub(crate) friend_rows: Mutex<Option<Vec<FriendRow>>>,
+    /// Media kinds of this account's sent whisps, as last saved by
+    /// `publish_outbox` (`sent_kinds.rs`).
+    pub(crate) sent_kinds: Mutex<crate::sent_kinds::SentKinds>,
     /// Whisps currently handed to a viewer, by delivery ID.
     /// `purge_plaintext` never deletes their plaintext.
     pub(crate) opened: Mutex<HashMap<String, OpenedRecord>>,
@@ -124,6 +127,7 @@ impl WhispCore {
             group_inboxes: Mutex::new(HashMap::new()),
             counts: listeners::counts_channel(),
             friend_rows: Mutex::new(None),
+            sent_kinds: Mutex::new(crate::sent_kinds::SentKinds::default()),
             opened: Mutex::new(HashMap::new()),
             released: Mutex::new(HashMap::new()),
             receipt_delivery: tokio::sync::Mutex::new(()),
@@ -427,6 +431,9 @@ impl WhispCore {
             }
             if let Ok(mut released) = self.released.lock() {
                 released.clear();
+            }
+            if let Ok(mut sent_kinds) = self.sent_kinds.lock() {
+                *sent_kinds = crate::sent_kinds::SentKinds::default();
             }
             if self.outbox.latest().is_some() {
                 self.outbox.publish(Vec::new());

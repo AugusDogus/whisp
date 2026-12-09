@@ -53,6 +53,7 @@ pub use notifications::{
 };
 mod profile;
 mod receipts;
+mod sent_kinds;
 pub use profile::{DiscordCosmetics, DiscordProfile, GuildTag, ProfileRefresh};
 mod safety;
 pub use safety::{BlockedUser, ReportReason, ReportRequest, SafetyStatus, content_policy_version};

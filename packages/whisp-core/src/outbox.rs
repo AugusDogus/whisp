@@ -6,8 +6,9 @@ use crate::{
     CoreError, FailureReason, HttpHeader, MediaKind, OutboxItem, OutboxStatus, RecipientDelivery,
     RecipientStatus, SendInterruption, SendRequest, SendStep, UploadTransfer, WhispCore,
     client::blocking,
-    device::{Device, DeviceAccess, UPLOADTHING_VERSION},
+    device::{AccountPaths, Device, DeviceAccess, UPLOADTHING_VERSION},
     send::{TransferReceipt, TransferTag},
+    sent_kinds::SentKinds,
     session::ActiveSession,
 };
 use serde_json::json;
@@ -15,6 +16,7 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 use whisp_mls as mls;
 
@@ -62,7 +64,7 @@ impl WhispCore {
                 "must be an existing, readable file",
             ));
         }
-        let (_, device, config) = self.send_device(DeviceAccess::CreateIfMissing).await?;
+        let (session, device, config) = self.send_device(DeviceAccess::CreateIfMissing).await?;
         let input = json!({
             "id": mls::new_id(),
             "deviceId": device.device_id,
@@ -77,14 +79,18 @@ impl WhispCore {
         .to_string();
         let enqueue_config = config.clone();
         let job_id = blocking(move || Ok(mls::enqueue_send_job(enqueue_config, input)?)).await?;
-        self.republish_outbox(epoch, config).await?;
+        self.republish_outbox(epoch, &session.account.id, config)
+            .await?;
         Ok(job_id)
     }
 
     pub(crate) async fn outbox_impl(&self) -> Result<Vec<OutboxItem>, CoreError> {
         let epoch = self.account_epoch();
         match self.send_device(DeviceAccess::Existing).await {
-            Ok((_, _, config)) => self.publish_outbox(epoch, config).await,
+            Ok((session, _, config)) => {
+                self.publish_outbox(epoch, &session.account.id, config)
+                    .await
+            }
             // No identity yet means no jobs were ever queued for this account.
             Err(CoreError::NotFound { .. }) => self.in_account(epoch, "outbox refresh", || {
                 self.outbox.publish(Vec::new());
@@ -98,34 +104,36 @@ impl WhispCore {
     pub(crate) async fn retry_send_impl(&self, job_id: String) -> Result<(), CoreError> {
         let epoch = self.account_epoch();
         let tag_job = parse_job_id(&job_id)?;
-        let (_, device, config) = self.send_device(DeviceAccess::Existing).await?;
+        let (session, device, config) = self.send_device(DeviceAccess::Existing).await?;
         let job_config = config.clone();
         blocking(move || {
             require_job(&device, &tag_job)?;
             Ok(mls::retry_send_job(job_config, job_id)?)
         })
         .await?;
-        self.republish_outbox(epoch, config).await?;
+        self.republish_outbox(epoch, &session.account.id, config)
+            .await?;
         Ok(())
     }
 
     pub(crate) async fn dismiss_send_impl(&self, job_id: String) -> Result<(), CoreError> {
         let epoch = self.account_epoch();
         parse_job_id(&job_id)?;
-        let (_, _, config) = match self.send_device(DeviceAccess::Existing).await {
+        let (session, _, config) = match self.send_device(DeviceAccess::Existing).await {
             Err(CoreError::NotFound { .. }) => return Ok(()),
             other => other?,
         };
         let job_config = config.clone();
         blocking(move || Ok(mls::acknowledge_send_job(job_config, job_id)?)).await?;
-        self.republish_outbox(epoch, config).await?;
+        self.republish_outbox(epoch, &session.account.id, config)
+            .await?;
         Ok(())
     }
 
     pub(crate) async fn advance_send_impl(&self, job_id: String) -> Result<SendStep, CoreError> {
         let epoch = self.account_epoch();
         let job = parse_job_id(&job_id)?;
-        let (_, device, config) = self.send_device(DeviceAccess::Existing).await?;
+        let (session, device, config) = self.send_device(DeviceAccess::Existing).await?;
         let tag = TransferTag {
             device_id: parse_device_id(&device.device_id)?,
             job_id: job,
@@ -140,7 +148,8 @@ impl WhispCore {
             step_for_native(mls::advance_send_job(job_config, job_id)?, &tag)
         })
         .await?;
-        self.republish_outbox(epoch, config).await?;
+        self.republish_outbox(epoch, &session.account.id, config)
+            .await?;
         Ok(step)
     }
 
@@ -151,7 +160,7 @@ impl WhispCore {
     ) -> Result<SendStep, CoreError> {
         let epoch = self.account_epoch();
         let job = parse_job_id(&job_id)?;
-        let (_, device, config) = self.send_device(DeviceAccess::Existing).await?;
+        let (session, device, config) = self.send_device(DeviceAccess::Existing).await?;
         let tag = TransferTag {
             device_id: parse_device_id(&device.device_id)?,
             job_id: job,
@@ -167,7 +176,8 @@ impl WhispCore {
             step_for_native(mls::pause_send_job(job_config, job_id, reason)?, &tag)
         })
         .await?;
-        self.republish_outbox(epoch, config).await?;
+        self.republish_outbox(epoch, &session.account.id, config)
+            .await?;
         Ok(step)
     }
 
@@ -176,16 +186,23 @@ impl WhispCore {
     async fn publish_outbox(
         &self,
         epoch: u64,
+        user_id: &str,
         config: String,
     ) -> Result<Vec<OutboxItem>, CoreError> {
-        let items = blocking(move || {
-            Ok(mls::send_job_statuses(config)?
+        let kinds_path = AccountPaths::new(&self.config.app_data_dir, user_id).sent_kinds;
+        let (items, kinds) = blocking(move || {
+            let items = mls::send_job_statuses(config)?
                 .into_iter()
                 .map(outbox_item)
-                .collect::<Vec<_>>())
+                .collect::<Vec<_>>();
+            let kinds = SentKinds::remember(&kinds_path, &items, SystemTime::now())?;
+            Ok((items, kinds))
         })
         .await?;
         self.in_account(epoch, "outbox refresh", || {
+            if let Ok(mut sent_kinds) = self.sent_kinds.lock() {
+                *sent_kinds = kinds;
+            }
             self.outbox.publish(items.clone());
             self.publish_views();
             Ok(())
@@ -195,8 +212,13 @@ impl WhispCore {
 
     /// Publishes after a mutation. The mutation already happened durably for
     /// its own account; only a snapshot from a previous account is dropped.
-    async fn republish_outbox(&self, epoch: u64, config: String) -> Result<(), CoreError> {
-        match self.publish_outbox(epoch, config).await {
+    async fn republish_outbox(
+        &self,
+        epoch: u64,
+        user_id: &str,
+        config: String,
+    ) -> Result<(), CoreError> {
+        match self.publish_outbox(epoch, user_id, config).await {
             Ok(_) | Err(CoreError::AccountChanged { .. }) => Ok(()),
             Err(other) => Err(other),
         }

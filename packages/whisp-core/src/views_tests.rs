@@ -39,7 +39,7 @@ fn job(recipient: &str, ms: i64, status: OutboxStatus) -> OutboxItem {
 
 #[test]
 fn no_exchange_has_no_activity() {
-    let rows = friend_rows(&[row("a")], &[], &[], None);
+    let rows = friend_rows(&[row("a")], &[], &[], &SentKinds::default(), None);
     assert_eq!(rows[0].activity, None);
     assert_eq!(rows[0].unread_count, 0);
 }
@@ -53,7 +53,7 @@ fn unread_direct_whisps_are_counted_and_latest_wins() {
         unread("a", T0 + 5, Some(MediaKind::Video)),
         group,
     ];
-    let rows = friend_rows(&[row("a")], &inbox, &[], None);
+    let rows = friend_rows(&[row("a")], &inbox, &[], &SentKinds::default(), None);
     assert_eq!(rows[0].unread_count, 2, "group whisps are not counted");
     assert_eq!(
         rows[0].activity,
@@ -73,7 +73,7 @@ fn sent_last_reports_opened_from_the_server() {
     friend.last_sent_opened = Some(true);
     friend.last_mime_type = Some("image/jpeg".into());
     assert_eq!(
-        friend_rows(&[friend.clone()], &[], &[], None)[0].activity,
+        friend_rows(&[friend.clone()], &[], &[], &SentKinds::default(), None)[0].activity,
         Some(FriendActivity::Sent {
             media_kind: Some(MediaKind::Photo),
             at: at(T0 + 10),
@@ -82,7 +82,7 @@ fn sent_last_reports_opened_from_the_server() {
     );
     friend.last_sent_opened = Some(false);
     assert!(matches!(
-        friend_rows(&[friend], &[], &[], None)[0].activity,
+        friend_rows(&[friend], &[], &[], &SentKinds::default(), None)[0].activity,
         Some(FriendActivity::Sent { opened: false, .. })
     ));
 }
@@ -93,7 +93,7 @@ fn received_and_opened_when_the_partner_was_last() {
     friend.last_activity_timestamp = Some(T0);
     friend.partner_last_activity_timestamp = Some(T0 + 10);
     assert_eq!(
-        friend_rows(&[friend], &[], &[], None)[0].activity,
+        friend_rows(&[friend], &[], &[], &SentKinds::default(), None)[0].activity,
         Some(FriendActivity::Received {
             media_kind: None,
             at: at(T0 + 10),
@@ -104,7 +104,15 @@ fn received_and_opened_when_the_partner_was_last() {
 
 #[test]
 fn pending_and_failed_jobs_override_the_row() {
-    let rows = |status| friend_rows(&[row("a")], &[], &[job("a", T0, status)], None);
+    let rows = |status| {
+        friend_rows(
+            &[row("a")],
+            &[],
+            &[job("a", T0, status)],
+            &SentKinds::default(),
+            None,
+        )
+    };
     assert_eq!(
         rows(OutboxStatus::Sending {
             last_error: None,
@@ -165,7 +173,13 @@ fn a_sent_job_that_skipped_a_friend_shows_failed_for_them_and_sent_for_others() 
             status: RecipientStatus::Skipped,
         },
     ];
-    let rows = friend_rows(&[row("a"), row("b")], &[], &[sent], None);
+    let rows = friend_rows(
+        &[row("a"), row("b")],
+        &[],
+        &[sent],
+        &SentKinds::default(),
+        None,
+    );
     assert!(matches!(
         rows[0].activity,
         Some(FriendActivity::Sent { opened: false, .. })
@@ -186,7 +200,7 @@ fn a_sent_job_newer_than_the_server_shows_sent_not_opened() {
     friend.last_sent_opened = Some(true);
     let outbox = [job("a", T0 + 100, OutboxStatus::Sent)];
     assert_eq!(
-        friend_rows(&[friend.clone()], &[], &outbox, None)[0].activity,
+        friend_rows(&[friend.clone()], &[], &outbox, &SentKinds::default(), None)[0].activity,
         Some(FriendActivity::Sent {
             media_kind: Some(MediaKind::Video),
             at: at(T0 + 100),
@@ -197,7 +211,7 @@ fn a_sent_job_newer_than_the_server_shows_sent_not_opened() {
     friend.id = "me".into();
     let outbox = [job("me", T0 + 100, OutboxStatus::Sent)];
     assert_eq!(
-        friend_rows(&[friend], &[], &outbox, Some("me"))[0].activity,
+        friend_rows(&[friend], &[], &outbox, &SentKinds::default(), Some("me"))[0].activity,
         Some(FriendActivity::Sent {
             media_kind: None,
             at: at(T0),
@@ -227,7 +241,7 @@ fn the_newest_job_per_recipient_decides() {
         ),
     ];
     assert!(matches!(
-        friend_rows(&[row("a")], &[], &outbox, None)[0].activity,
+        friend_rows(&[row("a")], &[], &outbox, &SentKinds::default(), None)[0].activity,
         Some(FriendActivity::Sending { .. })
     ));
 }
@@ -244,7 +258,24 @@ fn group_jobs_do_not_touch_friend_rows() {
     );
     group_job.group_id = Some("g".into());
     assert_eq!(
-        friend_rows(&[row("a")], &[], &[group_job], None)[0].activity,
+        friend_rows(&[row("a")], &[], &[group_job], &SentKinds::default(), None)[0].activity,
         None
+    );
+}
+
+#[test]
+fn a_sent_whisp_keeps_its_saved_kind_once_its_job_is_gone() {
+    let mut friend = row("a");
+    friend.last_activity_timestamp = Some(T0);
+    friend.last_message_id = Some(format!("job-{T0}"));
+    let mut kinds = SentKinds::default();
+    kinds.update(&[job("a", T0, OutboxStatus::Sent)], at(T0 + 1));
+    assert_eq!(
+        friend_rows(&[friend], &[], &[], &kinds, None)[0].activity,
+        Some(FriendActivity::Sent {
+            media_kind: Some(MediaKind::Video),
+            at: at(T0),
+            opened: false
+        })
     );
 }

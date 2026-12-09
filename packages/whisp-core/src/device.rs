@@ -57,6 +57,9 @@ pub(crate) struct AccountPaths {
     /// `app_data_dir/accounts/<base64url(user id)>/receipts`: pending view
     /// receipts (`receipts.rs`).
     pub receipts: PathBuf,
+    /// `app_data_dir/accounts/<base64url(user id)>/sent-kinds.json`: media
+    /// kinds of sent whisps (`sent_kinds.rs`).
+    pub sent_kinds: PathBuf,
 }
 
 impl AccountPaths {
@@ -69,6 +72,7 @@ impl AccountPaths {
         Self {
             root: directory.join("mls"),
             receipts: directory.join("receipts"),
+            sent_kinds: directory.join("sent-kinds.json"),
             storage_key_name: format!("whisp.core.mls.v1.{account}"),
         }
     }

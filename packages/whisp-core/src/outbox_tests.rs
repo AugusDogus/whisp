@@ -349,14 +349,16 @@ async fn an_outbox_snapshot_from_a_previous_account_is_not_published() {
     let f = Fixture::new();
     f.enqueue().await;
     let epoch = f.core.account_epoch();
-    let (_, _, config) = f
+    let (session, _, config) = f
         .core
         .send_device(DeviceAccess::Existing)
         .await
         .expect("device");
     f.core.signed_out();
     assert!(matches!(
-        f.core.publish_outbox(epoch, config).await,
+        f.core
+            .publish_outbox(epoch, &session.account.id, config)
+            .await,
         Err(CoreError::AccountChanged { .. })
     ));
     assert_eq!(f.core.outbox.latest(), Some(Vec::new()));

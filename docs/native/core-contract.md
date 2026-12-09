@@ -1339,6 +1339,11 @@ HTTP server (`src/test_server.rs`). Summary of behavior native code can rely on:
   `x-uploadthing-version: 7.7.4`. Transfer tags are `<device id>.<job id>`.
   `dismissSend` of a missing job succeeds; `retrySend` of a missing job throws
   `NotFound`.
+- **Sent media kind**: the server never learns an encrypted whisp's type, so
+  every outbox snapshot saves the photo/video kind of each sent job under the
+  account (`sent-kinds.json`) for 30 days, as the Expo app did. Friend rows and
+  `sentWhisps` fall back to it once `dismissSend` removed the job, so an
+  unopened sent whisp keeps its color.
 - **Inbox**: `refreshInbox` lists unread **direct** whisps newest first, with
   `senderName` from `friends.list` (it also republishes friend rows from that
   list). Group deliveries in `messages.inbox` are cached for `openWhisp` but

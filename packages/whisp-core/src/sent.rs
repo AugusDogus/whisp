@@ -11,8 +11,9 @@ pub struct SentWhisp {
     pub message_id: String,
     pub group_id: Option<String>,
     pub sent_at: SystemTime,
-    /// From the stored MIME type for legacy whisps, or from a send job still in
-    /// this device's outbox; `None` otherwise (encrypted media type is private).
+    /// From the stored MIME type for legacy whisps, or from this device's send
+    /// job or saved kind (`sent_kinds.rs`, 30 days); `None` otherwise
+    /// (encrypted media type is private).
     pub media_kind: Option<MediaKind>,
     /// Every recipient opened it (the server retired the message).
     pub opened_by_all: bool,
@@ -39,6 +40,11 @@ impl WhispCore {
             .await;
         let rows = self.authorized(&session, rows).await?;
         let jobs = self.outbox.latest().unwrap_or_default();
+        let kinds = self
+            .sent_kinds
+            .lock()
+            .map(|kinds| kinds.clone())
+            .unwrap_or_default();
         let mut sent: Vec<SentWhisp> = rows
             .into_iter()
             .map(|row| SentWhisp {
@@ -46,6 +52,7 @@ impl WhispCore {
                     jobs.iter()
                         .find(|job| job.job_id == row.id)
                         .map(|job| job.media_kind)
+                        .or_else(|| kinds.kind(&row.id))
                 }),
                 message_id: row.id,
                 group_id: row.group_id,
