@@ -377,7 +377,7 @@ iOS:
  [ AmbientBackground mesh, drifting (exists), always dark ]
             ( WhispMark 96pt, white )
                        whisp                       Font.wordmark, 44pt-equivalent .largeTitle
-   [ (discord) Continue with Discord ]             glass tinted ink (near-white), ink label, full width - 32, 56pt
+   [ (discord) Continue with Discord ]             glass tinted ink (near-white), ink label, 56pt capsule sized to its label
    ( Developer Sign-In )                            DEBUG only (exists)
 ```
 
@@ -391,7 +391,7 @@ Android:
 ```
                    ( whisp flame 120dp, onSurface )   the launch screen's flame, so the splash hands off without a jump
                          whisp                     displayMediumEmphasized
-   [ (discord) Continue with Discord ]             Button, ButtonDefaults.shapes() press squish, primary (ink), 64dp
+   [ (discord) Continue with Discord ]             Button, ButtonDefaults.shapes() press squish, primary (ink), 56dp pill sized to its label
 ```
 
 - The flame rises in once (slow spatial spring, 0.8 to 1.0 scale, 24dp lift). Reduce Motion: static.

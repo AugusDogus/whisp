@@ -161,8 +161,8 @@ struct SignInView: View {
 
   /// The way in: whisp's ink (near-white on the dark backdrop). Discord's mark
   /// names the account; its blurple would be a second accent.
-  /// Full width while idle; folds into a circle of progress while the web
-  /// sign-in runs, and back if it's cancelled.
+  /// A 56pt capsule sized to its label while idle; folds into a circle of
+  /// progress while the web sign-in runs, and back if it's cancelled.
   private var discordButton: some View {
     GlassEffectContainer {
       Button {
@@ -181,7 +181,8 @@ struct SignInView: View {
             .foregroundStyle(Theme.onPrimary)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-            .frame(maxWidth: .infinity, minHeight: 56)
+            .padding(.horizontal, 28)
+            .frame(minHeight: 56)
           }
         }
         .contentShape(.capsule)

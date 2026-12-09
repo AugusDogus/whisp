@@ -178,14 +178,15 @@ fun SignInScreen(
 }
 
 /**
- * The way in: whisp's ink button (near-black in light, near-white in dark).
- * Discord's mark names the account; Discord's blurple would be a second accent
- * beside the signal (and clash with a dynamic one).
+ * The way in: whisp's ink button (near-black in light, near-white in dark), a
+ * standard 56dp pill sized to its label. Discord's mark names the account;
+ * Discord's blurple would be a second accent beside the signal (and clash with
+ * a dynamic one).
  */
 @Composable
 private fun SignInAction(state: SignInUiState, onSignIn: () -> Unit, onCancel: () -> Unit) {
     val busy = state !is SignInUiState.Idle
-    val height = 64.dp
+    val height = 56.dp
     val scheme = MaterialTheme.colorScheme
     Button(
         onClick = onSignIn,
@@ -198,9 +199,7 @@ private fun SignInAction(state: SignInUiState, onSignIn: () -> Unit, onCancel: (
             disabledContentColor = scheme.onPrimary,
         ),
         contentPadding = ButtonDefaults.contentPaddingFor(height),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(height),
+        modifier = Modifier.heightIn(min = height),
     ) {
         AnimatedContent(
             targetState = state,
