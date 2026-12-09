@@ -14,12 +14,11 @@ struct SignInView: View {
   @ScaledMetric(relativeTo: .largeTitle) private var wordmarkSize = 44
   @Namespace private var glass
   @State private var showingDeveloperSignIn = false
-  /// The mark has lit: it scales up and its halo comes on once.
+  /// The mark has landed: it scales up once.
   @State private var ignited = false
   @State private var actionsHeight: CGFloat = 0
 
-  /// Smoke with violet dusk on the horizon, low behind the way in: the
-  /// only lit spot is the button's glow. The mark stays unlit.
+  /// Smoke with violet dusk on the horizon, low behind the way in.
   static let backdrop: [Color] = [
     Theme.Ink.deep, Theme.Ink.smoke, Theme.Ink.deep,
     Theme.Ink.dusk, Theme.Ink.smoke, Theme.Ink.dusk,
@@ -61,16 +60,6 @@ struct SignInView: View {
         }
         .scrollEdgeEffectStyle(.hard, for: .bottom)
       }
-      // The button's glow, drawn here behind everything so the bar's bounds
-      // never cut it off.
-      .backgroundPreferenceValue(CTABounds.self) { anchor in
-        GeometryReader { proxy in
-          if let anchor {
-            let rect = proxy[anchor]
-            glow.frame(width: rect.width, height: rect.height).position(x: rect.midX, y: rect.midY)
-          }
-        }
-      }
     }
     // Signed out, this is the root view, so alerts and the web sheet go dark too.
     .preferredColorScheme(.dark)
@@ -98,11 +87,6 @@ struct SignInView: View {
         .font(.system(size: wordmarkSize, weight: .bold, design: .rounded))
         .foregroundStyle(.white)
         .accessibilityAddTraits(.isHeader)
-      Text("Photos and videos for your friends.\nSeen once, then gone.")
-        .font(.title3)
-        .foregroundStyle(.white.opacity(0.7))
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
     }
   }
 
@@ -161,13 +145,6 @@ struct SignInView: View {
 
   private var actions: some View {
     VStack(spacing: 14) {
-      Label("End-to-end encrypted", systemImage: "lock.fill")
-        .font(.footnote.weight(.medium))
-        .foregroundStyle(.white.opacity(0.75))
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .glassEffect(.regular, in: .capsule)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
       discordButton
       #if DEBUG
         if model.allowsDeveloperSignIn {
@@ -182,9 +159,8 @@ struct SignInView: View {
     .dynamicTypeSize(...DynamicTypeSize.accessibility3)
   }
 
-  /// The way in: whisp's ink (near-white on the dark backdrop) in a violet
-  /// glow that lights with the mark and then breathes, so the eye lands here.
-  /// Discord's mark names the account; its blurple would be a second accent.
+  /// The way in: whisp's ink (near-white on the dark backdrop). Discord's mark
+  /// names the account; its blurple would be a second accent.
   /// Full width while idle; folds into a circle of progress while the web
   /// sign-in runs, and back if it's cancelled.
   private var discordButton: some View {
@@ -217,54 +193,13 @@ struct SignInView: View {
       .accessibilityLabel(model.isSigningIn ? "Signing in" : "Continue with Discord")
     }
     .frame(maxWidth: .infinity)
-    .anchorPreference(key: CTABounds.self, value: .bounds) { $0 }
     .animation(.glass(reduceMotion: reduceMotion), value: model.isSigningIn)
-  }
-
-  /// Violet light around the button: a halo hugging the capsule and a wider
-  /// pool, like dusk on a horizon. It comes on as the mark lands, then breathes.
-  private var glow: some View {
-    AmbientClock { t in
-      let breath = isStill ? 1 : 0.88 + 0.12 * sin(t / 3.2 * 2 * .pi)
-      ZStack {
-        Ellipse()
-          .fill(
-            EllipticalGradient(
-              stops: [
-                .init(color: Theme.signal.opacity(0.3), location: 0),
-                .init(color: Theme.signal.opacity(0.12), location: 0.45),
-                .init(color: Theme.signal.opacity(0), location: 1),
-              ], center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)
-          )
-          .frame(height: 260)
-          .scaleEffect(x: 1.25 * breath, y: breath)
-          .blur(radius: 30)
-        Capsule()
-          .fill(Theme.signal.opacity(0.6))
-          .padding(-2)
-          .blur(radius: 14)
-          .opacity(breath)
-      }
-      .dithered(0.06)
-      .opacity(ignited ? 1 : 0)
-    }
-    .animation(isStill ? nil : .easeOut(duration: 0.8), value: ignited)
-    .allowsHitTesting(false)
-    .accessibilityHidden(true)
   }
 
   private func authenticate(_ url: URL, _ callbackScheme: String) async throws -> URL {
     try await webAuthenticationSession.authenticate(
       using: url, callback: .customScheme(callbackScheme), preferredBrowserSession: .shared,
       additionalHeaderFields: [:])
-  }
-}
-
-/// Where the sign-in button is, so its glow can be drawn behind the whole screen.
-private struct CTABounds: PreferenceKey {
-  static let defaultValue: Anchor<CGRect>? = nil
-  static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-    value = value ?? nextValue()
   }
 }
 

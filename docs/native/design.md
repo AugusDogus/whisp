@@ -67,7 +67,7 @@ The ember palette above was replaced. The user's decisions, which this spec foll
 - **One accent**, only for "waiting for you" marks (unread rings, count badges, the New rail, the "New whisp" glyph and text, the aimed camera) and a few small necessary accents. Videos use the same accent; the play glyph tells a video apart.
 - **One source of truth per app** for the accent (`Accent.current` on iOS, `rememberSignalHue` on Android). **The accent is the signed-in user's own color**: their Discord accent color, else their own avatar's dominant color, else whisp violet; near-gray falls back to violet, and error-red hues move to the nearer edge. Android's Material You wallpaper accent stays in code behind a stored preference, not the default and with no UI. A tone mapper keeps the contrast floors (3:1 marks, AA text) in light and dark. Section 2 has the rule.
 - **Less accent in dark.** Dark Android read as "too much purple": in dark, rings are thinner, halos faint and accent text only where it says something (status words, not times or header counts). Unread stays obvious through the ring, the turn and the count badge. iOS follows the same rule.
-- **Sign in**: the current layout, no glow on the mark; the glow sits behind and around the sign-in button, which is ink, not Discord blurple.
+- **Sign in**: the mark, the wordmark and an ink (not Discord blurple) button, with no tagline, encryption claim or glow (section 5.2).
 - **Viewer**: plain, with no sender color tint.
 - **Android burn**: the rebuilt single-front shader, matching iOS.
 
@@ -161,7 +161,6 @@ Android (shape carries meaning; uses `MaterialShapes` and the existing `MorphSha
 | Group                     | `Clover4Leaf` container with up to 3 faces                                                |
 | Streak at risk            | flame on a 20dp `Sunny` in `surfaceContainerHighest`                                      |
 | Sent / delivered pulse    | one-shot `SoftBurst` and back to `Circle`                                                 |
-| Sign-in hero              | `Cookie12Sided`                                                                           |
 | Settings tiles            | `Cookie4Sided` (exists)                                                                   |
 
 Corners: `MaterialTheme.shapes` (extraLarge 28, extraLargeIncreased 32). Lists keep `SegmentedListItem` with `ListItemDefaults.segmentedShapes`.
@@ -370,39 +369,34 @@ AC:
 
 ### 5.2 Sign in
 
+Only the mark, the wordmark and the way in. No tagline, no encryption claim, no glow: the screen should read as quiet and sure, not as marketing.
+
 iOS:
 
 ```
  [ AmbientBackground mesh, drifting (exists), always dark ]
-            ( WhispMark 96pt, white, unlit )
+            ( WhispMark 96pt, white )
                        whisp                       Font.wordmark, 44pt-equivalent .largeTitle
-         Photos for your friends.
-         Seen once, then gone.                     .title3, secondary
-   [ lock.fill  End-to-end encrypted ]             glass capsule, .footnote
-   [ (discord) Continue with Discord ]             glass tinted ink (near-white), ink label, full width - 32, 56pt,
-                                                   over a breathing accent glow, wider than tall
+   [ (discord) Continue with Discord ]             glass tinted ink (near-white), ink label, full width - 32, 56pt
    ( Developer Sign-In )                            DEBUG only (exists)
 ```
 
 - The mesh's low center stop is `ink.horizon` (oklch 0.30 0.10 292): violet dusk on the horizon, behind the button.
-- Ignition on first appear: mark scales 0.6 to 1.0 (`Motion.reveal`), the button's glow comes on over 800 ms, `.sensoryFeedback(.impact(weight: .light))`. Then the glow breathes (3.2 s). Reduce Motion: static. Nothing lights the mark: the eye lands on the way in.
+- On first appear the mark scales 0.6 to 1.0 (`Motion.reveal`) with `.sensoryFeedback(.impact(weight: .light))`. Reduce Motion: static.
 - Pressing Discord: label becomes a `ProgressView`; the glass morphs to a 56pt circle (`glassEffectID("cta")`) while the auth session runs, and back on cancel.
 - States: idle, in progress, cancelled (back to idle, no error), unavailable or failed (ProblemCard rises from the bottom, exists), migration notice (`MigrationNotice`, glass card above the button with `arrow.triangle.2.circlepath`, dismissible).
 
 Android:
 
 ```
-           [ Cookie12Sided hero 240dp, ink (graphite in dark), white flame inside, unlit ]
-             morphs Cookie12 -> SoftBurst -> Flower -> Cookie12 every 2.4 s, turning 360 / 18 s
+                   ( whisp flame 120dp, onSurface )   the launch screen's flame, so the splash hands off without a jump
                          whisp                     displayMediumEmphasized
-   Photos and videos for your friends that disappear after one look.
-   (lock) End-to-end encrypted. Not even whisp can see them.
-   [ (discord) Continue with Discord ]             Button, ButtonDefaults.shapes() press squish, primary (ink), 64dp,
-                                                   in a signal halo; the signal also pools low on the screen
+   [ (discord) Continue with Discord ]             Button, ButtonDefaults.shapes() press squish, primary (ink), 64dp
 ```
 
+- The flame rises in once (slow spatial spring, 0.8 to 1.0 scale, 24dp lift). Reduce Motion: static.
+- The browser is warmed (`CustomTabsClient.warmup`) while the screen is up, so Continue opens it without a cold launch.
 - In progress: button content becomes a contained `LoadingIndicator`. Success `Confirm`, failure `Reject`.
-- Splash (API 29 goldens): static Cookie12 hero, so the system splash to sign-in hand-off has no jump.
 - States as iOS (`sign_in`, `sign_in_dark`, `sign_in_migration`, `sign_in_unavailable` goldens).
 
 AC:
@@ -725,24 +719,24 @@ Every empty state: a hero (iOS SF Symbol with `drawOn`, Android `MaterialShapes`
 
 ### 7.2 Android motion table
 
-| Moment            | Spec                                                                                                       | Animations off  |
-| ----------------- | ---------------------------------------------------------------------------------------------------------- | --------------- |
-| Top-level switch  | `fadeIn(defaultEffects) + scaleIn(0.96)` / `fadeOut(fastEffects)`                                          | cut             |
-| Push / pop        | `slideInHorizontally { it / 4 } + fadeIn(defaultEffects)` togetherWith `fadeOut(fastEffects)`; pop mirrors | cut             |
-| Predictive pop    | scale 1 to 0.9, corners 0 to 28dp following progress                                                       | system          |
-| Nav bar on camera | `slideOutVertically` + fade, `defaultSpatialSpec`                                                          | cut             |
-| Unread cookie     | rotation 14 s linear, only visible                                                                         | static          |
-| Rail tap          | Cookie9 to Circle 300 ms `defaultSpatialSpec`                                                              | snap            |
-| Delivered pulse   | Circle, SoftBurst, Circle 450 ms                                                                           | none            |
-| Shutter           | press Cookie9 squish `fastSpatialSpec`; record Square morph                                                | snap            |
-| Recording ring    | `CircularWavyProgressIndicator`, amplitude 1                                                               | linear ring     |
-| Shutter to FAB    | shared bounds, `defaultSpatialSpec`                                                                        | crossfade       |
-| Select recipient  | Circle to Cookie9 `fastSpatialSpec`                                                                        | snap            |
-| Send CTA          | label to LoadingIndicator to Check on SoftBurst (400 ms)                                                   | instant check   |
-| Viewer arrival    | shared element avatar                                                                                      | crossfade       |
-| Bloom reveal      | MorphShape scale, `slowSpatialSpec` about 550 ms                                                           | instant         |
-| Burn              | AGSL 600 ms (API 33+), else fallback                                                                       | 200 ms fade     |
-| Sign-in hero      | morph every 2.4 s `slowSpatialSpec`, 18 s rotation                                                         | static Cookie12 |
+| Moment            | Spec                                                                                                       | Animations off |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- | -------------- |
+| Top-level switch  | `fadeIn(defaultEffects) + scaleIn(0.96)` / `fadeOut(fastEffects)`                                          | cut            |
+| Push / pop        | `slideInHorizontally { it / 4 } + fadeIn(defaultEffects)` togetherWith `fadeOut(fastEffects)`; pop mirrors | cut            |
+| Predictive pop    | scale 1 to 0.9, corners 0 to 28dp following progress                                                       | system         |
+| Nav bar on camera | `slideOutVertically` + fade, `defaultSpatialSpec`                                                          | cut            |
+| Unread cookie     | rotation 14 s linear, only visible                                                                         | static         |
+| Rail tap          | Cookie9 to Circle 300 ms `defaultSpatialSpec`                                                              | snap           |
+| Delivered pulse   | Circle, SoftBurst, Circle 450 ms                                                                           | none           |
+| Shutter           | press Cookie9 squish `fastSpatialSpec`; record Square morph                                                | snap           |
+| Recording ring    | `CircularWavyProgressIndicator`, amplitude 1                                                               | linear ring    |
+| Shutter to FAB    | shared bounds, `defaultSpatialSpec`                                                                        | crossfade      |
+| Select recipient  | Circle to Cookie9 `fastSpatialSpec`                                                                        | snap           |
+| Send CTA          | label to LoadingIndicator to Check on SoftBurst (400 ms)                                                   | instant check  |
+| Viewer arrival    | shared element avatar                                                                                      | crossfade      |
+| Bloom reveal      | MorphShape scale, `slowSpatialSpec` about 550 ms                                                           | instant        |
+| Burn              | AGSL 600 ms (API 33+), else fallback                                                                       | 200 ms fade    |
+| Sign-in flame     | rises in once, `slowSpatialSpec`                                                                           | static         |
 
 ---
 

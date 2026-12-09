@@ -3,7 +3,11 @@ package whisp.chat.feature.auth
 import whisp.chat.migration.MigrationNotice
 import whisp.chat.ui.components.MigrationNoticeCard
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.browser.customtabs.CustomTabsServiceConnection
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -11,23 +15,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ContainedLoadingIndicator
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.luminance
-import kotlinx.coroutines.delay
 import whisp.chat.ui.components.rememberWhispHaptics
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -46,10 +35,8 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.toShape
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import whisp.chat.ui.components.icon
 import androidx.compose.material3.Button
@@ -57,7 +44,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -69,8 +55,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -80,20 +64,16 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
-import androidx.graphics.shapes.Morph
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import whisp.chat.R
 import whisp.chat.data.UiError
 import whisp.chat.data.message
-import whisp.chat.ui.components.MorphShape
 import whisp.chat.ui.theme.WhispTheme
 
 @Composable
@@ -105,6 +85,19 @@ fun SignInRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // Start the browser while the screen is up, so Continue opens it without a cold launch.
+    DisposableEffect(context) {
+        val browser = CustomTabsClient.getPackageName(context, null)
+        val connection = object : CustomTabsServiceConnection() {
+            override fun onCustomTabsServiceConnected(name: ComponentName, client: CustomTabsClient) {
+                client.warmup(0L)
+            }
+
+            override fun onServiceDisconnected(name: ComponentName?) = Unit
+        }
+        val bound = browser != null && CustomTabsClient.bindCustomTabsService(context, browser, connection)
+        onDispose { if (bound) context.unbindService(connection) }
+    }
     LaunchedEffect(viewModel) {
         viewModel.authorizeUrls.collect { url ->
             try {
@@ -145,7 +138,7 @@ fun SignInScreen(
     LaunchedEffect(problem) { if (problem != null) haptics.reject() }
     LaunchedEffect(state == SignInUiState.Finishing) { if (state == SignInUiState.Finishing) haptics.confirm() }
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        BoxWithConstraints(Modifier.fillMaxSize().signInAtmosphere().safeDrawingPadding()) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         // Scrolls at large font scales, so notices never overlap the button.
         Column(
             modifier = Modifier
@@ -172,38 +165,6 @@ fun SignInScreen(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.semantics { heading() },
             )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.sign_in_tagline),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            Spacer(Modifier.height(16.dp))
-            val promiseStyle = MaterialTheme.typography.labelLarge
-            // The lock scales with the text and sits on its first line, not the middle of a wrapped paragraph.
-            val (lockSize, firstLine) = with(LocalDensity.current) {
-                (promiseStyle.fontSize * 1.2f).toDp() to promiseStyle.lineHeight.toDp()
-            }
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(Modifier.height(firstLine), contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(lockSize),
-                    )
-                }
-                Text(
-                    text = stringResource(R.string.sign_in_promise),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
           }
           Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 32.dp)) {
             for (notice in notices) MigrationNoticeCard(notice, Modifier.padding(bottom = 16.dp))
@@ -217,18 +178,15 @@ fun SignInScreen(
 }
 
 /**
- * The way in: whisp's ink button (near-black in light, near-white in dark) in a
- * halo of the signal, so the eye lands here and not on the mark. Discord's mark
- * names the account; Discord's blurple would be a second accent beside the
- * signal (and clash with a dynamic one).
+ * The way in: whisp's ink button (near-black in light, near-white in dark).
+ * Discord's mark names the account; Discord's blurple would be a second accent
+ * beside the signal (and clash with a dynamic one).
  */
 @Composable
 private fun SignInAction(state: SignInUiState, onSignIn: () -> Unit, onCancel: () -> Unit) {
     val busy = state !is SignInUiState.Idle
     val height = 64.dp
     val scheme = MaterialTheme.colorScheme
-    val dark = scheme.surface.luminance() < 0.5f
-    val glow = WhispTheme.brand.signal
     Button(
         onClick = onSignIn,
         enabled = !busy,
@@ -242,11 +200,7 @@ private fun SignInAction(state: SignInUiState, onSignIn: () -> Unit, onCancel: (
         contentPadding = ButtonDefaults.contentPaddingFor(height),
         modifier = Modifier
             .fillMaxWidth()
-            .height(height)
-            .drawBehind {
-                // A pill-shaped halo hugging the button, brightest at its edge.
-                ellipseGlow(glow, if (dark) 0.62f else 0.5f, center, size.width * 0.6f, size.height * 1.25f)
-            },
+            .height(height),
     ) {
         AnimatedContent(
             targetState = state,
@@ -357,37 +311,6 @@ private fun ProblemCard(problem: SignInProblem?, onRetry: () -> Unit) {
     }
 }
 
-/**
- * The screen's atmosphere: brand neutral paper with the signal pooled low,
- * where the button sits, as dusk light on a horizon. Nothing lights the mark.
- */
-@Composable
-private fun Modifier.signInAtmosphere(): Modifier {
-    val glow = WhispTheme.brand.signal
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    return drawBehind {
-        val pool = Offset(size.width / 2, size.height - 120.dp.toPx())
-        ellipseGlow(glow, if (dark) 0.34f else 0.14f, pool, size.width * 0.8f, 300.dp.toPx())
-    }
-}
-
-/** A soft elliptical glow of [color] at [center], fading out by [radiusX] and [radiusY]. */
-private fun DrawScope.ellipseGlow(color: Color, alpha: Float, center: Offset, radiusX: Float, radiusY: Float) {
-    scale(scaleX = radiusX / radiusY, scaleY = 1f, pivot = center) {
-        drawCircle(
-            Brush.radialGradient(
-                0f to color.copy(alpha = alpha),
-                0.45f to color.copy(alpha = alpha * 0.45f),
-                1f to Color.Transparent,
-                center = center,
-                radius = radiusY,
-            ),
-            radius = radiusY,
-            center = center,
-        )
-    }
-}
-
 /** Spare height: 1 part above the brand, 1.4 parts between it and the action, none below. */
 private val BrandAboveCenter = object : Arrangement.Vertical {
     override fun Density.arrange(totalSize: Int, sizes: IntArray, outPositions: IntArray) {
@@ -404,63 +327,29 @@ private val BrandAboveCenter = object : Arrangement.Vertical {
 }
 
 /**
- * The hero (spec 5.2): the app icon's white flame on ink, on a Cookie12 that
- * morphs to a SoftBurst, a Flower and back every 2.4 s on the slow spatial
- * spring, turning once per 18 s. Static Cookie12 when frozen, so the splash
- * hand-off never jumps. In dark the ink lifts to graphite, so the mark
- * separates from the paper without outshining the button. It is never lit:
- * the glow belongs to the way in.
+ * The hero (spec 5.2): the app icon's flame, as on the launch screen, so the
+ * splash hands off without a jump. It rises in once; frozen, it is just there.
  */
 @Composable
 private fun BrandMark(animate: Boolean) {
-    val shapes = remember { listOf(MaterialShapes.Cookie12Sided, MaterialShapes.SoftBurst, MaterialShapes.Flower) }
-    val morphs = remember { shapes.indices.map { i -> Morph(shapes[i], shapes[(i + 1) % shapes.size]) } }
     val live = animate && WhispTheme.ambientMotion
-    var step by remember { mutableIntStateOf(0) }
-    val progress = remember { Animatable(0f) }
-    val slow = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
-    if (live) {
-        LaunchedEffect(Unit) {
-            while (true) {
-                delay(2_400)
-                progress.animateTo(1f, slow)
-                step = (step + 1) % morphs.size
-                progress.snapTo(0f)
-            }
-        }
-    }
-    val rotation = if (live) {
-        rememberInfiniteTransition(label = "brand").animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(18_000, easing = LinearEasing)),
-            label = "rotation",
-        )
-    } else {
-        null
-    }
-    val scheme = MaterialTheme.colorScheme
-    val dark = scheme.surface.luminance() < 0.5f
-    val ink = if (dark) scheme.surfaceContainerHighest else scheme.primary
-    val flame = if (dark) scheme.onSurface else scheme.onPrimary
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(280.dp)) {
-        Box(
-            Modifier
-                .size(240.dp)
-                .graphicsLayer {
-                    rotationZ = rotation?.value ?: 0f
-                    shape = MorphShape(morphs[step], progress.value)
-                    clip = true
-                }
-                .background(ink),
-        )
-        Image(
-            painter = painterResource(R.drawable.whisp_flame),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(flame),
-            modifier = Modifier.height(132.dp),
-        )
-    }
+    val reveal = remember { Animatable(if (live) 0f else 1f) }
+    val spec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
+    if (live) LaunchedEffect(Unit) { reveal.animateTo(1f, spec) }
+    Image(
+        painter = painterResource(R.drawable.whisp_flame),
+        contentDescription = null,
+        colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
+        modifier = Modifier
+            .height(120.dp)
+            .graphicsLayer {
+                val progress = reveal.value
+                alpha = progress.coerceIn(0f, 1f)
+                scaleX = 0.8f + 0.2f * progress
+                scaleY = 0.8f + 0.2f * progress
+                translationY = (1f - progress) * 24.dp.toPx()
+            },
+    )
 }
 
 @Preview(name = "Sign in")

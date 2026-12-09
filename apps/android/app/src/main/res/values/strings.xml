@@ -49,8 +49,6 @@
 
     <!-- Sign-in -->
     <string name="sign_in_wordmark">whisp</string>
-    <string name="sign_in_tagline">Photos and videos for your friends.\nSeen once, then gone.</string>
-    <string name="sign_in_promise">End-to-end encrypted</string>
     <string name="sign_in_discord">Continue with Discord</string>
     <string name="sign_in_waiting">Finish signing in with your browser</string>
     <string name="sign_in_finishing">Signing in</string>
