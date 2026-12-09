@@ -38,6 +38,40 @@ type Registration = {
 
 type StoredFile = { name: string; type: string; size: number };
 
+/**
+ * The `file` part of a multipart body, read from the raw bytes. Bun 1.2's
+ * `Request.formData()` returns an empty file for some binary parts (for
+ * example all-zero bytes), and encrypted uploads are arbitrary binary.
+ */
+export function multipartFilePart(
+  body: Uint8Array,
+  contentType: string,
+): Uint8Array | undefined {
+  const match = /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentType);
+  const boundary = match?.[1] ?? match?.[2];
+  if (!boundary) return undefined;
+  const bytes = Buffer.from(body.buffer, body.byteOffset, body.byteLength);
+  const delimiter = Buffer.from(`--${boundary}`);
+  const nextDelimiter = Buffer.from(`\r\n--${boundary}`);
+  const headerEnd = Buffer.from("\r\n\r\n");
+  let at = bytes.indexOf(delimiter);
+  while (at !== -1) {
+    const headersStart = at + delimiter.length + 2;
+    const headersStop = bytes.indexOf(headerEnd, headersStart);
+    if (headersStop === -1) return undefined;
+    const contentStart = headersStop + headerEnd.length;
+    const contentStop = bytes.indexOf(nextDelimiter, contentStart);
+    if (contentStop === -1) return undefined;
+    const headers = bytes
+      .subarray(headersStart, headersStop)
+      .toString("latin1");
+    if (/content-disposition:[^\r\n]*\bname="file"/i.test(headers))
+      return new Uint8Array(bytes.subarray(contentStart, contentStop));
+    at = contentStop + 2;
+  }
+  return undefined;
+}
+
 type Pending = {
   resolve: (callbackData: unknown) => void;
   reject: (error: Error) => void;
@@ -185,11 +219,12 @@ export function createIngest(options: IngestOptions) {
     let bytes: Uint8Array;
     const contentType = request.headers.get("content-type") ?? "";
     if (contentType.startsWith("multipart/form-data")) {
-      const form = await request.formData();
-      const part = form.get("file");
-      if (!(part instanceof Blob))
-        return error(400, "Multipart body has no `file` part");
-      bytes = new Uint8Array(await part.arrayBuffer());
+      const part = multipartFilePart(
+        new Uint8Array(await request.arrayBuffer()),
+        contentType,
+      );
+      if (!part) return error(400, "Multipart body has no `file` part");
+      bytes = part;
     } else {
       bytes = new Uint8Array(await request.arrayBuffer());
     }
