@@ -229,7 +229,8 @@ TestFlight so every uploaded number comes from one place.
   `-Pwhisp.release.allowNoPush=true`. The workflow writes the file from
   `ANDROID_GOOGLE_SERVICES_JSON` (and checks it has a `whisp.chat` client) and
   takes the project ID from `Config/Release.xcconfig`, so both platforms use
-  the same one.
+  the same one. Debug builds (`whisp.chat.dev`) get push only when the file
+  also has a `whisp.chat.dev` client; otherwise they build without it.
 - Release builds also need `-Pwhisp.release.apiBaseUrl=https://<backend>`
   (the workflow passes `https://whisp.chat`).
 

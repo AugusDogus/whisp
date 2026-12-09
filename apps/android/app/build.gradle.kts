@@ -25,6 +25,15 @@ fun apiOrigin(property: String, allowCleartext: Boolean): String? {
 // (see preReleaseBuild) unless -Pwhisp.release.allowNoPush=true says that is intended.
 val firebaseConfigured = file("google-services.json").exists()
 if (firebaseConfigured) apply(plugin = "com.google.gms.google-services")
+// A config without a client for the debug package (whisp.chat.dev, see
+// applicationIdSuffix) leaves debug builds without push instead of failing them.
+val firebasePackages: List<String> =
+    if (!firebaseConfigured) emptyList()
+    else Regex("\"package_name\"\\s*:\\s*\"([^\"]+)\"").findAll(file("google-services.json").readText())
+        .map { it.groupValues[1] }.toList()
+if (firebaseConfigured && "whisp.chat.dev" !in firebasePackages) {
+    tasks.matching { it.name == "processDebugGoogleServices" }.configureEach { enabled = false }
+}
 val easProjectId = providers.gradleProperty("whisp.easProjectId").orNull?.trim().orEmpty()
 val allowReleaseWithoutPush = providers.gradleProperty("whisp.release.allowNoPush").orNull?.trim() == "true"
 
