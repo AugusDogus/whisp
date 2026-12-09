@@ -42,7 +42,7 @@ enum Launch {
     let scheduler = SendScheduler(core: core, receiptDirectory: directories.transferReceipts)
     let model = AppModel(
       core: core, sends: scheduler, camera: Self.camera(), directories: directories, preferences: preferences,
-      settings: settings)
+      settings: settings, janitor: SentJobJanitor(core: core))
     let push = PushCoordinator(
       core: core, preferences: preferences,
       configuration: .init(

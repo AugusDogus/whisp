@@ -55,6 +55,9 @@ final class AppModel {
   /// is in the foreground so whisps and requests appear without push.
   @ObservationIgnored private var liveUpdates: LiveUpdates = .stopped
   @ObservationIgnored private var sendFeedback = SendFeedback()
+  /// Removes delivered jobs; only the running app has one, so previews keep
+  /// their sample outbox.
+  @ObservationIgnored private let janitor: SentJobJanitor?
   /// A notification tapped before the session was restored (a cold launch);
   /// opened once signed in.
   @ObservationIgnored private var pendingNotification: NotificationTarget?
@@ -68,9 +71,10 @@ final class AppModel {
 
   init(
     core: any WhispCoreProtocol, sends: any SendScheduling, camera: CameraModel, directories: AppDirectories?,
-    preferences: AppPreferences, settings: BuildSettings? = nil
+    preferences: AppPreferences, settings: BuildSettings? = nil, janitor: SentJobJanitor? = nil
   ) {
     self.core = core
+    self.janitor = janitor
     self.sends = sends
     self.camera = camera
     self.directories = directories
@@ -213,6 +217,7 @@ final class AppModel {
   private func apply(_ items: [OutboxItem]) {
     outbox = items.sorted { $0.createdAt > $1.createdAt }
     if let notice = sendFeedback.update(items, names: knownName(for:)) { sendNotice = notice }
+    janitor?.update(items)
   }
 
   private func apply(_ state: SessionState) {

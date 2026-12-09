@@ -345,3 +345,30 @@ enum TestImages {
     return url
   }
 }
+
+@MainActor @Suite struct SentJobJanitorTests {
+  /// Delivered jobs leave the journal; one that skipped friends stays for the
+  /// hold first, and failed or blocked jobs stay.
+  @Test func removesDeliveredJobsAndHoldsPartialOnes() async throws {
+    let core = PreviewCore(outbox: PreviewData.outbox(), latency: .zero)
+    let janitor = SentJobJanitor(core: core, partialHold: .milliseconds(600))
+    janitor.update(try await core.outbox())
+
+    let ids = { try await core.outbox().map(\.jobId) }
+    try await Self.waitUntil { try await !ids().contains("j-3") }
+    #expect(try await ids().contains("j-4"), "a partial delivery stays for the hold")
+    try await Self.waitUntil { try await !ids().contains("j-4") }
+    #expect(try await Set(ids()) == ["j-1", "j-2", "j-5"])
+  }
+
+  private static func waitUntil(_ condition: () async throws -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while try await !condition() {
+      guard ContinuousClock.now < deadline else {
+        Issue.record("timed out")
+        return
+      }
+      try await Task.sleep(for: .milliseconds(20))
+    }
+  }
+}
