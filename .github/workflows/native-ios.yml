@@ -82,5 +82,6 @@ jobs:
           name: ios-test-results
           path: |
             apps/ios/Snapshots/*.png
+            apps/ios/Snapshots/Failures/*.png
             apps/ios/build/WhispTests.xcresult
           if-no-files-found: ignore

@@ -169,17 +169,19 @@ import WhispCore
 
   /// The camera first, then a capture: the review keeps the shutter's line.
   @Test func cameraReview() async throws {
-    try await render("camera-review", settle: .seconds(1.5)) {
-      let model = PreviewEnvironment.signedIn.makeModel()
-      presentCaptureSoon(model)
-      return MainTabView().environment(model).environment(model.router)
-    }
+    let model = PreviewEnvironment.signedIn.makeModel()
+    try await renderReview("camera-review", model)
   }
 
-  private func presentCaptureSoon(_ model: AppModel) {
-    Task {
-      try await Task.sleep(for: .milliseconds(500))
-      model.camera.present(PreviewData.capture)
+  /// Renders the camera, presents a capture once the camera has settled (so
+  /// the shutter's line is recorded however slow the host), and captures the
+  /// review when it stops moving.
+  private func renderReview(_ name: String, _ model: AppModel) async throws {
+    try await render(
+      name, settle: .seconds(1.5), capturing: .whenStill,
+      interact: { _ in model.camera.present(PreviewData.capture) }
+    ) {
+      MainTabView().environment(model).environment(model.router)
     }
   }
 
@@ -209,12 +211,9 @@ import WhispCore
 
   /// Review with a reply target: the send capsule names who gets it.
   @Test func reviewTarget() async throws {
-    try await render("review-target", settle: .seconds(1.5)) {
-      let model = PreviewEnvironment.signedIn.makeModel()
-      model.router.target = .friends(["u-maya", "u-theo"])
-      presentCaptureSoon(model)
-      return MainTabView().environment(model).environment(model.router)
-    }
+    let model = PreviewEnvironment.signedIn.makeModel()
+    model.router.target = .friends(["u-maya", "u-theo"])
+    try await renderReview("review-target", model)
   }
 
   /// A photo part way through burning away: over the next whisp, and (the
