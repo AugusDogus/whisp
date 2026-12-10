@@ -69,6 +69,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalConfiguration
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import whisp.chat.AppContainer
@@ -343,6 +344,21 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.collect { navigator.settle(TopLevel.entries[it]) }
     }
+    // Dragging along the bar turns the pager.
+    val scrubScope = rememberCoroutineScope()
+    val scrub = remember(pager) {
+        object : PagerScrub {
+            override fun drag(pages: Float) {
+                val info = pager.layoutInfo
+                pager.dispatchRawDelta(pages * (info.pageSize + info.pageSpacing))
+            }
+
+            override fun release() {
+                val nearest = (pager.currentPage + pager.currentPageOffsetFraction).roundToInt().coerceIn(0, TopLevel.entries.lastIndex)
+                scrubScope.launch { pager.animateScrollToPage(nearest) }
+            }
+        }
+    }
     // Camera, review (inside the camera route) and the viewer sit on dark media.
     SystemBarIcons(overMedia = top is Route.Viewer || overMedia() > 0.5f)
     val motion = MaterialTheme.motionScheme
@@ -360,6 +376,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
         } else {
             null
         },
+        scrub = scrub,
     ) {
     SharedTransitionLayout {
     CompositionLocalProvider(LocalSharedTransitionScope provides this) {
@@ -674,7 +691,8 @@ private fun HomePager(
         if (tab == TopLevel.Camera) {
             page(tab)
         } else {
-            Box(Modifier.fillMaxSize().padding(bottom = LocalNavigationBarSpace.current)) { page(tab) }
+            // Lists run under the bar, which blurs them, and pad themselves to clear it.
+            CompositionLocalProvider(LocalBarOverlap provides LocalNavigationBarSpace.current) { page(tab) }
         }
     }
 }

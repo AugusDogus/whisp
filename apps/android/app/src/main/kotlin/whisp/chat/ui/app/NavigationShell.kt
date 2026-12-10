@@ -1,15 +1,6 @@
 package whisp.chat.ui.app
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.updateTransition
@@ -57,8 +48,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -67,6 +57,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import whisp.chat.R
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import whisp.chat.core.Account
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.EmberBadge
@@ -82,13 +74,13 @@ val LocalNavigationBarSpace = staticCompositionLocalOf { 0.dp }
 
 /** How the navigation chrome sits on the current screen. */
 enum class ChromeMode {
-    /** Solid bar below the content (screens pushed from Friends or Profile). */
+    /** The bar below the content (screens pushed from Friends or Profile). */
     Docked,
 
     /**
      * The bar over the home pager (Friends, Camera, Profile), drawn over every page.
-     * It stays put while the pages swipe and fades from solid to transparent as the
-     * camera comes into view ([NavigationShell]'s `overMedia`).
+     * Its tabs stay put while the pages swipe; its capsule fades away as the camera
+     * comes into view ([NavigationShell]'s `overMedia`).
      */
     Paged,
 
@@ -106,11 +98,11 @@ enum class ChromeMode {
 }
 
 /**
- * whisp's navigation suite: a bar on phones ([PagedBar]) and a collapsed
- * [WideNavigationRail] from 600dp, with Friends, Camera and Profile. Over the home
- * pager the bar is solid on Friends and Profile and transparent over the camera,
- * blending as the pages swipe; it slides away while recording, in review and in
- * the viewer.
+ * whisp's navigation suite: a floating bar on phones ([FloatingNavBar]) and a
+ * collapsed [WideNavigationRail] from 600dp, with Friends, Camera and Profile. Over
+ * the home pager the bar is a frosted capsule on Friends and Profile and bare tabs
+ * on the camera, blending as the pages swipe; it slides away while recording, in
+ * review and in the viewer.
  */
 @Composable
 fun NavigationShell(
@@ -123,6 +115,8 @@ fun NavigationShell(
     overMedia: () -> Float = { 0f },
     /** The home pager's page plus offset (0 Friends to 2 Profile); null rests on [selected]. */
     pagePosition: (() -> Float)? = null,
+    /** Drags along the bar turn the home pager. */
+    scrub: PagerScrub? = null,
     content: @Composable () -> Unit,
 ) {
     val haptics = rememberWhispHaptics()
@@ -155,7 +149,7 @@ fun NavigationShell(
                 Box(Modifier.weight(1f).fillMaxHeight()) { content() }
             }
         } else {
-            CompactShell(selected, chrome, unreadCount, account, select, overMedia, pagePosition, content)
+            CompactShell(selected, chrome, unreadCount, account, select, overMedia, pagePosition, scrub, content)
         }
     }
 }
@@ -169,12 +163,17 @@ private fun CompactShell(
     onSelect: (TopLevel) -> Unit,
     overMedia: () -> Float,
     pagePosition: (() -> Float)?,
+    scrub: PagerScrub?,
     content: @Composable () -> Unit,
 ) {
-    val density = LocalDensity.current
-    var barHeight by remember { mutableStateOf(80.dp) }
     val motion = MaterialTheme.motionScheme
+    // What the bar blurs: everything drawn under it.
+    val layer = rememberLayerBackdrop()
     val docked = chrome == ChromeMode.Docked
+    // The bar's height is worked out, not measured: a measurement lands a frame or more
+    // after the camera first lays out, and its controls would start low and jump up.
+    // The gesture inset is read here, in the same frame the bar reads it.
+    val barHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + FloatingNavBarHeight
     // Docked content ends above the bar; the inset animates with the bar's slide.
     // An effects spec, not a spatial spring: a spring would overshoot below zero.
     // The pager's pages are drawn under the bar and pad themselves (LocalNavigationBarSpace).
@@ -187,12 +186,13 @@ private fun CompactShell(
                 Modifier
                     .fillMaxSize()
                     .padding(bottom = contentBottom.coerceAtLeast(0.dp))
-                    .consumeWindowInsets(WindowInsets.navigationBars),
+                    .consumeWindowInsets(WindowInsets.navigationBars)
+                    .layerBackdrop(layer),
             ) { content() }
         }
         val bar = updateTransition(chrome, label = "chrome")
         // Leaving, the bar keeps the look it had: hiding for the viewer or a recording,
-        // the camera's transparent bar slides away as itself, never as the solid bar.
+        // the camera's bare tabs slide away as themselves, never as the capsule.
         val shown = if (bar.targetState.showsBar) bar.targetState else bar.currentState
         val media = { if (shown == ChromeMode.Paged) overMedia().coerceIn(0f, 1f) else 0f }
         // Covered by the viewer, the bar is gone from the viewer's first frame.
@@ -202,102 +202,24 @@ private fun CompactShell(
             exit = slideOutVertically(motion.defaultSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            // Over the camera, its own bottom scrim (under its controls) keeps the bar legible.
-            val m = media()
-            val scheme = MaterialTheme.colorScheme
-            val ink = lerp(scheme.onSurfaceVariant, Color.White, m)
-            PagedBar(
+            // Over the camera, its own bottom scrim (under its controls) keeps the tabs legible.
+            FloatingNavBar(
+                backdrop = layer,
+                // No capsule over the camera; the capsule over Friends and Profile.
+                surface = { 1f - media() },
                 position = { pagePosition?.invoke() ?: selected.ordinal.toFloat() },
                 selected = selected,
-                media = m,
+                media = media,
                 unreadCount = unreadCount,
                 account = account,
                 onSelect = onSelect,
-                modifier = Modifier
-                    .background(scheme.surfaceContainer.copy(alpha = 1f - m))
-                    .onSizeChanged { barHeight = with(density) { it.height.toDp() } },
+                scrub = scrub.takeIf { pagePosition != null },
             )
         }
     }
 }
 
-/**
- * The phone navigation bar: Friends, Camera and Profile with Material's pill
- * indicator, except that the pill rides [position] (the home pager's page and
- * offset), so it slides under the finger mid-swipe and glides when a tab is
- * tapped, and each tab's ink follows how near its page is. [media] (0 to 1)
- * blends it to white over the camera.
- */
-@Composable
-private fun PagedBar(
-    position: () -> Float,
-    selected: TopLevel,
-    media: Float,
-    unreadCount: Int,
-    account: Account,
-    onSelect: (TopLevel) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val indicator = lerp(scheme.secondaryContainer, Color.White.copy(alpha = 0.22f), media)
-    val selectedInk = lerp(scheme.onSecondaryContainer, Color.White, media)
-    val ink = lerp(scheme.onSurfaceVariant, Color.White.copy(alpha = 0.85f), media)
-    Box(
-        modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            // Balanced: the pill gets as much room above as the label has below.
-            .padding(top = 12.dp, bottom = 8.dp)
-            .selectableGroup(),
-    ) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val itemWidth = maxWidth / TopLevel.entries.size
-            Box(
-                Modifier
-                    .offset { IntOffset(((itemWidth.toPx() * position()) + (itemWidth - IndicatorWidth).toPx() / 2).roundToInt(), 0) }
-                    .size(IndicatorWidth, IndicatorHeight)
-                    .background(indicator, CircleShape),
-            )
-        }
-        Row(Modifier.fillMaxWidth()) {
-            TopLevel.entries.forEach { tab ->
-                // 1 on its own page, 0 a page or more away.
-                val near = (1f - abs(position() - tab.ordinal)).coerceIn(0f, 1f)
-                val color = lerp(ink, selectedInk, near)
-                val label = stringResource(tab.label)
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .weight(1f)
-                        .selectable(
-                            selected = tab == selected,
-                            onClick = { onSelect(tab) },
-                            role = Role.Tab,
-                            interactionSource = null,
-                            indication = null,
-                        ),
-                ) {
-                    Box(Modifier.size(IndicatorWidth, IndicatorHeight), contentAlignment = Alignment.Center) {
-                        CompositionLocalProvider(LocalContentColor provides color) {
-                            TabIcon(tab, near > 0.5f, unreadCount, account, if (media > 0.5f) Color.White else Color.Unspecified)
-                        }
-                    }
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = lerp(ink, lerp(scheme.onSurface, Color.White, media), near),
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-private val IndicatorWidth = 56.dp
-private val IndicatorHeight = 32.dp
-
-private val TopLevel.label: Int
+internal val TopLevel.label: Int
     get() = when (this) {
         TopLevel.Friends -> R.string.nav_friends
         TopLevel.Camera -> R.string.nav_camera
@@ -305,7 +227,7 @@ private val TopLevel.label: Int
     }
 
 @Composable
-private fun TabIcon(tab: TopLevel, selected: Boolean, unreadCount: Int, account: Account, ring: Color) {
+internal fun TabIcon(tab: TopLevel, selected: Boolean, unreadCount: Int, account: Account, ring: Color) {
     when (tab) {
         TopLevel.Friends -> {
             val description = if (unreadCount > 0) {

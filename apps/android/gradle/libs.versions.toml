@@ -25,6 +25,9 @@ media3 = "1.11.1"
 firebaseMessaging = "26.0.2"
 googleServices = "4.6.0"
 graphicsShapes = "1.1.0"
+# Kyant's Backdrop: the navigation bar's blur of the page under it.
+backdrop = "2.0.2"
+kyantShapes = "1.2.1"
 roborazzi = "1.81.0"
 robolectric = "4.18.1"
 materialComponents = "1.12.0"
@@ -81,6 +84,8 @@ coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" 
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 coil-gif = { module = "io.coil-kt.coil3:coil-gif", version.ref = "coil" }
 coil-test = { module = "io.coil-kt.coil3:coil-test", version.ref = "coil" }
+backdrop = { module = "io.github.kyant0:backdrop", version.ref = "backdrop" }
+kyant-shapes = { module = "io.github.kyant0:shapes", version.ref = "kyantShapes" }
 material-color-utilities = { module = "com.materialkolor:material-color-utilities", version.ref = "materialColorUtilities" }
 
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }

@@ -116,6 +116,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import java.time.Instant
 import whisp.chat.R
+import whisp.chat.ui.app.LocalBarOverlap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.RowScope
@@ -215,7 +216,7 @@ fun SettingsScaffold(
                     start = 16.dp,
                     end = 16.dp,
                     top = padding.calculateTopPadding() + if (onBack == null) 8.dp else 0.dp,
-                    bottom = padding.calculateBottomPadding() + 32.dp,
+                    bottom = padding.calculateBottomPadding() + LocalBarOverlap.current + 32.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
                 modifier = Modifier.fillMaxSize(),

@@ -317,6 +317,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.coil.gif)
+    implementation(libs.backdrop)
+    implementation(libs.kyant.shapes)
     implementation(libs.material.color.utilities)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.core)

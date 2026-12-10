@@ -105,6 +105,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import whisp.chat.R
+import whisp.chat.ui.app.LocalBarOverlap
 import whisp.chat.ui.components.Tooltipped
 import whisp.chat.ui.components.SkeletonBar
 import whisp.chat.core.Account
@@ -233,7 +234,7 @@ fun FriendsScreen(
                         modifier = Modifier.padding(bottom = 48.dp),
                     )
                 }
-                else -> FriendsList(state, actions, notices, now, bottomPadding = padding.calculateBottomPadding())
+                else -> FriendsList(state, actions, notices, now, bottomPadding = padding.calculateBottomPadding() + LocalBarOverlap.current)
             }
             }
         }
