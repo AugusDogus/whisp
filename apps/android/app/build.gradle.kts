@@ -25,17 +25,15 @@ fun apiOrigin(property: String, allowCleartext: Boolean): String? {
 // (see preReleaseBuild) unless -Pwhisp.release.allowNoPush=true says that is intended.
 val firebaseConfigured = file("google-services.json").exists()
 if (firebaseConfigured) apply(plugin = "com.google.gms.google-services")
-// A config without a client for the debug package (whisp.chat.dev, see
-// applicationIdSuffix) leaves debug builds without push instead of failing them.
+// A config without a client for the dev package (whisp.chat.dev, see
+// applicationIdSuffix) leaves debug and perf builds without push instead of failing them.
 val firebasePackages: List<String> =
     if (!firebaseConfigured) emptyList()
     else Regex("\"package_name\"\\s*:\\s*\"([^\"]+)\"").findAll(file("google-services.json").readText())
         .map { it.groupValues[1] }.toList()
 if (firebaseConfigured && "whisp.chat.dev" !in firebasePackages) {
-    tasks.matching { it.name == "processDebugGoogleServices" }.configureEach { enabled = false }
-}
-if (firebaseConfigured && "whisp.chat.perf" !in firebasePackages) {
-    tasks.matching { it.name == "processPerfGoogleServices" }.configureEach { enabled = false }
+    tasks.matching { it.name == "processDebugGoogleServices" || it.name == "processPerfGoogleServices" }
+        .configureEach { enabled = false }
 }
 val easProjectId = providers.gradleProperty("whisp.easProjectId").orNull?.trim().orEmpty()
 val allowReleaseWithoutPush = providers.gradleProperty("whisp.release.allowNoPush").orNull?.trim() == "true"
@@ -157,18 +155,19 @@ android {
             buildConfigField("boolean", "ALLOW_CLEARTEXT_API", "false")
             resValue("string", "app_name", "whisp")
         }
-        // Release-like, for judging smoothness on a phone: R8 and not debuggable (debug
-        // Compose is several times slower), but profileable, signed with the debug key,
-        // against the debug backend, and installed beside the dev and store apps.
+        // The dev app as it runs for real: R8 and not debuggable (debug Compose is several
+        // times slower, so it is the build to judge smoothness on), but profileable,
+        // signed with the debug key and against the debug backend. It installs as "whisp
+        // dev" over a debug build (same package and key), keeping its sign-in.
         create("perf") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".perf"
+            applicationIdSuffix = ".dev"
             signingConfig = signingConfigs.getByName("debug")
             isDebuggable = false
             isProfileable = true
             matchingFallbacks += "release"
             buildConfigField("String", "API_BASE_URL", "\"$debugApiBaseUrl\"")
-            resValue("string", "app_name", "whisp perf")
+            resValue("string", "app_name", "whisp dev")
         }
     }
 
