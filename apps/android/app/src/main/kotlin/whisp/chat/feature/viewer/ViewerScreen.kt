@@ -137,7 +137,6 @@ import whisp.chat.media.WhispPlayer
 import whisp.chat.ui.app.sharedAvatar
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.BURN_MS
-import whisp.chat.ui.components.SecureWindow
 import whisp.chat.ui.components.StatusPane
 import whisp.chat.ui.components.burnOut
 import whisp.chat.ui.components.icon
@@ -205,8 +204,6 @@ fun ViewerRoute(
     val upNext by viewModel.upNext.collectAsStateWithLifecycle()
     // Blocking the sender drops their whisps, so the viewer closes (Expo `onBlocked`).
     SafetyPrompts(safety) { message -> if (message is SafetyMessage.Blocked) viewModel.close() }
-    // Recents takes its snapshot before ON_STOP closes the viewer below.
-    SecureWindow()
     // Leaving the app ends the viewing: plaintext must not outlive the screen.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.close() }
     val reduceMotion = LocalReduceMotion.current

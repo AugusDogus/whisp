@@ -238,9 +238,8 @@ androidComponents {
     }
 }
 
-// Demo mode (src/debug/.../DemoMode.kt) swaps the camera for files and lets the
-// viewer be recorded. Release builds must not contain it: after R8, fail if any of
-// its classes made it into the release dex.
+// Demo mode (src/debug/.../DemoMode.kt) swaps the camera for files. Release builds
+// must not contain it: after R8, fail if any of its classes made it into the release dex.
 abstract class VerifyNoDemoMode : DefaultTask() {
     @get:InputFile
     abstract val mapping: RegularFileProperty
@@ -254,7 +253,7 @@ abstract class VerifyNoDemoMode : DefaultTask() {
             .filter { name -> forbidden.any { name == it || name.startsWith("$it$") } }
         check(leaked.isEmpty()) {
             "The release build contains debug-only demo mode classes: ${leaked.joinToString()}. " +
-                "Demo mode must live in src/debug only; release must keep FLAG_SECURE on view-once media."
+                "Demo mode must live in src/debug only."
         }
     }
 }

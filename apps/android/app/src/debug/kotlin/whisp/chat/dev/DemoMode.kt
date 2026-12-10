@@ -38,8 +38,7 @@ import java.io.File
 /**
  * Debug-only demo mode, the Android side of iOS's `-WhispDemoMedia <dir>`: when
  * the app's demo folder holds `photo-*` images or `video-*` clips, the camera
- * shows and captures those instead of CameraX, and the viewer allows screen
- * capture so a recording of a demo is not black. Without files nothing changes.
+ * shows and captures those instead of CameraX. Without files nothing changes.
  *
  *     adb shell mkdir -p /sdcard/Android/data/whisp.chat.dev/files/demo-media
  *     adb push photo-1.jpg video-1.mp4 /sdcard/Android/data/whisp.chat.dev/files/demo-media/
@@ -55,8 +54,6 @@ object DemoMode {
         val media = DemoMedia.read(folder(context)) ?: return null
         return FolderDemoCamera(media)
     }
-
-    fun allowsScreenCapture(context: Context): Boolean = DemoMedia.read(folder(context)) != null
 
     private const val FOLDER = "demo-media"
 }

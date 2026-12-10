@@ -161,7 +161,7 @@ Section order (both): refresh problem, New rail, Needs attention, requests row, 
 | Already opened        | "Already opened" / "You already saw this whisp. Each whisp can be viewed once."                                                                                                                                                 | None                                                    |
 | Photo decode failure  | "Couldn't show this whisp" / "The photo couldn't be read. It stays unread so you can try again."                                                                                                                                | None                                                    |
 | Wide / landscape      | Fit over blurred fill                                                                                                                                                                                                           | None                                                    |
-| Screenshot protection |                                                                                                                                                                                                                                 | **P** Android FLAG_SECURE; iOS optional hide on capture |
+| Screenshots           | Allowed, as in the Expo app: no screenshot or recording protection on either platform (the user's decision, 2026-12-09)                                                                                                          | None                                                    |
 
 ## 12. Groups
 
