@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -207,8 +208,9 @@ fun FloatingNavBar(
                     selectorPath.addRoundRect(RoundRect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f, CornerRadius(h / 2f)))
                     selectorPath
                 }
-                val container = lerp(scheme.secondaryContainer, Color.White.copy(alpha = 0.22f), media())
-                val stateLayer = lerp(scheme.onSecondaryContainer, Color.White, media())
+                // The glyphs' colors step in tenths: the bar recomposes ten times across a
+                // swipe to the camera, not on every frame.
+                val glyphMedia by remember { derivedStateOf { (media() * 10f).roundToInt() / 10f } }
                 Box(
                     Modifier
                         .offset { IntOffset((cell.toPx() * currentPosition()).roundToInt(), 0) }
@@ -220,6 +222,9 @@ fun FloatingNavBar(
                             alpha = selectorAlpha()
                         }
                         .drawBehind {
+                            val m = media()
+                            val container = lerp(scheme.secondaryContainer, Color.White.copy(alpha = 0.22f), m)
+                            val stateLayer = lerp(scheme.onSecondaryContainer, Color.White, m)
                             val r = CornerRadius(size.height / 2f)
                             drawRoundRect(container, cornerRadius = r)
                             // Material's pressed state layer.
@@ -229,7 +234,7 @@ fun FloatingNavBar(
                 // Outside the selector: outlined, dim glyphs. These carry the taps and semantics.
                 Tabs(
                     selected = selected,
-                    media = media(),
+                    media = glyphMedia,
                     unreadCount = unreadCount,
                     account = account,
                     onSelect = onSelect,
@@ -241,7 +246,7 @@ fun FloatingNavBar(
                 // Inside the selector: filled, bright glyphs, a little larger under a finger.
                 Tabs(
                     selected = selected,
-                    media = media(),
+                    media = glyphMedia,
                     unreadCount = unreadCount,
                     account = account,
                     onSelect = null,

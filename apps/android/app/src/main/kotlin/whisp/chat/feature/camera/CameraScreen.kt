@@ -173,6 +173,7 @@ import whisp.chat.media.WhispPlayer
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.rememberWhispHaptics
 import whisp.chat.ui.app.LocalNavigationBarSpace
+import whisp.chat.ui.app.LocalPageInView
 import whisp.chat.ui.components.StatusPane
 import java.io.File
 
@@ -261,9 +262,10 @@ fun CameraRoute(
     val haptics = rememberWhispHaptics()
     // A new whisp landed while the camera is up: a light tap with the pill's change.
     var lastHearthCount by remember { mutableStateOf<Int?>(null) }
+    val inView = LocalPageInView.current
     LaunchedEffect(hearth.count) {
         val previous = lastHearthCount
-        if (previous != null && hearth.count > previous) haptics.contextClick()
+        if (previous != null && hearth.count > previous && inView) haptics.contextClick()
         lastHearthCount = hearth.count
     }
     val target by viewModel.target.collectAsStateWithLifecycle()
@@ -322,7 +324,8 @@ fun CameraRoute(
         }
     }
     val resources = LocalResources.current
-    LaunchedEffect(sendNotices) {
+    // Off screen, Friends (or whichever page is in front) shows them.
+    if (inView) LaunchedEffect(sendNotices) {
         sendNotices.collect { notice ->
             routeHaptics.reject()
             snackbar.showSnackbar(CameraNotice(notice.message(resources), CameraNotice.Tone.Problem))
@@ -395,7 +398,7 @@ fun CameraRoute(
     }
 
     val currentTakePhoto by rememberUpdatedState(takePhoto)
-    if (stage is CaptureStage.Viewfinder && availability == CameraAvailability.Ready) {
+    if (stage is CaptureStage.Viewfinder && availability == CameraAvailability.Ready && inView) {
         LaunchedEffect(Unit) { VolumeShutter.listen { currentTakePhoto() } }
     }
     Box(Modifier.fillMaxSize()) {

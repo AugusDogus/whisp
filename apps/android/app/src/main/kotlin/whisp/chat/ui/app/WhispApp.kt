@@ -35,6 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -360,7 +362,10 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
         }
     }
     // Camera, review (inside the camera route) and the viewer sit on dark media.
-    SystemBarIcons(overMedia = top is Route.Viewer || overMedia() > 0.5f)
+    // Derived, so a swipe only recomposes this screen when the icons actually flip,
+    // not on every frame of the pager's offset.
+    val iconsOverMedia by remember { derivedStateOf { overMedia() > 0.5f } }
+    SystemBarIcons(overMedia = top is Route.Viewer || iconsOverMedia)
     val motion = MaterialTheme.motionScheme
     val reduceMotion = LocalReduceMotion.current
     NavigationShell(
@@ -688,11 +693,18 @@ private fun HomePager(
         modifier = Modifier.fillMaxSize(),
     ) { index ->
         val tab = TopLevel.entries[index]
-        if (tab == TopLevel.Camera) {
-            page(tab)
-        } else {
-            // Lists run under the bar, which blurs them, and pad themselves to clear it.
-            CompositionLocalProvider(LocalBarOverlap provides LocalNavigationBarSpace.current) { page(tab) }
+        // A neighbouring page is composed while it is partly in view; only a page on
+        // screen reacts to what arrives (send notices, the volume shutter, the new-whisp tap).
+        val inView by remember(index) {
+            derivedStateOf { abs(pager.currentPage + pager.currentPageOffsetFraction - index) < 1f }
+        }
+        CompositionLocalProvider(LocalPageInView provides inView) {
+            if (tab == TopLevel.Camera) {
+                page(tab)
+            } else {
+                // Lists run under the bar, which blurs them, and pad themselves to clear it.
+                CompositionLocalProvider(LocalBarOverlap provides LocalNavigationBarSpace.current) { page(tab) }
+            }
         }
     }
 }
@@ -770,3 +782,10 @@ internal val ViewerTransitions: Map<String, Any> =
     } + NavDisplay.predictivePopTransitionSpec {
         ContentTransform(fadeIn(), fadeOut() + scaleOut(targetScale = 0.88f))
     }
+
+/**
+ * Whether this page of the home pager is (at least partly) on screen. A page being
+ * swiped past stays composed for a moment, so effects that should only run for the
+ * page in front check it. True everywhere outside the pager.
+ */
+val LocalPageInView = compositionLocalOf { true }
