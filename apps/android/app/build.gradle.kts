@@ -34,6 +34,9 @@ val firebasePackages: List<String> =
 if (firebaseConfigured && "whisp.chat.dev" !in firebasePackages) {
     tasks.matching { it.name == "processDebugGoogleServices" }.configureEach { enabled = false }
 }
+if (firebaseConfigured && "whisp.chat.perf" !in firebasePackages) {
+    tasks.matching { it.name == "processPerfGoogleServices" }.configureEach { enabled = false }
+}
 val easProjectId = providers.gradleProperty("whisp.easProjectId").orNull?.trim().orEmpty()
 val allowReleaseWithoutPush = providers.gradleProperty("whisp.release.allowNoPush").orNull?.trim() == "true"
 
@@ -154,7 +157,23 @@ android {
             buildConfigField("boolean", "ALLOW_CLEARTEXT_API", "false")
             resValue("string", "app_name", "whisp")
         }
+        // Release-like, for judging smoothness on a phone: R8 and not debuggable (debug
+        // Compose is several times slower), but profileable, signed with the debug key,
+        // against the debug backend, and installed beside the dev and store apps.
+        create("perf") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".perf"
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            isProfileable = true
+            matchingFallbacks += "release"
+            buildConfigField("String", "API_BASE_URL", "\"$debugApiBaseUrl\"")
+            resValue("string", "app_name", "whisp perf")
+        }
     }
+
+    // Perf builds take release's sources: no demo mode, no developer sign-in.
+    sourceSets.getByName("perf").kotlin.srcDir("src/release/kotlin")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
