@@ -62,6 +62,8 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.snapshotFlow
@@ -152,6 +154,11 @@ fun WhispApp(container: AppContainer) {
     LaunchedEffect(state is AppState.SignedIn) {
         if (state is AppState.SignedIn) container.migrationNotices.dismiss(MigrationNotice.SignInAgain)
     }
+    // Compose starts listening for window insets when something first reads them and
+    // only gets them a frame or two later. Read them here, from the splash on, so the
+    // camera's first frame already knows the gesture area: otherwise the bar and the
+    // shutter start low and jump up when the insets arrive.
+    WindowInsets.systemBars
     val motion = MaterialTheme.motionScheme
     AnimatedContent(
         targetState = state,
