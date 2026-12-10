@@ -114,6 +114,8 @@ class SessionBootstrapper(
         preparedAccountId = session.account.id
         // Each step is independent; a stub or an offline server must not block the rest.
         ignoring("prepare device") { core.prepareDevice() }
+        // Recipients' new phones get the keys of whisps they haven't opened.
+        ignoring("reshare sent keys") { core.reshareSentKeys() }
         ignoring("resume sends") {
             core.outbox()
                 .filter { it.status is OutboxStatus.Sending }

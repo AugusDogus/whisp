@@ -122,6 +122,7 @@ extension FailureReason {
     case .recipientsChanged: "recipients_changed"
     case .expired: "expired"
     case .alreadyViewed: "already_viewed"
+    case .sentBeforeDevice: "sent_before_device"
     case .rejected: "rejected"
     case .serverUnavailable: "server_unavailable"
     case .compression: "compression"

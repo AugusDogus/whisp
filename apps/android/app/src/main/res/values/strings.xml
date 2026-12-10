@@ -23,6 +23,7 @@
     <string name="failure_recipients_changed">Someone you picked can\'t get whisps from you right now. Try sending it again.</string>
     <string name="failure_expired">This whisp expired before it could send. Take it again.</string>
     <string name="failure_already_viewed">You already opened this whisp.</string>
+    <string name="failure_sent_before_device">It can open here after the sender next opens whisp. It stays unread.</string>
     <string name="failure_rejected">This whisp couldn\'t be uploaded. Take it again.</string>
     <string name="failure_server_unavailable">whisp is having trouble right now. It will keep trying.</string>
     <string name="failure_compression">This photo or video couldn\'t be prepared. Take it again.</string>
@@ -129,6 +130,7 @@
     <string name="viewer_opening">Decrypting…</string>
     <string name="viewer_close">Close</string>
     <string name="viewer_failed">Couldn\'t open this whisp</string>
+    <string name="viewer_sent_before_device">Sent before this phone was set up</string>
     <string name="viewer_photo_from">Photo from %1$s</string>
 
     <!-- Conversation encryption (whisp-core conversationEncryption) -->

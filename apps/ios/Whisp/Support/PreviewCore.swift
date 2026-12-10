@@ -138,6 +138,11 @@
       return DeviceInfo(deviceId: "dev-1")
     }
 
+    func reshareSentKeys() async throws -> UInt32 {
+      try requireWorking("reshare_sent_keys")
+      return 0
+    }
+
     func devices() async throws -> [RegisteredDevice] {
       try await network("devices")
       return state.withLock { $0.devices }

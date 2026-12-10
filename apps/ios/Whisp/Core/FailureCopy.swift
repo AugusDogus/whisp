@@ -30,7 +30,7 @@ enum FailureCopy {
     case .serverUnavailable: "whisp is having trouble right now. It will keep trying."
     case .compression: "This photo or video couldn't be prepared. Take it again."
     case .storage: "Your \(DeviceNoun.current) is low on storage. Free up some space, then try again."
-    case .alreadyViewed, .unknown:
+    case .alreadyViewed, .sentBeforeDevice, .unknown:
       paused ? "This whisp is paused until you retry it." : "This whisp couldn't be sent. Try sending it again."
     }
   }
@@ -50,12 +50,23 @@ enum FailureCopy {
   static let alreadyOpened = Problem(
     kind: .failure, title: "Already opened", message: "You already saw this whisp. Each whisp can be viewed once.")
 
+  /// Opening a whisp sent before this device was set up. Its key arrives
+  /// when the sender's whisp next opens, so trying again now cannot help.
+  static var sentBeforeDevice: Problem {
+    Problem(
+      kind: .failure, title: "Sent before this \(DeviceNoun.current) was set up",
+      message: "It can open here after the sender next opens whisp. It stays unread.")
+  }
+
   /// A received whisp that could not be opened. It stays unread unless it was
   /// already opened.
   static func open(_ error: any Error) -> Problem {
     Logger.viewer.notice("A whisp could not be opened: \(error.localizedDescription, privacy: .public)")
     if case CoreError.Server(_, _, _, .alreadyViewed?) = error {
       return alreadyOpened
+    }
+    if case CoreError.Server(_, _, _, .sentBeforeDevice?) = error {
+      return sentBeforeDevice
     }
     let problem = Problem(error)
     switch problem.kind {

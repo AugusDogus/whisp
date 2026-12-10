@@ -161,6 +161,7 @@ val FailureReason.code: String
         FailureReason.RECIPIENTS_CHANGED -> "recipients_changed"
         FailureReason.EXPIRED -> "expired"
         FailureReason.ALREADY_VIEWED -> "already_viewed"
+        FailureReason.SENT_BEFORE_DEVICE -> "sent_before_device"
         FailureReason.REJECTED -> "rejected"
         FailureReason.SERVER_UNAVAILABLE -> "server_unavailable"
         FailureReason.COMPRESSION -> "compression"

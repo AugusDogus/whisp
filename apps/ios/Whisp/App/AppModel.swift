@@ -284,6 +284,13 @@ final class AppModel {
       Logger.app.notice("Preparing the device failed: \(error.localizedDescription, privacy: .public)")
       Observability.record(error, during: "prepare device")
     }
+    do {
+      // Recipients' new devices get the keys of whisps they haven't opened.
+      _ = try await core.reshareSentKeys()
+    } catch {
+      Logger.app.notice("Resharing sent keys failed: \(error.localizedDescription, privacy: .public)")
+      Observability.record(error, during: "reshare sent keys")
+    }
   }
 
   private func waitForProtectedData() async {

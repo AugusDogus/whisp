@@ -66,6 +66,17 @@ class FailureCopyTest {
     }
 
     @Test
+    fun `a whisp sent before this phone was set up waits for its key without a retry`() {
+        val error = UiError.from(
+            CoreException.Server("mls.delivery", 412u, "Sent before this device joined", FailureReason.SENT_BEFORE_DEVICE),
+        )
+
+        assertEquals(UiError.Failure(FailureReason.SENT_BEFORE_DEVICE), error)
+        assertEquals("It can open here after the sender next opens whisp. It stays unread.", error.message(resources))
+        assertFalse(error.retryable)
+    }
+
+    @Test
     fun `an unfinished Expo import asks for a restart instead of showing the core's text`() {
         // whisp-core's refusal to create a new identity while the Expo import is pending.
         val error = UiError.from(

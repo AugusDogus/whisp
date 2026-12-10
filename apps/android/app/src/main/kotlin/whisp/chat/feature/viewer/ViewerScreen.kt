@@ -1056,11 +1056,18 @@ private fun BoxScope.FailedPane(
     onNext: () -> Unit,
     onReply: (() -> Unit)?,
 ) {
-    val alreadyOpened = (error as? UiError.Failure)?.reason == FailureReason.ALREADY_VIEWED
+    val reason = (error as? UiError.Failure)?.reason
+    val alreadyOpened = reason == FailureReason.ALREADY_VIEWED
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
     StatusPane(
         icon = if (alreadyOpened) Icons.Rounded.LocalFireDepartment else error.icon(),
-        title = stringResource(if (alreadyOpened) R.string.viewer_already_opened else R.string.viewer_failed),
+        title = stringResource(
+            when (reason) {
+                FailureReason.ALREADY_VIEWED -> R.string.viewer_already_opened
+                FailureReason.SENT_BEFORE_DEVICE -> R.string.viewer_sent_before_device
+                else -> R.string.viewer_failed
+            },
+        ),
         body = when {
             alreadyOpened -> stringResource(R.string.viewer_already_opened_body)
             // Core text is diagnostic (logged by the view model), like Expo's FailureCopy.open.

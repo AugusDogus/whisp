@@ -71,6 +71,8 @@ struct Problem: Error, Equatable, Hashable, Sendable {
       self.init(kind: .failure, title: "Sign-in didn't finish", message: "\(text) Try again.")
     case .Server(_, _, _, .alreadyViewed?):
       self = FailureCopy.alreadyOpened
+    case .Server(_, _, _, .sentBeforeDevice?):
+      self = FailureCopy.sentBeforeDevice
     case .Server(_, _, _, let failure?):
       // The server's text is diagnostic once it gave a stable reason.
       Logger.app.notice("Server failure (\(String(describing: failure), privacy: .public)): \(text, privacy: .public)")

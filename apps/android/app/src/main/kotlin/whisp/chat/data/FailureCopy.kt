@@ -21,6 +21,7 @@ object FailureCopy {
         FailureReason.RECIPIENTS_CHANGED -> resources.getString(R.string.failure_recipients_changed)
         FailureReason.EXPIRED -> resources.getString(R.string.failure_expired)
         FailureReason.ALREADY_VIEWED -> resources.getString(R.string.failure_already_viewed)
+        FailureReason.SENT_BEFORE_DEVICE -> resources.getString(R.string.failure_sent_before_device)
         FailureReason.REJECTED -> resources.getString(R.string.failure_rejected)
         FailureReason.SERVER_UNAVAILABLE -> resources.getString(R.string.failure_server_unavailable)
         FailureReason.COMPRESSION -> resources.getString(R.string.failure_compression)

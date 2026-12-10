@@ -22,6 +22,7 @@ class StubCore: WhispCoreProtocol, @unchecked Sendable {
   func currentAccount() async throws -> Account { throw stub("current_account") }
   func signOut() async throws {}
   func prepareDevice() async throws -> DeviceInfo { throw stub("prepare_device") }
+  func reshareSentKeys() async throws -> UInt32 { throw stub("reshare_sent_keys") }
   func devices() async throws -> [RegisteredDevice] { throw stub("devices") }
   func revokeDevice(deviceId: String) async throws { throw stub("revoke_device") }
   func encryptionResetPreview() async throws -> EncryptionResetPreview { throw stub("encryption_reset_preview") }

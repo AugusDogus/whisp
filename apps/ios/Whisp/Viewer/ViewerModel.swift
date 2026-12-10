@@ -71,9 +71,12 @@ final class ViewerModel {
 
   /// Whether opening the failed whisp again can help: it stays unread, and
   /// the failure was a connection, a lock, or something unexpected. Never
-  /// for an already opened whisp, a signed-out session, or a pending update.
+  /// for an already opened whisp, one sent before this device was set up
+  /// (its key comes later), a signed-out session, or a pending update.
   var canRetry: Bool {
-    guard case .failed(let problem) = phase, problem != FailureCopy.alreadyOpened else { return false }
+    guard case .failed(let problem) = phase, problem != FailureCopy.alreadyOpened,
+      problem != FailureCopy.sentBeforeDevice
+    else { return false }
     switch problem.kind {
     case .offline, .locked, .failure: return true
     case .signedOut, .unavailable, .finishingUpdate: return false

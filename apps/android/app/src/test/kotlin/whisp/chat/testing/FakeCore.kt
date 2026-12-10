@@ -102,6 +102,7 @@ open class FakeCore : WhispCoreInterface {
     var onRegisterPushToken: suspend (PushRegistration) -> String = { notImplemented("register_push_token") }
     var onRefreshForNotification: suspend (NotificationTarget) -> Unit = { notImplemented("refresh_for_notification") }
     var onPrepareDevice: suspend () -> DeviceInfo = { notImplemented("prepare_device") }
+    var onReshareSentKeys: suspend () -> UInt = { notImplemented("reshare_sent_keys") }
     var counts = InboxCounts(0u, 0u, 0u)
     var steps: ArrayDeque<() -> SendStep> = ArrayDeque()
     var onReportInterruption: suspend (String, SendInterruption) -> SendStep = { _, _ ->
@@ -188,6 +189,8 @@ open class FakeCore : WhispCoreInterface {
     // Devices
 
     override suspend fun prepareDevice(): DeviceInfo = onPrepareDevice()
+
+    override suspend fun reshareSentKeys(): UInt = onReshareSentKeys()
 
     override suspend fun devices(): List<RegisteredDevice> = onDevices()
 

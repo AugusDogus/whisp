@@ -41,6 +41,7 @@ class SessionBootstrapperTest {
     fun `failed foreground steps are recorded by step`() = runTest {
         core.session = whisp.chat.core.SessionState.SignedIn(whisp.chat.core.Account("me", "Augie", null, null))
         core.onPrepareDevice = { throw CoreException.Storage("device manifest", "disk full") }
+        core.onReshareSentKeys = { 0u }
         core.onOutbox = { emptyList() }
         core.onRefreshInbox = { throw CoreException.Network("offline") }
         core.onFriendRequests = { emptyList() }
