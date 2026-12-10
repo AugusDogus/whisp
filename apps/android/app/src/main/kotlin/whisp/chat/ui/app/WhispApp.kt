@@ -74,6 +74,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.DisposableEffect
+import whisp.chat.feature.camera.LocalCameraController
+import whisp.chat.feature.camera.CameraController
 import whisp.chat.AppContainer
 import whisp.chat.BuildConfig
 import whisp.chat.R
@@ -312,6 +315,11 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
         Screen.of(onboarded = true, top = top, hasCapture = reviewingCapture, friendProfileOpen = friendProfileOpen && top == Route.Friends),
     )
     val context = LocalContext.current
+    // One camera for the signed-in graph, outliving the camera page, which the home
+    // pager drops whenever it is swiped off screen.
+    val cameraScope = rememberCoroutineScope()
+    val cameraController = remember { CameraController(context.applicationContext, cameraScope) }
+    DisposableEffect(cameraController) { onDispose { cameraController.release() } }
     // A tapped notification: refresh what it affects, then open what is still there.
     val notification by container.notificationTargets.collectAsStateWithLifecycle()
     LaunchedEffect(notification) {
@@ -408,6 +416,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
         }
     }
     val cameraRoot: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalCameraController provides cameraController) {
         CameraRoute(
             viewModel = viewModel {
                 CameraViewModel(
@@ -432,6 +441,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             onReviewingChange = { reviewingCapture = it },
             onImmersiveChange = { cameraImmersive = it },
         )
+        }
     }
     val friendsRoot: @Composable () -> Unit = {
         FriendsRoute(

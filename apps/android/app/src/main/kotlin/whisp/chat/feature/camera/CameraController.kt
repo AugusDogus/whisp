@@ -25,6 +25,10 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +38,9 @@ import java.io.File
 import kotlin.coroutines.resume
 
 enum class Lens { Back, Front }
+
+/** How long the camera stays open after the screen that bound it goes away. */
+const val LINGER_MS = 5_000L
 
 /** Highest zoom ratio offered, whatever the lens supports beyond it (as on iOS). */
 const val MAX_ZOOM = 10f
@@ -92,12 +99,18 @@ sealed interface RecordingResult {
 }
 
 /**
- * CameraX preview, still capture, and video capture bound to a lifecycle. Owned by
- * the camera screen's composition, not a view model: the binding must follow the
- * screen's lifecycle, and capture state worth keeping (the media) lives in the
- * view model.
+ * CameraX preview, still capture, and video capture bound to a lifecycle. Not a view
+ * model: the binding must follow a lifecycle, and capture state worth keeping (the
+ * media) lives in the view model.
+ *
+ * Given a [lingerScope], the camera outlives the screen that bound it for
+ * [LINGER_MS]: leaving only detaches the preview, and binding the same lens to the
+ * same owner again within that time reattaches it instead of reopening the camera
+ * (CameraX's bind blocks the main thread for tens of milliseconds). The home pager
+ * drops the camera's page as soon as it is swiped off screen, so without this a
+ * look at Friends and back restarted the camera every time.
  */
-class CameraController(private val context: Context) {
+class CameraController(private val context: Context, private val lingerScope: CoroutineScope? = null) {
     private val _surfaceRequest = MutableStateFlow<SurfaceRequest?>(null)
     val surfaceRequest: StateFlow<SurfaceRequest?> = _surfaceRequest.asStateFlow()
 
@@ -112,9 +125,8 @@ class CameraController(private val context: Context) {
     private val _availability = MutableStateFlow<CameraAvailability>(CameraAvailability.Starting)
     val availability: StateFlow<CameraAvailability> = _availability.asStateFlow()
 
-    private val preview = Preview.Builder().build().apply {
-        setSurfaceProvider { request -> _surfaceRequest.value = request }
-    }
+    private val preview = Preview.Builder().build()
+    private val surfaceProvider = Preview.SurfaceProvider { request -> _surfaceRequest.value = request }
     private val imageCapture = ImageCapture.Builder()
         .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
         .build()
@@ -128,11 +140,63 @@ class CameraController(private val context: Context) {
         .build()
     private var boundLens = Lens.Back
     private var camera: Camera? = null
+    private var provider: ProcessCameraProvider? = null
+    private var boundOwner: LifecycleOwner? = null
+
+    /** Screens bound right now (two overlap during a navigation transition). */
+    private var binders = 0
+    private var pendingRelease: Job? = null
     private var flash = FlashMode.Off
     private var recording: Recording? = null
 
     /** Binds until cancelled. Relaunch to switch [lens]. */
     suspend fun bind(owner: LifecycleOwner, lens: Lens) {
+        pendingRelease?.cancel()
+        pendingRelease = null
+        binders++
+        try {
+            if (camera != null && boundOwner === owner && boundLens == lens) {
+                // Still open from a moment ago: only the preview needs a surface again.
+                preview.setSurfaceProvider(surfaceProvider)
+                _availability.value = CameraAvailability.Ready
+            } else {
+                open(owner, lens)
+            }
+            awaitCancellation()
+        } finally {
+            binders--
+            recording?.stop()
+            recording = null
+            if (binders == 0) {
+                // The viewfinder is gone: stop streaming to it now, close the camera later.
+                preview.setSurfaceProvider(null)
+                _surfaceRequest.value = null
+                val scope = lingerScope
+                if (scope == null) {
+                    release()
+                } else {
+                    pendingRelease = scope.launch {
+                        delay(LINGER_MS)
+                        release()
+                    }
+                }
+            }
+        }
+    }
+
+    /** Closes the camera now. */
+    fun release() {
+        pendingRelease?.cancel()
+        pendingRelease = null
+        boundOwner?.let { camera?.cameraInfo?.zoomState?.removeObservers(it) }
+        provider?.unbindAll()
+        camera = null
+        boundOwner = null
+        _zoom.value = null
+        _surfaceRequest.value = null
+    }
+
+    private suspend fun open(owner: LifecycleOwner, lens: Lens) {
         // CameraX reports HAL and initialization trouble with assorted exceptions
         // (InitializationException, IllegalArgumentException for a missing lens,
         // IllegalStateException, ...). Any of them means no camera, not a crash.
@@ -153,8 +217,10 @@ class CameraController(private val context: Context) {
             Lens.Back -> CameraSelector.DEFAULT_BACK_CAMERA
             Lens.Front -> CameraSelector.DEFAULT_FRONT_CAMERA
         }
+        this.provider = provider
         try {
-            provider.unbindAll()
+            release()
+            preview.setSurfaceProvider(surfaceProvider)
             camera = try {
                 provider.bindToLifecycle(owner, selector, preview, imageCapture, videoCapture)
             } catch (e: IllegalArgumentException) {
@@ -163,6 +229,7 @@ class CameraController(private val context: Context) {
                 provider.bindToLifecycle(owner, selector, preview, imageCapture)
             }
             boundLens = lens
+            boundOwner = owner
             // The front camera flashes with the screen; a back lens needs a flash unit.
             _hasFlash.value = lens == Lens.Front || camera?.cameraInfo?.hasFlashUnit() == true
             applyFlash()
@@ -174,17 +241,6 @@ class CameraController(private val context: Context) {
             throw e
         } catch (e: Exception) {
             _availability.value = CameraAvailability.Failed
-            return
-        }
-        try {
-            awaitCancellation()
-        } finally {
-            recording?.stop()
-            recording = null
-            provider.unbindAll()
-            camera = null
-            _zoom.value = null
-            _surfaceRequest.value = null
         }
     }
 
