@@ -77,6 +77,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -936,7 +941,9 @@ private fun BoxScope.ViewfinderControls(
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
-            .safeDrawingPadding()
+            // Not the keyboard: the viewfinder has no text field, and a keyboard still
+            // closing from another page would lift the shutter to the middle.
+            .windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))
             .padding(bottom = LocalNavigationBarSpace.current + 16.dp),
     ) {
         AnimatedVisibility(
