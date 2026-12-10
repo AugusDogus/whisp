@@ -258,6 +258,7 @@ Android use `filesDir/whisp` with backups disabled.
 | `async current_account() -> Account`                                          | `currentAccount()`                           | `currentAccount()`                           | real                   |
 | `async sign_out()`                                                            | `signOut()`                                  | `signOut()`                                  | real                   |
 | `async prepare_device() -> DeviceInfo`                                        | `prepareDevice()`                            | `prepareDevice()`                            | real                   |
+| `async reshare_sent_keys() -> u32`                                            | `reshareSentKeys()`                          | `reshareSentKeys()`                          | real                   |
 | `async devices() -> Vec<RegisteredDevice>`                                    | `devices()`                                  | `devices()`                                  | real                   |
 | `async revoke_device(device_id)`                                              | `revokeDevice(deviceId:)`                    | `revokeDevice(deviceId)`                     | real                   |
 | `async encryption_reset_preview() -> EncryptionResetPreview`                  | `encryptionResetPreview()`                   | `encryptionResetPreview()`                   | real                   |
@@ -377,8 +378,8 @@ recipients: [RecipientDelivery] }`.
   when the job is `Sent`, or the whole send `Failed`).
 - `FailureReason`: `Offline` | `SignedOut` | `SharingRestricted` |
   `DeviceUnavailable` | `RecipientUpdateRequired` | `RecipientsChanged` |
-  `Expired` | `AlreadyViewed` | `Rejected` | `ServerUnavailable` |
-  `Compression` | `Storage` | `Unknown`. Stable reasons from the server
+  `Expired` | `AlreadyViewed` | `SentBeforeDevice` | `Rejected` |
+  `ServerUnavailable` | `Compression` | `Storage` | `Unknown`. Stable reasons from the server
   (`error.data.reason`) and from `whisp_mls` send jobs, matching the Expo app's
   `FailureCopy`.
 - `SendStep`: `Compress(mediaKind, sourcePath, outputPath)` | `Upload(transfer)` |
@@ -839,6 +840,36 @@ plaintext and lets the server clean up; it is idempotent and must run when the
 viewer closes or the app backgrounds. `purgePlaintext` at launch removes
 anything a crash left behind.
 
+### Resharing keys
+
+A whisp's key (its MLS descriptor) reaches the devices in the conversation
+when it is sent. A recipient's device added later (a new phone, a reinstall,
+an encryption reset) is not one of them, so `openWhisp` fails with
+`Server(412, SentBeforeDevice)`: the whisp stays unread and trying again now
+cannot help. Apps say so without Try again (content contract, "Sent before
+this device").
+
+The sending device fixes it. After a send is published, `whisp_mls` keeps its
+descriptor (the media key, never the media) sealed under `held/`, and
+`reshareSentKeys()` (apps call it after `prepareDevice()` on every foreground
+activation) asks `mls.reshares` which of them a recipient still has unread
+(the rest are deleted) and which a recipient's current device cannot read.
+Each of those is published again in the scope's active conversation through
+the normal send path with `reshare: true` (`beginSend`, `append`,
+`publishApplication`), which adds the new devices first. The server records a
+receipt per publication with the devices it reached, and `mls.delivery` points
+each device at a publication it was in (the original first). A device that
+holds no keys makes no request.
+
+Keys are kept only while some recipient has the whisp unread, at most until
+retention deletes the media (90 days). Whisps sent by the Expo app, or by a
+device that was reset or removed, are never reshared: those stay
+`SentBeforeDevice` on the new device until they expire.
+
+Joining is otherwise automatic. A friend's next send adds a recipient's new
+device to the conversation, and a new device that sends first replaces the
+conversation (new-device recovery in `mls.prepare`).
+
 ### View once
 
 A whisp the viewer showed is consumed on this device from the moment
@@ -1238,7 +1269,8 @@ deleted; after the user confirms, `resetEncryption(confirmedDeviceId:)` with
 the previewed `deviceId` revokes that device, deletes its identity, keys,
 queued whisps, and storage key, then creates and registers a new device. If
 the device changed since the preview, nothing is deleted and it throws
-`AccountChanged`. Whisps received before the reset cannot be opened here.
+`AccountChanged`. Whisps received before the reset open here once their
+sender's whisp shares their keys again (see "Resharing keys").
 
 ```swift
 let devices = try await core.devices()

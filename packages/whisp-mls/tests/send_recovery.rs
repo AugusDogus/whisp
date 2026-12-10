@@ -253,3 +253,20 @@ fn a_send_with_no_ready_friend_fails_without_uploading() {
     assert_eq!(listed[0]["reason"], "recipient_update_required");
     assert_eq!(listed[0]["delivered"], serde_json::json!([]));
 }
+
+#[test]
+fn a_published_send_keeps_its_key_for_recipients_newer_devices() {
+    let h = established_peer();
+    let held = h.f.root.join("held").join(format!("{}.age", h.f.id));
+    assert!(held.exists());
+    let config: Value = serde_json::from_str(&h.f.config).unwrap();
+    let descriptor: Value = serde_json::from_str(
+        &open_local(
+            decode_base64(fs::read_to_string(held).unwrap()).unwrap(),
+            config["storageKey"].as_str().unwrap().into(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(descriptor["messageId"], h.f.id);
+}

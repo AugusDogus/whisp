@@ -24,6 +24,10 @@ pub enum FailureReason {
     Expired,
     /// The whisp was already viewed on this account.
     AlreadyViewed,
+    /// The whisp was sent before this device was set up, so its key is not
+    /// here yet. It stays unread, and opens once the sender's app shares the
+    /// key again (`reshare_sent_keys` on their next foreground).
+    SentBeforeDevice,
     /// The upload was rejected (too large, malformed).
     Rejected,
     /// The server is temporarily unavailable. Sends retry automatically.
@@ -46,6 +50,7 @@ impl FailureReason {
             "device_unavailable" => Self::DeviceUnavailable,
             "sharing_restricted" => Self::SharingRestricted,
             "already_viewed" => Self::AlreadyViewed,
+            "sent_before_device" => Self::SentBeforeDevice,
             _ => return None,
         })
     }

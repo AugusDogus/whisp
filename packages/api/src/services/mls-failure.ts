@@ -10,7 +10,9 @@ export type MlsFailureReason =
   | "expired"
   | "device_unavailable"
   | "sharing_restricted"
-  | "already_viewed";
+  | "already_viewed"
+  /** The whisp was sent before this device joined; its key is not here yet. */
+  | "sent_before_device";
 
 class MlsFailureCause extends Error {
   readonly reason: MlsFailureReason;

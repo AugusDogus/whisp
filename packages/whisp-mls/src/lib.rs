@@ -13,6 +13,8 @@ pub use send_types::*;
 mod send_job;
 pub use send_job::*;
 mod error;
+mod held;
+pub use held::reshare_held_whisps;
 
 pub use client::{DeviceCredential, Invitation, MlsCiphersuite, MlsClient, ReceivedMessage};
 pub use error::MlsError;

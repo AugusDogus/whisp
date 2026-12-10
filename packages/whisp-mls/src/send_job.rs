@@ -135,6 +135,10 @@ fn directory(c: &SendConfig, id: &str) -> Result<PathBuf, MlsError> {
     uuid::Uuid::parse_str(id).map_err(|_| MlsError::protocol("send job ID validation"))?;
     Ok(Path::new(&c.root).join("sends").join(id))
 }
+/// Whether a send of this whisp is still queued on this device.
+pub(crate) fn job_exists(c: &SendConfig, id: &str) -> bool {
+    directory(c, id).is_ok_and(|dir| dir.join("job.age").exists())
+}
 fn save(c: &SendConfig, job: &Job) -> Result<(), MlsError> {
     write_private_file(
         directory(c, &job.id)?
@@ -394,6 +398,10 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
                 sealed += 1;
             }
             job.undelivered = waiting;
+            if sealed > 0 {
+                // Kept until no recipient has it unread, for their newer devices.
+                crate::held::hold(c, descriptor)?;
+            }
             if sealed == 0 {
                 // Nobody can receive it, so there is nothing to upload.
                 job.phase = Phase::Failed {

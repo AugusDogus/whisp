@@ -42,6 +42,8 @@ fn mls_server(inventory: Arc<Mutex<Inventory>>, retained: Vec<String>) -> MockSe
             }
         }
         "/api/trpc/mls.retainedKeys" => Response::trpc(json!(retained), None),
+        // Every recipient opened this device's sent whisps.
+        "/api/trpc/mls.reshares" => Response::trpc(json!({"held": [], "reshare": []}), None),
         "/api/trpc/mls.capabilities" => {
             if inventory.lock().expect("inventory").classical_only_server {
                 Response::trpc_error(404, "No procedure found on path")
@@ -471,4 +473,29 @@ fn device_labels_fit_the_servers_utf16_limit() {
     let emoji = "\u{1F600}".repeat(60);
     let label = device_label(&emoji);
     assert_eq!(label.encode_utf16().count(), 100);
+}
+
+#[tokio::test]
+async fn reshare_sent_keys_asks_only_when_holding_keys_and_forgets_unneeded_ones() {
+    let inventory = Arc::new(Mutex::new(Inventory::default()));
+    let server = mls_server(Arc::clone(&inventory), Vec::new());
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let core = core_at(&server, root.path(), &store);
+    core.prepare_device().await.expect("prepare");
+    let before = server.routes().len();
+    assert_eq!(core.reshare_sent_keys().await.expect("nothing held"), 0);
+    assert_eq!(server.routes().len(), before);
+
+    let key = store.values.lock().expect("values")["whisp.core.mls.v1.dXNlci0x"].clone();
+    let held = account_root(root.path()).join("held");
+    std::fs::create_dir_all(&held).expect("held directory");
+    let opened = held.join(format!("{}.age", new_id()));
+    let sealed = whisp_mls::seal_local("{}".into(), String::from_utf8(key).expect("utf8 key"))
+        .expect("seal");
+    std::fs::write(&opened, encode_base64(sealed)).expect("held key");
+    assert_eq!(core.reshare_sent_keys().await.expect("reshare"), 0);
+    assert_eq!(server.routes()[before..], ["GET /api/trpc/mls.reshares"]);
+    assert!(!opened.exists());
 }

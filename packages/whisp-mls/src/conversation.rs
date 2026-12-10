@@ -558,15 +558,16 @@ fn begin_send(
     id: &str,
     draft_id: &str,
     current: &Option<State>,
+    reshare: bool,
 ) -> Result<BeginSend, MlsError> {
-    api.call(
-        "beginSend",
-        true,
-        json!({
-            "deviceId":api.config.device_id, "conversationId":id,
-            "draftId":draft_id, "revision":current.as_ref().map_or(0, |s| s.cursor),
-        }),
-    )
+    let mut input = json!({
+        "deviceId":api.config.device_id, "conversationId":id,
+        "draftId":draft_id, "revision":current.as_ref().map_or(0, |s| s.cursor),
+    });
+    if reshare {
+        input["reshare"] = json!(true);
+    }
+    api.call("beginSend", true, input)
 }
 
 pub(crate) fn send(
@@ -575,6 +576,31 @@ pub(crate) fn send(
     descriptor: &Descriptor,
     supports_atomic_begin: bool,
     supports_application_publish: bool,
+) -> Result<(), MlsError> {
+    publish_descriptor(
+        api,
+        id,
+        descriptor,
+        supports_atomic_begin,
+        supports_application_publish,
+        false,
+    )
+}
+
+/// Publishes a sent whisp's descriptor again in the scope's active
+/// conversation, adding devices that joined since (`mls.reshares`). The server
+/// answers `published` when every current device can already read it.
+pub(crate) fn reshare(api: &Api, id: &str, descriptor: &Descriptor) -> Result<(), MlsError> {
+    publish_descriptor(api, id, descriptor, true, true, true)
+}
+
+fn publish_descriptor(
+    api: &Api,
+    id: &str,
+    descriptor: &Descriptor,
+    supports_atomic_begin: bool,
+    supports_application_publish: bool,
+    reshare: bool,
 ) -> Result<(), MlsError> {
     let c = api.config;
     let (mut current, recovered) = recover(api, id)?;
@@ -588,7 +614,7 @@ pub(crate) fn send(
         && let Some(state) = current.as_ref()
         && application::can_send(state)?
     {
-        let (advanced, pending) = application::stage(c, id, state, descriptor)?;
+        let (advanced, pending) = application::stage(c, id, state, descriptor, reshare)?;
         let (state, outcome) = application::publish(api, id, advanced, pending)?;
         if matches!(outcome, application::Outcome::Published { .. }) {
             return Ok(());
@@ -600,12 +626,12 @@ pub(crate) fn send(
     let (current, operation) = if supports_atomic_begin {
         // Settling a staged append and retiring a Welcome must precede any
         // publication check. An unchanged durable state needs no network sync.
-        let result = match begin_send(api, id, &descriptor.message_id, &current) {
+        let result = match begin_send(api, id, &descriptor.message_id, &current, reshare) {
             Err(MlsError::Request { status: 409, .. }) => {
                 // Another sender advanced the group, or this device still needs
                 // its Welcome. Synchronize once, then retry the atomic check.
                 (current, _) = sync(api, id, Some(&descriptor.message_id))?;
-                begin_send(api, id, &descriptor.message_id, &current)?
+                begin_send(api, id, &descriptor.message_id, &current, reshare)?
             }
             result => result?,
         };
@@ -740,7 +766,11 @@ pub(crate) fn send(
             }),
         },
     )?;
-    let result: Revision = api.call("append", true, json!({"deviceId":c.device_id,"operationId":operation.operation_id,"draftId":descriptor.message_id,"commits":commits,"welcomes":welcomes,"ciphertext":ciphertext}))?;
+    let mut append = json!({"deviceId":c.device_id,"operationId":operation.operation_id,"draftId":descriptor.message_id,"commits":commits,"welcomes":welcomes,"ciphertext":ciphertext});
+    if reshare {
+        append["reshare"] = json!(true);
+    }
+    let result: Revision = api.call("append", true, append)?;
     if result.revision != Some(next.cursor) {
         return Err(MlsError::protocol("accepted MLS revision verification"));
     }

@@ -422,6 +422,14 @@ mod tests {
                 ..
             }
         ));
+        let before = br#"{"error":{"json":{"message":"Sent before this device joined.","data":{"httpStatus":412,"reason":"sent_before_device"}}}}"#;
+        assert!(matches!(
+            status_error("mls.delivery", 412, before),
+            CoreError::Server {
+                failure: Some(crate::FailureReason::SentBeforeDevice),
+                ..
+            }
+        ));
         let unknown =
             br#"{"error":{"json":{"message":"Nope.","data":{"reason":"something_new"}}}}"#;
         assert!(matches!(

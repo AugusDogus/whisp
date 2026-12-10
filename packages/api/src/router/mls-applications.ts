@@ -17,6 +17,7 @@ import {
   conversationUsers,
   mlsConflict,
 } from "../services/mls";
+import { MlsResharing } from "../services/mls-reshare";
 import { retainedMlsMessages } from "../services/mls-retention";
 import { protectedProcedure } from "../trpc";
 
@@ -35,6 +36,8 @@ export const mlsApplicationsRouter = {
         draftId: z.uuid(),
         epoch: z.number().int().nonnegative(),
         ciphertext,
+        // Publish a sent whisp's key again (`MlsResharing`).
+        reshare: z.boolean().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -133,11 +136,19 @@ export const mlsApplicationsRouter = {
         // resurrect a rejected generation after the roster changes back.
         if (
           !draft ||
-          draft.expiresAt <= new Date() ||
-          draft.failure ||
-          draft.completedAt ||
-          !draft.conversationIds.includes(conversation.id) ||
-          receipt ||
+          (input.reshare
+            ? !(await MlsResharing.draft(
+                tx,
+                ctx.session.user.id,
+                input.deviceId,
+                draft.id,
+                conversation,
+              ))
+            : draft.expiresAt <= new Date() ||
+              draft.failure ||
+              draft.completedAt ||
+              !draft.conversationIds.includes(conversation.id) ||
+              receipt) ||
           conversation.epoch !== input.epoch ||
           !conversation.members.some(
             (member) =>
@@ -192,7 +203,10 @@ export const mlsApplicationsRouter = {
           },
         });
         await tx.insert(MlsDraftConversation).values({
-          id: `${draft.id}:${conversation.id}`,
+          // A reshare adds a receipt for the devices it reached.
+          id: input.reshare
+            ? `${draft.id}:${conversation.id}:${revision}`
+            : `${draft.id}:${conversation.id}`,
           draftId: draft.id,
           conversationId: conversation.id,
           members: roster,

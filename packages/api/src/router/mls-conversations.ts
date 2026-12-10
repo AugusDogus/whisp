@@ -32,6 +32,7 @@ import {
   hasConversationScope,
   prepareMlsDraft,
 } from "../services/mls-preparation";
+import { MlsResharing } from "../services/mls-reshare";
 import { retainedMlsMessages } from "../services/mls-retention";
 import { protectedProcedure } from "../trpc";
 
@@ -302,6 +303,9 @@ export const mlsConversationsRouter = {
         conversationId: id,
         draftId: id,
         revision: z.number().int().nonnegative(),
+        // Publish a sent whisp's key again for devices added since
+        // (`MlsResharing`). Older clients never send it.
+        reshare: z.boolean().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) =>
@@ -312,6 +316,27 @@ export const mlsConversationsRouter = {
           input.conversationId,
           ctx.session.user.id,
         );
+        if (input.reshare) {
+          const { reshare } = await MlsResharing.pending(
+            tx,
+            ctx.session.user.id,
+            input.deviceId,
+            [input.draftId],
+          );
+          const retainedMessageIds = await retainedMlsMessages(
+            tx,
+            conversation.id,
+            ctx.session.user.id,
+          );
+          // Every current device can already read it (or it was opened).
+          if (!reshare.some((r) => r.conversationId === conversation.id))
+            return { kind: "published", retainedMessageIds } as const;
+          const operation = await beginMlsOperation(tx, conversation, {
+            ...input,
+            userId: ctx.session.user.id,
+          });
+          return { kind: "operation", operation, retainedMessageIds } as const;
+        }
         const [entry] = await tx
           .select({ draft: MlsDraft, receipt: MlsDraftConversation.id })
           .from(MlsDraft)
@@ -406,6 +431,7 @@ export const mlsConversationsRouter = {
           )
           .max(200),
         ciphertext: wire,
+        reshare: z.boolean().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) =>
@@ -473,11 +499,21 @@ export const mlsConversationsRouter = {
           });
         if (
           !draft ||
-          draft.expiresAt <= new Date() ||
-          !draft.conversationIds.includes(conversation.id)
+          (input.reshare
+            ? !(await MlsResharing.draft(
+                tx,
+                ctx.session.user.id,
+                input.deviceId,
+                draft.id,
+                conversation,
+              ))
+            : draft.expiresAt <= new Date() ||
+              !draft.conversationIds.includes(conversation.id))
         )
           mlsConflict(
-            "This upload draft does not belong to the encrypted conversation.",
+            input.reshare
+              ? "This whisp was opened, expired or no longer belongs to this conversation, so its key was not shared again. The conversation is unchanged."
+              : "This upload draft does not belong to the encrypted conversation.",
           );
         const roster = await conversationRoster(tx, users);
         if (!sameRoster(roster, operation.members))
@@ -562,7 +598,10 @@ export const mlsConversationsRouter = {
             message: "Another device committed first. Sync and retry the send.",
           });
         await tx.insert(MlsDraftConversation).values({
-          id: `${draft.id}:${conversation.id}`,
+          // A reshare adds a receipt for the devices it reached.
+          id: input.reshare
+            ? `${draft.id}:${conversation.id}:${revision}`
+            : `${draft.id}:${conversation.id}`,
           draftId: draft.id,
           conversationId: conversation.id,
           members: roster,
@@ -645,6 +684,14 @@ export const mlsConversationsRouter = {
         ctx.session.user.id,
       );
     }),
+  // Keys this device keeps for its sent whisps, and the ones to publish again
+  // for recipients' newer devices (`MlsResharing`).
+  reshares: protectedProcedure
+    .input(z.object({ deviceId: id }))
+    .query(async ({ ctx, input }) => {
+      await requireDevice(ctx.db, ctx.session.user.id, input.deviceId);
+      return MlsResharing.pending(ctx.db, ctx.session.user.id, input.deviceId);
+    }),
   delivery: protectedProcedure
     .input(z.object({ deviceId: id, deliveryId: z.string().min(1) }))
     .query(async ({ ctx, input }) => {
@@ -676,10 +723,39 @@ export const mlsConversationsRouter = {
       const scope = draft.groupId
         ? JSON.stringify(["group", draft.groupId])
         : directScope(draft.senderId, ctx.session.user.id);
-      const conversations = await ctx.db
-        .select()
-        .from(MlsConversation)
-        .where(inArray(MlsConversation.id, draft.conversationIds));
+      // Each publication of the descriptor reached the devices in the group
+      // then. Resolve one this device was in; the original comes first.
+      const receipts = await ctx.db
+        .select({
+          id: MlsDraftConversation.id,
+          members: MlsDraftConversation.members,
+          conversation: MlsConversation,
+        })
+        .from(MlsDraftConversation)
+        .innerJoin(
+          MlsConversation,
+          eq(MlsConversation.id, MlsDraftConversation.conversationId),
+        )
+        .where(eq(MlsDraftConversation.draftId, draft.id));
+      const original = (r: (typeof receipts)[number]) =>
+        r.id === `${draft.id}:${r.conversation.id}`;
+      const published = receipts
+        .filter((r) => hasConversationScope(r.conversation, scope))
+        .sort((a, b) => Number(original(b)) - Number(original(a)));
+      const readable = published.find((r) =>
+        r.members.some((m) => m.deviceId === input.deviceId),
+      );
+      if (published.length && !readable)
+        mlsConflict(
+          "This whisp was sent before this device joined the conversation, so this device has no key for it yet. It stays unread. It opens here after the sender's device shares its key again, which the latest whisp does the next time the sender opens it.",
+          "sent_before_device",
+        );
+      const conversations = readable
+        ? [readable.conversation]
+        : await ctx.db
+            .select()
+            .from(MlsConversation)
+            .where(inArray(MlsConversation.id, draft.conversationIds));
       const conversation = conversations.find((c) =>
         hasConversationScope(c, scope),
       );

@@ -30,6 +30,9 @@ pub(super) struct PendingApplication {
     epoch: u64,
     ciphertext: String,
     descriptor: Descriptor,
+    /// Publishes a sent whisp's key again (`conversation::reshare`).
+    #[serde(default)]
+    reshare: bool,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -82,6 +85,7 @@ pub(super) fn stage(
     id: &str,
     state: &State,
     descriptor: &Descriptor,
+    reshare: bool,
 ) -> Result<(State, PendingApplication), MlsError> {
     let client = restore(config, &state.snapshot)?;
     verify(&client, id, &state.members)?;
@@ -105,6 +109,7 @@ pub(super) fn stage(
             )?,
         ),
         descriptor: descriptor.clone(),
+        reshare,
     };
     let mut advanced = state.clone();
     advanced.snapshot = encode_base64(client.export_state(config.storage_key.clone())?);
@@ -130,17 +135,17 @@ pub(super) fn publish(
     mut current: State,
     pending: PendingApplication,
 ) -> Result<(State, Outcome), MlsError> {
-    let result: Publication = api.call(
-        "publishApplication",
-        true,
-        json!({
-            "deviceId":api.config.device_id,
-            "conversationId":id,
-            "draftId":pending.descriptor.message_id,
-            "epoch":pending.epoch,
-            "ciphertext":pending.ciphertext,
-        }),
-    )?;
+    let mut input = json!({
+        "deviceId":api.config.device_id,
+        "conversationId":id,
+        "draftId":pending.descriptor.message_id,
+        "epoch":pending.epoch,
+        "ciphertext":pending.ciphertext,
+    });
+    if pending.reshare {
+        input["reshare"] = json!(true);
+    }
+    let result: Publication = api.call("publishApplication", true, input)?;
     let outcome = match result {
         Publication::Published {
             revision,

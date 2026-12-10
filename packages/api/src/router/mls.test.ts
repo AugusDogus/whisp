@@ -10,6 +10,7 @@ import { registerFailureReasonTests } from "../test/mls/failures";
 import { registerKeyClaimTests } from "../test/mls/key-claims";
 import { registerLastResortTests } from "../test/mls/last-resort";
 import { registerPartialDeliveryTests } from "../test/mls/partial";
+import { registerReshareTests } from "../test/mls/reshares";
 import { registerSharingTests } from "../test/mls/sharing";
 
 describe("devices", registerDeviceTests);
@@ -22,3 +23,4 @@ describe("last-resort keys", registerLastResortTests);
 describe("key claims", registerKeyClaimTests);
 describe("failure reasons", registerFailureReasonTests);
 describe("ciphersuites", registerCiphersuiteTests);
+describe("reshares", registerReshareTests);

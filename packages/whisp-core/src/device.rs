@@ -546,6 +546,23 @@ impl WhispCore {
         })
     }
 
+    /// `reshare_sent_keys`: under the device lease, like sends.
+    pub(crate) async fn reshare_sent_keys_impl(&self) -> Result<u32, CoreError> {
+        let session = self.active_session().await?;
+        let device = self.device(&session, DeviceAccess::Existing).await?;
+        let config = device.mls_config(
+            &session.cookie,
+            self.api.base_url(),
+            self.config.allow_cleartext,
+        );
+        let lease = lease(&device.root).await?;
+        let result = whisp_mls::reshare_held_whisps(config)
+            .await
+            .map_err(CoreError::from);
+        drop(lease);
+        self.authorized(&session, result).await
+    }
+
     /// Suites the server stores KeyPackages for (`mls.capabilities`). A server
     /// without the procedure (404) predates post-quantum support: classical.
     async fn server_ciphersuites(

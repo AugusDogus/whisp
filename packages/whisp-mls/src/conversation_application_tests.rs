@@ -153,7 +153,8 @@ pub(super) fn serve(
             let target = request_line.next().unwrap().to_owned();
             let url = reqwest::Url::parse(&format!("http://localhost{target}")).unwrap();
             assert_eq!(url.path(), format!("/api/trpc/mls.{route}"));
-            assert_eq!(method, if route == "sync" { "GET" } else { "POST" });
+            let query = matches!(route, "sync" | "reshares");
+            assert_eq!(method, if query { "GET" } else { "POST" });
             let mut length = 0;
             loop {
                 line.clear();
@@ -231,7 +232,7 @@ fn cancelled_application_keeps_consumed_generation_for_the_next_message() {
     let first = fixture.descriptor("alice");
     let second = fixture.descriptor("alice");
     let (advanced, _) =
-        application::stage(&fixture.config, &fixture.id, &fixture.state, &first).unwrap();
+        application::stage(&fixture.config, &fixture.id, &fixture.state, &first, false).unwrap();
     let server = serve(listener, vec!["publishApplication"; 2], |index, input| {
         Some(if index == 0 {
             json!({"kind":"cancelled"})
@@ -368,7 +369,7 @@ fn application_refresh_policy_rejects_legacy_expired_exhausted_and_future_states
     assert!(application::can_send(&state).unwrap());
     let descriptor = fixture.descriptor("alice");
     let (advanced, _) =
-        application::stage(&fixture.config, &fixture.id, &state, &descriptor).unwrap();
+        application::stage(&fixture.config, &fixture.id, &state, &descriptor, false).unwrap();
     // An attempt consumes a generation before any server outcome, even cancellation.
     assert_eq!(advanced.sent_since_key_update, 100);
     assert!(!application::can_send(&advanced).unwrap());
@@ -495,4 +496,43 @@ fn rejected_sender_binding_preserves_application_for_the_authenticated_sender() 
         Some(b"descriptor".to_vec())
     );
     assert_eq!(receiver.process_application(bytes, &peer_id).unwrap(), None);
+}
+
+#[test]
+fn held_key_is_reshared_and_released_once_no_recipient_needs_it() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let fixture = Fixture::new(&listener);
+    let unopened = fixture.descriptor("alice");
+    let opened = fixture.descriptor("alice");
+    crate::held::hold(&fixture.config, &unopened).unwrap();
+    crate::held::hold(&fixture.config, &opened).unwrap();
+    let (message, conversation) = (unopened.message_id.clone(), fixture.id.clone());
+    let server = serve(
+        listener,
+        vec!["reshares", "publishApplication"],
+        move |index, input| {
+            Some(if index == 0 {
+                json!({"held":[message],"reshare":[{"messageId":message,"conversationId":conversation}]})
+            } else {
+                accepted(input, 3)
+            })
+        },
+    );
+    assert_eq!(crate::held::reshare_held(&fixture.config).unwrap(), 1);
+    let requests = server.join().unwrap();
+    assert_eq!(requests[0], json!({"deviceId": fixture.config.device_id}));
+    assert_eq!(requests[1]["reshare"], json!(true));
+    assert_eq!(requests[1]["draftId"], json!(unopened.message_id));
+    fixture.decrypt_at_peer(&requests[1], &unopened);
+    let held = std::path::Path::new(&fixture.config.root).join("held");
+    assert!(held.join(format!("{}.age", unopened.message_id)).exists());
+    assert!(!held.join(format!("{}.age", opened.message_id)).exists());
+}
+
+#[test]
+fn nothing_held_makes_no_request() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let fixture = Fixture::new(&listener);
+    drop(listener);
+    assert_eq!(crate::held::reshare_held(&fixture.config).unwrap(), 0);
 }

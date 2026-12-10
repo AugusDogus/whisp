@@ -249,6 +249,16 @@ impl WhispCore {
         self.prepare_device_impl().await
     }
 
+    /// Shares the keys of whisps this device sent that are still unopened with
+    /// recipients' newer devices (a new phone, a reinstall), so those devices
+    /// can open them, and forgets keys no recipient needs any more. Returns how
+    /// many whisps it shared. Makes no request when this device holds no keys.
+    /// Call after `prepare_device` on every foreground activation; a failure
+    /// is retried on the next one.
+    pub async fn reshare_sent_keys(&self) -> Result<u32, CoreError> {
+        self.reshare_sent_keys_impl().await
+    }
+
     // MARK: Sending (foreground)
 
     /// Copies the capture into a durable job and returns its ID. Then schedule
