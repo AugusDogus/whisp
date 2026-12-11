@@ -2,7 +2,8 @@
 //! the local server stack. Skipped (with a message) when the stack is down.
 use serde_json::json;
 use whisp_core::{
-    CoreError, FailureReason, FriendActivity, MediaKind, OutboxStatus, RecipientStatus, SendStep,
+    CoreError, FailureReason, FriendActivity, MediaKind, OutboxStatus, PendingSendState,
+    RecipientStatus, SendStep,
 };
 use whisp_native_e2e::{
     Check, Device, Stack, eventually, photo_bytes, retrying, transient, wait_for_whisp,
@@ -96,6 +97,96 @@ async fn second_device_registered_later_receives_new_whisps() {
     )
     .await;
     open_and_check(&bob_tablet, &second_item.delivery_id, &second).await;
+}
+
+/// What `device`'s friend list shows for `friend`.
+async fn activity_with(
+    device: &Device,
+    friend: &whisp_native_e2e::SeededUser,
+) -> Option<FriendActivity> {
+    let friends = retrying(&format!("{}: friends", device.user.name), || {
+        device.core.friends()
+    })
+    .await;
+    friends
+        .into_iter()
+        .find(|row| row.id == friend.id)
+        .unwrap_or_else(|| panic!("{} is {}'s friend", friend.name, device.user.name))
+        .activity
+}
+
+/// Bob reinstalls whisp before opening alice's whisp. The new install was not
+/// in the conversation when it was sent, so it cannot open it: it is hidden
+/// there, and alice (whose old phone of bob's is removed) sees it as still
+/// sending, until alice's app shares its key again on the next foreground.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_whisp_sent_before_a_reinstall_opens_once_the_senders_app_shares_its_key() {
+    let Some(stack) = Stack::connect().await else {
+        return;
+    };
+    let users = stack.seed(&["alice", "bob"]);
+    let (alice_user, bob_user) = (&users[0], &users[1]);
+    let alice = Device::sign_in(&stack, alice_user, "alice phone").await;
+    let bob_before = Device::sign_in(&stack, bob_user, "bob before reinstall").await;
+    stack.befriend(alice_user, bob_user).await;
+
+    let photo = photo_bytes();
+    let job = alice.enqueue_photo(&photo, &[bob_user]).await;
+    assert_eq!(alice.drive_send(&stack, &job).await, SendStep::Sent);
+    let unopened = wait_for_whisp(&bob_before, alice_user, &[]).await;
+
+    // The reinstall: a fresh install (new data, new keys) and a new session.
+    let bob_again = stack.seed_exact(std::slice::from_ref(&bob_user.name));
+    let bob = Device::sign_in(&stack, &bob_again[0], "bob after reinstall").await;
+    let devices = retrying("bob: devices", || bob.core.devices()).await;
+    let old = devices
+        .iter()
+        .find(|device| !device.is_current)
+        .expect("the install before the reinstall is still registered");
+    retrying("bob: remove the old install", || {
+        bob.core.revoke_device(old.id.clone())
+    })
+    .await;
+    drop(bob_before);
+
+    let inbox = retrying("bob: refresh_inbox", || bob.core.refresh_inbox()).await;
+    assert!(
+        inbox.iter().all(|item| item.sender_id != alice_user.id),
+        "a whisp this install cannot open yet is hidden: {inbox:?}"
+    );
+    assert!(
+        matches!(
+            activity_with(&alice, bob_user).await,
+            Some(FriendActivity::Sending {
+                state: PendingSendState::Delivering,
+                ..
+            })
+        ),
+        "alice sees the whisp as still sending"
+    );
+
+    // Alice's app comes to the foreground.
+    let shared = retrying("alice: reshare_sent_keys", || {
+        alice.core.reshare_sent_keys()
+    })
+    .await;
+    assert_eq!(shared, 1, "alice shares the one unopened whisp's key");
+
+    let item = wait_for_whisp(&bob, alice_user, &[]).await;
+    assert_eq!(item.message_id, unopened.message_id, "the same whisp");
+    open_and_check(&bob, &item.delivery_id, &photo).await;
+    assert!(
+        matches!(
+            activity_with(&alice, bob_user).await,
+            Some(FriendActivity::Sent { opened: true, .. })
+        ),
+        "alice sees it opened"
+    );
+    let shared = retrying("alice: reshare_sent_keys again", || {
+        alice.core.reshare_sent_keys()
+    })
+    .await;
+    assert_eq!(shared, 0, "an opened whisp is not shared again");
 }
 
 #[tokio::test(flavor = "multi_thread")]
