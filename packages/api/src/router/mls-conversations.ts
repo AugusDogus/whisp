@@ -434,8 +434,9 @@ export const mlsConversationsRouter = {
         reshare: z.boolean().optional(),
       }),
     )
-    .mutation(async ({ ctx, input }) =>
-      ctx.db.transaction(async (tx) => {
+    .mutation(async ({ ctx, input }) => {
+      let reached: string[] = [];
+      const result = await ctx.db.transaction(async (tx) => {
         // Keep the active device as the root so accepted-operation retries are
         // still authenticated even if their original draft is no longer present.
         const [context] = await tx
@@ -597,6 +598,8 @@ export const mlsConversationsRouter = {
             code: "CONFLICT",
             message: "Another device committed first. Sync and retry the send.",
           });
+        if (input.reshare)
+          reached = await MlsResharing.newlyReached(tx, draft.id, roster);
         await tx.insert(MlsDraftConversation).values({
           // A reshare adds a receipt for the devices it reached.
           id: input.reshare
@@ -634,8 +637,10 @@ export const mlsConversationsRouter = {
           .set({ revision })
           .where(eq(MlsOperation.id, operation.id));
         return { revision };
-      }),
-    ),
+      });
+      void MlsResharing.announce(ctx.db, input.draftId, reached);
+      return result;
+    }),
   descriptorPublished: protectedProcedure
     .input(z.object({ deviceId: id, draftId: id, conversationId: id }))
     .query(async ({ ctx, input }) => {

@@ -50,6 +50,10 @@ export const PushToken = sqliteTable(
     token: t.text().notNull().unique(),
     // platform: 'ios' | 'android' | 'web'
     platform: t.text().notNull(),
+    // The native install's encryption device (mls_device.id). New-whisp
+    // pushes skip devices that cannot open the whisp yet; null (Expo and
+    // older clients) is notified for every whisp.
+    deviceId: t.text(),
     createdAt: t
       .integer({ mode: "timestamp" })
       .$defaultFn(() => new Date())

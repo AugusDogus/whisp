@@ -45,7 +45,8 @@ export const mlsApplicationsRouter = {
         .update(Buffer.from(input.ciphertext, "base64"))
         .digest("hex");
       const attemptId = `${input.deviceId}:${input.draftId}:${input.conversationId}:${ciphertextHash}`;
-      return ctx.db.transaction(async (tx) => {
+      let reached: string[] = [];
+      const result = await ctx.db.transaction(async (tx) => {
         const [context] = await tx
           .select({
             deviceId: MlsDevice.id,
@@ -202,6 +203,8 @@ export const mlsApplicationsRouter = {
             groupId: draft.groupId,
           },
         });
+        if (input.reshare)
+          reached = await MlsResharing.newlyReached(tx, draft.id, roster);
         await tx.insert(MlsDraftConversation).values({
           // A reshare adds a receipt for the devices it reached.
           id: input.reshare
@@ -225,5 +228,7 @@ export const mlsApplicationsRouter = {
           ),
         } as const;
       });
+      void MlsResharing.announce(ctx.db, input.draftId, reached);
+      return result;
     }),
 } satisfies TRPCRouterRecord;

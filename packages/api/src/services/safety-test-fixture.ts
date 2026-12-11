@@ -26,6 +26,7 @@ export async function createSafetyTestDatabase() {
     "0010_mls_ciphersuites.sql",
     "0011_mls_operation_created_at.sql",
     "0012_queue_background_upload_test_files.sql",
+    "0013_push_token_device.sql",
   ]) {
     await client.executeMultiple(
       await Bun.file(

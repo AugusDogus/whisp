@@ -281,3 +281,26 @@ async fn a_sign_in_during_the_token_exchange_registers_nothing_for_the_old_sessi
         "no registration with the previous account's cookie"
     );
 }
+
+#[tokio::test]
+async fn registration_names_this_installs_encryption_device_once_it_exists() {
+    let server = server(200);
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = core(&server, root.path());
+    // base64url("user-1") without padding, as in the device tests.
+    let mls = root.path().join("data/accounts/dXNlci0x/mls");
+    std::fs::create_dir_all(&mls).expect("mls root");
+    let device_id = "00000000-0000-4000-8000-000000000001";
+    std::fs::write(
+        mls.join("device.json"),
+        json!({ "deviceId": device_id }).to_string(),
+    )
+    .expect("manifest");
+    core.register_push_token(registration(PushService::Fcm))
+        .await
+        .expect("register");
+    assert_eq!(
+        server.requests()[1].input(),
+        json!({"token": TOKEN, "platform": "ios", "deviceId": device_id})
+    );
+}

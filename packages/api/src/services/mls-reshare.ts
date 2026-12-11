@@ -1,5 +1,6 @@
 /* eslint-disable unicorn/no-array-sort -- This package targets ES2022; every sorted array is newly allocated. */
 import { and, eq, gt, inArray, isNotNull, isNull } from "@acme/db";
+import type { db } from "@acme/db/client";
 import {
   Message,
   MessageDelivery,
@@ -10,6 +11,7 @@ import {
   MlsKeyPackage,
 } from "@acme/db/schema";
 
+import { notifyNewMessage } from "../utils/send-notification";
 import { conversationUsers, type MlsDatabase } from "./mls";
 import {
   directScope,
@@ -252,5 +254,71 @@ export const MlsResharing = {
       onlyRecipients(draft, await conversationUsers(tx, conversation))
       ? draft
       : null;
+  },
+
+  /**
+   * Devices in `roster` that never received this whisp's key before. Call
+   * before recording the reshare's receipt.
+   */
+  async newlyReached(
+    tx: MlsDatabase,
+    draftId: string,
+    roster: { deviceId: string }[],
+  ) {
+    const receipts = await tx
+      .select({ members: MlsDraftConversation.members })
+      .from(MlsDraftConversation)
+      .where(eq(MlsDraftConversation.draftId, draftId));
+    const reached = new Set(
+      receipts.flatMap((r) => r.members.map((m) => m.deviceId)),
+    );
+    return roster.map((m) => m.deviceId).filter((id) => !reached.has(id));
+  },
+
+  /**
+   * Tells the recipients' devices a reshare reached that they have a new
+   * whisp: for them it just arrived. Runs after the reshare committed.
+   */
+  async announce(database: typeof db, draftId: string, deviceIds: string[]) {
+    if (!deviceIds.length) return;
+    const reached = new Set(deviceIds);
+    const rows = await database
+      .select({
+        draft: MlsDraft,
+        deliveryId: MessageDelivery.id,
+        recipientId: MessageDelivery.recipientId,
+      })
+      .from(MlsDraft)
+      .innerJoin(
+        MessageDelivery,
+        and(
+          eq(MessageDelivery.messageId, MlsDraft.id),
+          isNull(MessageDelivery.readAt),
+        ),
+      )
+      .where(eq(MlsDraft.id, draftId));
+    const draft = rows[0]?.draft;
+    if (!draft) return;
+    const sender = await database.query.user.findFirst({
+      where: (u, { eq: columnEq }) => columnEq(u.id, draft.senderId),
+      columns: { name: true },
+    });
+    if (!sender) return;
+    for (const row of rows)
+      void notifyNewMessage(
+        database,
+        row.recipientId,
+        draft.senderId,
+        sender.name,
+        draft.id,
+        undefined,
+        undefined,
+        row.deliveryId,
+        undefined,
+        draft.groupId
+          ? { groupId: draft.groupId, groupName: "your group" }
+          : undefined,
+        reached,
+      );
   },
 } as const;

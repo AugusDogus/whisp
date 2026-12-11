@@ -851,6 +851,14 @@ such whisps out of the inbox, group inboxes and unread counts until their key
 arrives. Opening one anyway (a stale list) fails with
 `Server(412, SentBeforeDevice)`; apps show "Not ready yet" without Try again.
 
+Push notifications follow the same rule. `registerPushToken` names this
+install's encryption device once it exists (`push_token.deviceId`, migration
+`0013_push_token_device`), and a new-whisp push goes only to devices that can
+open the whisp (plus registrations that name no device: the Expo app and older
+clients). When a reshare reaches a device for the first time, that device gets
+the "sent you a whisp" push then, so it is its first notification for that
+whisp.
+
 The sender sees the same truth. `friends.list` reports `lastSentDelivery`
 when none of the friend's current devices can open the last whisp you sent
 them: `waiting` while the sending device is active on the native app, which

@@ -62,6 +62,24 @@ function readers(receipts: Receipt[], draftId: string, scope: string) {
  * count as readable.
  */
 export const MlsReadability = {
+  /**
+   * Devices that can open a whisp sent to `recipientId`, or null when every
+   * device can (its key was never published through MLS).
+   */
+  async readers(
+    database: MlsDatabase,
+    recipientId: string,
+    whisp: { messageId: string; senderId: string; groupId?: string | null },
+  ) {
+    return readers(
+      await receiptsOf(database, [whisp.messageId]),
+      whisp.messageId,
+      whisp.groupId
+        ? groupScope(whisp.groupId)
+        : directScope(whisp.senderId, recipientId),
+    );
+  },
+
   /** Of a recipient's unread whisps, those `deviceId` cannot open yet. */
   async unreadable(
     database: MlsDatabase,

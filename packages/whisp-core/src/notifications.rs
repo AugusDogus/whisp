@@ -131,6 +131,8 @@ impl WhispCore {
     /// token; keep it to call `unregister_push_token`. Call after sign-in, on
     /// every foreground activation, and whenever the OS rotates the token.
     /// Registration follows the session: sign-out revokes it on the server.
+    /// Once this install has an encryption device (`prepare_device`), the
+    /// registration names it, so it is only notified of whisps it can open.
     pub async fn register_push_token(
         &self,
         registration: PushRegistration,
@@ -156,13 +158,14 @@ impl WhispCore {
             Platform::Ios => "ios",
             Platform::Android => "android",
         };
+        // Naming the encryption device keeps whisp pushes to whisps it can open.
+        let mut input = json!({"token": token, "platform": platform});
+        if let Some(device) = self.device_input(&session).await {
+            input["deviceId"] = device["deviceId"].clone();
+        }
         let result = self
             .api
-            .mutate::<Value>(
-                &session.cookie,
-                "notifications.registerPushToken",
-                json!({"token": token, "platform": platform}),
-            )
+            .mutate::<Value>(&session.cookie, "notifications.registerPushToken", input)
             .await;
         self.authorized(&session, result).await?;
         Ok(token)

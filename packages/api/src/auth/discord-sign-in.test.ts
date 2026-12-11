@@ -29,6 +29,7 @@ for (const name of [
   "0006_account_safety",
   "0007_account_lifecycle",
   "0008_file_deletion_attempts",
+  "0013_push_token_device",
 ]) {
   await client.executeMultiple(
     await Bun.file(
