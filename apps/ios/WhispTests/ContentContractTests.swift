@@ -388,6 +388,33 @@ private final class ProfileCore: StubCore, @unchecked Sendable {
   }
 }
 
+@MainActor @Suite struct ViewfinderCodeTests {
+  @Test func aWhispCodeInViewIsOfferedAndOtherCodesAreNot() async {
+    let camera = CameraModel(source: .sample)
+    await camera.start()
+    camera.codeInView("https://example.com")
+    #expect(camera.viewfinderCode == nil)
+    camera.codeInView("whisp://add/maya.chen")
+    #expect(camera.viewfinderCode == "maya.chen")
+  }
+
+  @Test func reviewingAPhotoIgnoresCodesInView() async {
+    let camera = CameraModel(source: .sample)
+    await camera.start()
+    camera.present(PreviewData.capture)
+    camera.codeInView("whisp://add/maya.chen")
+    #expect(camera.viewfinderCode == nil)
+  }
+
+  @Test func aCodeIsForgottenOnceItLeavesTheView() async throws {
+    let camera = CameraModel(source: .sample)
+    await camera.start()
+    camera.codeInView("whisp://add/maya.chen")
+    try await Task.sleep(for: .milliseconds(2200))
+    #expect(camera.viewfinderCode == nil)
+  }
+}
+
 @Suite struct CameraZoomTests {
   @Test func anUltraWideLensAddsTheHalfStop() {
     #expect(CameraModel.zoomStops(minZoom: 0.5) == [0.5, 1, 2])

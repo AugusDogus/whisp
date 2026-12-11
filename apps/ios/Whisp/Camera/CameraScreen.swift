@@ -134,6 +134,7 @@ struct CameraScreen: View {
     .sensoryFeedback(.stop, trigger: camera.isRecording) { was, recording in was && !recording }
     .sensoryFeedback(.impact(weight: .light, intensity: 0.5), trigger: recordingTicks)
     .sensoryFeedback(.warning, trigger: recordingWarnings)
+    .sensoryFeedback(.selection, trigger: camera.viewfinderCode != nil) { _, found in found }
     .sensoryFeedback(.success, trigger: saves)
     .sensoryFeedback(.selection, trigger: zoomTouches)
     .sensoryFeedback(.levelChange, trigger: Int(camera.zoom)) { _, _ in pinchBase != nil }
@@ -449,9 +450,8 @@ struct CameraScreen: View {
 
   @ViewBuilder
   private var accessories: some View {
-    // A photo of someone's whisp code (not your own): add them.
-    if editingCaption == nil, let username = camera.capturedFriendCode, username != model.account?.discordUsername {
-      addFriendChip(username)
+    if let username = friendCodeToAdd {
+      addFriendChip(username).transition(.scale(scale: 0.85).combined(with: .opacity))
     }
     if editingCaption == nil, !camera.isRecording, let target = router.target {
       targetChip(target)
@@ -525,6 +525,15 @@ struct CameraScreen: View {
     let rounded = (zoom * 10).rounded() / 10
     if rounded < 1 { return String(format: ".%d×", Int((rounded * 10).rounded())) }
     return rounded == rounded.rounded() ? "\(Int(rounded))×" : String(format: "%.1f×", rounded)
+  }
+
+  /// A whisp code in view or in the photo under review, not your own: add them.
+  private var friendCodeToAdd: String? {
+    guard editingCaption == nil else { return nil }
+    let username: String? =
+      if camera.capture != nil { camera.capturedFriendCode } else if camera.isRecording { nil } else { camera.viewfinderCode }
+    guard let username, username != model.account?.discordUsername else { return nil }
+    return username
   }
 
   private func addFriendChip(_ username: String) -> some View {

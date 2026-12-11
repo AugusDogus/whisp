@@ -151,6 +151,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.ui.compose.ContentFrame
@@ -415,10 +416,17 @@ fun CameraRoute(
     if (stage is CaptureStage.Viewfinder && availability == CameraAvailability.Ready && inView) {
         LaunchedEffect(Unit) { VolumeShutter.listen { currentTakePhoto() } }
     }
+    // A whisp code in view, read only while the viewfinder is idle on screen and the app is in front.
+    val resumed = lifecycleOwner.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    val scanning = demo == null && stage is CaptureStage.Viewfinder && availability == CameraAvailability.Ready &&
+        shutter == ShutterState.Idle && inView && resumed
+    val viewfinderCode = rememberViewfinderCode(scanning)?.takeIf { it != account.discordUsername }
+    LaunchedEffect(viewfinderCode != null) { if (viewfinderCode != null) haptics.contextClick() }
     Box(Modifier.fillMaxSize()) {
     CameraScreen(
         stage = stage,
         account = account,
+        viewfinderCode = viewfinderCode,
         target = target,
         hearth = hearth,
         zoom = zoom,
@@ -610,6 +618,8 @@ fun CameraScreen(
     },
     /** Starts with the send sheet open (screenshots). */
     initialSheetOpen: Boolean = false,
+    /** The username of a whisp code in the viewfinder. */
+    viewfinderCode: String? = null,
     /** The lens can flash (a flash unit, or the screen in front); otherwise the flash button hides. */
     flashAvailable: Boolean = true,
 ) = WhispDarkScope {
@@ -732,6 +742,7 @@ fun CameraScreen(
                         ScrimEdges()
                         ViewfinderControls(
                             target = target,
+                            friendCode = viewfinderCode,
                             hearth = hearth,
                             notice = notice,
                             zoom = zoom,
@@ -895,6 +906,8 @@ private val OverlayButtonColors
 @Composable
 private fun BoxScope.ViewfinderControls(
     target: SendTarget?,
+    /** The username of a whisp code in view: Add them, above the shutter. */
+    friendCode: String?,
     hearth: Hearth,
     /** A notice in the hearth's place, if one is showing. */
     notice: SnackbarVisuals?,
@@ -967,6 +980,16 @@ private fun BoxScope.ViewfinderControls(
             .windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))
             .padding(bottom = LocalNavigationBarSpace.current + 16.dp),
     ) {
+        // The last code seen stays named while the chip leaves.
+        var shownCode by remember { mutableStateOf(friendCode) }
+        if (friendCode != null) shownCode = friendCode
+        AnimatedVisibility(
+            visible = friendCode != null && !recording,
+            enter = fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.85f),
+            exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(targetScale = 0.85f),
+        ) {
+            shownCode?.let { username -> AddFriendChip(username, onClick = { actions.onAddFriend(username) }) }
+        }
         AnimatedVisibility(
             visible = target != null,
             enter = fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.85f),
@@ -1026,6 +1049,20 @@ private fun BoxScope.ViewfinderControls(
     }
 }
 
+/** "Add @maya": a whisp code in view or in the photo. */
+@Composable
+private fun AddFriendChip(username: String, onClick: () -> Unit) {
+    FilledTonalButton(
+        onClick = onClick,
+        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.Black.copy(alpha = 0.45f), contentColor = Color.White),
+        shapes = ButtonDefaults.shapes(),
+    ) {
+        Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+        Text(stringResource(R.string.review_add_friend, username), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 /**
  * Review chrome: a neutral dark floating toolbar (discard, save, caption) whose
  * FAB slot is the ember send button, grown out of the shutter (shared bounds) at
@@ -1062,15 +1099,7 @@ private fun BoxScope.ReviewControls(
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (friendCode != null && !editingCaption && send == SendFace.Label) {
-            FilledTonalButton(
-                onClick = { onAddFriend(friendCode) },
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.Black.copy(alpha = 0.45f), contentColor = Color.White),
-                shapes = ButtonDefaults.shapes(),
-            ) {
-                Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text(stringResource(R.string.review_add_friend, friendCode), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            AddFriendChip(friendCode, onClick = { onAddFriend(friendCode) })
         }
         // Addressed: who it goes to (clearable, so Send goes back to choosing), and
         // Choose to pick more people; Send itself goes straight out.

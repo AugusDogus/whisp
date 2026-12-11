@@ -28,3 +28,6 @@ include(":app")
 // packages/whisp-core/scripts/build-android.sh before building.
 include(":whisp-core")
 project(":whisp-core").projectDir = file("../../packages/whisp-core/android")
+
+// Measures ways to find codes in the live camera (docs/native/camera-code-scanning.md).
+include(":camerabench")

@@ -2,6 +2,7 @@
 import Observation
 import os
 import UIKit
+import WhispCore
 
 /// Camera state for the home screen.
 @Observable @MainActor
@@ -29,6 +30,11 @@ final class CameraModel {
   var flash: FlashMode = .off
   private(set) var isCapturing = false
   private(set) var capture: Capture?
+  /// The username of a whisp code in the viewfinder; cleared 1.5 s after it was last seen.
+  private(set) var viewfinderCode: String?
+  @ObservationIgnored private var codeLastSeen = ContinuousClock.now
+  @ObservationIgnored private var codeExpiry: Task<Void, Never>?
+  @ObservationIgnored private var codeWatch: Task<Void, Never>?
   /// A whisp code found in a photo, and which capture it was in.
   private var friendCode: (capture: UUID, username: String)?
   /// The username of a whisp code in the photo under review.
@@ -100,6 +106,11 @@ final class CameraModel {
     do {
       adopt(try await engine.start(position: position))
       status = .running
+      if codeWatch == nil {
+        codeWatch = Task { [weak self] in
+          for await payload in engine.codes { self?.codeInView(payload) }
+        }
+      }
     } catch {
       Logger.camera.error("Starting the camera failed: \(error.localizedDescription, privacy: .public)")
       status = .failed(Problem(kind: .failure, title: "Camera unavailable", message: error.localizedDescription))
@@ -280,6 +291,25 @@ final class CameraModel {
   func focus(at point: CGPoint) {
     guard case .live(let engine) = source, status == .running, capture == nil else { return }
     Task { await engine.focus(at: point) }
+  }
+
+  /// A QR payload the viewfinder read. Only whisp codes count, and only while
+  /// the viewfinder is idle: not reviewing, recording or taking a photo.
+  func codeInView(_ payload: String) {
+    guard capture == nil, !isRecording, !isCapturing, let username = parseAddFriendLink(link: payload) else { return }
+    codeLastSeen = .now
+    if viewfinderCode != username { viewfinderCode = username }
+    guard codeExpiry == nil else { return }
+    codeExpiry = Task { [weak self] in
+      while let self, !Task.isCancelled {
+        try? await Task.sleep(for: .milliseconds(500))
+        if .now - self.codeLastSeen > .milliseconds(1500) || self.capture != nil || self.isRecording {
+          self.viewfinderCode = nil
+          self.codeExpiry = nil
+          return
+        }
+      }
+    }
   }
 
   /// Drops the capture and deletes its file. Stops a recording in progress.

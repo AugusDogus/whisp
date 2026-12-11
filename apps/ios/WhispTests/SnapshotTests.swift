@@ -185,6 +185,25 @@ import WhispCore
     }
   }
 
+  /// A whisp code in the viewfinder: Add them, above the shutter.
+  @Test func viewfinderFriendCode() async throws {
+    let model = PreviewEnvironment.signedIn.makeModel()
+    try await render(
+      "viewfinder-friend-code", capturing: .whenStill,
+      // Held in view: the camera reports it a few times a second.
+      interact: { _ in
+        Task { @MainActor in
+          for _ in 0..<40 {
+            model.camera.codeInView("whisp://add/maya.chen")
+            try? await Task.sleep(for: .milliseconds(250))
+          }
+        }
+      }
+    ) {
+      MainTabView().environment(model).environment(model.router)
+    }
+  }
+
   @Test func cameraReplyTarget() async throws {
     try await render("camera-reply-target") {
       let model = PreviewEnvironment.signedIn.makeModel()

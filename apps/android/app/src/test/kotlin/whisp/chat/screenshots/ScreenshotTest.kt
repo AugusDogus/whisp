@@ -439,6 +439,26 @@ class ScreenshotTest {
         )
     }
 
+    /** A whisp code in the viewfinder: Add them, above the zoom stops. */
+    @Test
+    fun viewfinderFriendCode() = capture("viewfinder_friend_code") {
+        CameraScreen(
+            stage = CaptureStage.Viewfinder,
+            account = Account,
+            target = null,
+            hearth = Hearth(),
+            lens = Lens.Back,
+            flash = FlashMode.Off,
+            availability = CameraAvailability.Ready,
+            shutter = ShutterState.Idle,
+            snackbarHostState = SnackbarHostState(),
+            actions = CameraActions(),
+            viewfinder = { FakeViewfinder() },
+            zoom = ZoomState(1f, 0.5f, 8f),
+            viewfinderCode = "maya.chen",
+        )
+    }
+
     /** A photo of someone's whisp code: Add them, above the review's controls. */
     @Test
     fun reviewFriendCode() = capture("review_friend_code") {

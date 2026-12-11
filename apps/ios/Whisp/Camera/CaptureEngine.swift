@@ -72,6 +72,12 @@ actor CaptureEngine {
   nonisolated let session = AVCaptureSession()
   private let photoOutput = AVCapturePhotoOutput()
   private let movieOutput = AVCaptureMovieFileOutput()
+  /// Reads QR codes from the frames the session already captures, as the
+  /// system Camera does: no extra stream and no frames in the app.
+  private let codeOutput = AVCaptureMetadataOutput()
+  private nonisolated let codeReader = CodeReader()
+  /// QR payloads in view, a few times a second while one is.
+  nonisolated var codes: AsyncStream<String> { codeReader.codes }
   private var input: AVCaptureDeviceInput?
   /// The device zoom factor that is the wide lens's 1x: above 1 on a virtual
   /// camera that starts at its ultra wide lens, 1 otherwise.
@@ -104,6 +110,13 @@ actor CaptureEngine {
       session.addOutput(photoOutput)
       session.addOutput(movieOutput)
       movieOutput.maxRecordedDuration = Self.maxRecordingDuration
+      // Types can only be set once the output is in the session. Without it,
+      // codes are still found in photos you take.
+      if session.canAddOutput(codeOutput) {
+        session.addOutput(codeOutput)
+        if codeOutput.availableMetadataObjectTypes.contains(.qr) { codeOutput.metadataObjectTypes = [.qr] }
+        codeOutput.setMetadataObjectsDelegate(codeReader, queue: codeReader.queue)
+      }
       photoOutput.maxPhotoQualityPrioritization = .balanced
       // The microphone is attached only while recording (AppAudioSession),
       // so the preview neither shows the mic indicator nor stops music.
@@ -336,6 +349,33 @@ private final class MovieRecordingDelegate: NSObject, AVCaptureFileOutputRecordi
       continuation.finish()
     } else {
       continuation.finish(throwing: CaptureEngineError.recordingFailed(error?.localizedDescription ?? "unknown error"))
+    }
+  }
+}
+
+/// Passes on QR payloads from the metadata output, each at most every 250 ms.
+private final class CodeReader: NSObject, AVCaptureMetadataOutputObjectsDelegate, Sendable {
+  let queue = DispatchQueue(label: "whisp.chat.camera.codes", qos: .utility)
+  let codes: AsyncStream<String>
+  private let continuation: AsyncStream<String>.Continuation
+  private let last = OSAllocatedUnfairLock<(payload: String, at: ContinuousClock.Instant)?>(initialState: nil)
+
+  override init() {
+    (codes, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
+  }
+
+  func metadataOutput(
+    _ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection
+  ) {
+    let now = ContinuousClock.now
+    for case let code as AVMetadataMachineReadableCodeObject in metadataObjects {
+      guard let payload = code.stringValue else { continue }
+      let fresh = last.withLock { last in
+        if let last, last.payload == payload, now - last.at < .milliseconds(250) { return false }
+        last = (payload, now)
+        return true
+      }
+      if fresh { continuation.yield(payload) }
     }
   }
 }
