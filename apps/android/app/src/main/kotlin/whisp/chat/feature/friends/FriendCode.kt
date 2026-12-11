@@ -18,9 +18,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -38,6 +43,7 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.WriterException
 import com.google.zxing.common.BitMatrix
 import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import whisp.chat.R
 import whisp.chat.core.addFriendLink
 import whisp.chat.core.parseAddFriendLink
@@ -97,6 +103,7 @@ fun FriendCode(username: String, link: String?, modifier: Modifier = Modifier) {
         )
         val label = stringResource(R.string.add_friends_code_label, username)
         // Black on white in both themes: scanners read dark modules on a light field.
+        // The card's padding plus the code's own quiet modules keep it clear of the sheet.
         QrCode(
             text = link,
             modifier = Modifier
@@ -128,27 +135,81 @@ fun FriendCode(username: String, link: String?, modifier: Modifier = Modifier) {
     }
 }
 
-/** [text] as black QR modules; nothing when it is null or too long to encode. */
+/**
+ * [text] as a whisp code: dots for the data, rounded corner eyes and the flame
+ * in a cleared center. Nothing when it is null or too long to encode.
+ */
 @Composable
 private fun QrCode(text: String?, modifier: Modifier = Modifier) {
-    val matrix = remember(text) { text?.let(::qrMatrix) }
+    val code = remember(text) { text?.let(FriendQr::of) }
+    val flame = painterResource(R.drawable.whisp_flame)
     Canvas(modifier) {
-        if (matrix == null) return@Canvas
-        val cell = size.width / matrix.width
-        for (y in 0 until matrix.height) {
-            for (x in 0 until matrix.width) {
-                if (matrix[x, y]) {
-                    // A hair of overlap so neighboring modules never show a seam.
-                    drawRect(Color.Black, Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f))
-                }
+        if (code == null) return@Canvas
+        val cell = size.width / (code.size + 2 * FriendQr.QUIET)
+        fun at(modules: Float) = (modules + FriendQr.QUIET) * cell
+        for (y in 0 until code.size) {
+            for (x in 0 until code.size) {
+                if (code.dot(x, y)) drawCircle(Color.Black, cell * FriendQr.DOT / 2, Offset(at(x + 0.5f), at(y + 0.5f)))
             }
+        }
+        for ((x, y) in code.eyes) {
+            drawRoundRect(
+                Color.Black, Offset(at(x + 0.5f), at(y + 0.5f)), Size(6 * cell, 6 * cell),
+                CornerRadius(2 * cell), style = Stroke(cell),
+            )
+            drawRoundRect(Color.Black, Offset(at(x + 2f), at(y + 2f)), Size(3 * cell, 3 * cell), CornerRadius(cell))
+        }
+        // The artwork pads the flame; scale it so the flame itself is [FriendQr.flame] tall.
+        val height = code.flame * cell / FLAME_ART
+        val width = height * flame.intrinsicSize.width / flame.intrinsicSize.height
+        translate(at(code.size / 2f) - width / 2, at(code.size / 2f) - height / 2) {
+            with(flame) { draw(Size(width, height), colorFilter = ColorFilter.tint(Color.Black)) }
         }
     }
 }
 
-/** The modules for [text] with a 2-module quiet zone; the white card's padding adds the rest. */
-internal fun qrMatrix(text: String): BitMatrix? = try {
-    QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 2))
-} catch (_: WriterException) {
-    null
+/** How much of whisp_flame.png's height the flame fills (309 of 480 px), centered. */
+private const val FLAME_ART = 309f / 480f
+
+/**
+ * A whisp code's layout, in modules. Encoded at the highest error correction so
+ * scanners recover the data under the flame; [dot] leaves out the three eyes and
+ * that center [hole], which are drawn as shapes.
+ */
+internal class FriendQr private constructor(private val bits: BitMatrix) {
+    val size = bits.width
+
+    /** The cleared center's side, odd so it sits on the middle module. */
+    val hole = (size * 3 / 10) or 1
+
+    /** The flame's height, half a module clear of the hole's edge. */
+    val flame = hole - 1f
+
+    /** The top-left module of each eye. */
+    val eyes = listOf(0 to 0, size - EYE to 0, 0 to size - EYE)
+
+    fun dot(x: Int, y: Int): Boolean = bits[x, y] && !inEye(x, y) && !inHole(x, y)
+
+    private fun inEye(x: Int, y: Int) = eyes.any { (ex, ey) -> x - ex in 0 until EYE && y - ey in 0 until EYE }
+
+    private fun inHole(x: Int, y: Int): Boolean {
+        val start = (size - hole) / 2
+        return x - start in 0 until hole && y - start in 0 until hole
+    }
+
+    companion object {
+        /** White modules around the code, inside the white card. */
+        const val QUIET = 2
+
+        /** A dot's diameter, in modules. */
+        const val DOT = 0.9f
+        private const val EYE = 7
+
+        fun of(text: String): FriendQr? = try {
+            val hints = mapOf(EncodeHintType.MARGIN to 0, EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H)
+            FriendQr(QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, hints))
+        } catch (_: WriterException) {
+            null
+        }
+    }
 }

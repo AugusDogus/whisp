@@ -13,7 +13,7 @@ struct FriendCodeSheet: View {
   var body: some View {
     NavigationStack {
       ScrollView {
-        FriendCodeCard(username: username, image: addFriendLink(username: username).flatMap(Self.qrImage))
+        FriendCodeCard(username: username, code: addFriendLink(username: username).flatMap(FriendQR.init(link:)))
           .padding(.horizontal, 32)
           .padding(.vertical, 24)
       }
@@ -26,14 +26,93 @@ struct FriendCodeSheet: View {
       }
     }
   }
+}
 
-  /// Black modules on white, one pixel per module; draw it without interpolation.
-  nonisolated static func qrImage(for link: String) -> CGImage? {
+/// A whisp code's layout, in modules. Encoded at the highest error correction
+/// so scanners recover the data under the flame; `dot(x:y:)` leaves out the
+/// three eyes and that center `hole`, which are drawn as shapes.
+struct FriendQR: Equatable, Sendable {
+  let size: Int
+  private let bits: [Bool]
+
+  /// White modules around the code, inside the white card.
+  static let quiet = 2
+  /// A dot's diameter, in modules.
+  static let dot = 0.9
+  private static let eye = 7
+
+  /// The cleared center's side, odd so it sits on the middle module.
+  var hole: Int { (size * 3 / 10) | 1 }
+  /// The flame's height, half a module clear of the hole's edge.
+  var flame: Double { Double(hole - 1) }
+  /// The top-left module of each eye.
+  var eyes: [(x: Int, y: Int)] { [(0, 0), (size - Self.eye, 0), (0, size - Self.eye)] }
+
+  nonisolated init?(link: String) {
     let filter = CIFilter.qrCodeGenerator()
     filter.message = Data(link.utf8)
-    filter.correctionLevel = "M"
-    guard let output = filter.outputImage else { return nil }
-    return CIContext().createCGImage(output, from: output.extent)
+    filter.correctionLevel = "H"
+    guard let output = filter.outputImage, let image = CIContext().createCGImage(output, from: output.extent) else {
+      return nil
+    }
+    let width = image.width
+    var pixels = [UInt8](repeating: 255, count: width * image.height)
+    let drawn = pixels.withUnsafeMutableBytes { buffer in
+      guard
+        let context = CGContext(
+          data: buffer.baseAddress, width: width, height: image.height, bitsPerComponent: 8, bytesPerRow: width,
+          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+      else { return false }
+      context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: image.height))
+      return true
+    }
+    guard drawn else { return nil }
+    // Core Image adds its own quiet border; the top-left eye's corner is the first dark module.
+    guard let margin = (0..<width).first(where: { pixels[$0 * width + $0] < 128 }) else { return nil }
+    let size = width - 2 * margin
+    self.size = size
+    bits = (0..<size * size).map { pixels[($0 / size + margin) * width + $0 % size + margin] < 128 }
+  }
+
+  func dot(x: Int, y: Int) -> Bool {
+    let start = (size - hole) / 2
+    let inHole = (start..<start + hole).contains(x) && (start..<start + hole).contains(y)
+    let inEye = eyes.contains { (0..<Self.eye).contains(x - $0.x) && (0..<Self.eye).contains(y - $0.y) }
+    return bits[y * size + x] && !inEye && !inHole
+  }
+
+  static func == (lhs: FriendQR, rhs: FriendQR) -> Bool { lhs.bits == rhs.bits }
+}
+
+/// A whisp code drawn black: dots for the data, rounded eyes and the flame in the center.
+struct FriendQRCode: View {
+  let code: FriendQR
+
+  var body: some View {
+    Canvas { context, canvas in
+      let cell = canvas.width / Double(code.size + 2 * FriendQR.quiet)
+      func at(_ modules: Double) -> Double { (modules + Double(FriendQR.quiet)) * cell }
+      var dots = Path()
+      for y in 0..<code.size {
+        for x in 0..<code.size where code.dot(x: x, y: y) {
+          let inset = (1 - FriendQR.dot) / 2
+          dots.addEllipse(in: CGRect(x: at(Double(x) + inset), y: at(Double(y) + inset), width: cell * FriendQR.dot, height: cell * FriendQR.dot))
+        }
+      }
+      context.fill(dots, with: .color(.black))
+      for eye in code.eyes {
+        let ring = CGRect(x: at(Double(eye.x) + 0.5), y: at(Double(eye.y) + 0.5), width: 6 * cell, height: 6 * cell)
+        context.stroke(Path(roundedRect: ring, cornerRadius: 2 * cell), with: .color(.black), lineWidth: cell)
+        let pupil = CGRect(x: at(Double(eye.x) + 2), y: at(Double(eye.y) + 2), width: 3 * cell, height: 3 * cell)
+        context.fill(Path(roundedRect: pupil, cornerRadius: cell), with: .color(.black))
+      }
+      var mark = context.resolve(Image("WhispMark"))
+      mark.shading = .color(.black)
+      let height = code.flame * cell
+      let width = height * mark.size.width / mark.size.height
+      let center = at(Double(code.size) / 2)
+      context.draw(mark, in: CGRect(x: center - width / 2, y: center - height / 2, width: width, height: height))
+    }
   }
 }
 
@@ -41,18 +120,14 @@ struct FriendCodeSheet: View {
 /// then the @username and what it's for.
 struct FriendCodeCard: View {
   let username: String
-  let image: CGImage?
+  let code: FriendQR?
 
   var body: some View {
     VStack(spacing: 20) {
       Group {
-        if let image {
-          Image(decorative: image, scale: 1).interpolation(.none).resizable().scaledToFit()
-        } else {
-          Color.white
-        }
+        if let code { FriendQRCode(code: code) } else { Color.white }
       }
-      .padding(16)
+      .padding(12)
       .aspectRatio(1, contentMode: .fit)
       .frame(maxWidth: 280)
       .background(.white, in: .rect(cornerRadius: 28))

@@ -1,6 +1,7 @@
 import CoreImage
 import Foundation
 import Synchronization
+import SwiftUI
 import Testing
 import WhispCore
 
@@ -347,14 +348,17 @@ private final class ProfileCore: StubCore, @unchecked Sendable {
     #expect(AddFriendsSheet.username(from: "@") == "")
   }
 
-  /// The QR the sheet draws reads back as the exact link, as a scanner would read it.
-  @Test func yourCodeReadsBackAsYourFriendLink() throws {
-    let link = try #require(addFriendLink(username: "maya.chen_1"))
-    let code = try #require(FriendCodeSheet.qrImage(for: link))
-    let scaled = CIImage(cgImage: code).samplingNearest().transformed(by: CGAffineTransform(scaleX: 8, y: 8))
-    let image = scaled.composited(over: CIImage(color: .white).cropped(to: scaled.extent.insetBy(dx: -64, dy: -64)))
-    let detector = try #require(CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: nil))
-    #expect(detector.features(in: image).compactMap { ($0 as? CIQRCodeFeature)?.messageString } == [link])
+  /// The code as the sheet draws it (dots, eyes, the flame) reads back as the
+  /// exact link, as a scanner would read it.
+  @MainActor @Test func yourCodeReadsBackAsYourFriendLink() throws {
+    for link in try ["maya.chen_1", String(repeating: "a", count: 32)].map({ try #require(addFriendLink(username: $0)) }) {
+      let code = try #require(FriendQR(link: link))
+      let renderer = ImageRenderer(content: FriendQRCode(code: code).frame(width: 300, height: 300).background(.white))
+      renderer.scale = 2
+      let image = try #require(renderer.cgImage)
+      let detector = try #require(CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: nil))
+      #expect(detector.features(in: CIImage(cgImage: image)).compactMap { ($0 as? CIQRCodeFeature)?.messageString } == [link])
+    }
   }
 
   @Test func successSaysWhatHappened() {
