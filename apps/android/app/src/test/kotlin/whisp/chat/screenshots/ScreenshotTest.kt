@@ -86,6 +86,7 @@ import whisp.chat.feature.camera.Lens
 import whisp.chat.feature.camera.ShutterState
 import whisp.chat.feature.camera.ZoomState
 import whisp.chat.feature.friends.AddFriendsActions
+import whisp.chat.feature.friends.FriendCode
 import whisp.chat.feature.friends.AddFriendsScreen
 import whisp.chat.feature.friends.AddFriendsUiState
 import whisp.chat.feature.friends.FriendProfileScreen
@@ -1045,6 +1046,27 @@ class ScreenshotTest {
             SnackbarHostState(),
             AddFriendsActions(),
         )
+    }
+
+    /** Your own @username in the field (from typing or a scanned code): it's you, with My code. */
+    @Test
+    fun addFriendsYourself() = capture("add_friends_yourself") {
+        val username = Fixture.account.discordUsername.orEmpty()
+        AddFriendsScreen(
+            AddFriendsUiState(query = username, search = UserSearch.Yourself(username)),
+            SnackbarHostState(),
+            AddFriendsActions(),
+            username = username,
+        )
+    }
+
+    /** My code, as the sheet shows it, dark so the code's white card shows. */
+    @Test
+    fun friendCodeDark() = capture("friend_code_dark", dark = true) {
+        val username = Fixture.account.discordUsername.orEmpty()
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            FriendCode(username, "whisp://add/$username", Modifier.padding(vertical = 24.dp))
+        }
     }
 
     @Test

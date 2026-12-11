@@ -279,6 +279,15 @@
     <string name="add_friends_accepted">You and %1$s are now friends</string>
     <string name="add_friends_wants">Wants to be friends</string>
     <string name="add_friends_search_failed">Couldn\'t search</string>
+    <string name="add_friends_scan">Scan code</string>
+    <string name="add_friends_my_code">My code</string>
+    <string name="add_friends_show_code">Show my code</string>
+    <string name="add_friends_code_body">Friends scan this in whisp to add you.</string>
+    <string name="add_friends_code_label">Your whisp code for @%1$s</string>
+    <string name="add_friends_not_a_code">That\'s not a whisp code</string>
+    <string name="add_friends_scanner_failed">Couldn\'t open the scanner. Type their @username instead.</string>
+    <string name="add_friends_yourself_title">That\'s you</string>
+    <string name="add_friends_yourself_body">Show your code to a friend so they can add you.</string>
 
     <!-- Groups -->
     <string name="groups_new">New group</string>

@@ -27,6 +27,9 @@ sealed interface UserSearch {
 
     data class Results(val query: String, val users: List<UserSearchResult>) : UserSearch
 
+    /** The query is your own @username (search never returns you). */
+    data class Yourself(val query: String) : UserSearch
+
     data class Failed(val query: String, val error: UiError) : UserSearch
 }
 
@@ -48,8 +51,16 @@ sealed interface AddFriendsMessage {
     data class Failed(val error: UiError) : AddFriendsMessage
 }
 
-/** Mirrors Expo `add-friends-panel.tsx`: exact-username search, send, accept, decline. */
-class AddFriendsViewModel(private val core: WhispCoreInterface) : ViewModel() {
+/**
+ * Mirrors Expo `add-friends-panel.tsx`: exact-username search, send, accept, decline.
+ * [ownUsername] answers a search for yourself; [linkedUsername] (a friend link) is
+ * searched for at once.
+ */
+class AddFriendsViewModel(
+    private val core: WhispCoreInterface,
+    private val ownUsername: String? = null,
+    linkedUsername: String? = null,
+) : ViewModel() {
     private val _state = MutableStateFlow(AddFriendsUiState())
     val state: StateFlow<AddFriendsUiState> = _state.asStateFlow()
 
@@ -66,6 +77,7 @@ class AddFriendsViewModel(private val core: WhispCoreInterface) : ViewModel() {
             // Loads and publishes; the listener above picks it up.
             CoreOutcome.of { core.friendRequests() }
         }
+        linkedUsername?.let(::searchNow)
     }
 
     /** Pull to refresh: reloads friend requests (the listener publishes them). */
@@ -80,7 +92,12 @@ class AddFriendsViewModel(private val core: WhispCoreInterface) : ViewModel() {
     }
 
     /** Searches [SEARCH_DELAY_MS] after typing stops. Usernames are 1 to 64 characters. */
-    fun setQuery(query: String) {
+    fun setQuery(query: String) = updateQuery(query, SEARCH_DELAY_MS)
+
+    /** A scanned or opened friend link: fills the field and searches without the typing pause. */
+    fun searchNow(username: String) = updateQuery(username, 0L)
+
+    private fun updateQuery(query: String, pause: Long) {
         _state.update { it.copy(query = query) }
         searchJob?.cancel()
         val needle = query.trim()
@@ -89,7 +106,7 @@ class AddFriendsViewModel(private val core: WhispCoreInterface) : ViewModel() {
             return
         }
         searchJob = viewModelScope.launch {
-            delay(SEARCH_DELAY_MS)
+            delay(pause)
             search(needle)
         }
     }
@@ -101,6 +118,10 @@ class AddFriendsViewModel(private val core: WhispCoreInterface) : ViewModel() {
     }
 
     private suspend fun search(needle: String) {
+        if (ownUsername != null && needle.removePrefix("@").trim().equals(ownUsername, ignoreCase = true)) {
+            _state.update { it.copy(search = UserSearch.Yourself(needle)) }
+            return
+        }
         _state.update { it.copy(search = UserSearch.Searching(needle)) }
         val search = when (val outcome = CoreOutcome.of { core.searchUsers(needle) }) {
             is CoreOutcome.Success -> UserSearch.Results(needle, outcome.value)

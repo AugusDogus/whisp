@@ -40,6 +40,7 @@ import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -75,7 +76,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import android.content.Intent
@@ -103,6 +111,8 @@ data class AddFriendsActions(
     val onRefresh: () -> Unit = {},
     /** A result who is already a friend: compose to them. */
     val onSendTo: (UserSearchResult) -> Unit = {},
+    /** Scan a friend's whisp code. */
+    val onScan: () -> Unit = {},
     /** Report and block for a listed person (Expo `SafetyMenu`). */
     val safetyMenu: @Composable (SafetyUser) -> Unit = {},
 )
@@ -119,6 +129,8 @@ fun AddFriendsRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     SafetyPrompts(safety) { message ->
         snackbar.showSnackbar(
             when (message) {
@@ -151,6 +163,15 @@ fun AddFriendsRoute(
             onDecline = viewModel::decline,
             onRefresh = viewModel::refresh,
             onSendTo = onSendTo,
+            onScan = {
+                scanFriendCode(context) { scan ->
+                    when (scan) {
+                        is FriendCodeScan.Found -> viewModel.searchNow(scan.username)
+                        FriendCodeScan.NotACode -> scope.launch { snackbar.showSnackbar(resources.getString(R.string.add_friends_not_a_code)) }
+                        FriendCodeScan.Failed -> scope.launch { snackbar.showSnackbar(resources.getString(R.string.add_friends_scanner_failed)) }
+                    }
+                }
+            },
             safetyMenu = { user -> SafetyMenuButton(user, safety) },
         ),
     )
@@ -164,6 +185,8 @@ fun AddFriendsScreen(
     username: String? = null,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    var showingCode by rememberSaveable { mutableStateOf(false) }
+    if (showingCode && username != null) FriendCodeSheet(username) { showingCode = false }
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -173,6 +196,11 @@ fun AddFriendsScreen(
                 navigationIcon = {
                     IconButton(onClick = actions.onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                    }
+                },
+                actions = {
+                    IconButton(onClick = actions.onScan) {
+                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = stringResource(R.string.add_friends_scan))
                     }
                 },
                 scrollBehavior = scrollBehavior,
@@ -235,6 +263,20 @@ fun AddFriendsScreen(
                         SkeletonRows(label, count = 2, face = 48.dp)
                     }
                 }
+                is UserSearch.Yourself -> item(key = "yourself") {
+                    StatusPane(
+                        icon = Icons.Rounded.QrCode2,
+                        title = stringResource(R.string.add_friends_yourself_title),
+                        body = stringResource(R.string.add_friends_yourself_body),
+                        actionLabel = username?.let { stringResource(R.string.add_friends_show_code) },
+                        onAction = username?.let { { showingCode = true } },
+                        heroShape = MaterialShapes.Cookie6Sided,
+                        heroSize = 96.dp,
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
                 is UserSearch.Failed -> item(key = "search-failed") {
                     ErrorPane(stringResource(R.string.add_friends_search_failed), search.error, actions.onRetry)
                 }
@@ -291,6 +333,7 @@ fun AddFriendsScreen(
                     InviteCard(
                         firstTime = state.requests.isEmpty(),
                         username = username,
+                        onShowCode = { showingCode = true },
                         modifier = Modifier
                             .padding(top = 16.dp)
                             .animateItem(),
@@ -303,11 +346,11 @@ fun AddFriendsScreen(
 }
 
 /**
- * How adding works, and your @username with Share: a Cookie9 hero, a headline, one
- * sentence and the handle in a pill. [firstTime]: no requests waiting above it.
+ * How adding works, and your @username with My code and Share: a Cookie9 hero, a
+ * headline, one sentence and the handle in a pill. [firstTime]: no requests waiting above it.
  */
 @Composable
-private fun InviteCard(firstTime: Boolean, username: String?, modifier: Modifier = Modifier) {
+private fun InviteCard(firstTime: Boolean, username: String?, onShowCode: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val shareText = username?.let { stringResource(R.string.add_friends_share_text, it) }
@@ -361,6 +404,15 @@ private fun InviteCard(firstTime: Boolean, username: String?, modifier: Modifier
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.add_friends_your_username), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                     Text("@$username", style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(
+                    onClick = onShowCode,
+                    colors = IconButtonDefaults.iconButtonColors(containerColor = scheme.secondaryContainer, contentColor = scheme.onSecondaryContainer),
+                    modifier = Modifier
+                        .padding(end = 8.dp)
+                        .size(48.dp),
+                ) {
+                    Icon(Icons.Rounded.QrCode2, contentDescription = stringResource(R.string.add_friends_my_code))
                 }
                 Box(
                     Modifier

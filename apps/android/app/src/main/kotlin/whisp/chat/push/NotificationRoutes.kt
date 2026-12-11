@@ -40,7 +40,7 @@ suspend fun routesFor(core: WhispCoreInterface, target: NotificationTarget): Lis
             val group = groups.firstOrNull { it.id == target.groupId }
             if (group == null) listOf(Route.Friends) else listOf(Route.Friends, Route.Group(group.id, group.name))
         }
-        is NotificationTarget.FriendRequest -> listOf(Route.Friends, Route.AddFriends)
+        is NotificationTarget.FriendRequest -> listOf(Route.Friends, Route.AddFriends())
         NotificationTarget.FriendAccepted -> listOf(Route.Friends)
     }
 }

@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import whisp.chat.core.parseAddFriendLink
 import whisp.chat.core.parseNotification
 import whisp.chat.data.SignalPreference
 import whisp.chat.ui.theme.SignalColor
@@ -67,7 +68,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    /** Auth redirects, developer sign-in tokens (debug), and tapped notifications. */
+    /** Auth redirects, friend links, developer sign-in tokens (debug), and tapped notifications. */
     private fun handleAuthCallback(intent: Intent) {
         appContainer.developerSignIn?.let { dev ->
             dev.sessionToken(intent)?.let(dev::signIn)
@@ -78,6 +79,10 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(WhispNotifications.EXTRA_PAYLOAD)
         }
         val data = intent.data ?: return
+        parseAddFriendLink(data.toString())?.let { username ->
+            appContainer.openFriendLink(username)
+            return
+        }
         appContainer.authCallbacks.offer(data.scheme, data.toString())
     }
 }

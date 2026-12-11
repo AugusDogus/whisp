@@ -123,7 +123,7 @@ class PushTest {
         core.onGroups = { listOf(GroupSummary("g1", "crew", 3u, emptyList(), null, false, 1u)) }
 
         assertEquals(listOf(Route.Friends, Route.Group("g1", "crew")), routesFor(core, NotificationTarget.GroupWhisp("g1")))
-        assertEquals(listOf(Route.Friends, Route.AddFriends), routesFor(core, NotificationTarget.FriendRequest(null)))
+        assertEquals(listOf(Route.Friends, Route.AddFriends()), routesFor(core, NotificationTarget.FriendRequest(null)))
         assertEquals(listOf(Route.Friends), routesFor(core, NotificationTarget.FriendAccepted))
     }
 }

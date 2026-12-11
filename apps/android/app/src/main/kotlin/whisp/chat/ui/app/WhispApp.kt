@@ -328,6 +328,13 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
         container.consumeNotification(target)
         navigator.openNotification(routes)
     }
+    // A scanned or opened whisp://add/<username> link: that person on Add friends.
+    val friendLink by container.friendLinks.collectAsStateWithLifecycle()
+    LaunchedEffect(friendLink) {
+        val username = friendLink ?: return@LaunchedEffect
+        container.consumeFriendLink(username)
+        navigator.openFromFriends(Route.AddFriends(username))
+    }
     val counts by remember(container.core) { container.core.inboxCountSnapshots() }.collectAsStateWithLifecycle(null)
     val unread = counts?.let { (it.directUnread + it.groupUnread).toInt() } ?: 0
     // How much of the camera page is in view: the bar and system icons blend with it.
@@ -435,7 +442,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             // The pill's faces are newest first and the queue opens oldest first, so no
             // face flies from it: the viewer opens with the first sender's face centered.
             onOpenWhisps = { items -> navigator.push(Route.Camera, Route.Viewer(items)) },
-            onAddFriends = { navigator.openFromFriends(Route.AddFriends) },
+            onAddFriends = { navigator.openFromFriends(Route.AddFriends()) },
             initialLens = container.preferences.cameraLens,
             onLensChange = { lens -> container.preferences.cameraLens = lens },
             onReviewingChange = { reviewingCapture = it },
@@ -457,7 +464,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     navigator.push(Route.Friends, Route.Group(group.id, group.name, autoOpenUnread = group.unreadCount > 0u))
                 },
                 onGroupSettings = { group -> navigator.push(Route.Friends, Route.GroupSettings(group.id)) },
-                onAddFriends = { navigator.push(Route.Friends, Route.AddFriends) },
+                onAddFriends = { navigator.push(Route.Friends, Route.AddFriends()) },
                 onNewGroup = { navigator.push(Route.Friends, Route.CreateGroup) },
                 onProfile = { friend -> navigator.push(Route.Friends, Route.FriendProfile(friend.id, friend.name)) },
             ),
@@ -565,14 +572,14 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     onGone = { navigator.pop(route) },
                 )
             }
-            entry<Route.AddFriends>(metadata = Panes.friendsDetail) {
+            entry<Route.AddFriends>(metadata = Panes.friendsDetail) { route ->
                 AddFriendsRoute(
-                    viewModel = viewModel { AddFriendsViewModel(container.core) },
+                    viewModel = viewModel { AddFriendsViewModel(container.core, account.discordUsername, route.username) },
                     safety = viewModel { UserSafetyViewModel(container.core) },
-                    onBack = { navigator.pop(Route.AddFriends) },
+                    onBack = { navigator.pop(route) },
                     username = account.discordUsername,
                     onSendTo = { user ->
-                        navigator.pop(Route.AddFriends)
+                        navigator.pop(route)
                         navigator.openCamera(SendTarget.Friend(user.id, user.name, user.imageUrl))
                     },
                 )
@@ -622,7 +629,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                 MemberPickerRoute(
                     viewModel = viewModel { MemberPickerViewModel(container.core, MemberPickerMode.Create) },
                     onBack = { navigator.pop(Route.CreateGroup) },
-                    onAddFriends = { navigator.replace(Route.CreateGroup, Route.AddFriends) },
+                    onAddFriends = { navigator.replace(Route.CreateGroup, Route.AddFriends()) },
                     onDone = { result ->
                         if (result is MemberPickerResult.Created) {
                             navigator.replace(Route.CreateGroup, Route.Group(result.groupId, result.name))

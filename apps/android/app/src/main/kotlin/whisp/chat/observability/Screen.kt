@@ -56,7 +56,7 @@ enum class Screen(val routeName: String) {
             return when (top) {
                 null, Route.Camera -> if (hasCapture) MEDIA else CAMERA
                 Route.Friends -> if (friendProfileOpen) FRIEND_PROFILE else FRIENDS
-                Route.AddFriends -> ADD_FRIENDS
+                is Route.AddFriends -> ADD_FRIENDS
                 is Route.Viewer -> VIEWER
                 is Route.Group -> GROUP
                 is Route.GroupSettings -> GROUP_SETTINGS

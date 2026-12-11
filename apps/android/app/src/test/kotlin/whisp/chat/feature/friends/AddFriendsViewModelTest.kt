@@ -3,6 +3,7 @@ package whisp.chat.feature.friends
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -90,5 +91,28 @@ class AddFriendsViewModelTest {
         assertTrue("acceptFriendRequest:r1" in core.calls)
         assertEquals(AddFriendsMessage.Accepted("Zoe"), vm.messages.first())
         assertTrue(vm.state.value.busyIds.isEmpty())
+    }
+
+    @Test
+    fun `a friend link fills the field and searches without waiting for typing to pause`() = runTest(main.dispatcher) {
+        val vm = AddFriendsViewModel(core, ownUsername = "maya", linkedUsername = "bea")
+        runCurrent()
+
+        assertEquals("bea", vm.state.value.query)
+        assertEquals(UserSearch.Results("bea", listOf(bea)), vm.state.value.search)
+        assertEquals(listOf("searchUsers:bea"), core.calls.filter { it.startsWith("search") })
+    }
+
+    @Test
+    fun `your own username says it's you without searching`() = runTest(main.dispatcher) {
+        val vm = AddFriendsViewModel(core, ownUsername = "maya")
+        vm.searchNow("Maya")
+        runCurrent()
+        assertEquals(UserSearch.Yourself("Maya"), vm.state.value.search)
+
+        vm.setQuery("@maya ")
+        advanceUntilIdle()
+        assertEquals(UserSearch.Yourself("@maya"), vm.state.value.search)
+        assertTrue(core.calls.none { it.startsWith("search") })
     }
 }

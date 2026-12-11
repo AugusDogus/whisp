@@ -31,20 +31,20 @@ class NavigatorTest {
     @Test
     fun `each destination keeps its own stack across switches`() {
         navigator.select(TopLevel.Friends)
-        navigator.push(Route.Friends, Route.AddFriends)
+        navigator.push(Route.Friends, Route.AddFriends())
         navigator.select(TopLevel.Profile)
         navigator.push(Route.Profile, Route.Devices)
 
         navigator.select(TopLevel.Friends)
 
-        assertEquals(listOf(Route.Camera, Route.Friends, Route.AddFriends), navigator.entries)
+        assertEquals(listOf(Route.Camera, Route.Friends, Route.AddFriends()), navigator.entries)
         assertEquals(NavChange.TopLevel, navigator.change)
     }
 
     @Test
     fun `reselecting a destination returns to its root`() {
         navigator.select(TopLevel.Friends)
-        navigator.push(Route.Friends, Route.AddFriends)
+        navigator.push(Route.Friends, Route.AddFriends())
 
         navigator.select(TopLevel.Friends)
 
@@ -54,11 +54,11 @@ class NavigatorTest {
     @Test
     fun `a push from a screen that is no longer on top is ignored`() {
         navigator.select(TopLevel.Friends)
-        navigator.push(Route.Friends, Route.AddFriends)
+        navigator.push(Route.Friends, Route.AddFriends())
 
         navigator.push(Route.Friends, Route.CreateGroup)
 
-        assertEquals(Route.AddFriends, navigator.top)
+        assertEquals(Route.AddFriends(), navigator.top)
     }
 
     @Test
@@ -97,9 +97,9 @@ class NavigatorTest {
     fun `on the home pager the roots are one page and pushed screens sit on it`() {
         assertEquals(listOf(Route.Home), navigator.pagedEntries)
         navigator.select(TopLevel.Friends)
-        navigator.push(Route.Friends, Route.AddFriends)
+        navigator.push(Route.Friends, Route.AddFriends())
 
-        assertEquals(listOf(Route.Home, Route.AddFriends), navigator.pagedEntries)
+        assertEquals(listOf(Route.Home, Route.AddFriends()), navigator.pagedEntries)
     }
 
     @Test

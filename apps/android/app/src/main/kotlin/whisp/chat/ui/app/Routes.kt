@@ -21,8 +21,9 @@ sealed interface Route : NavKey {
     @Serializable
     data object Friends : Route
 
+    /** [username]: from a scanned or opened `whisp://add/<username>` link; search for them at once. */
     @Serializable
-    data object AddFriends : Route
+    data class AddFriends(val username: String? = null) : Route
 
     /**
      * [source]: the avatar it was opened from ("rail-<id>", "row-<id>", "hearth"),

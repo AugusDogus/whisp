@@ -130,6 +130,22 @@ class AppContainer(context: Context) {
         _notificationTargets.compareAndSet(target, null)
     }
 
+    private val _friendLinks = MutableStateFlow<String?>(null)
+
+    /**
+     * The username of an opened `whisp://add/<username>` link, until the signed-in
+     * graph shows them. Signed out, it waits for sign-in.
+     */
+    val friendLinks: StateFlow<String?> = _friendLinks.asStateFlow()
+
+    fun openFriendLink(username: String) {
+        _friendLinks.value = username
+    }
+
+    fun consumeFriendLink(username: String) {
+        _friendLinks.compareAndSet(username, null)
+    }
+
     /** Debug builds against a local backend only; always null in release builds. */
     val developerSignIn: DeveloperSignIn? = developerSignIn(core, applicationScope, BuildConfig.API_BASE_URL)
 }
