@@ -30,7 +30,7 @@ struct FriendCodeSheet: View {
 
 /// A whisp code's layout, in modules. Encoded at the highest error correction
 /// so scanners recover the data under the flame; `dot(x:y:)` leaves out the
-/// three eyes and that center `hole`, which are drawn as shapes.
+/// three eyes and that cleared center, which are drawn as shapes.
 struct FriendQR: Equatable, Sendable {
   let size: Int
   private let bits: [Bool]
@@ -41,10 +41,12 @@ struct FriendQR: Equatable, Sendable {
   static let dot = 0.9
   private static let eye = 7
 
-  /// The cleared center's side, odd so it sits on the middle module.
-  var hole: Int { (size * 3 / 10) | 1 }
+  /// The cleared center's width and height, tall like the flame and odd so it
+  /// sits on the middle module.
+  var holeWidth: Int { (size * 6 / 25) | 1 }
+  var holeHeight: Int { (size * 11 / 25) | 1 }
   /// The flame's height, half a module clear of the hole's edge.
-  var flame: Double { Double(hole - 1) }
+  var flame: Double { Double(holeHeight - 1) }
   /// The top-left module of each eye.
   var eyes: [(x: Int, y: Int)] { [(0, 0), (size - Self.eye, 0), (0, size - Self.eye)] }
 
@@ -75,8 +77,7 @@ struct FriendQR: Equatable, Sendable {
   }
 
   func dot(x: Int, y: Int) -> Bool {
-    let start = (size - hole) / 2
-    let inHole = (start..<start + hole).contains(x) && (start..<start + hole).contains(y)
+    let inHole = (0..<holeWidth).contains(x - (size - holeWidth) / 2) && (0..<holeHeight).contains(y - (size - holeHeight) / 2)
     let inEye = eyes.contains { (0..<Self.eye).contains(x - $0.x) && (0..<Self.eye).contains(y - $0.y) }
     return bits[y * size + x] && !inEye && !inHole
   }

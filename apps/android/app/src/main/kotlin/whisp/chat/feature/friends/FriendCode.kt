@@ -174,16 +174,17 @@ private const val FLAME_ART = 309f / 480f
 /**
  * A whisp code's layout, in modules. Encoded at the highest error correction so
  * scanners recover the data under the flame; [dot] leaves out the three eyes and
- * that center [hole], which are drawn as shapes.
+ * that cleared center, which are drawn as shapes.
  */
 internal class FriendQr private constructor(private val bits: BitMatrix) {
     val size = bits.width
 
-    /** The cleared center's side, odd so it sits on the middle module. */
-    val hole = (size * 3 / 10) or 1
+    /** The cleared center's width and height, tall like the flame and odd so it sits on the middle module. */
+    val holeWidth = (size * 6 / 25) or 1
+    val holeHeight = (size * 11 / 25) or 1
 
     /** The flame's height, half a module clear of the hole's edge. */
-    val flame = hole - 1f
+    val flame = holeHeight - 1f
 
     /** The top-left module of each eye. */
     val eyes = listOf(0 to 0, size - EYE to 0, 0 to size - EYE)
@@ -192,10 +193,8 @@ internal class FriendQr private constructor(private val bits: BitMatrix) {
 
     private fun inEye(x: Int, y: Int) = eyes.any { (ex, ey) -> x - ex in 0 until EYE && y - ey in 0 until EYE }
 
-    private fun inHole(x: Int, y: Int): Boolean {
-        val start = (size - hole) / 2
-        return x - start in 0 until hole && y - start in 0 until hole
-    }
+    private fun inHole(x: Int, y: Int) =
+        x - (size - holeWidth) / 2 in 0 until holeWidth && y - (size - holeHeight) / 2 in 0 until holeHeight
 
     companion object {
         /** White modules around the code, inside the white card. */
