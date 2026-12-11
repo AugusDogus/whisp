@@ -72,7 +72,7 @@ compose-material-icons-extended = { module = "androidx.compose.material:material
 camera-core = { module = "androidx.camera:camera-core", version.ref = "camera" }
 camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camera" }
 camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camera" }
-camera-compose = { module = "androidx.camera:camera-compose", version.ref = "camera" }
+camera-view = { module = "androidx.camera:camera-view", version.ref = "camera" }
 camera-video = { module = "androidx.camera:camera-video", version.ref = "camera" }
 
 media3-transformer = { module = "androidx.media3:media3-transformer", version.ref = "media3" }

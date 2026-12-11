@@ -84,7 +84,9 @@ fun rememberViewfinderCode(enabled: Boolean): String? {
 }
 
 /**
- * The camera's SurfaceView: the only visible one with a live surface. None (or
+ * The camera's SurfaceView (CameraX's PreviewView draws into it; CameraXViewfinder
+ * draws into a child SurfaceControl PixelCopy can't read): the only visible one
+ * with a live surface. None (or
  * more than one, as when a video plays over the camera) means nothing is read.
  */
 private fun viewfinderSurface(root: View): SurfaceView? {

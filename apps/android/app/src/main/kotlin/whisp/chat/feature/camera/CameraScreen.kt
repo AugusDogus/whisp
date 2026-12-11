@@ -12,7 +12,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.camera.viewfinder.compose.MutableCoordinateTransformer
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -22,7 +21,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.camera.compose.CameraXViewfinder
+import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.foundation.layout.requiredSize
@@ -136,6 +135,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -530,43 +530,52 @@ fun CameraRoute(
         viewfinder = {
             demo?.Viewfinder(Modifier.fillMaxSize())
             if (demo == null) surfaceRequest?.let { request ->
-                val transformer = remember { MutableCoordinateTransformer() }
-                CameraXViewfinder(
-                    surfaceRequest = request,
-                    coordinateTransformer = transformer,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        // Expo: tap to focus, double-tap to switch cameras, pinch to zoom.
-                        .pointerInput(controller) {
-                            detectTapGestures(
-                                onTap = { offset ->
-                                    val point = with(transformer) { offset.transform() }
-                                    controller.focus(point.x, point.y)
-                                },
-                                onDoubleTap = {
-                                    if (recordingJob == null) {
-                                        lens = if (lens == Lens.Back) Lens.Front else Lens.Back
-                                        onLensChange(lens)
-                                    }
-                                },
-                            )
-                        }
-                        // Pinch only: one-finger drags are left for the home pager's swipe
-                        // (detectTransformGestures also takes them, as a pan).
-                        .pointerInput(controller) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false)
-                                do {
-                                    val event = awaitPointerEvent()
-                                    if (event.changes.count { it.pressed } >= 2) {
-                                        val zoom = event.calculateZoom()
-                                        if (zoom != 1f) controller.zoomBy(zoom)
-                                        event.changes.forEach { if (it.positionChanged()) it.consume() }
-                                    }
-                                } while (event.changes.any { it.pressed })
+                // CameraX's PreviewView, not CameraXViewfinder: its SurfaceView holds the
+                // frames, so the viewfinder can be copied for whisp codes (ViewfinderCodes.kt).
+                // CameraXViewfinder draws into a child SurfaceControl that PixelCopy can't read.
+                val previewView = remember {
+                    PreviewView(context).apply {
+                        implementationMode = PreviewView.ImplementationMode.PERFORMANCE
+                        scaleType = PreviewView.ScaleType.FILL_CENTER
+                    }
+                }
+                LaunchedEffect(previewView, request) { previewView.surfaceProvider.onSurfaceRequested(request) }
+                Box(Modifier.fillMaxSize()) {
+                    AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            // Expo: tap to focus, double-tap to switch cameras, pinch to zoom.
+                            .pointerInput(controller) {
+                                detectTapGestures(
+                                    onTap = { offset ->
+                                        controller.focus(previewView.meteringPointFactory.createPoint(offset.x, offset.y))
+                                    },
+                                    onDoubleTap = {
+                                        if (recordingJob == null) {
+                                            lens = if (lens == Lens.Back) Lens.Front else Lens.Back
+                                            onLensChange(lens)
+                                        }
+                                    },
+                                )
                             }
-                        },
-                )
+                            // Pinch only: one-finger drags are left for the home pager's swipe
+                            // (detectTransformGestures also takes them, as a pan).
+                            .pointerInput(controller) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        if (event.changes.count { it.pressed } >= 2) {
+                                            val zoom = event.calculateZoom()
+                                            if (zoom != 1f) controller.zoomBy(zoom)
+                                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                        }
+                                    } while (event.changes.any { it.pressed })
+                                }
+                            },
+                    )
+                }
             }
         },
     )

@@ -11,7 +11,7 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.MirrorMode
 import androidx.camera.core.Preview
-import androidx.camera.core.SurfaceOrientedMeteringPointFactory
+import androidx.camera.core.MeteringPoint
 import androidx.camera.core.SurfaceRequest
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
@@ -248,11 +248,8 @@ class CameraController(private val context: Context, private val lingerScope: Co
      * Focuses and meters at ([x], [y]) in the preview surface's coordinates
      * (Expo `useCameraFocus`), then returns to continuous autofocus.
      */
-    fun focus(x: Float, y: Float) {
+    fun focus(point: MeteringPoint) {
         val camera = camera ?: return
-        val resolution = _surfaceRequest.value?.resolution ?: return
-        val point = SurfaceOrientedMeteringPointFactory(resolution.width.toFloat(), resolution.height.toFloat())
-            .createPoint(x, y)
         camera.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
     }
 

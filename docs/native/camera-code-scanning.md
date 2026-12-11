@@ -67,6 +67,7 @@ So the app (`ViewfinderCodes.kt`) works like this:
 - It copies the viewfinder's SurfaceView at half size 5 times a second and reads the copy with ML Kit. It adds no camera stream and leaves photo and video capture as they were.
 - It only runs while the camera page is in view, the app is in front, the camera is ready, and nothing is being reviewed or recorded.
 - When more than one SurfaceView is showing (a video playing over the camera), it reads nothing.
+- The viewfinder is CameraX's `PreviewView` (performance mode), as in the bench. `CameraXViewfinder` from camera-compose 1.7 draws into a child `SurfaceControl` under its SurfaceView, so PixelCopy of that SurfaceView returns `ERROR_SOURCE_NO_DATA`.
 
 To rerun the measurements:
 
