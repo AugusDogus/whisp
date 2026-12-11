@@ -380,9 +380,10 @@ impl WhispCore {
         let epoch = self.account_epoch();
         let mark = self.forget_mark()?;
         let session = self.active_session().await?;
+        let device = self.device_input(&session).await;
         let rows = self
             .api
-            .query::<Vec<FriendRow>>(&session.cookie, "friends.list", None)
+            .query::<Vec<FriendRow>>(&session.cookie, "friends.list", device)
             .await;
         let rows = self.authorized(&session, rows).await?;
         self.in_account(epoch, "friends refresh", || {

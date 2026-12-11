@@ -154,6 +154,11 @@ async fn a_whisp_sent_before_a_reinstall_opens_once_the_senders_app_shares_its_k
         inbox.iter().all(|item| item.sender_id != alice_user.id),
         "a whisp this install cannot open yet is hidden: {inbox:?}"
     );
+    assert_eq!(
+        activity_with(&bob, alice_user).await,
+        None,
+        "bob's row for alice leaves it out too, rather than showing it as received"
+    );
     assert!(
         matches!(
             activity_with(&alice, bob_user).await,

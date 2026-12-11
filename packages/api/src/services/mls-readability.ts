@@ -105,6 +105,46 @@ export const MlsReadability = {
   },
 
   /**
+   * Of the last direct whisp `recipientId` received from each friend (by
+   * friend), the friends whose whisp is unread and `deviceId` cannot open yet.
+   * The device's friend row leaves those whisps out, as its inbox does.
+   */
+  async hiddenReceived(
+    database: MlsDatabase,
+    recipientId: string,
+    deviceId: string,
+    last: Map<string, string>,
+  ) {
+    const messageIds = [...last.values()];
+    if (!messageIds.length) return new Set<string>();
+    const unread = await database
+      .select({ messageId: MessageDelivery.messageId })
+      .from(MessageDelivery)
+      .where(
+        and(
+          inArray(MessageDelivery.messageId, messageIds),
+          eq(MessageDelivery.recipientId, recipientId),
+          isNull(MessageDelivery.readAt),
+        ),
+      );
+    const hidden = await MlsReadability.unreadable(
+      database,
+      recipientId,
+      deviceId,
+      [...last]
+        .filter(([, messageId]) =>
+          unread.some((d) => d.messageId === messageId),
+        )
+        .map(([senderId, messageId]) => ({ messageId, senderId })),
+    );
+    return new Set(
+      [...last]
+        .filter(([, messageId]) => hidden.has(messageId))
+        .map(([friendId]) => friendId),
+    );
+  },
+
+  /**
    * For direct whisps `me` sent (by recipient), the unread ones none of the
    * recipient's current devices can open yet. Opened or readable whisps are
    * left out. "waiting" while the sending device is active on an app that

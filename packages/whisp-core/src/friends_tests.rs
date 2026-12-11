@@ -436,3 +436,35 @@ fn friends_without_an_encryption_device_need_an_update() {
     // Older servers do not say; they delivered to everyone.
     assert!(row(serde_json::json!({})));
 }
+
+/// Like the inbox, the friend rows leave out a whisp this install cannot open
+/// yet, so the server needs to know which device is asking.
+#[tokio::test]
+async fn the_friends_list_names_this_installs_encryption_device_once_it_exists() {
+    let server = MockServer::start(|request| match request.path.as_str() {
+        "/api/trpc/friends.list" => Response::trpc(json!([]), None),
+        _ => Response::json(404, &Value::Null),
+    });
+    let root = tempfile::tempdir().expect("temp dir");
+    let (_store, core) = signed_in(&server, root.path());
+    core.friends()
+        .await
+        .expect("friends before the device exists");
+    // base64url("user-1") without padding, as in the device tests.
+    let mls = root.path().join("data/accounts/dXNlci0x/mls");
+    std::fs::create_dir_all(&mls).expect("mls root");
+    let device_id = "00000000-0000-4000-8000-000000000001";
+    std::fs::write(
+        mls.join("device.json"),
+        json!({ "deviceId": device_id }).to_string(),
+    )
+    .expect("manifest");
+    core.friends().await.expect("friends");
+    let requests = server.requests();
+    assert_eq!(
+        requests[0].input(),
+        Value::Null,
+        "no device yet: every whisp"
+    );
+    assert_eq!(requests[1].input(), json!({ "deviceId": device_id }));
+}

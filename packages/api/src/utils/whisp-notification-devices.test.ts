@@ -1,3 +1,4 @@
+/* eslint-disable unicorn/no-array-sort -- This package targets ES2022; the sorted array is local. */
 import { expect, spyOn, test } from "bun:test";
 
 import * as schema from "@acme/db/schema";

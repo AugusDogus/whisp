@@ -343,6 +343,26 @@ export function registerReshareTests() {
     expect(await ids(phone)).toEqual([whisp.messageId]);
   });
 
+  test("a new phone's friend row leaves out the last whisp it cannot open, unless it was read", async () => {
+    const whisp = await sentWhisp();
+    const phone = await newPhone();
+    const last = new Map([["alice", whisp.messageId]]);
+    expect(await MlsReadability.hiddenReceived(db, "bob", phone, last)).toEqual(
+      new Set(["alice"]),
+    );
+    expect(
+      await MlsReadability.hiddenReceived(db, "bob", recipientDevice, last),
+    ).toEqual(new Set());
+    // Opened on the old phone: the row shows it as received and opened.
+    await db
+      .update(schema.MessageDelivery)
+      .set({ readAt: new Date() })
+      .where(eq(schema.MessageDelivery.id, whisp.deliveryId));
+    expect(await MlsReadability.hiddenReceived(db, "bob", phone, last)).toEqual(
+      new Set(),
+    );
+  });
+
   test("the sender sees a whisp as waiting until a recipient device can open it, or undeliverable", async () => {
     const whisp = await sentWhisp();
     const last = new Map([["bob", whisp.messageId]]);

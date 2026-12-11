@@ -237,9 +237,9 @@ impl WhispCore {
         let device = self.device_input(&session).await;
         let (deliveries, friends) = tokio::join!(
             self.api
-                .query::<Vec<Delivery>>(&session.cookie, "messages.inbox", device),
+                .query::<Vec<Delivery>>(&session.cookie, "messages.inbox", device.clone()),
             self.api
-                .query::<Vec<FriendRow>>(&session.cookie, "friends.list", None),
+                .query::<Vec<FriendRow>>(&session.cookie, "friends.list", device),
         );
         let mut deliveries = self.authorized(&session, deliveries).await?;
         let friend_rows = self.authorized(&session, friends).await?;

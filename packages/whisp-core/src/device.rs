@@ -400,7 +400,7 @@ impl WhispCore {
     }
 
     /// `{deviceId}` of this install's device, for lists that leave out whisps
-    /// it cannot open yet (`messages.inbox`, `groups.list`). Reads only the
+    /// it cannot open yet (`messages.inbox`, `groups.list`, `friends.list`). Reads only the
     /// manifest. `None` before the device exists: those lists then include
     /// every unread whisp, as for older clients.
     pub(crate) async fn device_input(&self, session: &ActiveSession) -> Option<Value> {
