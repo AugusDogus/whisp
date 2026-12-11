@@ -1,6 +1,9 @@
 import AVFoundation
 import CoreImage.CIFilterBuiltins
+import ImageIO
+import os
 import SwiftUI
+import Vision
 import VisionKit
 import WhispCore
 
@@ -24,6 +27,34 @@ struct FriendCodeSheet: View {
           Button(role: .close) { dismiss() }
         }
       }
+    }
+  }
+}
+
+/// Finds a whisp code in a photo you took.
+enum FriendCodeReader {
+  /// The username of the first whisp code in the photo at `url`, read from a
+  /// copy at most 2048 px on its long side; nil when there is none. A photo
+  /// that can't be read has no code: the review simply offers none.
+  nonisolated static func username(inPhotoAt url: URL) async -> String? {
+    let options = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: 2048,
+    ] as CFDictionary
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options)
+    else { return nil }
+    var request = DetectBarcodesRequest()
+    request.symbologies = [.qr]
+    do {
+      return try await request.perform(on: image).lazy.compactMap { $0.payloadString.flatMap(parseAddFriendLink(link:)) }.first
+    } catch {
+      // The Simulator has no Vision barcode detector; Core Image's reads clear codes too.
+      Logger.camera.info("Vision couldn't read the photo, so Core Image will: \(error.localizedDescription, privacy: .public)")
+      let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+      return detector?.features(in: CIImage(cgImage: image)).lazy
+        .compactMap { ($0 as? CIQRCodeFeature)?.messageString.flatMap(parseAddFriendLink(link:)) }.first
     }
   }
 }

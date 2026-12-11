@@ -29,6 +29,13 @@ final class CameraModel {
   var flash: FlashMode = .off
   private(set) var isCapturing = false
   private(set) var capture: Capture?
+  /// A whisp code found in a photo, and which capture it was in.
+  private var friendCode: (capture: UUID, username: String)?
+  /// The username of a whisp code in the photo under review.
+  var capturedFriendCode: String? {
+    guard let friendCode, friendCode.capture == capture?.id else { return nil }
+    return friendCode.username
+  }
   /// Increments on every shutter press, for haptics and the shutter flash.
   private(set) var shutterCount = 0
   /// When the current video recording started; nil while not recording.
@@ -149,7 +156,12 @@ final class CameraModel {
       CaptureStore.remove(url)
       throw CaptureEngineError.captureFailed("unreadable image")
     }
-    capture = Capture(fileURL: url, media: .photo(image))
+    let photo = Capture(fileURL: url, media: .photo(image))
+    capture = photo
+    Task {
+      guard let username = await FriendCodeReader.username(inPhotoAt: url), capture?.id == photo.id else { return }
+      friendCode = (photo.id, username)
+    }
   }
 
   /// Starts a video while the shutter is held. The microphone is requested
@@ -289,9 +301,11 @@ final class CameraModel {
     capture = rendered
   }
 
-  /// Shows a capture without taking one (previews and snapshots).
-  func present(_ capture: Capture) {
+  /// Shows a capture without taking one (previews and snapshots), with the
+  /// username of a whisp code in it.
+  func present(_ capture: Capture, friendCode: String? = nil) {
     self.capture = capture
+    self.friendCode = friendCode.map { (capture.id, $0) }
     status = .running
   }
 

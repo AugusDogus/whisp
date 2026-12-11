@@ -88,6 +88,7 @@ import whisp.chat.feature.auth.SignInRoute
 import whisp.chat.feature.auth.SignInViewModel
 import whisp.chat.feature.camera.CameraRoute
 import whisp.chat.feature.camera.CameraViewModel
+import whisp.chat.feature.friends.MlKitFriendCodeReader
 import whisp.chat.feature.friends.AddFriendsRoute
 import whisp.chat.feature.friends.AddFriendsViewModel
 import whisp.chat.feature.friends.FriendsDetailPane
@@ -434,6 +435,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     clearTarget = navigator::clearCameraTarget,
                     captionBurner = MediaCaptionBurner(context.applicationContext),
                     gallery = MediaStoreGallery(context.applicationContext),
+                    friendCodes = MlKitFriendCodeReader(),
                 )
             },
             account = account,
@@ -443,6 +445,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             // face flies from it: the viewer opens with the first sender's face centered.
             onOpenWhisps = { items -> navigator.push(Route.Camera, Route.Viewer(items)) },
             onAddFriends = { navigator.openFromFriends(Route.AddFriends()) },
+            onAddFriend = { username -> navigator.openFromFriends(Route.AddFriends(username)) },
             initialLens = container.preferences.cameraLens,
             onLensChange = { lens -> container.preferences.cameraLens = lens },
             onReviewingChange = { reviewingCapture = it },

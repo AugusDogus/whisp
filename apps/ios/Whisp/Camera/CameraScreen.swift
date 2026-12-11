@@ -449,6 +449,10 @@ struct CameraScreen: View {
 
   @ViewBuilder
   private var accessories: some View {
+    // A photo of someone's whisp code (not your own): add them.
+    if editingCaption == nil, let username = camera.capturedFriendCode, username != model.account?.discordUsername {
+      addFriendChip(username)
+    }
     if editingCaption == nil, !camera.isRecording, let target = router.target {
       targetChip(target)
     }
@@ -521,6 +525,22 @@ struct CameraScreen: View {
     let rounded = (zoom * 10).rounded() / 10
     if rounded < 1 { return String(format: ".%d×", Int((rounded * 10).rounded())) }
     return rounded == rounded.rounded() ? "\(Int(rounded))×" : String(format: "%.1f×", rounded)
+  }
+
+  private func addFriendChip(_ username: String) -> some View {
+    Button {
+      model.showFriendLink(username)
+    } label: {
+      Label("Add @\(username)", systemImage: "person.badge.plus")
+        .lineLimit(1)
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 38)
+        .contentShape(.capsule)
+    }
+    .buttonStyle(.plain)
+    .glassEffect(.regular.interactive(), in: .capsule)
   }
 
   private func targetChip(_ target: SendTarget) -> some View {

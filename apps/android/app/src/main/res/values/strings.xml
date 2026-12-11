@@ -581,4 +581,6 @@
         <item quantity="one">%1$s and %2$d other</item>
         <item quantity="other">%1$s and %2$d others</item>
     </plurals>
+    <!-- Review of a photo with someone's whisp code in it. -->
+    <string name="review_add_friend">Add @%1$s</string>
 </resources>

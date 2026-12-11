@@ -73,6 +73,10 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_color"
             android:resource="@color/signal" />
+        <!-- Play services fetches the barcode model at install, so the first photo of a whisp code is read. -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="barcode" />
 
         <!-- WorkManager runs the send worker as a dataSync foreground service. -->
         <service

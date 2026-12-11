@@ -32,6 +32,7 @@ import whisp.chat.core.Friend
 import whisp.chat.core.GroupSummary
 import whisp.chat.core.InboxItem
 import whisp.chat.feature.viewer.ViewerItem
+import whisp.chat.feature.friends.FriendCodeReader
 import whisp.chat.feature.send.FriendsState
 import whisp.chat.feature.send.RecipientPicker
 import whisp.chat.feature.send.SendRefusal
@@ -123,6 +124,8 @@ sealed interface CaptureStage {
         val media: CapturedMedia,
         val captions: Captions = Captions(),
         val picker: RecipientPicker = RecipientPicker(),
+        /** The username of a whisp code in the photo, once it has been read. */
+        val friendCode: String? = null,
     ) : CaptureStage
 }
 
@@ -150,6 +153,7 @@ class CameraViewModel(
     private val clearTarget: () -> Unit = {},
     private val captionBurner: CaptionBurner = CaptionBurner { _, _, _ -> throw IOException("No caption renderer") },
     private val gallery: MediaGallery = MediaGallery { _, _ -> throw IOException("No photo library") },
+    private val friendCodes: FriendCodeReader = FriendCodeReader { null },
 ) : ViewModel() {
     private val _stage = MutableStateFlow<CaptureStage>(CaptureStage.Viewfinder)
     val stage: StateFlow<CaptureStage> = _stage.asStateFlow()
@@ -204,6 +208,10 @@ class CameraViewModel(
             ),
         )
         loadFriends()
+        if (kind == MediaKind.PHOTO) viewModelScope.launch {
+            val username = friendCodes.username(file) ?: return@launch
+            updateReview { review -> if (review.media.file == file) review.copy(friendCode = username) else review }
+        }
     }
 
     fun onCaptureFailed(file: File?) {

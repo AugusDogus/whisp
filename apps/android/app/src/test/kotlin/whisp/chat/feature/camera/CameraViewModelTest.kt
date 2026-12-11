@@ -46,12 +46,16 @@ class CameraViewModelTest {
     private val captures by lazy { CaptureStore(captureDir) }
     private val target = MutableStateFlow<SendTarget?>(null)
 
+    /** The username each photo's whisp code reads as, by file. */
+    private val codes = mutableMapOf<File, String>()
+
     private fun viewModel() = CameraViewModel(
         core = core,
         captures = captures,
         sends = { id, start -> scheduled += id to start },
         target = target,
         clearTarget = { target.value = null },
+        friendCodes = { photo -> codes[photo] },
     )
 
     private fun CameraViewModel.review() = stage.value as CaptureStage.Review
@@ -68,6 +72,23 @@ class CameraViewModelTest {
 
         val friends = vm.review().picker.friends as FriendsState.Loaded
         assertEquals(listOf("r", "a"), friends.friends.map { it.id })
+    }
+
+    @Test
+    fun `a photo of someone's whisp code offers to add them, and other captures don't`() = runTest(main.dispatcher) {
+        val vm = viewModel()
+        val photo = vm.newCaptureFile(MediaKind.PHOTO).apply { writeText("jpeg") }
+        codes[photo] = "maya.chen"
+        vm.onCaptured(photo, MediaKind.PHOTO)
+        advanceUntilIdle()
+
+        assertEquals("maya.chen", vm.review().friendCode)
+
+        vm.discard()
+        vm.capturePhoto()
+        advanceUntilIdle()
+
+        assertNull(vm.review().friendCode)
     }
 
     @Test

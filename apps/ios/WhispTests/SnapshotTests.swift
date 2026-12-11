@@ -176,10 +176,10 @@ import WhispCore
   /// Renders the camera, presents a capture once the camera has settled (so
   /// the shutter's line is recorded however slow the host), and captures the
   /// review when it stops moving.
-  private func renderReview(_ name: String, _ model: AppModel) async throws {
+  private func renderReview(_ name: String, _ model: AppModel, friendCode: String? = nil) async throws {
     try await render(
       name, settle: .seconds(1.5), capturing: .whenStill,
-      interact: { _ in model.camera.present(PreviewData.capture) }
+      interact: { _ in model.camera.present(PreviewData.capture, friendCode: friendCode) }
     ) {
       MainTabView().environment(model).environment(model.router)
     }
@@ -214,6 +214,11 @@ import WhispCore
     let model = PreviewEnvironment.signedIn.makeModel()
     model.router.target = .friends(["u-maya", "u-theo"])
     try await renderReview("review-target", model)
+  }
+
+  /// A photo of someone's whisp code: Add them, above Send.
+  @Test func reviewFriendCode() async throws {
+    try await renderReview("review-friend-code", PreviewEnvironment.signedIn.makeModel(), friendCode: "maya.chen")
   }
 
   /// A photo part way through burning away: over the next whisp, and (the

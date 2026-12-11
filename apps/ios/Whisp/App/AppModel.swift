@@ -610,7 +610,8 @@ final class AppModel {
     }
   }
 
-  private func showFriendLink(_ username: String) {
+  /// Add Friends searching for `username`.
+  func showFriendLink(_ username: String) {
     router.viewer = nil
     router.friendsPath = []
     router.tab = .friends

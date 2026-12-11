@@ -88,6 +88,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FlashAuto
 import androidx.compose.material.icons.rounded.FlashOff
@@ -191,6 +192,8 @@ data class CameraActions(
     val onZoom: (Float) -> Unit = {},
     /** The empty send sheet's Add friends. */
     val onAddFriends: () -> Unit = {},
+    /** The photo has someone's whisp code: Add friends with that username. */
+    val onAddFriend: (String) -> Unit = {},
     val onClearTarget: () -> Unit = {},
     val onDiscard: () -> Unit = {},
     val onSave: () -> Unit = {},
@@ -239,6 +242,8 @@ fun CameraRoute(
     onOpenWhisps: (List<ViewerItem>) -> Unit = {},
     /** The empty send sheet's Add friends. */
     onAddFriends: () -> Unit = {},
+    /** The photo has someone's whisp code: Add friends with that username. */
+    onAddFriend: (String) -> Unit = {},
     /** The camera last used, and where to remember a switch. */
     initialLens: Lens = Lens.Back,
     onLensChange: (Lens) -> Unit = {},
@@ -493,6 +498,7 @@ fun CameraRoute(
             onDragZoom = { fraction -> zoom?.let { controller.setZoom(it.dragged(recordingZoomFrom, fraction)) } },
             onRetryCamera = { bindAttempt++ },
             onAddFriends = onAddFriends,
+            onAddFriend = onAddFriend,
             onClearTarget = viewModel::forgetTarget,
             onDiscard = viewModel::discard,
             onSave = viewModel::save,
@@ -689,6 +695,9 @@ fun CameraScreen(
                             },
                             hasCaption = !shown.captions.isEmpty,
                             editingCaption = editingCaption,
+                            // Your own code needs no Add.
+                            friendCode = shown.friendCode?.takeIf { it != account.discordUsername },
+                            onAddFriend = actions.onAddFriend,
                             saved = saved,
                             onDiscard = {
                                 discarding = true
@@ -1029,6 +1038,9 @@ private fun BoxScope.ReviewControls(
     send: SendFace,
     hasCaption: Boolean,
     editingCaption: Boolean,
+    /** The username of a whisp code in the photo. */
+    friendCode: String?,
+    onAddFriend: (String) -> Unit,
     saved: Boolean,
     onDiscard: () -> Unit,
     onSave: () -> Unit,
@@ -1049,6 +1061,17 @@ private fun BoxScope.ReviewControls(
             .padding(horizontal = 8.dp),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (friendCode != null && !editingCaption && send == SendFace.Label) {
+            FilledTonalButton(
+                onClick = { onAddFriend(friendCode) },
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.Black.copy(alpha = 0.45f), contentColor = Color.White),
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                Text(stringResource(R.string.review_add_friend, friendCode), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
         // Addressed: who it goes to (clearable, so Send goes back to choosing), and
         // Choose to pick more people; Send itself goes straight out.
         if (target != null && send == SendFace.Label) {

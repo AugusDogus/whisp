@@ -331,6 +331,7 @@ dependencies {
     implementation(libs.firebase.messaging)
     implementation(libs.code.scanner)
     implementation(libs.zxing.core)
+    implementation(libs.mlkit.barcode)
 
     implementation(libs.work.runtime)
     implementation(libs.coil.compose)

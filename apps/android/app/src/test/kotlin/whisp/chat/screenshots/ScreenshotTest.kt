@@ -439,6 +439,27 @@ class ScreenshotTest {
         )
     }
 
+    /** A photo of someone's whisp code: Add them, above the review's controls. */
+    @Test
+    fun reviewFriendCode() = capture("review_friend_code") {
+        CameraScreen(
+            stage = CaptureStage.Review(
+                PreviewMedia, Captions(), RecipientPicker(FriendsState.Loaded(Friends, Groups)), friendCode = "maya.chen",
+            ),
+            account = Account,
+            target = null,
+            hearth = Hearth(),
+            lens = Lens.Back,
+            flash = FlashMode.Off,
+            availability = CameraAvailability.Ready,
+            shutter = ShutterState.Idle,
+            snackbarHostState = SnackbarHostState(),
+            actions = CameraActions(),
+            viewfinder = { FakeViewfinder() },
+            reviewMedia = { FakeViewfinder() },
+        )
+    }
+
     /** Review aimed at a group whose name needs a second line: the button shows all of it. */
     @Test
     fun reviewTargetGroup() = capture("review_target_group") {

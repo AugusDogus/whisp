@@ -361,6 +361,19 @@ private final class ProfileCore: StubCore, @unchecked Sendable {
     }
   }
 
+  /// A photo with a whisp code in it, as the camera saves one, reads as its username.
+  @MainActor @Test func aPhotoOfAWhispCodeReadsAsItsUsername() async throws {
+    let link = try #require(addFriendLink(username: "maya.chen"))
+    let code = try #require(FriendQR(link: link))
+    let renderer = ImageRenderer(
+      content: FriendQRCode(code: code).frame(width: 300, height: 300).background(.white).padding(200).background(.gray))
+    let image = try #require(renderer.uiImage?.jpegData(compressionQuality: 0.8))
+    let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).jpeg")
+    try image.write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    #expect(await FriendCodeReader.username(inPhotoAt: url) == "maya.chen")
+  }
+
   @Test func successSaysWhatHappened() {
     #expect(AddFriendsSheet.Outcome.requested("Bea Alvarez").text == "Friend request sent to Bea Alvarez")
     #expect(AddFriendsSheet.Outcome.accepted("Riley Brooks").text == "You and Riley Brooks are now friends")

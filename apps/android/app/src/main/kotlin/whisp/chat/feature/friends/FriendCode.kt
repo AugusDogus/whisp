@@ -1,6 +1,9 @@
 package whisp.chat.feature.friends
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -35,18 +38,26 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.google.mlkit.vision.common.InputImage
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.WriterException
 import com.google.zxing.common.BitMatrix
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import whisp.chat.R
 import whisp.chat.core.addFriendLink
 import whisp.chat.core.parseAddFriendLink
+import java.io.File
+import kotlin.coroutines.resume
 
 /** What scanning a code gave. */
 sealed interface FriendCodeScan {
@@ -70,6 +81,52 @@ fun scanFriendCode(context: Context, onResult: (FriendCodeScan) -> Unit) {
             onResult(barcode.rawValue?.let(::parseAddFriendLink)?.let(FriendCodeScan::Found) ?: FriendCodeScan.NotACode)
         }
         .addOnFailureListener { onResult(FriendCodeScan.Failed) }
+}
+
+/** Finds a whisp code in a photo. */
+fun interface FriendCodeReader {
+    /** The username of the first whisp code in [photo], or null when there is none. */
+    suspend fun username(photo: File): String?
+}
+
+/**
+ * Reads photos with ML Kit, from a copy at most [MAX_SIDE] pixels on its long side.
+ * A photo that can't be decoded or read has no code: the review simply offers none.
+ */
+class MlKitFriendCodeReader : FriendCodeReader {
+    override suspend fun username(photo: File): String? {
+        val bitmap = withContext(Dispatchers.IO) { decodeSmall(photo) } ?: return null
+        val scanner = BarcodeScanning.getClient(
+            BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build(),
+        )
+        return try {
+            suspendCancellableCoroutine { continuation ->
+                scanner.process(InputImage.fromBitmap(bitmap, 0))
+                    .addOnSuccessListener { codes ->
+                        continuation.resume(codes.firstNotNullOfOrNull { it.rawValue?.let(::parseAddFriendLink) })
+                    }
+                    .addOnFailureListener { error ->
+                        Log.w(TAG, "Reading a photo for a whisp code failed; the review offers no Add.", error)
+                        continuation.resume(null)
+                    }
+            }
+        } finally {
+            scanner.close()
+        }
+    }
+
+    private fun decodeSmall(photo: File): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(photo.path, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
+        return BitmapFactory.decodeFile(photo.path, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+
+    private companion object {
+        const val TAG = "WhispFriendCode"
+        const val MAX_SIDE = 2048
+    }
 }
 
 /** Your code in a sheet: "My code", the QR, your @username and one line on what it's for. */

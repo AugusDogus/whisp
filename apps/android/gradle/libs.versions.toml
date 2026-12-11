@@ -27,6 +27,8 @@ firebaseMessaging = "26.0.2"
 codeScanner = "16.1.0"
 # Encodes your own friend QR code (zxing core only, no Android UI).
 zxing = "3.5.4"
+# Finds a whisp code in a photo you took; the model comes from Play services.
+mlkitBarcode = "18.3.1"
 googleServices = "4.6.0"
 graphicsShapes = "1.1.0"
 # Kyant's Backdrop: the navigation bar's blur of the page under it.
@@ -82,6 +84,7 @@ media3-ui-compose = { module = "androidx.media3:media3-ui-compose", version.ref 
 firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebaseMessaging" }
 code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version.ref = "codeScanner" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+mlkit-barcode = { module = "com.google.android.gms:play-services-mlkit-barcode-scanning", version.ref = "mlkitBarcode" }
 
 work-runtime = { module = "androidx.work:work-runtime", version.ref = "work" }
 work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
