@@ -47,7 +47,7 @@ sealed interface AvatarRing {
                     if (activity.failure == FailureReason.RECIPIENT_UPDATE_REQUIRED) NeedsUpdate else Failed
                 activity is FriendActivity.Sending -> when (activity.state) {
                     PendingSendState.UPLOADING -> Sending(retrying = false)
-                    PendingSendState.RETRYING -> Sending(retrying = true)
+                    PendingSendState.RETRYING, PendingSendState.DELIVERING -> Sending(retrying = true)
                     PendingSendState.BLOCKED -> Paused
                 }
                 activity is FriendActivity.Sent && !activity.opened -> Sent

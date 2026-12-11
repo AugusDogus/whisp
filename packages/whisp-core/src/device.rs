@@ -399,6 +399,19 @@ impl WhispCore {
         .await
     }
 
+    /// `{deviceId}` of this install's device, for lists that leave out whisps
+    /// it cannot open yet (`messages.inbox`, `groups.list`). Reads only the
+    /// manifest. `None` before the device exists: those lists then include
+    /// every unread whisp, as for older clients.
+    pub(crate) async fn device_input(&self, session: &ActiveSession) -> Option<Value> {
+        let root = AccountPaths::new(&self.config.app_data_dir, &session.account.id).root;
+        blocking(move || manifest_device_id(&root))
+            .await
+            .ok()
+            .flatten()
+            .map(|device_id| json!({ "deviceId": device_id }))
+    }
+
     /// Fails with `AccountChanged` unless `device` still belongs to the signed-in
     /// account and its identity was not reset (media work runs without the lease).
     pub(crate) async fn ensure_device_current(

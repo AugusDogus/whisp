@@ -155,9 +155,10 @@ impl WhispCore {
     pub async fn groups(&self) -> Result<Vec<GroupSummary>, CoreError> {
         let epoch = self.account_epoch();
         let session = self.active_session().await?;
+        let device = self.device_input(&session).await;
         let rows = self
             .api
-            .query::<Vec<GroupRow>>(&session.cookie, "groups.list", None)
+            .query::<Vec<GroupRow>>(&session.cookie, "groups.list", device)
             .await;
         let rows = self.authorized(&session, rows).await?;
         let mut names: HashMap<String, String> = self

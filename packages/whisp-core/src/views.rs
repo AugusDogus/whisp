@@ -2,9 +2,11 @@
 //! app's `hooks/useFriendRows.ts`, in git history) and badge counts. Recomputed from the latest
 //! friends, inbox, outbox, groups, and requests snapshots whenever one changes.
 use crate::{
-    CoreError, FailureReason, Friend, FriendActivity, InboxCountsListener, InboxItem, OutboxItem,
-    OutboxStatus, PendingSendState, RecipientStatus, SessionState, Subscription, WhispCore,
-    friends::FriendRow, sent_kinds::SentKinds,
+    CoreError, FailureReason, Friend, FriendActivity, InboxCountsListener, InboxItem, MediaKind,
+    OutboxItem, OutboxStatus, PendingSendState, RecipientStatus, SessionState, Subscription,
+    WhispCore,
+    friends::{FriendRow, SentDelivery},
+    sent_kinds::SentKinds,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -317,6 +319,27 @@ fn activity(
             }),
         }
         .or(last_mime_kind);
+        // None of their devices can open the server's last whisp yet (a newer
+        // send from this device outranks it). Rows don't show the media kind
+        // of these states; a kind this device never saw reads as a photo.
+        if !is_self && outgoing_ms >= outbox_ms {
+            let kind = media_kind.unwrap_or(MediaKind::Photo);
+            match row.last_sent_delivery {
+                Some(SentDelivery::Waiting) => {
+                    return Some(FriendActivity::Sending {
+                        media_kind: kind,
+                        state: PendingSendState::Delivering,
+                    });
+                }
+                Some(SentDelivery::Undeliverable) => {
+                    return Some(FriendActivity::SendFailed {
+                        media_kind: kind,
+                        failure: FailureReason::NotDelivered,
+                    });
+                }
+                None => {}
+            }
+        }
         return Some(FriendActivity::Sent {
             media_kind,
             at,

@@ -48,7 +48,7 @@ struct FriendRows: Equatable, Sendable {
       let status = FriendStatus(row.friend)
       switch status {
       case .received(_, let at, true): return (0, at ?? .distantPast)
-      case .sending, .failed: return (1, .distantPast)
+      case .sending, .failed, .notDelivered: return (1, .distantPast)
       case .needsUpdate where row.friend.activity != nil: return (1, .distantPast)
       case .sent(_, let at, _): return (2, at)
       case .received(_, let at, false): return (2, at ?? .distantPast)
@@ -94,6 +94,9 @@ enum RelativeTime {
 enum FriendStatus: Equatable {
   case sending(PendingSendState)
   case failed
+  /// None of the friend's devices can open the last whisp, and nothing can
+  /// share its key any more.
+  case notDelivered
   /// The friend cannot receive whisps until they update whisp: a send skipped
   /// them, or they have no encryption device yet and nothing was exchanged.
   case needsUpdate
@@ -107,6 +110,7 @@ enum FriendStatus: Equatable {
     switch activity {
     case .sending(_, let state)?: self = .sending(state)
     case .sendFailed(_, .recipientUpdateRequired)?: self = .needsUpdate
+    case .sendFailed(_, .notDelivered)?: self = .notDelivered
     case .sendFailed?: self = .failed
     case .sent(let kind, let at, let opened)?: self = .sent(kind, at: at, opened: opened)
     case .received(let kind, let at, let unread)?: self = .received(kind, at: at, unread: unread)
@@ -121,17 +125,18 @@ enum FriendStatus: Equatable {
   init(_ friend: Friend) {
     let latest = FriendStatus(friend.activity, encryptionReady: friend.encryptionReady)
     switch latest {
-    case _ where friend.unreadCount == 0, .received(_, _, true), .sending, .failed: self = latest
+    case _ where friend.unreadCount == 0, .received(_, _, true), .sending, .failed, .notDelivered: self = latest
     case .sent, .received, .needsUpdate, .idle: self = .received(nil, at: nil, unread: true)
     }
   }
 
   var text: String {
     switch self {
-    case .sending(.uploading): "Sending…"
+    case .sending(.uploading), .sending(.delivering): "Sending…"
     case .sending(.retrying): "Waiting to retry…"
     case .sending(.blocked): "Send paused · Tap to retry"
     case .failed: "Failed to send"
+    case .notDelivered: "Not delivered"
     case .needsUpdate: "Needs to update whisp"
     case .sent(_, _, let opened): opened ? "Opened" : "Sent"
     case .received(let kind, _, let unread): unread ? (kind == .video ? "New video" : "New whisp") : "Received"
@@ -145,7 +150,7 @@ enum FriendStatus: Equatable {
   var mediaKind: MediaKind? {
     switch self {
     case .sent(let kind, _, _), .received(let kind, _, _): kind
-    case .sending, .failed, .needsUpdate, .idle: nil
+    case .sending, .failed, .notDelivered, .needsUpdate, .idle: nil
     }
   }
 
@@ -153,7 +158,7 @@ enum FriendStatus: Equatable {
     switch self {
     case .sent(_, let at, _): at
     case .received(_, let at, _): at
-    case .sending, .failed, .needsUpdate, .idle: nil
+    case .sending, .failed, .notDelivered, .needsUpdate, .idle: nil
     }
   }
 }

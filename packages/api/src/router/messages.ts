@@ -13,9 +13,12 @@ import { PreviewScope } from "../uploadthing/preview-scope";
 import { PreviewUploads } from "../uploadthing/preview-uploads";
 
 export const messagesRouter = {
-  inbox: protectedProcedure.query(({ ctx }) =>
-    getMessageInbox(ctx.db, ctx.session.user.id),
-  ),
+  // `deviceId` (native clients) leaves out whisps that device cannot open yet.
+  inbox: protectedProcedure
+    .input(z.object({ deviceId: z.uuid() }).optional())
+    .query(({ ctx, input }) =>
+      getMessageInbox(ctx.db, ctx.session.user.id, input?.deviceId),
+    ),
 
   outbox: protectedProcedure.query(async ({ ctx }) => {
     const me = ctx.session.user.id;

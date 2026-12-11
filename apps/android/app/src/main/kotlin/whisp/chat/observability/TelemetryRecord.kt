@@ -162,6 +162,7 @@ val FailureReason.code: String
         FailureReason.EXPIRED -> "expired"
         FailureReason.ALREADY_VIEWED -> "already_viewed"
         FailureReason.SENT_BEFORE_DEVICE -> "sent_before_device"
+        FailureReason.NOT_DELIVERED -> "not_delivered"
         FailureReason.REJECTED -> "rejected"
         FailureReason.SERVER_UNAVAILABLE -> "server_unavailable"
         FailureReason.COMPRESSION -> "compression"

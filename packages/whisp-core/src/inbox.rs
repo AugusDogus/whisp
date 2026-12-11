@@ -234,9 +234,10 @@ impl WhispCore {
         // are sent first; whatever is still pending stays hidden.
         let pending = self.deliver_receipts(&session).await?;
         self.remember_receipts(epoch, pending)?;
+        let device = self.device_input(&session).await;
         let (deliveries, friends) = tokio::join!(
             self.api
-                .query::<Vec<Delivery>>(&session.cookie, "messages.inbox", None),
+                .query::<Vec<Delivery>>(&session.cookie, "messages.inbox", device),
             self.api
                 .query::<Vec<FriendRow>>(&session.cookie, "friends.list", None),
         );

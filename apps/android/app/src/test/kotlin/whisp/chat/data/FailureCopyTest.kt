@@ -72,7 +72,7 @@ class FailureCopyTest {
         )
 
         assertEquals(UiError.Failure(FailureReason.SENT_BEFORE_DEVICE), error)
-        assertEquals("It can open here after the sender next opens whisp. It stays unread.", error.message(resources))
+        assertEquals("Check back in a bit.", error.message(resources))
         assertFalse(error.retryable)
     }
 

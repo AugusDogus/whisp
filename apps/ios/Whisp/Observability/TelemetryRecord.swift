@@ -123,6 +123,7 @@ extension FailureReason {
     case .expired: "expired"
     case .alreadyViewed: "already_viewed"
     case .sentBeforeDevice: "sent_before_device"
+    case .notDelivered: "not_delivered"
     case .rejected: "rejected"
     case .serverUnavailable: "server_unavailable"
     case .compression: "compression"

@@ -844,10 +844,20 @@ anything a crash left behind.
 
 A whisp's key (its MLS descriptor) reaches the devices in the conversation
 when it is sent. A recipient's device added later (a new phone, a reinstall,
-an encryption reset) is not one of them, so `openWhisp` fails with
-`Server(412, SentBeforeDevice)`: the whisp stays unread and trying again now
-cannot help. Apps say so without Try again (content contract, "Sent before
-this device").
+an encryption reset) is not one of them. Nobody sees a whisp they cannot
+open: `refreshInbox` and `groups()` pass this device to `messages.inbox` and
+`groups.list` (`{ deviceId }`, read from the device manifest), which leave
+such whisps out of the inbox, group inboxes and unread counts until their key
+arrives. Opening one anyway (a stale list) fails with
+`Server(412, SentBeforeDevice)`; apps show "Not ready yet" without Try again.
+
+The sender sees the same truth. `friends.list` reports `lastSentDelivery`
+when none of the friend's current devices can open the last whisp you sent
+them: `waiting` while the sending device is active on the native app, which
+shares the key on its next foreground (the row shows
+`Sending(state: Delivering)`, "Sending…"), and `undeliverable` once that device
+was reset or removed, or for an Expo send (`SendFailed(NotDelivered)`, "Not
+delivered").
 
 The sending device fixes it. After a send is published, `whisp_mls` keeps its
 descriptor (the media key, never the media) sealed under `held/`, and
@@ -863,8 +873,8 @@ holds no keys makes no request.
 
 Keys are kept only while some recipient has the whisp unread, at most until
 retention deletes the media (90 days). Whisps sent by the Expo app, or by a
-device that was reset or removed, are never reshared: those stay
-`SentBeforeDevice` on the new device until they expire.
+device that was reset or removed, are never reshared: they stay hidden on the
+new device and "Not delivered" for a native sender until they expire.
 
 Joining is otherwise automatic. A friend's next send adds a recipient's new
 device to the conversation, and a new device that sends first replaces the

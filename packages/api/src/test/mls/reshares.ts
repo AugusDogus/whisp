@@ -4,7 +4,9 @@ import { expect, test } from "bun:test";
 import { eq } from "@acme/db";
 import * as schema from "@acme/db/schema";
 
+import { getMessageInbox } from "../../services/message-inbox";
 import { MlsFailure } from "../../services/mls-failure";
+import { MlsReadability } from "../../services/mls-readability";
 import {
   db,
   sender,
@@ -304,5 +306,75 @@ export function registerReshareTests() {
         reshare: true,
       }),
     ).toMatchObject({ kind: "published" });
+  });
+
+  test("a new phone's inbox leaves out whisps it cannot open until their key is shared", async () => {
+    const whisp = await sentWhisp();
+    const phone = await newPhone();
+    const ids = async (deviceId?: string) =>
+      (await getMessageInbox(db, "bob", deviceId)).map((d) => d.messageId);
+    expect(await ids(phone)).toEqual([]);
+    expect(await ids(recipientDevice)).toEqual([whisp.messageId]);
+    // Older clients name no device and see every unread whisp.
+    expect(await ids()).toEqual([whisp.messageId]);
+    const { revision } = await revisionOf(whisp.conversationId);
+    const begun = await sender.beginSend({
+      deviceId: senderDevice,
+      conversationId: whisp.conversationId,
+      draftId: whisp.messageId,
+      revision,
+      reshare: true,
+    });
+    if (begun.kind !== "operation") throw new Error("Expected an operation");
+    await sender.append({
+      operationId: begun.operation.operationId,
+      deviceId: senderDevice,
+      draftId: whisp.messageId,
+      commits: [
+        { data: wire, members: begun.operation.members, welcome: wire },
+      ],
+      welcomes: begun.operation.packages.map((p) => ({
+        keyPackageId: p.keyPackageId,
+        commitIndex: 0,
+      })),
+      ciphertext: wire,
+      reshare: true,
+    });
+    expect(await ids(phone)).toEqual([whisp.messageId]);
+  });
+
+  test("the sender sees a whisp as waiting until a recipient device can open it, or undeliverable", async () => {
+    const whisp = await sentWhisp();
+    const last = new Map([["bob", whisp.messageId]]);
+    expect(await MlsReadability.sent(db, "alice", last)).toEqual(new Map());
+    // bob reinstalls: the old device is gone, the new one has no key yet.
+    await db
+      .update(schema.MlsDevice)
+      .set({ revokedAt: new Date() })
+      .where(eq(schema.MlsDevice.id, recipientDevice));
+    await newPhone();
+    // A sending device that never published post-quantum keys is the Expo app.
+    expect(await MlsReadability.sent(db, "alice", last)).toEqual(
+      new Map([["bob", "undeliverable"]]),
+    );
+    await db
+      .update(schema.MlsDevice)
+      .set({ ciphersuites: [1, 0x4f] })
+      .where(eq(schema.MlsDevice.id, senderDevice));
+    expect(await MlsReadability.sent(db, "alice", last)).toEqual(
+      new Map([["bob", "waiting"]]),
+    );
+    await db
+      .update(schema.MlsDevice)
+      .set({ revokedAt: new Date() })
+      .where(eq(schema.MlsDevice.id, senderDevice));
+    expect(await MlsReadability.sent(db, "alice", last)).toEqual(
+      new Map([["bob", "undeliverable"]]),
+    );
+    await db
+      .update(schema.MessageDelivery)
+      .set({ readAt: new Date() })
+      .where(eq(schema.MessageDelivery.id, whisp.deliveryId));
+    expect(await MlsReadability.sent(db, "alice", last)).toEqual(new Map());
   });
 }

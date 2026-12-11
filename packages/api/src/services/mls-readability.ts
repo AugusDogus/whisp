@@ -1,0 +1,161 @@
+import type { MlsDatabase } from "./mls";
+
+import { and, eq, inArray, isNull } from "@acme/db";
+import {
+  MessageDelivery,
+  MlsConversation,
+  MlsDevice,
+  MlsDraft,
+  MlsDraftConversation,
+} from "@acme/db/schema";
+
+import { MlsCiphersuite } from "./mls-ciphersuite";
+import {
+  directScope,
+  groupScope,
+  hasConversationScope,
+} from "./mls-preparation";
+
+/** A sent whisp no device of its recipient can open yet. */
+export type MlsSentDelivery =
+  /** The sending device will share its key (`MlsResharing`) when it next runs. */
+  | "waiting"
+  /** Nothing can share its key any more. */
+  | "undeliverable";
+
+type Receipt = {
+  draftId: string;
+  members: { deviceId: string }[];
+  conversation: typeof MlsConversation.$inferSelect;
+};
+
+async function receiptsOf(database: MlsDatabase, draftIds: string[]) {
+  if (!draftIds.length) return [] as Receipt[];
+  return database
+    .select({
+      draftId: MlsDraftConversation.draftId,
+      members: MlsDraftConversation.members,
+      conversation: MlsConversation,
+    })
+    .from(MlsDraftConversation)
+    .innerJoin(
+      MlsConversation,
+      eq(MlsConversation.id, MlsDraftConversation.conversationId),
+    )
+    .where(inArray(MlsDraftConversation.draftId, draftIds));
+}
+
+/** Devices that received the key of `draftId` in `scope`, or null before any did. */
+function readers(receipts: Receipt[], draftId: string, scope: string) {
+  const published = receipts.filter(
+    (r) => r.draftId === draftId && hasConversationScope(r.conversation, scope),
+  );
+  if (!published.length) return null;
+  return new Set(published.flatMap((r) => r.members.map((m) => m.deviceId)));
+}
+
+/**
+ * Whether a whisp's key reached a device. A device can only open a whisp whose
+ * key (MLS descriptor) was published while it was in the conversation, either
+ * when it was sent or when the sender's device shared it again
+ * (`MlsResharing`). Whisps without published keys (sent before encryption)
+ * count as readable.
+ */
+export const MlsReadability = {
+  /** Of a recipient's unread whisps, those `deviceId` cannot open yet. */
+  async unreadable(
+    database: MlsDatabase,
+    recipientId: string,
+    deviceId: string,
+    whisps: { messageId: string; senderId: string; groupId?: string | null }[],
+  ) {
+    const receipts = await receiptsOf(
+      database,
+      whisps.map((w) => w.messageId),
+    );
+    return new Set(
+      whisps
+        .filter((w) => {
+          const scope = w.groupId
+            ? groupScope(w.groupId)
+            : directScope(w.senderId, recipientId);
+          const reached = readers(receipts, w.messageId, scope);
+          return reached !== null && !reached.has(deviceId);
+        })
+        .map((w) => w.messageId),
+    );
+  },
+
+  /**
+   * For direct whisps `me` sent (by recipient), the unread ones none of the
+   * recipient's current devices can open yet. Opened or readable whisps are
+   * left out. "waiting" while the sending device is active on an app that
+   * shares keys (native devices are the ones that publish post-quantum keys);
+   * "undeliverable" once it was removed or reset, or for the Expo app.
+   */
+  async sent(
+    database: MlsDatabase,
+    me: string,
+    sent: Map<string, string>,
+  ): Promise<Map<string, MlsSentDelivery>> {
+    const states = new Map<string, MlsSentDelivery>();
+    const messageIds = [...new Set(sent.values())];
+    if (!messageIds.length) return states;
+    const [unread, drafts, receipts, devices] = await Promise.all([
+      database
+        .select({
+          messageId: MessageDelivery.messageId,
+          recipientId: MessageDelivery.recipientId,
+        })
+        .from(MessageDelivery)
+        .where(
+          and(
+            inArray(MessageDelivery.messageId, messageIds),
+            isNull(MessageDelivery.readAt),
+          ),
+        ),
+      database
+        .select({ draft: MlsDraft, device: MlsDevice })
+        .from(MlsDraft)
+        .innerJoin(MlsDevice, eq(MlsDevice.id, MlsDraft.senderDeviceId))
+        .where(
+          and(inArray(MlsDraft.id, messageIds), eq(MlsDraft.senderId, me)),
+        ),
+      receiptsOf(database, messageIds),
+      database
+        .select({ id: MlsDevice.id, userId: MlsDevice.userId })
+        .from(MlsDevice)
+        .where(
+          and(
+            inArray(MlsDevice.userId, [...sent.keys()]),
+            isNull(MlsDevice.revokedAt),
+          ),
+        ),
+    ]);
+    for (const [recipientId, messageId] of sent) {
+      if (
+        !unread.some(
+          (d) => d.messageId === messageId && d.recipientId === recipientId,
+        )
+      )
+        continue;
+      const sender = drafts.find((d) => d.draft.id === messageId);
+      if (!sender) continue;
+      const reached = readers(
+        receipts,
+        messageId,
+        directScope(me, recipientId),
+      );
+      if (
+        reached === null ||
+        devices.some((d) => d.userId === recipientId && reached.has(d.id))
+      )
+        continue;
+      const canShare =
+        sender.device.revokedAt === null &&
+        sender.device.ciphersuites.includes(MlsCiphersuite.postQuantum);
+      states.set(recipientId, canShare ? "waiting" : "undeliverable");
+    }
+    return states;
+  },
+} as const;

@@ -74,10 +74,25 @@ pub enum FriendActivity {
     },
 }
 
+/// `friends.list` `lastSentDelivery`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum SentDelivery {
+    /// The device that sent it shares its key when whisp next runs there.
+    Waiting,
+    /// Nothing can share its key any more.
+    Undeliverable,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum PendingSendState {
     /// Uploading for the first time.
     Uploading,
+    /// Uploaded, but none of the friend's devices can open it yet (they set
+    /// up a new phone, for example). The device that sent it shares its key
+    /// the next time whisp runs there (`reshare_sent_keys`). Show it as
+    /// still sending.
+    Delivering,
     /// Waiting for an automatic retry after a transient failure.
     Retrying,
     /// Needs user action (`OutboxStatus::Blocked`).
@@ -138,6 +153,10 @@ pub(crate) struct FriendRow {
     pub partner_last_activity_timestamp: Option<i64>,
     #[serde(default)]
     pub last_sent_opened: Option<bool>,
+    /// Set while none of the friend's devices can open the last whisp you
+    /// sent them (`MlsReadability.sent`). Older servers omit it.
+    #[serde(default)]
+    pub last_sent_delivery: Option<SentDelivery>,
     #[serde(default)]
     pub last_mime_type: Option<String>,
     #[serde(default)]

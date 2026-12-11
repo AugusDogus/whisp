@@ -23,7 +23,8 @@
     <string name="failure_recipients_changed">Someone you picked can\'t get whisps from you right now. Try sending it again.</string>
     <string name="failure_expired">This whisp expired before it could send. Take it again.</string>
     <string name="failure_already_viewed">You already opened this whisp.</string>
-    <string name="failure_sent_before_device">It can open here after the sender next opens whisp. It stays unread.</string>
+    <string name="failure_sent_before_device">Check back in a bit.</string>
+    <string name="failure_not_delivered">This whisp couldn\'t be delivered. Send it again.</string>
     <string name="failure_rejected">This whisp couldn\'t be uploaded. Take it again.</string>
     <string name="failure_server_unavailable">whisp is having trouble right now. It will keep trying.</string>
     <string name="failure_compression">This photo or video couldn\'t be prepared. Take it again.</string>
@@ -130,7 +131,7 @@
     <string name="viewer_opening">Decrypting…</string>
     <string name="viewer_close">Close</string>
     <string name="viewer_failed">Couldn\'t open this whisp</string>
-    <string name="viewer_sent_before_device">Sent before this phone was set up</string>
+    <string name="viewer_sent_before_device">Not ready yet</string>
     <string name="viewer_photo_from">Photo from %1$s</string>
 
     <!-- Conversation encryption (whisp-core conversationEncryption) -->
@@ -243,6 +244,7 @@
     <string name="activity_paused_retry">Send paused · Tap to retry</string>
     <string name="friends_retry_send">Retry sending whisp to %1$s</string>
     <string name="activity_failed">Failed to send</string>
+    <string name="activity_not_delivered">Not delivered</string>
     <string name="activity_sent">Sent</string>
     <string name="activity_opened">Opened</string>
     <string name="activity_received">Received</string>

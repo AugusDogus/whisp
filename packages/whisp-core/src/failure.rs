@@ -28,6 +28,9 @@ pub enum FailureReason {
     /// here yet. It stays unread, and opens once the sender's app shares the
     /// key again (`reshare_sent_keys` on their next foreground).
     SentBeforeDevice,
+    /// None of the recipient's devices can open a sent whisp, and the device
+    /// that sent it can no longer share its key (it was reset or removed).
+    NotDelivered,
     /// The upload was rejected (too large, malformed).
     Rejected,
     /// The server is temporarily unavailable. Sends retry automatically.

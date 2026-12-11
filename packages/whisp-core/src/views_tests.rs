@@ -279,3 +279,43 @@ fn a_sent_whisp_keeps_its_saved_kind_once_its_job_is_gone() {
         })
     );
 }
+
+#[test]
+fn a_sent_whisp_no_device_can_open_shows_as_sending_or_not_delivered() {
+    let mut friend = row("a");
+    friend.last_activity_timestamp = Some(T0 + 10);
+    friend.last_sent_opened = Some(false);
+    friend.last_mime_type = Some("video/mp4".into());
+    friend.last_sent_delivery = Some(SentDelivery::Waiting);
+    assert_eq!(
+        friend_rows(&[friend.clone()], &[], &[], &SentKinds::default(), None)[0].activity,
+        Some(FriendActivity::Sending {
+            media_kind: MediaKind::Video,
+            state: PendingSendState::Delivering
+        })
+    );
+    friend.last_sent_delivery = Some(SentDelivery::Undeliverable);
+    assert_eq!(
+        friend_rows(&[friend.clone()], &[], &[], &SentKinds::default(), None)[0].activity,
+        Some(FriendActivity::SendFailed {
+            media_kind: MediaKind::Video,
+            failure: FailureReason::NotDelivered
+        })
+    );
+    // A newer whisp this device sent outranks the server's older one.
+    let sent = job("a", T0 + 20, OutboxStatus::Sent);
+    assert!(matches!(
+        friend_rows(&[friend], &[], &[sent], &SentKinds::default(), None)[0].activity,
+        Some(FriendActivity::Sent { opened: false, .. })
+    ));
+}
+
+#[test]
+fn friend_rows_read_the_server_delivery_state() {
+    let friend: FriendRow = serde_json::from_value(serde_json::json!({
+        "id": "a", "name": "a", "image": null, "lastSentDelivery": "undeliverable"
+    }))
+    .expect("row");
+    assert_eq!(friend.last_sent_delivery, Some(SentDelivery::Undeliverable));
+    assert_eq!(row("a").last_sent_delivery, None);
+}

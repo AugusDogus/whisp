@@ -29,6 +29,7 @@ enum FailureCopy {
     case .rejected: "This whisp couldn't be uploaded. Take it again."
     case .serverUnavailable: "whisp is having trouble right now. It will keep trying."
     case .compression: "This photo or video couldn't be prepared. Take it again."
+    case .notDelivered: "This whisp couldn't be delivered. Send it again."
     case .storage: "Your \(DeviceNoun.current) is low on storage. Free up some space, then try again."
     case .alreadyViewed, .sentBeforeDevice, .unknown:
       paused ? "This whisp is paused until you retry it." : "This whisp couldn't be sent. Try sending it again."
@@ -50,13 +51,9 @@ enum FailureCopy {
   static let alreadyOpened = Problem(
     kind: .failure, title: "Already opened", message: "You already saw this whisp. Each whisp can be viewed once.")
 
-  /// Opening a whisp sent before this device was set up. Its key arrives
-  /// when the sender's whisp next opens, so trying again now cannot help.
-  static var sentBeforeDevice: Problem {
-    Problem(
-      kind: .failure, title: "Sent before this \(DeviceNoun.current) was set up",
-      message: "It can open here after the sender next opens whisp. It stays unread.")
-  }
+  /// Opening a whisp whose key hasn't reached this device yet (the inbox
+  /// normally hides these). It arrives when the sender's whisp next runs.
+  static let sentBeforeDevice = Problem(kind: .failure, title: "Not ready yet", message: "Check back in a bit.")
 
   /// A received whisp that could not be opened. It stays unread unless it was
   /// already opened.

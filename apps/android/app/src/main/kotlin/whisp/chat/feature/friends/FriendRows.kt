@@ -471,12 +471,13 @@ fun ActivityLine(
                 when (activity.state) {
                     PendingSendState.BLOCKED -> StatusGlyph(Icons.Rounded.PauseCircle, ash)
                     PendingSendState.UPLOADING -> LoadingIndicator(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onSurface)
-                    PendingSendState.RETRYING -> LoadingIndicator(Modifier.size(20.dp), color = ash)
+                    PendingSendState.RETRYING, PendingSendState.DELIVERING ->
+                        LoadingIndicator(Modifier.size(20.dp), color = ash)
                 }
             },
             text = stringResource(
                 when (activity.state) {
-                    PendingSendState.UPLOADING -> R.string.activity_sending
+                    PendingSendState.UPLOADING, PendingSendState.DELIVERING -> R.string.activity_sending
                     PendingSendState.RETRYING -> R.string.outbox_retrying
                     PendingSendState.BLOCKED -> R.string.activity_paused_retry
                 },
@@ -485,7 +486,9 @@ fun ActivityLine(
         )
         is FriendActivity.SendFailed -> StatusRow(
             leading = { StatusGlyph(Icons.Rounded.Error, MaterialTheme.colorScheme.error) },
-            text = stringResource(R.string.activity_failed),
+            text = stringResource(
+                if (activity.failure == FailureReason.NOT_DELIVERED) R.string.activity_not_delivered else R.string.activity_failed,
+            ),
             color = MaterialTheme.colorScheme.error,
             bold = true,
         )

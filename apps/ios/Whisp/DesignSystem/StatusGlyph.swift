@@ -22,11 +22,11 @@ struct StatusGlyph: View {
         Image(systemName: "arrow.up.circle.dotted")
           .foregroundStyle(Theme.primary)
           .symbolEffect(.variableColor.iterative, isActive: !isStill)
-      case .sending(.retrying):
+      case .sending(.retrying), .sending(.delivering):
         Image(systemName: "arrow.up.circle.dotted").foregroundStyle(Theme.ash)
       case .sending(.blocked):
         Image(systemName: "pause.circle").foregroundStyle(Theme.ash)
-      case .failed:
+      case .failed, .notDelivered:
         Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
       case .needsUpdate:
         Image(systemName: "arrow.down.circle").foregroundStyle(Theme.ash)
@@ -51,7 +51,7 @@ struct StatusGlyph: View {
     case .sent(_, _, true): ("paperplane", Theme.ash)
     case .sending(.uploading): ("arrow.up.circle.dotted", Theme.primary)
     case .sending: (self == .sending(.blocked) ? "pause.circle" : "arrow.up.circle.dotted", Theme.ash)
-    case .failed: ("exclamationmark.circle.fill", .red)
+    case .failed, .notDelivered: ("exclamationmark.circle.fill", .red)
     case .needsUpdate: ("arrow.down.circle", Theme.ash)
     case .idle: nil
     }
@@ -69,14 +69,14 @@ struct StatusGlyph: View {
   var textStyle: Color {
     switch self {
     case .received(_, _, true): Theme.signalInk
-    case .failed: .red
+    case .failed, .notDelivered: .red
     default: Theme.ash
     }
   }
 
   var isEmphasized: Bool {
     switch self {
-    case .received(_, _, true), .failed: true
+    case .received(_, _, true), .failed, .notDelivered: true
     default: false
     }
   }

@@ -41,14 +41,14 @@ struct RingState: Equatable {
       switch status {
       case .sending(.blocked): ring = .paused
       case .sending: ring = .sending
-      case .failed: ring = .failed
+      case .failed, .notDelivered: ring = .failed
       case .sent(_, _, false): ring = .sent
       case .received(let kind, _, true): ring = .unread(kind, count: 1)
       case .needsUpdate, .sent, .received, .idle: ring = .none
       }
     }
     switch status {
-    case .failed: badge = .failed
+    case .failed, .notDelivered: badge = .failed
     case .needsUpdate:
       badge = .needsUpdate
       isDimmed = true
