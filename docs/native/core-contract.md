@@ -272,6 +272,8 @@ Android use `filesDir/whisp` with backups disabled.
 | `async friend_requests() -> Vec<FriendRequest>`                               | `friendRequests()`                           | `friendRequests()`                           | real                   |
 | `subscribe_friend_requests(listener) -> Subscription`                         | `subscribeFriendRequests(listener:)`         | `subscribeFriendRequests(listener)`          | real                   |
 | `async send_friend_request(user_id)`                                          | `sendFriendRequest(userId:)`                 | `sendFriendRequest(userId)`                  | real                   |
+| `add_friend_link(username) -> String?` (free function)                        | `addFriendLink(username:)`                   | `addFriendLink(username)`                    | real                   |
+| `parse_add_friend_link(link) -> String?` (free function)                      | `parseAddFriendLink(link:)`                  | `parseAddFriendLink(link)`                   | real                   |
 | `async accept_friend_request(request_id)`                                     | `acceptFriendRequest(requestId:)`            | `acceptFriendRequest(requestId)`             | real                   |
 | `async decline_friend_request(request_id)`                                    | `declineFriendRequest(requestId:)`           | `declineFriendRequest(requestId)`            | real                   |
 | `async remove_friend(friend_id)`                                              | `removeFriend(friendId:)`                    | `removeFriend(friendId)`                     | real                   |
@@ -1010,6 +1012,11 @@ snapshot (decline of a request that is no longer pending throws `NotFound`
 after dropping it). `removeFriend` drops the row, also from a `friends()` or
 `refreshInbox()` already in flight (a fetch started afterwards shows them again
 if you become friends again); removing yourself is `InvalidInput(friend_id)`.
+
+Friend codes: a QR code holds `whisp://add/<username>`. `addFriendLink(username:)`
+builds it (a leading "@" dropped, percent-encoded; `nil` when no usable name is
+left) and `parseAddFriendLink(link:)` reads the username back for `searchUsers`
+(`nil` for any other link), so both apps read each other's codes.
 
 Streaks: `streak` is 0 unless the server shows it (3 days or more);
 `streakExpiresAt` is set only while the streak is at risk (show the hourglass

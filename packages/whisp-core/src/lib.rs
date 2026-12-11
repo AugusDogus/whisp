@@ -25,6 +25,8 @@ mod failure;
 pub use failure::FailureReason;
 mod account;
 pub use account::{EncryptionResetPreview, RegisteredDevice};
+mod friend_link;
+pub use friend_link::{add_friend_link, parse_add_friend_link};
 mod friends;
 pub use friends::{
     Friend, FriendActivity, FriendRequest, PendingSendState, Relationship, UserSearchResult,
