@@ -1,3 +1,4 @@
+import CoreImage
 import Foundation
 import Synchronization
 import Testing
@@ -344,6 +345,16 @@ private final class ProfileCore: StubCore, @unchecked Sendable {
     #expect(AddFriendsSheet.username(from: "  @maya ") == "maya")
     #expect(AddFriendsSheet.username(from: "maya") == "maya")
     #expect(AddFriendsSheet.username(from: "@") == "")
+  }
+
+  /// The QR the sheet draws reads back as the exact link, as a scanner would read it.
+  @Test func yourCodeReadsBackAsYourFriendLink() throws {
+    let link = try #require(addFriendLink(username: "maya.chen_1"))
+    let code = try #require(FriendCodeSheet.qrImage(for: link))
+    let scaled = CIImage(cgImage: code).samplingNearest().transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+    let image = scaled.composited(over: CIImage(color: .white).cropped(to: scaled.extent.insetBy(dx: -64, dy: -64)))
+    let detector = try #require(CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: nil))
+    #expect(detector.features(in: image).compactMap { ($0 as? CIQRCodeFeature)?.messageString } == [link])
   }
 
   @Test func successSaysWhatHappened() {

@@ -76,6 +76,7 @@ struct FriendsScreen: View {
     .sheet(item: $router.friendsSheet) { sheet in
       switch sheet {
       case .addFriends: AddFriendsSheet()
+      case .addFriend(let username): AddFriendsSheet(initialQuery: username)
       case .createGroup: CreateGroupSheet()
       case .profile(let person): FriendProfileSheet(person: person)
       }

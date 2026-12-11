@@ -10,6 +10,7 @@ struct WhispApp: App {
       switch appDelegate.launch {
       case .ready(let runtime):
         RootView()
+          .onOpenURL { runtime.model.open(friendLink: $0) }
           .environment(runtime.model)
           .environment(runtime.model.router)
           .environment(\.push, runtime.push)

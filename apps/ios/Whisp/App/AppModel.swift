@@ -61,6 +61,9 @@ final class AppModel {
   /// A notification tapped before the session was restored (a cold launch);
   /// opened once signed in.
   @ObservationIgnored private var pendingNotification: NotificationTarget?
+  /// The username of a friend link opened while signed out or launching;
+  /// shown once signed in.
+  @ObservationIgnored private var pendingFriendLink: String?
   /// Called after sign-in and every activation, to register for pushes.
   @ObservationIgnored var onActive: (@MainActor () -> Void)?
   /// Called with the unread total whenever counts change (app icon badge).
@@ -240,6 +243,10 @@ final class AppModel {
       if let target = pendingNotification {
         pendingNotification = nil
         Task { await open(target) }
+      }
+      if let username = pendingFriendLink {
+        pendingFriendLink = nil
+        showFriendLink(username)
       }
     case .signedOut:
       pendingNotification = nil
@@ -591,6 +598,24 @@ final class AppModel {
   }
 
   // MARK: Friends
+
+  /// Opens a `whisp://add/<username>` link: Add Friends searching for them.
+  /// Other links are ignored. Signed out, it waits for sign-in.
+  func open(friendLink url: URL) {
+    guard let username = parseAddFriendLink(link: url.absoluteString) else { return }
+    if case .signedIn = session {
+      showFriendLink(username)
+    } else {
+      pendingFriendLink = username
+    }
+  }
+
+  private func showFriendLink(_ username: String) {
+    router.viewer = nil
+    router.friendsPath = []
+    router.tab = .friends
+    router.friendsSheet = .addFriend(username: username)
+  }
 
   func removeFriend(_ friendId: String) async throws(Problem) {
     do { try await core.removeFriend(friendId: friendId) } catch { throw Problem(error) }

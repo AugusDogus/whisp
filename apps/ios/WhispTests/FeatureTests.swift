@@ -196,6 +196,32 @@ import WhispCore
     #expect(model.router.friendsPath.isEmpty)
   }
 
+  @Test func friendLinksOpenAddFriendsSearchingForThatUsername() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    try await waitUntil { model.account != nil }
+
+    model.open(friendLink: try #require(URL(string: "whisp://add/bea")))
+    #expect(model.router.tab == .friends)
+    #expect(model.router.friendsSheet == .addFriend(username: "bea"))
+
+    model.router.friendsSheet = nil
+    model.open(friendLink: try #require(URL(string: "whisp://auth/callback?cookie=x")))
+    #expect(model.router.friendsSheet == nil)
+  }
+
+  @Test func friendLinkOpenedWhileLaunchingOpensOnceSignedIn() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    model.open(friendLink: try #require(URL(string: "whisp://add/%40bea")))
+    #expect(model.router.friendsSheet == nil)
+
+    await model.start()
+    try await waitUntil { model.router.friendsSheet != nil }
+    #expect(model.router.friendsSheet == .addFriend(username: "bea"))
+  }
+
   @Test func whispNotificationForABlockedSenderOpensNothing() async throws {
     let core = PreviewCore(latency: .zero)
     let model = makeModel(core)

@@ -89,12 +89,15 @@ enum ProfileRoute: Hashable {
 
 enum FriendsSheet: Identifiable, Hashable {
   case addFriends
+  /// Add Friends searching for the username in a scanned or opened friend link.
+  case addFriend(username: String)
   case createGroup
   case profile(Person)
 
   var id: String {
     switch self {
     case .addFriends: "add-friends"
+    case .addFriend(let username): "add-friend-\(username)"
     case .createGroup: "create-group"
     case .profile(let person): "profile-\(person.id)"
     }

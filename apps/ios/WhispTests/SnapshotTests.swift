@@ -752,6 +752,23 @@ import WhispCore
     }
   }
 
+  /// Your own @username in the field (typed or scanned): it's you, with Show My Code.
+  @Test func addFriendsYourself() async throws {
+    try await render("add-friends-yourself", settle: .seconds(1.5)) {
+      Color(.systemBackground)
+        .sheet(isPresented: .constant(true)) { AddFriendsSheet(initialQuery: "alexr") }
+        .previewEnvironment(.signedIn)
+    }
+  }
+
+  /// My Code, dark so the code's white card shows.
+  @Test func friendCodeDark() async throws {
+    try await render("friend-code-dark", style: .dark, settle: .seconds(1.5)) {
+      Color(.systemBackground)
+        .sheet(isPresented: .constant(true)) { FriendCodeSheet(username: "alexr") }
+    }
+  }
+
   /// New Group with no friends yet: a way to add some instead of a blank list.
   @Test func createGroupEmpty() async throws {
     try await render("create-group-empty", settle: .seconds(1.5)) {

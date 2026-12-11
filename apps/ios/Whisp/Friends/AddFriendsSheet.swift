@@ -21,6 +21,8 @@ struct AddFriendsSheet: View {
   @State private var accepted = 0
   @State private var requested = 0
   @State private var toast: Toast?
+  @State private var showingCode = false
+  @State private var scanning = false
   @FocusState private var fieldFocused: Bool
 
   /// What a request or an accept did, said back.
@@ -51,6 +53,8 @@ struct AddFriendsSheet: View {
         if trimmed.isEmpty {
           if !model.requests.isEmpty { requestsSection }
           introSection
+        } else if isYourself {
+          yourselfSection
         } else {
           searchSection
         }
@@ -68,9 +72,18 @@ struct AddFriendsSheet: View {
         ToolbarItem(placement: .cancellationAction) {
           Button(role: .close) { dismiss() }
         }
+        ToolbarItem(placement: .primaryAction) {
+          Button("Scan Code", systemImage: "qrcode.viewfinder") { scanning = true }
+        }
       }
     }
     .task { await model.refreshRequests() }
+    .sheet(isPresented: $showingCode) {
+      if let username = model.account?.discordUsername { FriendCodeSheet(username: username) }
+    }
+    .fullScreenCover(isPresented: $scanning) {
+      FriendCodeScanner { username in query = username }
+    }
     .safetyActions(reporting: $reporting, blocking: $blocking) { _ in
       Task { await runSearch() }
     }
@@ -80,6 +93,12 @@ struct AddFriendsSheet: View {
   }
 
   private var trimmed: String { Self.username(from: query) }
+
+  /// Search never returns you, so your own @username gets its own answer.
+  private var isYourself: Bool {
+    guard let own = model.account?.discordUsername else { return false }
+    return trimmed.caseInsensitiveCompare(own) == .orderedSame
+  }
 
   /// "@" and the username, as on Discord.
   private var fieldSection: some View {
@@ -115,25 +134,35 @@ struct AddFriendsSheet: View {
           message: "Type someone's @username to send a request. Once they accept, you can send each other whisps.",
           isWarm: true)
         if let username = model.account?.discordUsername {
-          ShareLink(item: "Add me on whisp: @\(username)") {
-            HStack(spacing: 10) {
-              VStack(alignment: .leading, spacing: 1) {
-                Text("Your username").font(.caption).foregroundStyle(.secondary)
-                Text("@\(username)").font(.body.weight(.semibold)).foregroundStyle(.primary)
-              }
-              Spacer(minLength: 8)
+          HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+              Text("Your username").font(.caption).foregroundStyle(.secondary)
+              Text("@\(username)").font(.body.weight(.semibold)).foregroundStyle(.primary)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 8)
+            Button("My Code", systemImage: "qrcode") { showingCode = true }
+              .labelStyle(.iconOnly)
+              .font(.body.weight(.semibold))
+              .foregroundStyle(.primary)
+              .frame(width: 44, height: 44)
+              .contentShape(.circle)
+              .buttonStyle(.plain)
+            ShareLink(item: "Add me on whisp: @\(username)") {
               Image(systemName: "square.and.arrow.up")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.primary)
+                .frame(width: 44, height: 44)
+                .contentShape(.circle)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-            .frame(maxWidth: 360)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 28))
-            .contentShape(.rect(cornerRadius: 28))
+            .buttonStyle(.plain)
+            .accessibilityLabel("Share your username, @\(username)")
           }
-          .buttonStyle(.plain)
-          .accessibilityLabel("Share your username, @\(username)")
+          .padding(.leading, 20)
+          .padding(.trailing, 8)
+          .padding(.vertical, 6)
+          .frame(maxWidth: 360)
+          .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 28))
         }
       }
       .frame(maxWidth: .infinity)
@@ -141,6 +170,19 @@ struct AddFriendsSheet: View {
     }
     .listRowBackground(Color.clear)
     .listRowInsets(EdgeInsets())
+  }
+
+  /// Your own @username, typed or scanned.
+  private var yourselfSection: some View {
+    Section {
+      EmptyState(
+        systemImage: "qrcode", title: "That's you",
+        message: "Show your code to a friend so they can add you."
+      ) {
+        Button("Show My Code") { showingCode = true }.buttonStyle(.glass)
+      }
+    }
+    .listRowBackground(Color.clear)
   }
 
   @ViewBuilder
@@ -219,7 +261,7 @@ struct AddFriendsSheet: View {
 
   private func runSearch() async {
     let trimmed = trimmed
-    guard !trimmed.isEmpty else {
+    guard !trimmed.isEmpty, !isYourself else {
       search = nil
       return
     }

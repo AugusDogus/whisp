@@ -94,7 +94,7 @@ struct ScreenState: Equatable, Sendable {
       return hasCapture ? .media : .camera
     case .friends:
       switch friendsSheet {
-      case .addFriends: return .addFriends
+      case .addFriends, .addFriend: return .addFriends
       case .createGroup: return .createGroup
       case .profile: return .friendProfile
       case nil: break
