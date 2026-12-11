@@ -354,10 +354,17 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
         else -> ChromeMode.Docked
     }
     // A bar tap (or anything that selects a destination) turns the pager; a swipe
-    // that comes to rest selects where it landed.
-    LaunchedEffect(pager, navigator.topLevel) {
+    // that comes to rest selects where it landed. Off the home screen (a destination
+    // opened over another tab, as Add friends from the camera) the pager isn't shown,
+    // so it jumps there; animating would stop part way and come back half turned.
+    LaunchedEffect(pager, navigator.topLevel, home) {
         val page = navigator.topLevel.ordinal
-        if (pager.currentPage != page && !pager.isScrollInProgress) pager.animateScrollToPage(page)
+        if (pager.currentPage == page && pager.currentPageOffsetFraction == 0f) return@LaunchedEffect
+        when {
+            // Jumping also stops an animation left running when the pager was hidden.
+            !home -> pager.scrollToPage(page)
+            !pager.isScrollInProgress -> pager.animateScrollToPage(page)
+        }
     }
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.collect { navigator.settle(TopLevel.entries[it]) }
