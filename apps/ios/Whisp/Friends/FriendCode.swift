@@ -48,14 +48,19 @@ enum FriendCodeReader {
     var request = DetectBarcodesRequest()
     request.symbologies = [.qr]
     do {
-      return try await request.perform(on: image).lazy.compactMap { $0.payloadString.flatMap(parseAddFriendLink(link:)) }.first
+      let found = try await request.perform(on: image).lazy.compactMap { $0.payloadString.flatMap(parseAddFriendLink(link:)) }.first
+      if let found { return found }
     } catch {
-      // The Simulator has no Vision barcode detector; Core Image's reads clear codes too.
-      Logger.camera.info("Vision couldn't read the photo, so Core Image will: \(error.localizedDescription, privacy: .public)")
+      Logger.camera.info("Vision couldn't read the photo: \(error.localizedDescription, privacy: .public)")
+    }
+    #if targetEnvironment(simulator)
+      // Simulators lack Vision's barcode detector: some throw, others find nothing. Core Image's reads clear codes too.
       let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
       return detector?.features(in: CIImage(cgImage: image)).lazy
         .compactMap { ($0 as? CIQRCodeFeature)?.messageString.flatMap(parseAddFriendLink(link:)) }.first
-    }
+    #else
+      return nil
+    #endif
   }
 }
 
