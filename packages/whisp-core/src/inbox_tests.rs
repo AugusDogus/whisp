@@ -202,6 +202,44 @@ async fn refresh_inbox_verifies_media_kinds_from_local_descriptors() {
     assert_eq!(items[0].media_kind, Some(MediaKind::Photo));
 }
 
+/// The disk is full when a shown whisp is acknowledged: its receipt cannot be
+/// written, yet it must never open again, and the server is told at once.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_shown_whisp_whose_receipt_cannot_be_saved_never_opens_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    let (ciphertext, key) = ciphertext_for(root.path(), b"secret jpeg");
+    *server.media.lock().expect("media") = ciphertext;
+    store_descriptor(&core, &key, "u2").await;
+    core.open_whisp("d-mls".into()).await.expect("open");
+
+    let receipts = crate::device::AccountPaths::new(&core.config.app_data_dir, "user-1").receipts;
+    let parent = receipts.parent().expect("account dir").to_path_buf();
+    fs::create_dir_all(&parent).expect("account dir");
+    let _ = fs::remove_dir_all(&receipts);
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o555)).expect("read-only");
+    let acknowledged = core.acknowledge_viewed("d-mls".into()).await;
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o755)).expect("writable");
+    assert!(matches!(acknowledged, Err(CoreError::Storage { .. })));
+    assert_eq!(
+        paths(&server.server, "/api/trpc/messages.markRead"),
+        [json!({"deliveryId": "d-mls"})],
+        "the server learns it was viewed without waiting for a receipt"
+    );
+
+    core.release_whisp("d-mls".into()).await.expect("release");
+    assert!(matches!(
+        core.open_whisp("d-mls".into()).await,
+        Err(CoreError::Server {
+            failure: Some(crate::FailureReason::AlreadyViewed),
+            ..
+        })
+    ));
+}
+
 #[tokio::test]
 async fn a_whisp_opened_ahead_is_confirmed_unviewed_before_it_shows() {
     let server = server();

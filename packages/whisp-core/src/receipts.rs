@@ -163,12 +163,23 @@ impl WhispCore {
         .await
     }
 
-    /// Whether `user_id` showed `delivery_id` and its receipt is still pending.
+    /// Whether `user_id` showed `delivery_id` and its receipt is still
+    /// pending, or could not be saved in this process.
     pub(crate) async fn receipt_pending(
         &self,
         user_id: &str,
         delivery_id: &str,
     ) -> Result<bool, CoreError> {
+        if self
+            .unrecorded_views
+            .lock()
+            .map_err(|_| {
+                CoreError::storage("view receipt", "unrecorded view registry is poisoned")
+            })?
+            .contains(delivery_id)
+        {
+            return Ok(true);
+        }
         let path = file(&directory(&self.config, user_id), delivery_id);
         blocking(move || Ok(read(&path)?.is_some())).await
     }

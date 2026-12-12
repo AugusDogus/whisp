@@ -75,6 +75,9 @@ pub struct WhispCore {
     /// `deliveries`; `refresh_inbox` filters these out while holding it, so a
     /// refresh fetched before `acknowledge_viewed` never republishes them.
     pub(crate) acknowledged: Mutex<crate::inbox::Acknowledged>,
+    /// Whisps shown whose view receipt could not be saved (a full disk):
+    /// consumed for the rest of this process like a pending receipt.
+    pub(crate) unrecorded_views: Mutex<HashSet<String>>,
     /// Listed encrypted direct whisps whose media kind a refresh could not
     /// verify on this device; foreground polls do not sync them again.
     pub(crate) unverified: Mutex<HashSet<String>>,
@@ -135,6 +138,7 @@ impl WhispCore {
             registered: Mutex::new(HashSet::new()),
             deliveries: Mutex::new(HashMap::new()),
             acknowledged: Mutex::new(crate::inbox::Acknowledged::default()),
+            unrecorded_views: Mutex::new(HashSet::new()),
             unverified: Mutex::new(HashSet::new()),
             forgotten: Mutex::new(Vec::new()),
             maintenance: tokio::sync::Mutex::new(()),
@@ -342,7 +346,9 @@ impl WhispCore {
     /// it is recorded the whisp is never opened again on this device. A
     /// `Network` or `Server` error only means the server has not confirmed it
     /// yet: the core keeps retrying on every `refresh_inbox`, also after a
-    /// relaunch, so callers need not retry.
+    /// relaunch, so callers need not retry. A `Storage` error means the
+    /// receipt could not be saved (a full disk): the whisp still never opens
+    /// again in this process, and the server was asked to mark it read.
     pub async fn acknowledge_viewed(&self, delivery_id: String) -> Result<(), CoreError> {
         self.acknowledge_viewed_impl(delivery_id).await
     }

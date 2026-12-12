@@ -591,7 +591,31 @@ impl WhispCore {
                     &target.device.device_id,
                     target.conversation_id.as_deref(),
                 );
-                self.record_receipt(&target.device.user_id, receipt).await?;
+                if let Err(error) = self.record_receipt(&target.device.user_id, receipt).await {
+                    // Shown all the same: never open it again in this
+                    // process, and tell the server now, as the receipt would.
+                    self.unrecorded_views
+                        .lock()
+                        .map_err(|_| poisoned())?
+                        .insert(delivery_id.clone());
+                    if let Ok(session) = self.active_session().await
+                        && session.account.id == target.device.user_id
+                    {
+                        let marked = self
+                            .api
+                            .mutate::<Value>(
+                                &session.cookie,
+                                "messages.markRead",
+                                json!({"deliveryId": delivery_id}),
+                            )
+                            .await;
+                        // Best effort: the storage error below is what the
+                        // caller reports; a failed mark only means another
+                        // device could still open it.
+                        let _ = self.authorized(&session, marked).await;
+                    }
+                    return Err(error);
+                }
                 *view = ViewState::Acknowledged;
             }
             first
