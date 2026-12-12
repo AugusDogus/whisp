@@ -1,0 +1,231 @@
+use serde_json::Value;
+use whisp_mls::{
+    MlsCiphersuite, MlsClient, MlsError, ReceivedMessage, decode_base64, generate_storage_key,
+};
+
+const PQ: MlsCiphersuite = MlsCiphersuite::PostQuantum;
+const CLASSICAL: MlsCiphersuite = MlsCiphersuite::Classical;
+
+fn application(sender: &str, plaintext: &[u8]) -> ReceivedMessage {
+    ReceivedMessage::Application {
+        sender: sender.into(),
+        plaintext: plaintext.to_vec(),
+    }
+}
+
+/// MLSMessage(KeyPackage) puts the KeyPackage cipher_suite at bytes 6..8.
+fn key_package_codepoint(bytes: &[u8]) -> u16 {
+    assert_eq!(&bytes[..6], &[0, 1, 0, 5, 0, 1]);
+    u16::from_be_bytes([bytes[6], bytes[7]])
+}
+
+#[test]
+fn post_quantum_group_creates_adds_sends_receives_and_removes() -> Result<(), MlsError> {
+    let alice = MlsClient::new("alice".into())?;
+    let bob = MlsClient::new("bob".into())?;
+    let carol = MlsClient::new("carol".into())?;
+    alice.create_group_with(b"pq-conversation".to_vec(), PQ)?;
+    assert_eq!(alice.ciphersuite()?, PQ);
+    let package = bob.key_package_for(PQ)?;
+    assert_eq!(key_package_codepoint(&package), PQ.codepoint());
+    bob.join_group(alice.add_member(package)?.welcome)?;
+    assert_eq!(bob.ciphersuite()?, PQ);
+
+    let ciphertext = alice.encrypt(b"post-quantum whisp".to_vec())?;
+    assert_eq!(
+        bob.process(ciphertext)?,
+        application("alice", b"post-quantum whisp")
+    );
+    assert_eq!(
+        alice.process(bob.encrypt(b"reply".to_vec())?)?,
+        application("bob", b"reply")
+    );
+
+    let invitation = alice.add_member(carol.key_package_for(PQ)?)?;
+    assert!(matches!(
+        bob.process(invitation.commit)?,
+        ReceivedMessage::GroupUpdated { .. }
+    ));
+    carol.join_group(invitation.welcome)?;
+    let update = alice.update_keys()?;
+    bob.process(update.clone())?;
+    carol.process(update)?;
+    let removal = alice.remove_member("carol".into())?;
+    bob.process(removal.clone())?;
+    let after = alice.encrypt(b"after removal".to_vec())?;
+    assert!(carol.process(after.clone()).is_err());
+    assert_eq!(bob.process(after)?, application("alice", b"after removal"));
+    assert_eq!(carol.process(removal)?, ReceivedMessage::Removed);
+    Ok(())
+}
+
+#[test]
+fn suites_never_mix_inside_a_group() -> Result<(), MlsError> {
+    let pq = MlsClient::new("pq".into())?;
+    let classical = MlsClient::new("classical".into())?;
+    let peer = MlsClient::new("peer".into())?;
+    pq.create_group_with(b"pq".to_vec(), PQ)?;
+    classical.create_group(b"classical".to_vec())?;
+    assert_eq!(classical.ciphersuite()?, CLASSICAL);
+    assert!(matches!(
+        pq.add_member(peer.key_package()?),
+        Err(MlsError::InvalidInput { .. })
+    ));
+    assert!(matches!(
+        classical.add_member(peer.key_package_for(PQ)?),
+        Err(MlsError::InvalidInput { .. })
+    ));
+    // A rejected KeyPackage leaves both groups usable.
+    pq.add_member(peer.key_package_for(PQ)?)?;
+    classical.add_member(peer.key_package_for(CLASSICAL)?)?;
+    assert!(matches!(
+        MlsClient::new("unjoined".into())?.ciphersuite(),
+        Err(MlsError::NotJoined)
+    ));
+    Ok(())
+}
+
+fn fixture() -> Value {
+    serde_json::from_str(include_str!("fixtures/classical-state-v1.json")).unwrap()
+}
+
+fn fixture_bytes(fixture: &Value, name: &str) -> Vec<u8> {
+    decode_base64(fixture[name].as_str().unwrap().into()).unwrap()
+}
+
+#[test]
+fn classical_key_packages_keep_the_pre_post_quantum_layout() -> Result<(), MlsError> {
+    let client = MlsClient::new("carol-device".into())?;
+    let legacy = client.key_package()?;
+    let explicit = client.key_package_for(CLASSICAL)?;
+    let pq = client.key_package_for(PQ)?;
+    // Same credential length as the pre-PQ fixture: identical capabilities and
+    // structure; only fresh keys differ.
+    let expected = fixture()["keyPackageLength"].as_u64().unwrap() as usize;
+    assert_eq!(legacy.len(), expected);
+    assert_eq!(explicit.len(), expected);
+    assert_eq!(key_package_codepoint(&legacy), 1);
+    assert_eq!(key_package_codepoint(&pq), 0x004F);
+    assert!(pq.len() > legacy.len() + 1000);
+    Ok(())
+}
+
+#[test]
+fn classical_state_from_the_pre_post_quantum_build_stays_readable() -> Result<(), MlsError> {
+    let fixture = fixture();
+    let key: String = fixture["storageKey"].as_str().unwrap().into();
+    let pending = b"pending classical whisp".to_vec();
+
+    // A member with an unprocessed commit and application.
+    let bob = MlsClient::restore_state(fixture_bytes(&fixture, "bobJoined"), key.clone())?;
+    assert_eq!(bob.ciphersuite()?, CLASSICAL);
+    assert!(matches!(
+        bob.process(fixture_bytes(&fixture, "commit"))?,
+        ReceivedMessage::GroupUpdated { .. }
+    ));
+    assert_eq!(
+        bob.process(fixture_bytes(&fixture, "message"))?,
+        application("alice-device", &pending)
+    );
+
+    // A device whose classical KeyPackage was claimed before it upgraded.
+    let carol = MlsClient::restore_state(fixture_bytes(&fixture, "carolPending"), key.clone())?;
+    carol.join_group(fixture_bytes(&fixture, "welcome"))?;
+    assert_eq!(
+        carol.process(fixture_bytes(&fixture, "message"))?,
+        application("alice-device", &pending)
+    );
+
+    // The sender keeps sending classically after upgrading.
+    let alice = MlsClient::restore_state(fixture_bytes(&fixture, "aliceAfter"), key)?;
+    let next = alice.encrypt(b"still classical".to_vec())?;
+    assert_eq!(
+        bob.process(next.clone())?,
+        application("alice-device", b"still classical")
+    );
+    assert_eq!(
+        carol.process(next)?,
+        application("alice-device", b"still classical")
+    );
+    Ok(())
+}
+
+#[test]
+fn upgraded_devices_run_a_post_quantum_replacement_beside_retained_classical_state()
+-> Result<(), MlsError> {
+    let key = generate_storage_key();
+    // One identity per device; each conversation restores its own copy.
+    let alice_identity = MlsClient::new("alice".into())?.export_state(key.clone())?;
+    let bob_identity = MlsClient::new("bob".into())?.export_state(key.clone())?;
+    let open = |snapshot: &Vec<u8>| MlsClient::restore_state(snapshot.clone(), key.clone());
+
+    let alice_classical = open(&alice_identity)?;
+    let bob_classical = open(&bob_identity)?;
+    alice_classical.create_group(b"classical".to_vec())?;
+    bob_classical.join_group(
+        alice_classical
+            .add_member(bob_classical.key_package()?)?
+            .welcome,
+    )?;
+    let retained = alice_classical.encrypt(b"sent before the upgrade".to_vec())?;
+    let bob_retained = bob_classical.export_state(key.clone())?;
+
+    let alice_pq = open(&alice_identity)?;
+    let bob_pq = open(&bob_identity)?;
+    alice_pq.create_group_with(b"post-quantum".to_vec(), PQ)?;
+    bob_pq.join_group(alice_pq.add_member(bob_pq.key_package_for(PQ)?)?.welcome)?;
+    assert_eq!(
+        bob_pq.process(alice_pq.encrypt(b"after the upgrade".to_vec())?)?,
+        application("alice", b"after the upgrade")
+    );
+    // The same Ed25519 identity authenticates both suites.
+    assert_eq!(
+        alice_pq
+            .members()?
+            .iter()
+            .map(|m| &m.signature_key)
+            .collect::<Vec<_>>(),
+        alice_classical
+            .members()?
+            .iter()
+            .map(|m| &m.signature_key)
+            .collect::<Vec<_>>()
+    );
+    // Retained classical deliveries still open after the replacement exists.
+    let bob_classical = MlsClient::restore_state(bob_retained, key)?;
+    assert_eq!(
+        bob_classical.process(retained)?,
+        application("alice", b"sent before the upgrade")
+    );
+    Ok(())
+}
+
+#[test]
+fn post_quantum_last_resort_key_joins_several_pq_groups_and_only_pq_groups() -> Result<(), MlsError>
+{
+    let storage = generate_storage_key();
+    let bob = MlsClient::new("bob".into())?;
+    let package = bob.last_resort_key_package_for(PQ)?;
+    assert_eq!(key_package_codepoint(&package), PQ.codepoint());
+    assert_eq!(
+        key_package_codepoint(&bob.last_resort_key_package()?),
+        CLASSICAL.codepoint()
+    );
+    let saved = bob.export_state(storage.clone())?;
+    for (name, group) in [("alice", "first"), ("carol", "second")] {
+        let sender = MlsClient::new(name.into())?;
+        sender.create_group_with(group.as_bytes().to_vec(), PQ)?;
+        let welcome = sender.add_member(package.clone())?.welcome;
+        let joined = MlsClient::restore_state(saved.clone(), storage.clone())?;
+        joined.join_group(welcome)?;
+        assert_eq!(joined.ciphersuite()?, PQ);
+        assert_eq!(
+            joined.process(sender.encrypt(b"hello".to_vec())?)?,
+            application(name, b"hello")
+        );
+    }
+    let classical = MlsClient::new("dave".into())?;
+    classical.create_group(b"classical".to_vec())?;
+    assert!(classical.add_member(package).is_err());
+    Ok(())
+}

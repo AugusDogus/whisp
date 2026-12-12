@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Debug only, for the local stack in tooling/native-dev: cleartext to the API on
+  the emulator host (10.0.2.2), loopback (adb reverse), or a LAN address, and
+  trust in user-installed CAs so uploads reach the fake UploadThing ingest, whose
+  certificate comes from tooling/native-dev/.data/tls/ca.pem (install it on the
+  emulator under Settings > Security > Encryption & credentials).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

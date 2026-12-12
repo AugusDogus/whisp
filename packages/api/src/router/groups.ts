@@ -1,3 +1,4 @@
+import type { GroupMemberAvatar } from "../services/member";
 import type { TRPCRouterRecord } from "@trpc/server";
 
 import { TRPCError } from "@trpc/server";
@@ -14,6 +15,7 @@ import {
   getGroupMemberAvatars,
   getGroupMembersWithDiscordIds,
 } from "../services/member";
+import { MlsReadability } from "../services/mls-readability";
 import { protectedProcedure, sharingProcedure } from "../trpc";
 
 export const groupsRouter = {
@@ -73,122 +75,113 @@ export const groupsRouter = {
       }),
     ),
 
-  list: protectedProcedure.query(async ({ ctx }) => {
-    const me = ctx.session.user.id;
+  // `deviceId` (native clients) leaves whisps that device cannot open yet
+  // out of the unread counts, like `messages.inbox`.
+  list: protectedProcedure
+    .input(z.object({ deviceId: z.uuid() }).optional())
+    .query(async ({ ctx, input }) => {
+      const me = ctx.session.user.id;
 
-    const memberships = await ctx.db
-      .select()
-      .from(GroupMember)
-      .where(eq(GroupMember.userId, me));
+      const memberships = await ctx.db
+        .select()
+        .from(GroupMember)
+        .where(eq(GroupMember.userId, me));
 
-    const groupIds = memberships.map((m) => m.groupId);
-    if (groupIds.length === 0) {
-      return [] as {
-        id: string;
-        name: string;
-        memberCount: number;
-        memberAvatars: { userId: string; image: string | null }[];
-        lastMessageAt: Date | null;
-        lastSentByMe: boolean;
-        unreadCount: number;
-      }[];
-    }
-
-    const [
-      groups,
-      groupToMembers,
-      unreadDeliveries,
-      lastMessages,
-      lastSentMessages,
-    ] = await Promise.all([
-      ctx.db.select().from(Group).where(inArray(Group.id, groupIds)),
-      getGroupMemberAvatars(ctx.db, groupIds),
-      ctx.db
-        .select({
-          groupId: MessageDelivery.groupId,
-        })
-        .from(MessageDelivery)
-        .innerJoin(Message, eq(Message.id, MessageDelivery.messageId))
-        .where(
-          and(
-            eq(MessageDelivery.recipientId, me),
-            isNull(MessageDelivery.readAt),
-            inArray(MessageDelivery.groupId, groupIds),
-            Blocking.allowed(me, Message.senderId),
-            ContentAccess.notSuspended(Message.senderId),
-          ),
-        ),
-      ctx.db
-        .select({
-          groupId: Message.groupId,
-          createdAt: Message.createdAt,
-        })
-        .from(Message)
-        .where(
-          and(
-            inArray(Message.groupId, groupIds),
-            isNull(Message.deletedAt),
-            Blocking.allowed(me, Message.senderId),
-            ContentAccess.notSuspended(Message.senderId),
-          ),
-        )
-        .orderBy(desc(Message.createdAt)),
-      ctx.db
-        .select({
-          groupId: Message.groupId,
-          senderId: Message.senderId,
-        })
-        .from(Message)
-        .where(
-          and(
-            inArray(Message.groupId, groupIds),
-            isNull(Message.deletedAt),
-            eq(Message.senderId, me),
-          ),
-        )
-        .orderBy(desc(Message.createdAt)),
-    ]);
-    const groupToUnread = new Map<string, number>();
-    for (const d of unreadDeliveries) {
-      if (d.groupId) {
-        groupToUnread.set(d.groupId, (groupToUnread.get(d.groupId) ?? 0) + 1);
+      const groupIds = memberships.map((m) => m.groupId);
+      if (groupIds.length === 0) {
+        return [] as {
+          id: string;
+          name: string;
+          memberCount: number;
+          memberAvatars: GroupMemberAvatar[];
+          lastMessageAt: Date | null;
+          lastSentByMe: boolean;
+          unreadCount: number;
+        }[];
       }
-    }
 
-    const groupToLastAt = new Map<string, Date>();
-    for (const m of lastMessages) {
-      if (m.groupId && !groupToLastAt.has(m.groupId)) {
-        groupToLastAt.set(m.groupId, m.createdAt);
+      const [groups, groupToMembers, unreadDeliveries, lastMessages] =
+        await Promise.all([
+          ctx.db.select().from(Group).where(inArray(Group.id, groupIds)),
+          getGroupMemberAvatars(ctx.db, groupIds),
+          ctx.db
+            .select({
+              groupId: MessageDelivery.groupId,
+              messageId: MessageDelivery.messageId,
+              senderId: Message.senderId,
+            })
+            .from(MessageDelivery)
+            .innerJoin(Message, eq(Message.id, MessageDelivery.messageId))
+            .where(
+              and(
+                eq(MessageDelivery.recipientId, me),
+                isNull(MessageDelivery.readAt),
+                inArray(MessageDelivery.groupId, groupIds),
+                Blocking.allowed(me, Message.senderId),
+                ContentAccess.notSuspended(Message.senderId),
+              ),
+            ),
+          ctx.db
+            .select({
+              groupId: Message.groupId,
+              senderId: Message.senderId,
+              createdAt: Message.createdAt,
+            })
+            .from(Message)
+            .where(
+              and(
+                inArray(Message.groupId, groupIds),
+                isNull(Message.deletedAt),
+                Blocking.allowed(me, Message.senderId),
+                ContentAccess.notSuspended(Message.senderId),
+              ),
+            )
+            .orderBy(desc(Message.createdAt)),
+        ]);
+      const hidden = input?.deviceId
+        ? await MlsReadability.unreadable(
+            ctx.db,
+            me,
+            input.deviceId,
+            unreadDeliveries,
+          )
+        : new Set<string>();
+      const groupToUnread = new Map<string, number>();
+      for (const d of unreadDeliveries.filter(
+        (u) => !hidden.has(u.messageId),
+      )) {
+        if (d.groupId) {
+          groupToUnread.set(d.groupId, (groupToUnread.get(d.groupId) ?? 0) + 1);
+        }
       }
-    }
 
-    const groupToLastSentAt = new Map<string, Date>();
-    for (const m of lastSentMessages) {
-      if (m.groupId && !groupToLastSentAt.has(m.groupId)) {
-        groupToLastSentAt.set(
-          m.groupId,
-          groupToLastAt.get(m.groupId) ?? new Date(),
-        );
+      // The newest whisp per group: its time and whether it is mine, so the
+      // row reads "Sent" or "Received" at that time.
+      const groupToLast = new Map<string, { at: Date; sentByMe: boolean }>();
+      for (const m of lastMessages) {
+        if (m.groupId && !groupToLast.has(m.groupId)) {
+          groupToLast.set(m.groupId, {
+            at: m.createdAt,
+            sentByMe: m.senderId === me,
+          });
+        }
       }
-    }
 
-    return groups.map((g) => {
-      const members = groupToMembers.get(g.id) ?? [];
-      const memberAvatars = members
-        .slice(0, 4)
-        .map((m) => ({ userId: m.userId, image: m.image }));
+      return groups.map((g) => {
+        const members = groupToMembers.get(g.id) ?? [];
+        const memberAvatars = members.slice(0, 4);
 
-      return {
-        id: g.id,
-        name: g.name,
-        memberCount: members.length,
-        memberAvatars,
-        lastMessageAt: groupToLastAt.get(g.id) ?? null,
-        lastSentByMe: groupToLastSentAt.has(g.id),
-        unreadCount: groupToUnread.get(g.id) ?? 0,
-      };
-    });
-  }),
+        return {
+          id: g.id,
+          name: g.name,
+          memberCount: members.length,
+          memberAvatars,
+          lastMessageAt: groupToLast.get(g.id)?.at ?? null,
+          lastSentByMe: groupToLast.get(g.id)?.sentByMe ?? false,
+          unreadCount: groupToUnread.get(g.id) ?? 0,
+        };
+      });
+    }),
 
   get: protectedProcedure
     .input(z.object({ groupId: z.string().min(1) }))

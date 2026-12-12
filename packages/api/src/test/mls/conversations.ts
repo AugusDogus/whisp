@@ -13,50 +13,43 @@ import {
   recipientDevice,
   signatureKey,
   wire,
+  keyPackage,
   prepare,
   begin,
 } from "./fixture";
 
 export function registerConversationTests() {
   describe("persistent MLS conversations", () => {
-    test("self and peer deliveries resolve their exact conversation in a multi-recipient send", async () => {
-      const previous = process.env.ALLOW_SELF_MESSAGES;
-      process.env.ALLOW_SELF_MESSAGES = "true";
-      try {
-        // Bob sorts after Alice, so the peer conversation is stored first.
-        const draft = await receiver.prepare({
-          deviceId: recipientDevice,
-          recipients: ["alice", "bob"],
+    test("each recipient's delivery resolves its exact conversation in a multi-recipient send", async () => {
+      await db
+        .insert(schema.Friendship)
+        .values({ userIdA: "alice", userIdB: "mallory" });
+      const malloryDevice = crypto.randomUUID();
+      await outsider.register({ deviceId: malloryDevice, signatureKey });
+      const draft = await sender.prepare({
+        deviceId: senderDevice,
+        recipients: ["mallory", "bob"],
+      });
+      const conversations = await db.select().from(schema.MlsConversation);
+      for (const [recipient, caller, deviceId] of [
+        ["bob", receiver, recipientDevice],
+        ["mallory", outsider, malloryDevice],
+      ] as const) {
+        const scope = JSON.stringify(["direct", "alice", recipient]);
+        const expected = conversations.find(
+          (conversation) => conversation.scope === scope,
+        );
+        if (!expected) throw new Error("Missing recipient conversation");
+        const deliveryId = crypto.randomUUID();
+        await db.insert(schema.MessageDelivery).values({
+          id: deliveryId,
+          messageId: draft.draftId,
+          recipientId: recipient,
         });
-        const conversations = await db.select().from(schema.MlsConversation);
-        for (const recipient of ["alice", "bob"]) {
-          const scope = JSON.stringify(
-            recipient === "bob"
-              ? ["direct", "bob", "bob"]
-              : ["direct", "alice", "bob"],
-          );
-          const expected = conversations.find(
-            (conversation) => conversation.scope === scope,
-          );
-          if (!expected) throw new Error("Missing recipient conversation");
-          const deliveryId = crypto.randomUUID();
-          await db.insert(schema.MessageDelivery).values({
-            id: deliveryId,
-            messageId: draft.draftId,
-            recipientId: recipient,
-          });
-          const caller = recipient === "bob" ? receiver : sender;
-          const deviceId = recipient === "bob" ? recipientDevice : senderDevice;
-          expect(await caller.delivery({ deviceId, deliveryId })).toMatchObject(
-            {
-              kind: "mls",
-              conversationId: expected.id,
-            },
-          );
-        }
-      } finally {
-        if (previous === undefined) delete process.env.ALLOW_SELF_MESSAGES;
-        else process.env.ALLOW_SELF_MESSAGES = previous;
+        expect(await caller.delivery({ deviceId, deliveryId })).toMatchObject({
+          kind: "mls",
+          conversationId: expected.id,
+        });
       }
     });
     test("group deliveries resolve the group conversation rather than a direct conversation", async () => {
@@ -81,52 +74,15 @@ export function registerConversationTests() {
         groupId: "group",
       });
     });
-    test("supports self-delivery only when the existing self-messaging flag is enabled", async () => {
-      const previous = process.env.ALLOW_SELF_MESSAGES;
-      try {
-        process.env.ALLOW_SELF_MESSAGES = "false";
+    test("refuses sends addressed to the sender", async () => {
+      for (const recipients of [["alice"], ["alice", "bob"]])
         await expect(
-          sender.prepare({ deviceId: senderDevice, recipients: ["alice"] }),
+          sender.prepare({ deviceId: senderDevice, recipients }),
         ).rejects.toMatchObject({
           code: "PRECONDITION_FAILED",
           message:
-            "Sending to yourself is disabled on this server. Your whisp is still queued. Reopen whisp after self-send is enabled to retry.",
+            "You can't send a whisp to yourself. Remove yourself from the recipients and send it again.",
         });
-        process.env.ALLOW_SELF_MESSAGES = "true";
-        const draft = await sender.prepare({
-          deviceId: senderDevice,
-          recipients: ["alice"],
-        });
-        const conversation = draft.conversations[0];
-        if (!conversation) throw new Error("Missing self conversation");
-        const pending = await begin(conversation.id);
-        expect(pending.operation.packages).toHaveLength(0);
-        expect(pending.operation.members.map((m) => m.userId)).toEqual([
-          "alice",
-        ]);
-        await sender.append({ ...pending.request, draftId: draft.draftId });
-        expect(
-          (await validateDraft(db, "alice", draft.draftId)).recipients,
-        ).toEqual(["alice"]);
-        expect(
-          await sender.retainedMessages({
-            deviceId: senderDevice,
-            conversationId: conversation.id,
-          }),
-        ).toContain(draft.draftId);
-        const next = await sender.prepare({
-          deviceId: senderDevice,
-          recipients: ["alice"],
-        });
-        expect(next.conversations[0]?.id).toBe(conversation.id);
-        process.env.ALLOW_SELF_MESSAGES = "false";
-        await expect(
-          validateDraft(db, "alice", draft.draftId),
-        ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
-      } finally {
-        if (previous === undefined) delete process.env.ALLOW_SELF_MESSAGES;
-        else process.env.ALLOW_SELF_MESSAGES = previous;
-      }
     });
     test("a new device can send without an old device, preserving old deliveries", async () => {
       const original = await prepare();
@@ -142,7 +98,7 @@ export function registerConversationTests() {
       await sender.register({ deviceId: newDevice, signatureKey });
       await sender.publish({
         deviceId: senderDevice,
-        packages: [{ id: crypto.randomUUID(), data: wire }],
+        packages: [{ id: crypto.randomUUID(), data: keyPackage() }],
       });
       const input = {
         deviceId: newDevice,
@@ -210,101 +166,91 @@ export function registerConversationTests() {
         }),
       ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
     });
-    for (const kind of ["self", "group"] as const) {
+    for (const kind of ["direct", "group"] as const) {
       test(`a paused ${kind} send recovers on a new device and reuses the replacement`, async () => {
-        const previous = process.env.ALLOW_SELF_MESSAGES;
-        process.env.ALLOW_SELF_MESSAGES = "true";
-        try {
-          if (kind === "group")
-            await db.insert(schema.GroupMember).values([
-              { groupId: "group", userId: "alice" },
-              { groupId: "group", userId: "bob" },
-            ]);
-          const target =
-            kind === "self" ? { recipients: ["alice"] } : { groupId: "group" };
-          const initial = await sender.prepare({
-            deviceId: senderDevice,
-            ...target,
-          });
-          const original = initial.conversations[0];
-          if (!original) throw new Error("Missing initial conversation");
-          const first = await begin(original.id);
-          await sender.append({ ...first.request, draftId: initial.draftId });
-          const deviceId = crypto.randomUUID();
-          await sender.register({ deviceId, signatureKey });
-          await sender.publish({
-            deviceId: senderDevice,
-            packages: [{ id: crypto.randomUUID(), data: wire }],
-          });
-          // Reproduce a durable job already prepared by the old server.
-          const draftId = crypto.randomUUID();
-          await db.insert(schema.MlsDraft).values({
-            id: draftId,
-            senderId: "alice",
-            senderDeviceId: deviceId,
-            recipients: kind === "self" ? ["alice"] : ["bob"],
-            groupId: kind === "group" ? "group" : null,
-            conversationIds: [original.id],
-            expiresAt: new Date(Date.now() + 60_000),
-          });
-          const recovered = await sender.prepare({
-            deviceId,
-            draftId,
-            ...target,
-          });
-          const next = recovered.conversations[0];
-          if (!next) throw new Error("Missing recovered conversation");
-          expect(next.id).not.toBe(original.id);
-          expect(
-            await sender.prepare({ deviceId, draftId, ...target }),
-          ).toEqual(recovered);
-          const operation = await sender.begin({
-            deviceId,
-            conversationId: next.id,
-            revision: 0,
-          });
-          await sender.append({
-            operationId: operation.operationId,
-            deviceId,
-            draftId,
-            commits: [
-              { data: wire, members: operation.members, welcome: wire },
-            ],
-            welcomes: operation.packages.map((p) => ({
-              keyPackageId: p.keyPackageId,
-              commitIndex: 0,
-            })),
-            ciphertext: wire,
-          });
-          expect(
-            (await validateDraft(db, "alice", draftId)).conversationIds,
-          ).toEqual([next.id]);
-          expect(
-            (await sender.prepare({ deviceId, ...target })).conversations.map(
-              (c) => c.id,
-            ),
-          ).toEqual([next.id]);
-          const deliveryId = crypto.randomUUID();
-          await db.insert(schema.MessageDelivery).values({
-            id: deliveryId,
-            messageId: initial.draftId,
-            recipientId: kind === "self" ? "alice" : "bob",
-            groupId: kind === "group" ? "group" : null,
-          });
-          const recipient = kind === "self" ? sender : receiver;
-          expect(
-            await recipient.delivery({
-              deviceId: kind === "self" ? senderDevice : recipientDevice,
-              deliveryId,
-            }),
-          ).toMatchObject({ conversationId: original.id });
-          await expect(
-            outsider.prepare({ deviceId, ...target }),
-          ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
-        } finally {
-          if (previous === undefined) delete process.env.ALLOW_SELF_MESSAGES;
-          else process.env.ALLOW_SELF_MESSAGES = previous;
-        }
+        if (kind === "group")
+          await db.insert(schema.GroupMember).values([
+            { groupId: "group", userId: "alice" },
+            { groupId: "group", userId: "bob" },
+          ]);
+        const target =
+          kind === "direct" ? { recipients: ["bob"] } : { groupId: "group" };
+        const initial = await sender.prepare({
+          deviceId: senderDevice,
+          ...target,
+        });
+        const original = initial.conversations[0];
+        if (!original) throw new Error("Missing initial conversation");
+        const first = await begin(original.id);
+        await sender.append({ ...first.request, draftId: initial.draftId });
+        const deviceId = crypto.randomUUID();
+        await sender.register({ deviceId, signatureKey });
+        await sender.publish({
+          deviceId: senderDevice,
+          packages: [{ id: crypto.randomUUID(), data: keyPackage() }],
+        });
+        // Reproduce a durable job already prepared by the old server.
+        const draftId = crypto.randomUUID();
+        await db.insert(schema.MlsDraft).values({
+          id: draftId,
+          senderId: "alice",
+          senderDeviceId: deviceId,
+          recipients: ["bob"],
+          groupId: kind === "group" ? "group" : null,
+          conversationIds: [original.id],
+          expiresAt: new Date(Date.now() + 60_000),
+        });
+        const recovered = await sender.prepare({
+          deviceId,
+          draftId,
+          ...target,
+        });
+        const next = recovered.conversations[0];
+        if (!next) throw new Error("Missing recovered conversation");
+        expect(next.id).not.toBe(original.id);
+        expect(await sender.prepare({ deviceId, draftId, ...target })).toEqual(
+          recovered,
+        );
+        const operation = await sender.begin({
+          deviceId,
+          conversationId: next.id,
+          revision: 0,
+        });
+        await sender.append({
+          operationId: operation.operationId,
+          deviceId,
+          draftId,
+          commits: [{ data: wire, members: operation.members, welcome: wire }],
+          welcomes: operation.packages.map((p) => ({
+            keyPackageId: p.keyPackageId,
+            commitIndex: 0,
+          })),
+          ciphertext: wire,
+        });
+        expect(
+          (await validateDraft(db, "alice", draftId)).conversationIds,
+        ).toEqual([next.id]);
+        expect(
+          (await sender.prepare({ deviceId, ...target })).conversations.map(
+            (c) => c.id,
+          ),
+        ).toEqual([next.id]);
+        const deliveryId = crypto.randomUUID();
+        await db.insert(schema.MessageDelivery).values({
+          id: deliveryId,
+          messageId: initial.draftId,
+          recipientId: "bob",
+          groupId: kind === "group" ? "group" : null,
+        });
+        expect(
+          await receiver.delivery({
+            deviceId: recipientDevice,
+            deliveryId,
+          }),
+        ).toMatchObject({ conversationId: original.id });
+        await expect(
+          outsider.prepare({ deviceId, ...target }),
+        ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
       });
     }
     test("binds immutable device identities to authenticated accounts", async () => {

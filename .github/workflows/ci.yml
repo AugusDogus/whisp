@@ -65,6 +65,14 @@ jobs:
       - name: Preview lifecycle tests
         run: bun test tooling/github
 
+      - name: Native dev tooling tests
+        run: bun test tooling/native-dev
+
+      - name: Release tooling tests
+        run: |
+          bun test tooling/ci
+          ruby tooling/ci/release/test/release_rules_test.rb
+
       - name: Verify schema migrations are committed
         working-directory: packages/db
         run: |
@@ -73,6 +81,3 @@ jobs:
             echo "Schema changes need a migration. Run bun db:generate and commit packages/db/drizzle."
             exit 1
           fi
-
-      - name: Expo tests
-        run: bun --filter @acme/expo test

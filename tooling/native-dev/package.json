@@ -1,0 +1,26 @@
+{
+  "name": "@acme/native-dev",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "clean": "git clean -xdf .cache .turbo node_modules",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@acme/db": "workspace:*",
+    "@acme/validators": "workspace:*",
+    "@libsql/client": "^0.15.15",
+    "@upstash/ratelimit": "^2.0.7",
+    "@upstash/redis": "^1.35.7",
+    "drizzle-orm": "0.45.2",
+    "uploadthing": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@acme/tsconfig": "workspace:*",
+    "bun-types": "^1.4.2",
+    "typescript": "catalog:"
+  }
+}

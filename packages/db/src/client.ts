@@ -1,9 +1,8 @@
 import type { Client } from "@libsql/client";
 
 import { createClient } from "@libsql/client";
-import { drizzle } from "drizzle-orm/libsql";
 
-import * as schema from "./schema";
+import { connect } from "./connect";
 
 /**
  * Cache the database connection in development. This avoids creating a new connection on every HMR
@@ -24,7 +23,4 @@ if (process.env.NODE_ENV !== "production") {
   globalForDb.client = client;
 }
 
-export const db = drizzle({
-  client,
-  schema,
-});
+export const db = connect(client);

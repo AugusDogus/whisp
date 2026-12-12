@@ -1,0 +1,818 @@
+package whisp.chat.ui.app
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
+import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
+import androidx.compose.material3.toShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalConfiguration
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.DisposableEffect
+import whisp.chat.feature.camera.LocalCameraController
+import whisp.chat.feature.camera.CameraController
+import whisp.chat.AppContainer
+import whisp.chat.BuildConfig
+import whisp.chat.R
+import whisp.chat.core.Account
+import whisp.chat.core.contentPolicyVersion
+import whisp.chat.core.coreVersion
+import whisp.chat.data.inboxCountSnapshots
+import whisp.chat.feature.auth.SignInRoute
+import whisp.chat.feature.auth.SignInViewModel
+import whisp.chat.feature.camera.CameraRoute
+import whisp.chat.feature.camera.CameraViewModel
+import whisp.chat.feature.friends.MlKitFriendCodeReader
+import whisp.chat.feature.friends.AddFriendsRoute
+import whisp.chat.feature.friends.AddFriendsViewModel
+import whisp.chat.feature.friends.FriendsDetailPane
+import whisp.chat.feature.friends.FriendProfileRoute
+import whisp.chat.feature.friends.FriendProfileViewModel
+import whisp.chat.feature.friends.FriendsNavigation
+import whisp.chat.feature.friends.FriendsRoute
+import whisp.chat.feature.friends.FriendsViewModel
+import whisp.chat.feature.groups.GroupRoute
+import whisp.chat.feature.groups.GroupSettingsRoute
+import whisp.chat.feature.groups.GroupSettingsViewModel
+import whisp.chat.feature.groups.GroupViewModel
+import whisp.chat.feature.groups.MemberPickerMode
+import whisp.chat.feature.groups.MemberPickerResult
+import whisp.chat.feature.groups.MemberPickerRoute
+import whisp.chat.feature.groups.MemberPickerViewModel
+import whisp.chat.feature.onboarding.OnboardingRoute
+import whisp.chat.feature.onboarding.OnboardingViewModel
+import whisp.chat.feature.onboarding.missingPermissions
+import whisp.chat.feature.profile.AccountRoute
+import whisp.chat.feature.profile.AccountViewModel
+import whisp.chat.feature.profile.BlockedAccountsRoute
+import whisp.chat.feature.profile.BlockedAccountsViewModel
+import whisp.chat.feature.profile.BuildInfo
+import whisp.chat.feature.profile.DevicesRoute
+import whisp.chat.feature.profile.DevicesViewModel
+import whisp.chat.feature.profile.EncryptionRecoveryRoute
+import whisp.chat.feature.profile.EncryptionRecoveryViewModel
+import whisp.chat.feature.profile.NotificationSettingsRoute
+import whisp.chat.feature.profile.NotificationSettingsViewModel
+import whisp.chat.feature.profile.ProfileNavigation
+import whisp.chat.feature.profile.ProfileRoute
+import whisp.chat.feature.profile.ProfileViewModel
+import whisp.chat.feature.safety.UserSafetyViewModel
+import whisp.chat.feature.send.SendTarget
+import whisp.chat.feature.send.SendingRoute
+import whisp.chat.feature.send.SendingViewModel
+import whisp.chat.feature.viewer.ViewerExit
+import whisp.chat.feature.viewer.ViewerItem
+import whisp.chat.ui.components.BURN_MS
+import whisp.chat.feature.viewer.ViewerRoute
+import whisp.chat.feature.viewer.ViewerViewModel
+import whisp.chat.media.MediaCaptionBurner
+import whisp.chat.media.MediaStoreGallery
+import whisp.chat.migration.MigrationNotice
+import whisp.chat.observability.Screen
+import whisp.chat.observability.TrackScreen
+import whisp.chat.push.routesFor
+import whisp.chat.ui.components.StatusPane
+import whisp.chat.ui.components.icon
+import whisp.chat.data.UiError
+import whisp.chat.data.message
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import whisp.chat.ui.components.SystemBarIcons
+import whisp.chat.ui.theme.LocalReduceMotion
+
+@Composable
+fun WhispApp(container: AppContainer) {
+    val root = viewModel { RootViewModel(container.core, container.bootstrapper.startup) }
+    val state by root.state.collectAsStateWithLifecycle()
+    // Signed in, the graph below reports the screen from its back stack.
+    Screen.of(state)?.let { TrackScreen(it) }
+    val notices by container.migrationNotices.notices.collectAsStateWithLifecycle(emptyList())
+    // Signed in: "sign in again" is done, also after a later sign-out.
+    LaunchedEffect(state is AppState.SignedIn) {
+        if (state is AppState.SignedIn) container.migrationNotices.dismiss(MigrationNotice.SignInAgain)
+    }
+    // Compose starts listening for window insets when something first reads them and
+    // only gets them a frame or two later. Read them here, from the splash on, so the
+    // camera's first frame already knows the gesture area: otherwise the bar and the
+    // shutter start low and jump up when the insets arrive.
+    WindowInsets.systemBars
+    val motion = MaterialTheme.motionScheme
+    AnimatedContent(
+        targetState = state,
+        contentKey = { current ->
+            when (current) {
+                is AppState.SignedIn -> "signed-in-${current.account.id}"
+                else -> current::class
+            }
+        },
+        transitionSpec = {
+            fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+        },
+        label = "app-state",
+    ) { current ->
+        when (current) {
+            AppState.Loading -> Splash()
+            is AppState.StartupFailed -> {
+                val signOutError by root.signOutError.collectAsStateWithLifecycle()
+                StartupFailedScreen(current.error, signOutError, onSignOut = root::signOut, onRetry = container.bootstrapper::onForeground)
+            }
+            AppState.SignedOut -> SignInRoute(
+                viewModel(viewModelStoreOwner = rememberScopedViewModelStoreOwner(AppState.SignedOut)) {
+                    SignInViewModel(container.core, container.authCallbacks)
+                },
+                developerSignIn = container.developerSignIn,
+                notices = MigrationNotice.signedOut(notices),
+            )
+            is AppState.SignedIn -> SignedInGraph(container, current.account, MigrationNotice.signedIn(notices, current.account.id))
+        }
+    }
+}
+
+/**
+ * whisp couldn't start: the cause, then Sign out and Try again. A locked phone
+ * offers neither: unlocking it is the fix, and startup resumes on its own.
+ */
+@Composable
+fun StartupFailedScreen(error: UiError, signOutError: UiError?, onSignOut: () -> Unit, onRetry: () -> Unit) {
+    Surface(Modifier.fillMaxSize()) {
+        Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.Center) {
+            StatusPane(
+                icon = error.icon(),
+                title = stringResource(R.string.startup_failed_title),
+                body = error.message(),
+                heroShape = MaterialShapes.Sunny,
+                heroSize = 120.dp,
+                footer = if (error == UiError.DeviceLocked) {
+                    null
+                } else {
+                    {
+                        signOutError?.let {
+                            Text(it.message(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
+                            OutlinedButton(onClick = onSignOut, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.profile_sign_out))
+                            }
+                            Button(onClick = onRetry, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.action_try_again))
+                            }
+                        }
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun Splash() {
+    val label = stringResource(R.string.startup_loading)
+    Surface(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = label },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterVertically),
+        ) {
+            Image(
+                painter = painterResource(R.drawable.whisp_flame),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
+                modifier = Modifier.height(96.dp),
+            )
+            LoadingIndicator(Modifier.size(56.dp))
+        }
+    }
+}
+
+/** Account-scoped state shared by the signed-in screens. */
+class SignedInViewModel : ViewModel() {
+    /** Who the camera's next capture goes to, set when opening the camera for someone. */
+    val cameraTarget = MutableStateFlow<SendTarget?>(null)
+}
+
+@Composable
+private fun SignedInGraph(container: AppContainer, account: Account, notices: List<MigrationNotice>) {
+    // Entry view models are keyed by route ("Camera", "Friends"), so they must not
+    // outlive this account's graph: a later sign-in gets fresh ones.
+    val accountOwner = rememberScopedViewModelStoreOwner(account.id)
+    val onboarded by container.preferences.onboardingComplete.collectAsStateWithLifecycle()
+    CompositionLocalProvider(LocalViewModelStoreOwner provides accountOwner) {
+        AnimatedContent(targetState = onboarded, label = "onboarding") { done ->
+            if (done) {
+                SignedInNavigation(container, account, notices)
+            } else {
+                TrackScreen(Screen.ONBOARDING)
+                val context = LocalContext.current
+                val scope = rememberCoroutineScope()
+                OnboardingRoute(
+                    viewModel = viewModel {
+                        // Only app-scoped state here: this view model outlives the composition.
+                        OnboardingViewModel(container.core, missingPermissions(context)) {
+                            container.preferences.completeOnboarding()
+                        }
+                    },
+                    onNotificationsGranted = { scope.launch { container.push.register() } },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SignedInNavigation(container: AppContainer, account: Account, notices: List<MigrationNotice>) {
+    val graph = viewModel { SignedInViewModel() }
+    val cameraStack = rememberNavBackStack(Route.Camera)
+    val friendsStack = rememberNavBackStack(Route.Friends)
+    val profileStack = rememberNavBackStack(Route.Profile)
+    val selected = rememberSaveable { mutableStateOf(TopLevel.Camera) }
+    val navigator = remember(cameraStack, friendsStack, profileStack) {
+        Navigator(
+            stacks = mapOf(TopLevel.Camera to cameraStack, TopLevel.Friends to friendsStack, TopLevel.Profile to profileStack),
+            current = selected,
+            _cameraTarget = graph.cameraTarget,
+        )
+    }
+    var reviewingCapture by remember { mutableStateOf(false) }
+    var cameraImmersive by remember { mutableStateOf(false) }
+    var friendProfileOpen by remember { mutableStateOf(false) }
+    // Phones swipe between Friends, Camera and Profile (the Expo app's top tabs);
+    // wider windows keep the rail and list-detail panes.
+    val paged = LocalConfiguration.current.screenWidthDp < 600
+    val pager = rememberPagerState(initialPage = navigator.topLevel.ordinal) { TopLevel.entries.size }
+    val entries = if (paged) navigator.pagedEntries else navigator.entries
+    val top = navigator.top
+    val home = paged && navigator.atRoot
+    TrackScreen(
+        Screen.of(onboarded = true, top = top, hasCapture = reviewingCapture, friendProfileOpen = friendProfileOpen && top == Route.Friends),
+    )
+    val context = LocalContext.current
+    // One camera for the signed-in graph, outliving the camera page, which the home
+    // pager drops whenever it is swiped off screen.
+    val cameraScope = rememberCoroutineScope()
+    val cameraController = remember { CameraController(context.applicationContext, cameraScope) }
+    DisposableEffect(cameraController) { onDispose { cameraController.release() } }
+    // A tapped notification: refresh what it affects, then open what is still there.
+    val notification by container.notificationTargets.collectAsStateWithLifecycle()
+    LaunchedEffect(notification) {
+        val target = notification ?: return@LaunchedEffect
+        val routes = routesFor(container.core, target)
+        container.consumeNotification(target)
+        navigator.openNotification(routes)
+    }
+    // A scanned or opened whisp://add/<username> link: that person on Add friends.
+    val friendLink by container.friendLinks.collectAsStateWithLifecycle()
+    LaunchedEffect(friendLink) {
+        val username = friendLink ?: return@LaunchedEffect
+        container.consumeFriendLink(username)
+        navigator.openFromFriends(Route.AddFriends(username))
+    }
+    val counts by remember(container.core) { container.core.inboxCountSnapshots() }.collectAsStateWithLifecycle(null)
+    val unread = counts?.let { (it.directUnread + it.groupUnread).toInt() } ?: 0
+    // How much of the camera page is in view: the bar and system icons blend with it.
+    val overMedia = {
+        if (!home) {
+            if (top is Route.Camera) 1f else 0f
+        } else {
+            val position = pager.currentPage + pager.currentPageOffsetFraction
+            (1f - abs(position - TopLevel.Camera.ordinal)).coerceIn(0f, 1f)
+        }
+    }
+    val chrome = when {
+        top is Route.Viewer -> ChromeMode.Covered
+        navigator.topLevel == TopLevel.Camera && cameraImmersive -> ChromeMode.Hidden
+        home || navigator.topLevel == TopLevel.Camera -> ChromeMode.Paged
+        else -> ChromeMode.Docked
+    }
+    // A bar tap (or anything that selects a destination) turns the pager; a swipe
+    // that comes to rest selects where it landed. Off the home screen (a destination
+    // opened over another tab, as Add friends from the camera) the pager isn't shown,
+    // so it jumps there; animating would stop part way and come back half turned.
+    LaunchedEffect(pager, navigator.topLevel, home) {
+        val page = navigator.topLevel.ordinal
+        if (pager.currentPage == page && pager.currentPageOffsetFraction == 0f) return@LaunchedEffect
+        when {
+            // Jumping also stops an animation left running when the pager was hidden.
+            !home -> pager.scrollToPage(page)
+            !pager.isScrollInProgress -> pager.animateScrollToPage(page)
+        }
+    }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.collect { navigator.settle(TopLevel.entries[it]) }
+    }
+    // Dragging along the bar turns the pager.
+    val scrubScope = rememberCoroutineScope()
+    val scrub = remember(pager) {
+        object : PagerScrub {
+            override fun drag(pages: Float) {
+                val info = pager.layoutInfo
+                pager.dispatchRawDelta(pages * (info.pageSize + info.pageSpacing))
+            }
+
+            override fun release() {
+                val nearest = (pager.currentPage + pager.currentPageOffsetFraction).roundToInt().coerceIn(0, TopLevel.entries.lastIndex)
+                scrubScope.launch { pager.animateScrollToPage(nearest) }
+            }
+        }
+    }
+    // Camera, review (inside the camera route) and the viewer sit on dark media.
+    // Derived, so a swipe only recomposes this screen when the icons actually flip,
+    // not on every frame of the pager's offset.
+    val iconsOverMedia by remember { derivedStateOf { overMedia() > 0.5f } }
+    SystemBarIcons(overMedia = top is Route.Viewer || iconsOverMedia)
+    val motion = MaterialTheme.motionScheme
+    val reduceMotion = LocalReduceMotion.current
+    NavigationShell(
+        // Mid-swipe, the bar follows the page most in view.
+        selected = if (home) TopLevel.entries[pager.currentPage] else navigator.topLevel,
+        chrome = chrome,
+        unreadCount = unread,
+        account = account,
+        onSelect = navigator::select,
+        overMedia = overMedia,
+        pagePosition = if (home) {
+            { pager.currentPage + pager.currentPageOffsetFraction }
+        } else {
+            null
+        },
+        scrub = scrub,
+    ) {
+    SharedTransitionLayout {
+    CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+    // Medium and expanded windows: Friends and Profile sit beside what they opened.
+    val listDetail = rememberListDetailSceneStrategy<NavKey>()
+    val friendsListPane = remember(container, navigator) {
+        Panes.friendsList {
+            FriendsDetailPane(
+                core = container.core,
+                onViewWhisps = { unread, friends ->
+                    val items = unread.map { item ->
+                        val friend = friends.friends.firstOrNull { it.id == item.senderId }
+                        ViewerItem(
+                            item.deliveryId, item.senderId, item.senderName ?: friend?.name,
+                            replyTo = friend?.takeIf { it.encryptionReady }?.let { SendTarget.Friend(it.id, it.name, it.imageUrl) },
+                            senderImageUrl = friend?.imageUrl,
+                            receivedAtMillis = item.receivedAt.toEpochMilli(),
+                        )
+                    }
+                    if (items.isNotEmpty()) navigator.push(Route.Friends, Route.Viewer(items))
+                },
+                onOpenCamera = { navigator.select(TopLevel.Camera) },
+            )
+        }
+    }
+    val cameraRoot: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalCameraController provides cameraController) {
+        CameraRoute(
+            viewModel = viewModel {
+                CameraViewModel(
+                    core = container.core,
+                    captures = container.captures,
+                    sends = container.sendScheduler,
+                    target = navigator.cameraTarget,
+                    clearTarget = navigator::clearCameraTarget,
+                    captionBurner = MediaCaptionBurner(context.applicationContext),
+                    gallery = MediaStoreGallery(context.applicationContext),
+                    friendCodes = MlKitFriendCodeReader(),
+                )
+            },
+            account = account,
+            sendNotices = container.sendNotices.notices,
+            onOpenFriends = { navigator.select(TopLevel.Friends) },
+            // The pill's faces are newest first and the queue opens oldest first, so no
+            // face flies from it: the viewer opens with the first sender's face centered.
+            onOpenWhisps = { items -> navigator.push(Route.Camera, Route.Viewer(items)) },
+            onAddFriends = { navigator.openFromFriends(Route.AddFriends()) },
+            onAddFriend = { username -> navigator.openFromFriends(Route.AddFriends(username)) },
+            initialLens = container.preferences.cameraLens,
+            onLensChange = { lens -> container.preferences.cameraLens = lens },
+            onReviewingChange = { reviewingCapture = it },
+            onImmersiveChange = { cameraImmersive = it },
+        )
+        }
+    }
+    val friendsRoot: @Composable () -> Unit = {
+        FriendsRoute(
+            viewModel = viewModel { FriendsViewModel(container.core, container.sendScheduler) },
+            safety = viewModel { UserSafetyViewModel(container.core) },
+            account = account,
+            sendNotices = container.sendNotices.notices,
+            navigation = FriendsNavigation(
+                onOpenWhisps = { items, source -> navigator.push(Route.Friends, Route.Viewer(items, source)) },
+                onSendTo = { friend -> navigator.openCamera(SendTarget.Friend(friend.id, friend.name, friend.imageUrl)) },
+                onSendToGroup = { group -> navigator.openCamera(SendTarget.Group(group.id, group.name)) },
+                onOpenGroup = { group ->
+                    navigator.push(Route.Friends, Route.Group(group.id, group.name, autoOpenUnread = group.unreadCount > 0u))
+                },
+                onGroupSettings = { group -> navigator.push(Route.Friends, Route.GroupSettings(group.id)) },
+                onAddFriends = { navigator.push(Route.Friends, Route.AddFriends()) },
+                onNewGroup = { navigator.push(Route.Friends, Route.CreateGroup) },
+                onProfile = { friend -> navigator.push(Route.Friends, Route.FriendProfile(friend.id, friend.name)) },
+            ),
+            migrationNotices = notices,
+            onDismissNotice = container.migrationNotices::dismiss,
+            onFriendProfileChange = { friendProfileOpen = it },
+        )
+    }
+    val profileRoot: @Composable () -> Unit = {
+        ProfileRoute(
+            viewModel = viewModel {
+                ProfileViewModel(container.core, account.id) { container.personalSignal.offer(account.id, it) }
+            },
+            account = account,
+            build = BuildInfo(
+                version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                coreVersion = coreVersion(),
+                bundle = BuildConfig.APPLICATION_ID,
+                server = BuildConfig.API_BASE_URL,
+                cleartextAllowed = BuildConfig.ALLOW_CLEARTEXT_API,
+                pushConfigured = container.push.configured,
+                pushProject = BuildConfig.EAS_PROJECT_ID.ifEmpty { null },
+                contentPolicy = contentPolicyVersion(),
+                debug = BuildConfig.DEBUG,
+            ),
+            navigation = ProfileNavigation(
+                onAccount = { navigator.push(Route.Profile, Route.Account) },
+                onBlocked = { navigator.push(Route.Profile, Route.BlockedAccounts) },
+                onDevices = { navigator.push(Route.Profile, Route.Devices) },
+                onEncryption = { navigator.push(Route.Profile, Route.EncryptionRecovery) },
+                onNotifications = { navigator.push(Route.Profile, Route.Notifications) },
+                onSending = { navigator.push(Route.Profile, Route.Sending) },
+                onOpenFriends = { navigator.select(TopLevel.Friends) },
+            ),
+        )
+    }
+    NavDisplay(
+        backStack = entries,
+        sceneStrategies = listOf(listDetail),
+        onBack = { navigator.back() },
+        entryDecorators = listOf(
+            rememberSaveableStateHolderNavEntryDecorator(),
+            rememberViewModelStoreNavEntryDecorator(),
+            rememberBackCornerDecorator { !reduceMotion && navigator.change != NavChange.TopLevel },
+        ),
+        transitionSpec = {
+            when {
+                reduceMotion -> EnterTransition.None togetherWith ExitTransition.None
+                navigator.change == NavChange.TopLevel -> TopLevelTransition(motion)
+                else -> (slideInHorizontally(motion.defaultSpatialSpec()) { it / 4 } + fadeIn(motion.defaultEffectsSpec())) togetherWith
+                    fadeOut(motion.fastEffectsSpec())
+            }
+        },
+        popTransitionSpec = {
+            when {
+                reduceMotion -> EnterTransition.None togetherWith ExitTransition.None
+                navigator.change == NavChange.TopLevel -> TopLevelTransition(motion)
+                else -> fadeIn(motion.defaultEffectsSpec()) togetherWith
+                    (slideOutHorizontally(motion.defaultSpatialSpec()) { it / 4 } + fadeOut(motion.fastEffectsSpec()))
+            }
+        },
+        predictivePopTransitionSpec = {
+            if (reduceMotion) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith scaleOut(targetScale = 0.9f) + fadeOut(motion.fastEffectsSpec())
+            }
+        },
+        entryProvider = entryProvider {
+            entry<Route.Home> {
+                HomePager(
+                    pager = pager,
+                    swipeable = !cameraImmersive,
+                    onBack = navigator::back.takeIf { navigator.topLevel != TopLevel.Camera },
+                ) { tab ->
+                    when (tab) {
+                        TopLevel.Friends -> friendsRoot()
+                        TopLevel.Camera -> cameraRoot()
+                        TopLevel.Profile -> profileRoot()
+                    }
+                }
+            }
+            entry<Route.Camera> { cameraRoot() }
+            entry<Route.Friends>(metadata = friendsListPane) { friendsRoot() }
+            entry<Route.FriendProfile>(metadata = Panes.friendsDetail) { route ->
+                FriendProfileRoute(
+                    viewModel = viewModel { FriendProfileViewModel(container.core, route.userId) },
+                    safety = viewModel { UserSafetyViewModel(container.core) },
+                    userId = route.userId,
+                    name = route.name,
+                    myId = account.id,
+                    onBack = { navigator.pop(route) },
+                    onOpenWhisps = { unread, friend ->
+                        val name = friend?.name ?: route.name
+                        val reply = friend?.takeIf { it.encryptionReady }?.let { SendTarget.Friend(it.id, it.name, it.imageUrl) }
+                        val items = unread.map {
+                            ViewerItem(
+                                it.deliveryId, it.senderId, it.senderName ?: name,
+                                replyTo = reply, senderImageUrl = friend?.imageUrl, receivedAtMillis = it.receivedAt.toEpochMilli(),
+                            )
+                        }
+                        if (items.isNotEmpty()) navigator.push(route, Route.Viewer(items))
+                    },
+                    onSend = { navigator.openCamera(SendTarget.Friend(route.userId, route.name)) },
+                    onGone = { navigator.pop(route) },
+                )
+            }
+            entry<Route.AddFriends>(metadata = Panes.friendsDetail) { route ->
+                AddFriendsRoute(
+                    viewModel = viewModel { AddFriendsViewModel(container.core, account.discordUsername, route.username) },
+                    safety = viewModel { UserSafetyViewModel(container.core) },
+                    onBack = { navigator.pop(route) },
+                    username = account.discordUsername,
+                    onSendTo = { user ->
+                        navigator.pop(route)
+                        navigator.openCamera(SendTarget.Friend(user.id, user.name, user.imageUrl))
+                    },
+                )
+            }
+            entry<Route.Group>(metadata = Panes.friendsDetail) { route ->
+                GroupRoute(
+                    viewModel = viewModel { GroupViewModel(container.core, route.groupId) },
+                    initialName = route.name,
+                    myId = account.id,
+                    onBack = { navigator.pop(route) },
+                    autoOpenUnread = route.autoOpenUnread,
+                    onOpen = { senders ->
+                        val reply = SendTarget.Group(route.groupId, route.name)
+                        val items = senders.flatMap { sender ->
+                            sender.items.map {
+                                ViewerItem(
+                                    it.deliveryId, it.senderId, sender.name,
+                                    replyTo = reply, senderImageUrl = sender.imageUrl, receivedAtMillis = it.receivedAt.toEpochMilli(),
+                                )
+                            }
+                        }
+                        navigator.push(route, Route.Viewer(items))
+                    },
+                    onSend = { navigator.openCamera(SendTarget.Group(route.groupId, route.name)) },
+                    onSettings = { navigator.push(route, Route.GroupSettings(route.groupId)) },
+                    onOpenMember = { member -> navigator.push(route, Route.FriendProfile(member.id, member.name)) },
+                )
+            }
+            entry<Route.GroupSettings>(metadata = Panes.friendsDetail) { route ->
+                GroupSettingsRoute(
+                    viewModel = viewModel { GroupSettingsViewModel(container.core, route.groupId) },
+                    myId = account.id,
+                    onBack = { navigator.pop(route) },
+                    onAddMembers = { navigator.push(route, Route.GroupAddMembers(route.groupId)) },
+                    onLeft = navigator::leaveGroupScreens,
+                    safety = viewModel { UserSafetyViewModel(container.core) },
+                )
+            }
+            entry<Route.GroupAddMembers>(metadata = Panes.friendsDetail) { route ->
+                MemberPickerRoute(
+                    viewModel = viewModel { MemberPickerViewModel(container.core, MemberPickerMode.AddTo(route.groupId)) },
+                    onBack = { navigator.pop(route) },
+                    onDone = { navigator.pop(route) },
+                )
+            }
+            entry<Route.CreateGroup>(metadata = Panes.friendsDetail) {
+                MemberPickerRoute(
+                    viewModel = viewModel { MemberPickerViewModel(container.core, MemberPickerMode.Create) },
+                    onBack = { navigator.pop(Route.CreateGroup) },
+                    onAddFriends = { navigator.replace(Route.CreateGroup, Route.AddFriends()) },
+                    onDone = { result ->
+                        if (result is MemberPickerResult.Created) {
+                            navigator.replace(Route.CreateGroup, Route.Group(result.groupId, result.name))
+                        }
+                    },
+                )
+            }
+            entry<Route.Profile>(metadata = Panes.profileList) { profileRoot() }
+            entry<Route.Account>(metadata = Panes.profileDetail) {
+                AccountRoute(
+                    viewModel = viewModel { AccountViewModel(container.core, beforeDelete = { container.push.unregister() }) },
+                    account = account,
+                    onBack = { navigator.pop(Route.Account) },
+                )
+            }
+            entry<Route.Sending>(metadata = Panes.profileDetail) {
+                SendingRoute(viewModel { SendingViewModel(container.core, container.sendScheduler) }) { navigator.pop(Route.Sending) }
+            }
+            entry<Route.BlockedAccounts>(metadata = Panes.profileDetail) {
+                BlockedAccountsRoute(viewModel { BlockedAccountsViewModel(container.core) }) { navigator.pop(Route.BlockedAccounts) }
+            }
+            entry<Route.Devices>(metadata = Panes.profileDetail) {
+                DevicesRoute(viewModel { DevicesViewModel(container.core) }) { navigator.pop(Route.Devices) }
+            }
+            entry<Route.EncryptionRecovery>(metadata = Panes.profileDetail) {
+                EncryptionRecoveryRoute(viewModel { EncryptionRecoveryViewModel(container.core) }) {
+                    navigator.pop(Route.EncryptionRecovery)
+                }
+            }
+            entry<Route.Notifications>(metadata = Panes.profileDetail) {
+                val scope = rememberCoroutineScope()
+                NotificationSettingsRoute(
+                    viewModel = viewModel { NotificationSettingsViewModel(container.core) },
+                    pushConfigured = container.push.configured,
+                    onBack = {
+                        // The permission may have just been granted.
+                        scope.launch { container.push.register() }
+                        navigator.pop(Route.Notifications)
+                    },
+                )
+            }
+            entry<Route.Viewer>(metadata = ViewerTransitions) { route ->
+                ViewerRoute(
+                    viewModel = viewModel {
+                        ViewerViewModel(container.core, route.items.map { it.deliveryId }, container.applicationScope)
+                    },
+                    items = route.items,
+                    safety = viewModel { UserSafetyViewModel(container.core) },
+                    onClosed = { navigator.pop(route) },
+                    onReply = { target -> navigator.reply(route, target) },
+                    source = route.source,
+                )
+            }
+        },
+    )
+    }
+    }
+    }
+}
+
+/**
+ * Friends, Camera and Profile side by side, swiped between as in the Expo app. The
+ * navigation bar is drawn over every page; Friends and Profile end above it, and
+ * the camera runs under it. [onBack], when set, returns to the camera from another root.
+ */
+@Composable
+private fun HomePager(
+    pager: PagerState,
+    swipeable: Boolean,
+    onBack: (() -> Unit)?,
+    page: @Composable (TopLevel) -> Unit,
+) {
+    BackHandler(enabled = onBack != null) { onBack?.invoke() }
+    HorizontalPager(
+        state = pager,
+        userScrollEnabled = swipeable,
+        key = { TopLevel.entries[it].name },
+        modifier = Modifier.fillMaxSize(),
+    ) { index ->
+        val tab = TopLevel.entries[index]
+        // A neighbouring page is composed while it is partly in view; only a page on
+        // screen reacts to what arrives (send notices, the volume shutter, the new-whisp tap).
+        val inView by remember(index) {
+            derivedStateOf { abs(pager.currentPage + pager.currentPageOffsetFraction - index) < 1f }
+        }
+        CompositionLocalProvider(LocalPageInView provides inView) {
+            if (tab == TopLevel.Camera) {
+                page(tab)
+            } else {
+                // Lists run under the bar, which blurs them, and pad themselves to clear it.
+                CompositionLocalProvider(LocalBarOverlap provides LocalNavigationBarSpace.current) { page(tab) }
+            }
+        }
+    }
+}
+
+/**
+ * List-detail roles for medium and expanded windows: Friends and Profile are
+ * lists, each with its own scene, and what they open sits beside them. Compact
+ * windows show one pane, as before.
+ */
+internal object Panes {
+    /** Friends' list role; [placeholder] fills the detail pane until something is opened. */
+    fun friendsList(placeholder: @Composable () -> Unit) = ListDetailSceneStrategy.listPane("friends") { placeholder() }
+    val friendsDetail = ListDetailSceneStrategy.detailPane("friends")
+    val profileList = ListDetailSceneStrategy.listPane("profile") { DetailPlaceholder(R.string.profile_detail_placeholder) }
+    val profileDetail = ListDetailSceneStrategy.detailPane("profile")
+}
+
+/** The detail pane before anything is opened beside a list: the mark and one line. */
+@Composable
+private fun DetailPlaceholder(text: Int) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    ) {
+        Box(
+            Modifier
+                .size(96.dp)
+                .clip(MaterialShapes.Cookie9Sided.toShape())
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.whisp_flame),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant),
+                modifier = Modifier.height(56.dp),
+            )
+        }
+        Text(
+            stringResource(text),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Fade-through between top-level destinations. */
+private fun TopLevelTransition(motion: MotionScheme): ContentTransform =
+    (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.96f)) togetherWith
+        fadeOut(motion.fastEffectsSpec())
+
+/**
+ * The viewer opens dark from its first frame, over the screen it was opened from,
+ * and the sender's face flies in from the avatar it was opened from (a shared
+ * element). Fading it in would show the light window between the two screens.
+ * It fades away rather than sliding; predictive back shrinks the media to 0.88.
+ */
+internal val ViewerTransitions: Map<String, Any> =
+    NavDisplay.transitionSpec {
+        ContentTransform(EnterTransition.None, ExitTransition.KeepUntilTransitionsFinished)
+    } + NavDisplay.popTransitionSpec {
+        when (ViewerExit.current) {
+            // The last photo burns over the screen beneath, which is already in place;
+            // the viewer goes once the burn has run.
+            ViewerExit.BurnsAway -> ContentTransform(
+                EnterTransition.None,
+                fadeOut(tween(durationMillis = 120, delayMillis = BURN_MS)),
+                targetContentZIndex = -1f,
+            )
+            ViewerExit.Plain -> ContentTransform(fadeIn(), fadeOut() + scaleOut(targetScale = 0.88f), targetContentZIndex = -1f)
+        }
+    } + NavDisplay.predictivePopTransitionSpec {
+        ContentTransform(fadeIn(), fadeOut() + scaleOut(targetScale = 0.88f))
+    }
+
+/**
+ * Whether this page of the home pager is (at least partly) on screen. A page being
+ * swiped past stays composed for a moment, so effects that should only run for the
+ * page in front check it. True everywhere outside the pager.
+ */
+val LocalPageInView = compositionLocalOf { true }

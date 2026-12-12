@@ -47,6 +47,11 @@ await client.executeMultiple(
     ),
   ).text(),
 );
+await client.executeMultiple(
+  await Bun.file(
+    new URL("../../../db/drizzle/0013_push_token_device.sql", import.meta.url),
+  ).text(),
+);
 const legacy = await db.query.PushToken.findFirst();
 
 beforeEach(async () => {
@@ -110,6 +115,19 @@ test("repeated and concurrent registration leaves one token with current metadat
   expect(await db.query.PushToken.findMany()).toMatchObject([
     { userId: "me", token: device.token, platform: "android" },
   ]);
+});
+
+test("a native install's registration names its encryption device", async () => {
+  const deviceId = "00000000-0000-4000-8000-000000000001";
+  await account("me").registerPushToken({ ...device, deviceId });
+  expect(
+    await db.query.PushToken.findFirst({ columns: { deviceId: true } }),
+  ).toEqual({ deviceId });
+  // Registering again without one (an older client) clears it.
+  await account("me").registerPushToken(device);
+  expect(
+    await db.query.PushToken.findFirst({ columns: { deviceId: true } }),
+  ).toEqual({ deviceId: null });
 });
 
 test("old-account cleanup cannot remove a token owned by the new account", async () => {

@@ -50,6 +50,10 @@ export const PushToken = sqliteTable(
     token: t.text().notNull().unique(),
     // platform: 'ios' | 'android' | 'web'
     platform: t.text().notNull(),
+    // The native install's encryption device (mls_device.id). New-whisp
+    // pushes skip devices that cannot open the whisp yet; null (Expo and
+    // older clients) is notified for every whisp.
+    deviceId: t.text(),
     createdAt: t
       .integer({ mode: "timestamp" })
       .$defaultFn(() => new Date())
@@ -249,6 +253,10 @@ export const MessageDelivery = sqliteTable(
   ],
 );
 
+// No longer read or written: the Expo debug upload screen and its route are
+// gone, and 0012 queued every remaining file for deletion. Kept because the API
+// deployed before 0012 still reads it during account deletion. Drop it in a
+// later migration, merged once a deployment without that read is live.
 export const BackgroundUploadTestFile = sqliteTable(
   "background_upload_test_file",
   (t) => ({
@@ -320,7 +328,23 @@ export const MlsDevice = sqliteTable("mls_device", (t) => ({
   signatureKey: t.text().notNull(),
   createdAt: t.integer({ mode: "timestamp" }).notNull(),
   revokedAt: t.integer({ mode: "timestamp" }),
+  // Union of the MLS suites this device has published KeyPackages for. Only
+  // grows: a device identity never loses a capability (docs/native/pq-mls.md).
+  ciphersuites: t
+    .text({ mode: "json" })
+    .$type<MlsCiphersuiteCode[]>()
+    .notNull()
+    .default([1]),
 }));
+
+/** MLS codepoints: 0x0001 classical X25519, 0x004F hybrid X-Wing (draft). */
+export type MlsCiphersuiteCode = 0x0001 | 0x004f;
+/** A post-quantum scope legitimately replaced by a classical conversation. */
+export type MlsDowngrade = {
+  previousConversationId: string;
+  previousCiphersuite: MlsCiphersuiteCode;
+  classicalDeviceIds: string[];
+};
 
 export type MlsMember = {
   deviceId: string;
@@ -349,6 +373,10 @@ export const MlsConversation = sqliteTable("mls_conversation", (t) => ({
   // from older servers. Distinct from the complete event-log cursor.
   epoch: t.integer().notNull().default(0),
   members: t.text({ mode: "json" }).$type<MlsMember[]>().notNull(),
+  // Fixed for the group's lifetime; changing it requires a replacement.
+  ciphersuite: t.integer().$type<MlsCiphersuiteCode>().notNull().default(1),
+  replacesId: t.text(),
+  downgrade: t.text({ mode: "json" }).$type<MlsDowngrade>(),
 }));
 export const MlsOperation = sqliteTable("mls_operation", (t) => ({
   id: t.text().primaryKey(),
@@ -364,6 +392,12 @@ export const MlsOperation = sqliteTable("mls_operation", (t) => ({
   revision: t.integer(),
   members: t.text({ mode: "json" }).$type<MlsMember[]>().notNull(),
   expiresAt: t.integer({ mode: "timestamp" }).notNull(),
+  // Never rewritten (cancellation rewrites expiresAt), so per-day key claim
+  // quotas count cancelled operations too. 0 for rows of older servers.
+  createdAt: t
+    .integer({ mode: "timestamp" })
+    .notNull()
+    .default(sql`0`),
 }));
 export const MlsKeyPackage = sqliteTable(
   "mls_key_package",
@@ -374,6 +408,8 @@ export const MlsKeyPackage = sqliteTable(
       .notNull()
       .references(() => MlsDevice.id, { onDelete: "cascade" }),
     data: t.text().notNull(),
+    // Validated against the suite encoded in `data` when published.
+    ciphersuite: t.integer().$type<MlsCiphersuiteCode>().notNull().default(1),
     expiresAt: t.integer({ mode: "timestamp" }).notNull(),
     operationId: t
       .text()

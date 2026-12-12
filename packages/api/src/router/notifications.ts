@@ -15,6 +15,9 @@ export const notificationsRouter = {
       z.object({
         token: z.string(),
         platform: z.enum(["ios", "android", "web"]),
+        // Native installs name their encryption device, so whisp pushes reach
+        // only devices that can open them.
+        deviceId: z.uuid().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -39,6 +42,7 @@ export const notificationsRouter = {
             sessionId,
             token: input.token,
             platform: input.platform,
+            deviceId: input.deviceId ?? null,
           })
           .onConflictDoUpdate({
             target: PushToken.token,
@@ -46,6 +50,7 @@ export const notificationsRouter = {
               userId,
               sessionId,
               platform: input.platform,
+              deviceId: input.deviceId ?? null,
               updatedAt: new Date(),
             },
           })

@@ -1,0 +1,45 @@
+[package]
+name = "whisp_core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+publish = false
+description = "Shared whisp core for the native iOS and Android apps, exposed through UniFFI."
+
+[lib]
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[dependencies]
+whisp_mls = { path = "../whisp-mls" }
+# Only to recognize a pooled connection the server closed (`api.rs`); the
+# version reqwest already uses.
+hyper = "1"
+reqwest = { version = "0.12", default-features = false, features = [
+  "json",
+  "rustls-tls",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = [
+  "rt-multi-thread",
+  "macros",
+  "sync",
+  "time",
+] }
+uniffi = { version = "=0.31.0", features = ["tokio"] }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "forbid"

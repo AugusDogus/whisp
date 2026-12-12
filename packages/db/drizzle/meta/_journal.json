@@ -71,6 +71,34 @@
       "when": 1796531762706,
       "tag": "0009_mls_last_resort_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796556557259,
+      "tag": "0010_mls_ciphersuites",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796582287884,
+      "tag": "0011_mls_operation_created_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796591806448,
+      "tag": "0012_queue_background_upload_test_files",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796949077600,
+      "tag": "0013_push_token_device",
+      "breakpoints": true
     }
   ]
 }

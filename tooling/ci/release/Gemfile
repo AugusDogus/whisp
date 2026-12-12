@@ -1,0 +1,4 @@
+# fastlane for the release workflow's upload jobs (.github/workflows/release.yml).
+source "https://rubygems.org"
+
+gem "fastlane", "2.242.0"

@@ -1,0 +1,587 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Errors (mapped from CoreException cases in UiError) -->
+    <string name="error_not_available">This isn\'t available in this build yet.</string>
+    <string name="error_offline">Can\'t reach whisp. Check your connection and try again.</string>
+    <string name="error_signed_out">Your session ended. Sign in again to continue.</string>
+    <string name="error_locked">Unlock your phone to use whisp\'s encryption keys.</string>
+    <string name="error_gone">This is no longer available.</string>
+    <string name="error_finishing_update">Finishing your upgrade. Restart whisp to finish, then try again. whisps from before the update are kept.</string>
+    <string name="action_try_again">Try again</string>
+    <string name="error_title_not_available">Not available yet</string>
+    <string name="error_title_offline">You\'re offline</string>
+    <string name="error_title_signed_out">Signed out</string>
+    <string name="error_title_locked">Unlock your phone</string>
+    <string name="error_title_gone">No longer available</string>
+    <string name="error_title_problem">whisp had a problem</string>
+
+    <!-- Failures with a stable reason (FailureCopy, like Expo's failure-copy.ts) -->
+    <string name="failure_offline">No connection. whisp will send it when you\'re back online.</string>
+    <string name="failure_signed_out">Sign in again to finish sending this whisp.</string>
+    <string name="failure_sharing_restricted">You can\'t send whisps right now. Check Profile for details.</string>
+    <string name="failure_device_unavailable">whisp is still setting up on this phone. Reopen whisp, then try again.</string>
+    <string name="failure_recipients_changed">Someone you picked can\'t get whisps from you right now. Try sending it again.</string>
+    <string name="failure_expired">This whisp expired before it could send. Take it again.</string>
+    <string name="failure_already_viewed">You already opened this whisp.</string>
+    <string name="failure_sent_before_device">Check back in a bit.</string>
+    <string name="failure_not_delivered">This whisp couldn\'t be delivered. Send it again.</string>
+    <string name="failure_rejected">This whisp couldn\'t be uploaded. Take it again.</string>
+    <string name="failure_server_unavailable">whisp is having trouble right now. It will keep trying.</string>
+    <string name="failure_compression">This photo or video couldn\'t be prepared. Take it again.</string>
+    <string name="failure_storage">Your phone is low on storage. Free up some space, then try again.</string>
+    <string name="failure_send_paused">This whisp is paused until you retry it.</string>
+    <string name="failure_send_failed">This whisp couldn\'t be sent. Try sending it again.</string>
+    <string name="failure_open">Close it and try again. It stays unread.</string>
+    <string name="failure_needs_update_someone">Someone you picked needs to update whisp first.</string>
+    <plurals name="failure_needs_update">
+        <item quantity="one">%1$s needs to update whisp before they can get encrypted whisps.</item>
+        <item quantity="other">%1$s need to update whisp before they can get encrypted whisps.</item>
+    </plurals>
+
+    <!-- Startup -->
+    <string name="startup_loading">Opening whisp</string>
+    <!-- Expo import outcomes (docs/native/migration.md, "Outcomes for the UI"); same wording as iOS. -->
+    <string name="migration_sign_in_again_title">Sign in again</string>
+    <string name="migration_sign_in_again_body">whisp was updated. Sign in again to continue.</string>
+    <string name="migration_older_whisps_title">Some older whisps can\'t be opened</string>
+    <string name="migration_older_whisps_body">whisps sent to you before the update can\'t be opened on this device. New whisps work as usual.</string>
+    <string name="migration_restart_title">Finishing your upgrade</string>
+    <string name="migration_restart_body">whisp couldn\'t finish updating. Free up some space and restart whisp. Your data is safe.</string>
+    <string name="startup_failed_title">whisp couldn\'t start</string>
+
+    <!-- Sign-in -->
+    <string name="sign_in_wordmark">whisp</string>
+    <string name="sign_in_discord">Continue with Discord</string>
+    <string name="sign_in_waiting">Finish signing in with your browser</string>
+    <string name="sign_in_finishing">Signing in</string>
+    <string name="sign_in_cancel">Cancel</string>
+    <string name="sign_in_no_browser_title">No browser to sign in with</string>
+    <string name="sign_in_unavailable_title">Sign-in isn’t ready</string>
+    <string name="sign_in_unavailable_body">This build of whisp can’t sign in yet. Update whisp, or try again later.</string>
+    <string name="sign_in_failed_title">Couldn’t sign in</string>
+    <string name="sign_in_no_browser">Install a web browser to sign in with Discord.</string>
+
+    <!-- Camera -->
+    <string name="camera_permission_title">whisp needs your camera</string>
+    <string name="camera_permission_body">Your camera is only used while you\'re taking a whisp. Photos and videos are encrypted on this phone before they\'re sent.</string>
+    <string name="camera_permission_grant">Allow camera</string>
+    <string name="camera_permission_settings">Open settings</string>
+    <string name="camera_unavailable">The camera couldn\'t start. Close other camera apps and try again.</string>
+    <string name="camera_failed_title">Camera unavailable</string>
+    <string name="camera_none_title">No camera available</string>
+    <string name="camera_none_body">This device doesn\'t have a camera whisp can use.</string>
+    <string name="review_choose">Choose</string>
+    <string name="camera_capture">Take photo</string>
+    <string name="camera_capturing">Taking photo</string>
+    <string name="camera_flip">Switch camera</string>
+    <string name="camera_flash_off">Flash off</string>
+    <string name="camera_flash_auto">Flash auto</string>
+    <string name="camera_flash_on">Flash on</string>
+    <string name="camera_capture_failed">The photo couldn\'t be saved. Try again.</string>
+
+    <!-- Review + send -->
+    <string name="review_discard">Discard photo</string>
+    <string name="review_discard_video">Discard video</string>
+    <string name="review_send_to">Send to</string>
+    <string name="review_save">Save to your photos</string>
+    <string name="review_saved">Saved to your photos</string>
+    <string name="review_save_failed">This couldn\'t be saved to your photos. It\'s still here to send.</string>
+    <string name="send_title">Send to</string>
+    <string name="send_no_friends_title">No friends yet</string>
+    <string name="send_no_friends_body">Add friends on whisp to send them photos and videos.</string>
+    <string name="send_no_matches">No friends or groups match “%1$s”.</string>
+    <string name="send_friends_failed">Couldn\'t load your friends</string>
+    <string name="send_button_empty">Choose who gets this whisp</string>
+    <plurals name="recipients_send_to_others">
+        <item quantity="one">Send to %1$s and %2$d other</item>
+        <item quantity="other">Send to %1$s and %2$d others</item>
+    </plurals>
+    <plurals name="send_queued">
+        <item quantity="one">Sending to %d friend</item>
+        <item quantity="other">Sending to %d friends</item>
+    </plurals>
+    <plurals name="send_streak">
+        <item quantity="one">%d day streak</item>
+        <item quantity="other">%d day streak</item>
+    </plurals>
+    <string name="send_remove">Remove %1$s</string>
+    <string name="send_needs_update">Needs update</string>
+    <string name="send_channel_name">Sending whisps</string>
+    <string name="send_notification_title">Sending encrypted whisps</string>
+
+    <!-- Inbox -->
+    <plurals name="inbox_new_count">
+        <item quantity="one">%d new whisp</item>
+        <item quantity="other">%d new whisps</item>
+    </plurals>
+    <string name="inbox_unknown_sender">Someone</string>
+    <string name="outbox_retrying">Waiting to retry…</string>
+    <string name="outbox_failed">Not delivered</string>
+    <string name="outbox_blocked">Paused until you retry</string>
+    <string name="outbox_retry">Retry</string>
+    <string name="outbox_dismiss">Dismiss</string>
+    <string name="outbox_got_it">Got it</string>
+    <string name="outbox_to">To %1$s</string>
+    <plurals name="outbox_and_more">
+        <item quantity="one">%1$s and %2$d more</item>
+        <item quantity="other">%1$s and %2$d more</item>
+    </plurals>
+
+    <!-- Viewer -->
+    <string name="viewer_opening">Decrypting…</string>
+    <string name="viewer_close">Close</string>
+    <string name="viewer_failed">Couldn\'t open this whisp</string>
+    <string name="viewer_sent_before_device">Not ready yet</string>
+    <string name="viewer_photo_from">Photo from %1$s</string>
+
+    <!-- Conversation encryption (whisp-core conversationEncryption) -->
+    <string name="encryption_downgraded">Post-quantum protection is off</string>
+    <string name="encryption_downgraded_body">Turned off by an older whisp on a device belonging to %1$s. whisps here stay end-to-end encrypted.</string>
+    <string name="encryption_you">you</string>
+
+    <!-- Common -->
+    <string name="action_cancel">Cancel</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="action_not_now">Not now</string>
+    <string name="action_back">Back</string>
+    <string name="action_ok">OK</string>
+
+    <!-- Camera: video and targets -->
+    <string name="camera_record">Hold to record video</string>
+    <string name="camera_stop_recording">Stop recording</string>
+    <string name="camera_recording">Recording</string>
+    <string name="camera_sending_to">To %1$s</string>
+    <string name="camera_clear_target">Stop sending to them</string>
+    <string name="review_send_to_name">Send to %1$s</string>
+    <string name="review_choose_recipients">Choose who gets it</string>
+    <string name="send_queued_group">Sending to %1$s</string>
+    <string name="send_queued_two">Sending to %1$s and %2$s</string>
+    <plurals name="send_queued_more">
+        <item quantity="one">Sending to %1$s and %2$d other</item>
+        <item quantity="other">Sending to %1$s and %2$d others</item>
+    </plurals>
+    <string name="send_button_group">Send to %1$s</string>
+    <string name="send_refused_suspended">This account can still receive whisps but can\'t send them. Contact whisp support to appeal.</string>
+    <string name="send_refused_suspended_title">Sharing is suspended</string>
+    <string name="send_refused_unverified_title">Couldn\'t verify your account</string>
+    <string name="send_state_sending">Sending</string>
+    <string name="send_state_sent">Sent</string>
+    <string name="send_learn_more">Learn more</string>
+    <string name="send_sign_in_again">Sign in again</string>
+    <string name="send_refused_unverified">Sign in again before sending. Nothing was sent.</string>
+
+    <!-- Captions -->
+    <string name="caption_add">Add caption</string>
+    <string name="caption_done">Done editing caption</string>
+    <string name="action_done">Done</string>
+    <string name="caption_edit">Edit caption</string>
+    <string name="caption_description">Caption: %1$s</string>
+    <string name="caption_failed">The caption couldn\'t be added. Nothing was sent; try again.</string>
+
+    <!-- Terms -->
+    <string name="terms_send_title">Accept terms to send</string>
+    <string name="terms_send_body">You only need to do this once. By continuing, you confirm you\'re 13 or older and agree to the Terms of Service and Privacy Policy.</string>
+    <string name="terms_link">Terms of Service</string>
+    <string name="privacy_link">Privacy Policy</string>
+    <string name="terms_accept_send">Agree and send</string>
+    <string name="terms_saving">Saving…</string>
+    <string name="terms_title">Before you share</string>
+    <string name="terms_agree">Agree and continue</string>
+    <string name="terms_callout">Accept the Terms of Service to share on whisp.</string>
+    <string name="terms_accept">Accept terms</string>
+
+    <!-- Friends -->
+    <string name="friends_title">Friends</string>
+    <string name="friends_failed">Couldn\'t load your friends</string>
+    <string name="friends_empty_title">No friends yet</string>
+    <string name="friends_empty_body">Add friends by their username to start sending whisps.</string>
+    <string name="friends_add">Add friends</string>
+    <string name="friends_detail_waiting_body">From %1$s. Each can be viewed once.</string>
+    <string name="friends_detail_view">View whisps</string>
+    <string name="friends_detail_camera">Open camera</string>
+    <string name="friends_detail_caught_up">All caught up</string>
+    <plurals name="waiting_names_more">
+        <item quantity="one">%1$s, %2$s and %3$d other</item>
+        <item quantity="other">%1$s, %2$s and %3$d others</item>
+    </plurals>
+    <string name="profile_detail_placeholder">Pick a setting</string>
+    <string name="friends_add_menu">Add</string>
+    <plurals name="friends_add_menu_requests">
+        <item quantity="one">Add, %d friend request</item>
+        <item quantity="other">Add, %d friend requests</item>
+    </plurals>
+    <string name="friends_add_menu_by_username">Find someone by their username</string>
+    <string name="friends_add_menu_group_body">Send whisps to a few friends at once</string>
+    <string name="friends_section_attention">Needs attention</string>
+    <string name="friends_section_groups">Groups</string>
+    <string name="friends_section_friends">Friends</string>
+    <string name="time_just_now">Just now</string>
+    <string name="time_minutes_ago">%1$dm ago</string>
+    <string name="time_hours_ago">%1$dh ago</string>
+    <string name="time_days_ago">%1$dd ago</string>
+    <string name="time_weeks_ago">%1$dw ago</string>
+    <string name="friends_loading">Loading friends</string>
+    <string name="group_loading">Loading the group</string>
+    <string name="devices_loading">Loading devices</string>
+    <string name="friends_search">Search friends and groups</string>
+    <string name="friends_search_short">Search</string>
+    <string name="friends_more_actions">More actions</string>
+    <string name="friends_removed">Removed %1$s</string>
+    <string name="friends_remove">Remove friend</string>
+    <string name="friends_remove_title">Remove %1$s?</string>
+    <string name="friends_remove_body">You\'ll stop seeing each other\'s whisps and your streak ends. You can add them again later.</string>
+    <string name="friends_view_whisps">View whisps</string>
+    <string name="friends_send_whisp">Send whisp</string>
+    <string name="friends_discord_profile">Open in Discord</string>
+    <string name="friends_profile">Profile</string>
+    <string name="friends_retry_sending">Retry sending</string>
+    <plurals name="friend_profile_open">
+        <item quantity="one">Open %d whisp</item>
+        <item quantity="other">Open %d whisps</item>
+    </plurals>
+    <string name="activity_sending">Sending…</string>
+    <string name="activity_paused_retry">Send paused · Tap to retry</string>
+    <string name="friends_retry_send">Retry sending whisp to %1$s</string>
+    <string name="activity_failed">Failed to send</string>
+    <string name="activity_not_delivered">Not delivered</string>
+    <string name="activity_sent">Sent</string>
+    <string name="activity_opened">Opened</string>
+    <string name="activity_received">Received</string>
+    <string name="activity_new_whisp">New whisp</string>
+    <string name="activity_new_video">New video</string>
+    <string name="activity_none">Tap to send a whisp</string>
+    <plurals name="streak_at_risk">
+        <item quantity="one">%1$d day streak, ends in %2$d hours</item>
+        <item quantity="other">%1$d day streak, ends in %2$d hours</item>
+    </plurals>
+
+    <!-- Add friends -->
+    <string name="add_friends_title">Add friends</string>
+    <string name="add_friends_search">username</string>
+    <string name="add_friends_hint">Their @username, the same as on Discord.</string>
+    <string name="add_friends_no_results">No one is @%1$s</string>
+    <string name="add_friends_no_results_body">Check the spelling with them. Display names don\'t work here, only the @username.</string>
+    <string name="add_friends_idle_title">Find your friends</string>
+    <string name="add_friends_idle_body">Type someone\'s @username to send a request. Once they accept, you can send each other whisps.</string>
+    <string name="add_friends_more_title">Add someone new</string>
+    <string name="add_friends_your_username">Your username</string>
+    <string name="add_friends_share_text">Add me on whisp: @%1$s</string>
+    <string name="add_friends_share_label">Share your username, @%1$s</string>
+    <string name="add_friends_searching">Searching for @%1$s</string>
+    <string name="add_friends_requests">Friend requests</string>
+    <string name="add_friends_results">Results</string>
+    <string name="add_friends_add">Add</string>
+    <string name="add_friends_requested">Requested</string>
+    <string name="add_friends_accept">Accept</string>
+    <string name="add_friends_decline">Decline</string>
+    <string name="add_friends_sent">Friend request sent to %1$s</string>
+    <string name="add_friends_accepted">You and %1$s are now friends</string>
+    <string name="add_friends_wants">Wants to be friends</string>
+    <string name="add_friends_search_failed">Couldn\'t search</string>
+    <string name="add_friends_scan">Scan code</string>
+    <string name="add_friends_my_code">My code</string>
+    <string name="add_friends_show_code">Show my code</string>
+    <string name="add_friends_code_body">Friends scan this in whisp to add you.</string>
+    <string name="add_friends_code_label">Your whisp code for @%1$s</string>
+    <string name="add_friends_not_a_code">That\'s not a whisp code</string>
+    <string name="add_friends_scanner_failed">Couldn\'t open the scanner. Type their @username instead.</string>
+    <string name="add_friends_yourself_title">That\'s you</string>
+    <string name="add_friends_yourself_body">Show your code to a friend so they can add you.</string>
+
+    <!-- Groups -->
+    <string name="groups_new">New group</string>
+    <plurals name="group_members">
+        <item quantity="one">%d member</item>
+        <item quantity="other">%d members</item>
+    </plurals>
+    <string name="group_open">Open group</string>
+    <string name="group_settings">Group settings</string>
+    <string name="group_leave">Leave group</string>
+    <string name="group_leave_title">Leave %1$s?</string>
+    <string name="group_leave_body">You\'ll stop getting this group\'s whisps. If you\'re the last member, the group is deleted. Someone in the group can add you back.</string>
+    <string name="group_left">Left %1$s</string>
+    <string name="group_failed">Couldn\'t load this group</string>
+    <string name="group_no_unread">No new whisps</string>
+    <string name="group_no_unread_body_named">whisps from %1$s land here. Each one can be viewed once.</string>
+    <string name="list_and">%1$s and %2$s</string>
+    <string name="group_send">Send to %1$s</string>
+    <string name="group_members_title">Members</string>
+    <string name="group_unread">New whisps</string>
+    <string name="group_name">Group name</string>
+    <string name="group_rename">Save</string>
+    <string name="group_renamed">Group renamed</string>
+    <string name="group_add_members">Add members</string>
+    <string name="group_you">you</string>
+    <string name="group_member_you">%1$s (you)</string>
+    <string name="group_created_by">Created the group</string>
+    <string name="group_create_title">New group</string>
+    <string name="group_name_placeholder">Name your group</string>
+    <string name="group_create">Create</string>
+    <string name="group_next">Next</string>
+    <string name="group_name_title">Name your group</string>
+    <string name="group_step_one">Step 1 of 2</string>
+    <string name="group_step_two">Step 2 of 2</string>
+    <plurals name="group_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <string name="group_choose_members">Choose who\'s in it</string>
+    <string name="group_choose_to_add">Choose friends to add</string>
+    <plurals name="group_adding">
+        <item quantity="one">Adding %d friend</item>
+        <item quantity="other">Adding %d friends</item>
+    </plurals>
+    <string name="group_need_friends_title">Groups need friends</string>
+    <string name="group_need_friends_body">Add a few friends first, then start a group to send whisps to all of them at once.</string>
+    <string name="group_everyone_here_title">Everyone\'s already here</string>
+    <string name="group_everyone_here_body">All your friends are in %1$s. Add more friends to invite them.</string>
+    <string name="group_no_match">No friends match “%1$s”</string>
+    <string name="group_pick_at_least_one">Pick at least 1 friend</string>
+    <string name="group_name_first">Name the group to create it</string>
+    <string name="group_search_friends">Search friends</string>
+    <plurals name="group_add_button">
+        <item quantity="one">Add %d friend</item>
+        <item quantity="other">Add %d friends</item>
+    </plurals>
+
+    <!-- Safety -->
+    <string name="safety_block">Block</string>
+    <string name="safety_blocking">Blocking</string>
+    <string name="safety_block_title">Block %1$s?</string>
+    <string name="safety_block_body">They won\'t be able to send you whisps or friend requests, and you won\'t see each other\'s whisps in shared groups. This also removes your friendship. Unblocking later won\'t restore it. You can unblock them from Profile.</string>
+    <string name="safety_blocked">Blocked %1$s</string>
+    <string name="safety_unblock">Unblock</string>
+    <string name="safety_unblocked">Unblocked %1$s</string>
+    <string name="safety_more_options">More options for %1$s</string>
+    <string name="report_action">Report</string>
+    <string name="report_title">Report %1$s</string>
+    <string name="report_prompt">What\'s going on? Pick the closest reason.</string>
+    <string name="report_body">Only the whisp team sees reports. Photos and videos aren\'t attached or saved.</string>
+    <string name="report_daily_limit">You\'ve sent the maximum number of reports for today. Try again tomorrow.</string>
+    <string name="report_spam">Spam or scams</string>
+    <string name="report_harassment">Harassment or bullying</string>
+    <string name="report_sexual">Sexual or non-consensual content</string>
+    <string name="report_child_safety">Child safety</string>
+    <string name="report_violence">Violence or threats</string>
+    <string name="report_other">Something else</string>
+    <string name="report_details">Details (optional)</string>
+    <string name="report_details_hint">What happened? Don\'t include passwords or sensitive images.</string>
+    <string name="report_submit">Submit report</string>
+    <string name="report_sent">Thanks for letting us know</string>
+    <string name="blocked_title">Blocked accounts</string>
+    <string name="blocked_empty">No blocked accounts</string>
+    <string name="blocked_empty_body">Block someone from their profile, a whisp, or a friend request. They won\'t be able to reach you.</string>
+    <string name="blocked_footer">Unblocking lets them send you friend requests again. It won\'t restore your friendship or old whisps.</string>
+    <string name="action_undo">Undo</string>
+    <string name="blocked_failed">Couldn\'t load blocked accounts</string>
+
+    <!-- Profile -->
+    <string name="profile_title">Profile</string>
+    <string name="profile_support">Support</string>
+    <string name="profile_developer">About this build</string>
+    <string name="profile_account">Account</string>
+    <string name="profile_devices">Devices</string>
+    <string name="profile_encryption">Encryption recovery</string>
+    <string name="profile_notifications">Notifications</string>
+    <string name="profile_discord">Join our Discord</string>
+    <string name="profile_sign_out">Sign out</string>
+    <string name="profile_sign_out_title">Sign out of whisp?</string>
+    <string name="profile_sign_out_body">whisps still sending stay on this phone and finish when you sign back in.</string>
+    <plurals name="profile_stat_friends">
+        <item quantity="one">Friend</item>
+        <item quantity="other">Friends</item>
+    </plurals>
+    <plurals name="profile_stat_groups">
+        <item quantity="one">Group</item>
+        <item quantity="other">Groups</item>
+    </plurals>
+    <string name="profile_stat_streak">Top streak</string>
+    <string name="profile_section_account">Account</string>
+    <string name="profile_section_app">App</string>
+    <string name="profile_section_about">About</string>
+    <string name="profile_suspended">Sharing is suspended for this account. You can still receive whisps.</string>
+    <string name="build_version">Version</string>
+    <string name="build_core">Core</string>
+    <string name="build_app_version">App version</string>
+    <string name="build_bundle">Bundle</string>
+    <string name="build_server">API server</string>
+    <string name="build_transport">Transport</string>
+    <string name="build_transport_https">HTTPS only</string>
+    <string name="build_transport_cleartext">Cleartext allowed (development)</string>
+    <string name="build_push_environment">Push environment</string>
+    <string name="build_push_firebase">Firebase</string>
+    <string name="build_push_project">Push project</string>
+    <string name="build_content_policy">Content policy</string>
+    <string name="build_configuration">Configuration</string>
+    <string name="build_debug">Debug</string>
+    <string name="build_release">Release</string>
+    <string name="build_not_set">Not set</string>
+    <string name="build_e2e_footer">Photos and videos are end-to-end encrypted with MLS. Only your friends\' devices can open them.</string>
+
+    <!-- Account -->
+    <string name="account_title">Account</string>
+    <string name="account_information">Account information</string>
+    <string name="account_name">Display name</string>
+    <string name="account_username">Discord username</string>
+    <string name="account_signed_in_with">Signed in with</string>
+    <string name="account_discord">Discord</string>
+    <string name="account_delete_footer">This only deletes your whisp account. Your Discord account stays active.</string>
+    <string name="account_delete_failed_title">Account not deleted</string>
+    <string name="account_delete_failed_body">Deletion couldn\'t be confirmed, so nothing was removed. %1$s</string>
+    <string name="account_delete">Delete account</string>
+    <string name="account_delete_title">Delete your whisp account?</string>
+    <string name="account_delete_body">This removes your account, whisps, groups you created, friendships, and reports involving you. Cloud files are queued for deletion. It can\'t be undone.\n\nA confirmed serious-abuse decision may keep a protected account identifier until its suspension ends. Contact augie@luebbers.email to appeal or object to retention.\n\nYour Discord account stays active. Type DELETE to confirm.</string>
+    <string name="account_delete_confirm_word">DELETE</string>
+    <string name="account_deleting">Deleting</string>
+
+    <!-- Devices -->
+    <string name="devices_title">Devices</string>
+    <string name="devices_body">These devices can receive your encrypted whisps. Remove a device you no longer use or have lost. Older installations show their model name after they open the updated app.</string>
+    <string name="devices_this">This device</string>
+    <string name="devices_unnamed">Unnamed device</string>
+    <string name="devices_added">Added %1$s</string>
+    <string name="devices_remove">Remove device</string>
+    <string name="devices_remove_title">Remove %1$s?</string>
+    <string name="devices_remove_body">It stops receiving new whisps right away. whisps it already downloaded can\'t be recalled. Signing in on it again sets it up as a new device.</string>
+    <string name="devices_removed">Removed %1$s</string>
+    <string name="devices_failed">Couldn\'t load your devices</string>
+
+    <!-- Encryption recovery -->
+    <string name="encryption_title">Encryption recovery</string>
+    <string name="encryption_heading">Reset encryption keys</string>
+    <string name="encryption_body">If whisps on this phone keep failing to open or send, resetting creates new encryption keys for this device.</string>
+    <string name="encryption_warning">whisps you received before the reset won\'t open on this phone.</string>
+    <string name="encryption_unaffected">Your other devices, friends and groups aren\'t affected.</string>
+    <string name="encryption_cant_undo">This can\'t be undone.</string>
+    <string name="encryption_done_body">This phone has new keys and can send and receive whisps again.</string>
+    <string name="encryption_changed_title">Nothing was reset</string>
+    <string name="encryption_changed_body">This phone\'s encryption changed while you were confirming. Review the reset again.</string>
+    <string name="encryption_failed_title">Couldn\'t reset your keys</string>
+    <string name="encryption_failed_body">%1$s Your current keys were kept.</string>
+    <string name="encryption_reset">Reset keys</string>
+    <string name="encryption_confirm_title">Reset encryption keys?</string>
+    <plurals name="encryption_confirm_unsent">
+        <item quantity="one">%d unsent whisp will be deleted.</item>
+        <item quantity="other">%d unsent whisps will be deleted.</item>
+    </plurals>
+    <string name="encryption_confirm_none">No unsent whisps will be lost.</string>
+    <string name="encryption_done">New keys are ready</string>
+
+    <!-- Notifications -->
+    <string name="notifications_title">Notifications</string>
+    <string name="notifications_permission_off">Notifications are off</string>
+    <string name="notifications_permission_body">Turn them on to know when friends send you whisps or accept your requests.</string>
+    <string name="notifications_turn_on">Turn on notifications</string>
+    <string name="notifications_open_settings">Open settings</string>
+    <string name="notifications_footer">Notifications never include your photos or videos.</string>
+    <string name="notifications_section">Notify me about</string>
+    <string name="notifications_loading">Loading notification settings</string>
+    <string name="notifications_messages">New whisps</string>
+    <string name="notifications_messages_body">When a friend or group sends you a whisp</string>
+    <string name="notifications_friends">Friend activity</string>
+    <string name="notifications_friends_body">Friend requests and accepted requests</string>
+    <string name="notifications_failed">Couldn\'t load notification settings</string>
+    <string name="notifications_push_unavailable">Push isn\'t set up in this build, so these settings only take effect on builds with Firebase configured.</string>
+    <string name="channel_messages">New whisps</string>
+    <string name="channel_messages_description">whisps from friends and groups</string>
+    <string name="channel_friends">Friend activity</string>
+    <string name="channel_friends_description">Friend requests and accepted requests</string>
+    <string name="notification_fallback_title">whisp</string>
+    <string name="notification_new_whisp">New whisp</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_camera_title">Snap for your friends</string>
+    <string name="onboarding_camera_body">whisp opens to the camera. Take a photo or hold to record, then send it to friends.</string>
+    <string name="onboarding_mic_title">Add your voice</string>
+    <string name="onboarding_mic_body">Record videos with sound. The microphone is only on while you hold the shutter.</string>
+    <string name="onboarding_notifications_title">Know when they send</string>
+    <string name="onboarding_notifications_body">Get a heads-up when friends send you whisps or accept your friend requests. Notifications never show the photo.</string>
+    <string name="onboarding_allow_microphone">Allow microphone</string>
+    <string name="onboarding_requesting">One moment…</string>
+    <string name="onboarding_terms_body">By continuing, you confirm you\'re 13 or older and agree to whisp\'s terms. Be kind: every whisp is seen once, by real friends.</string>
+    <string name="terms_check_failed">Couldn\'t check your account. %1$s You can accept later from Profile.</string>
+    <string name="terms_save_failed">Couldn\'t save your acceptance. %1$s</string>
+    <string name="onboarding_skip">Maybe later</string>
+    <plurals name="onboarding_step">
+        <item quantity="one">Step %1$d of %2$d</item>
+        <item quantity="other">Step %1$d of %2$d</item>
+    </plurals>
+
+    <!-- Viewer -->
+    <string name="viewer_next">Next</string>
+    <string name="viewer_position">whisp %1$d of %2$d</string>
+    <string name="viewer_video_from">Video from %1$s</string>
+
+    <!-- Native redesign: navigation, rail, footer, camera hearth, send sheet, viewer -->
+    <string name="nav_friends">Friends</string>
+    <string name="nav_camera">Camera</string>
+    <string name="nav_profile">Profile</string>
+    <string name="friends_section_new">New</string>
+    <plurals name="friends_requests_row">
+        <item quantity="one">%d friend request</item>
+        <item quantity="other">%d friend requests</item>
+    </plurals>
+    <plurals name="friends_rail_label">
+        <item quantity="one">%1$s, %2$d new whisp</item>
+        <item quantity="other">%1$s, %2$d new whisps</item>
+    </plurals>
+    <string name="friends_open_whisps">Open the whisps. Each can be viewed once.</string>
+    <string name="friends_footer_title">whisp is better with friends.</string>
+    <string name="friends_footer_body">Add someone by their username.</string>
+    <string name="friends_swipe_send">Send whisp</string>
+    <string name="activity_needs_update">Needs to update whisp</string>
+    <plurals name="camera_hearth_count">
+        <item quantity="one">%d new</item>
+        <item quantity="other">%d new</item>
+    </plurals>
+    <plurals name="camera_hearth_label">
+        <item quantity="one">%1$d new whisp from %2$s</item>
+        <item quantity="other">%1$d new whisps from %2$s</item>
+    </plurals>
+    <string name="review_saved_check">Saved</string>
+    <string name="send_recent">Recent</string>
+    <string name="send_needs_update_title">%1$s needs to update whisp</string>
+    <string name="send_needs_update_body">%1$s needs to update whisp before they can get encrypted whisps. Ask them to update, then try again.</string>
+    <string name="send_selected">Selected</string>
+    <string name="send_capture_preview">Your capture</string>
+    <string name="viewer_reply">Reply</string>
+    <string name="viewer_in_group">in %1$s</string>
+    <string name="viewer_hint_next">Viewing once · tap for next</string>
+    <string name="viewer_hint_close">Viewing once · tap to close</string>
+    <string name="viewer_unreadable_title">Couldn\'t show this whisp</string>
+    <string name="viewer_unreadable_body">The photo couldn\'t be read. It stays unread so you can try again.</string>
+    <string name="viewer_unplayable_body">The video couldn\'t be played. It stays unread so you can try again.</string>
+    <string name="viewer_already_opened">Already opened</string>
+    <string name="viewer_already_opened_body">You already saw this whisp. Each whisp can be viewed once.</string>
+    <string name="viewer_announce_photo">Photo from %1$s, whisp %2$d of %3$d</string>
+    <string name="viewer_announce_video">Video from %1$s, whisp %2$d of %3$d</string>
+
+    <!-- Sending (outbox) -->
+    <string name="sending_title">Sending</string>
+    <plurals name="sending_count_sending">
+        <item quantity="one">%1$d sending</item>
+        <item quantity="other">%1$d sending</item>
+    </plurals>
+    <plurals name="sending_count_paused">
+        <item quantity="one">%1$d paused</item>
+        <item quantity="other">%1$d paused</item>
+    </plurals>
+    <plurals name="sending_count_failed">
+        <item quantity="one">%1$d failed</item>
+        <item quantity="other">%1$d failed</item>
+    </plurals>
+    <string name="sending_all_sent">All sent</string>
+    <string name="sending_photo_to">Photo to %1$s</string>
+    <string name="sending_video_to">Video to %1$s</string>
+    <string name="sending_delivered">Delivered</string>
+    <string name="sending_delivered_partly">Delivered. %1$s</string>
+    <string name="sending_empty_title">Nothing sending</string>
+    <string name="sending_empty_body">whisps you send show up here until they\'re delivered.</string>
+    <plurals name="recipients_and_others">
+        <item quantity="one">%1$s and %2$d other</item>
+        <item quantity="other">%1$s and %2$d others</item>
+    </plurals>
+    <!-- Review of a photo with someone's whisp code in it. -->
+    <string name="review_add_friend">Add @%1$s</string>
+</resources>

@@ -18,7 +18,7 @@ await client.executeMultiple(`
   CREATE TABLE message_delivery (id TEXT PRIMARY KEY, messageId TEXT, recipientId TEXT, groupId TEXT, readAt INTEGER);
   CREATE TABLE user_block (blockerId TEXT, blockedId TEXT, createdAt INTEGER);
   CREATE TABLE account_suspension (userId TEXT PRIMARY KEY, createdAt INTEGER, enforcementId TEXT, expiresAt INTEGER);
-  CREATE TABLE mls_draft_conversation (draftId TEXT, conversationId TEXT);
+  CREATE TABLE mls_draft_conversation (draftId TEXT, conversationId TEXT, members TEXT NOT NULL DEFAULT '[]');
   CREATE TABLE mls_conversation (id TEXT PRIMARY KEY, scope TEXT, groupId TEXT, users TEXT, revision INTEGER, epoch INTEGER, members TEXT);
   INSERT INTO message VALUES
     ('multi', 'alice', 'https://example.test/encrypted', 'application/vnd.whisp.mls.v1', NULL, 10),
@@ -52,9 +52,13 @@ for (const [id, scope] of [
   });
 }
 await client.executeMultiple(`
-  INSERT INTO mls_draft_conversation VALUES
+  INSERT INTO mls_draft_conversation (draftId, conversationId) VALUES
     ('multi', 'unrelated-session'), ('multi', 'self-session'), ('multi', 'peer-session'),
     ('old', 'retired-session');
+  -- Ciphersuite columns from migration 0009, defaulted for existing rows.
+  ALTER TABLE mls_conversation ADD ciphersuite INTEGER DEFAULT 1 NOT NULL;
+  ALTER TABLE mls_conversation ADD replacesId TEXT;
+  ALTER TABLE mls_conversation ADD downgrade TEXT;
 `);
 afterAll(() => client.close());
 

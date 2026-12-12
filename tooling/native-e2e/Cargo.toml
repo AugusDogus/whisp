@@ -1,0 +1,29 @@
+[package]
+name = "whisp_native_e2e"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+publish = false
+description = "End-to-end tests of whisp-core against the local native-dev stack."
+
+# Standalone: never part of another Cargo workspace.
+[workspace]
+
+[dependencies]
+whisp_core = { path = "../../packages/whisp-core" }
+reqwest = { version = "0.12", default-features = false, features = [
+  "json",
+  "rustls-tls",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = [
+  "rt-multi-thread",
+  "macros",
+  "time",
+  "fs",
+] }
+
+[lints.rust]
+unsafe_code = "forbid"

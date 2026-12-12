@@ -1,0 +1,974 @@
+import AVFoundation
+import Foundation
+import Synchronization
+import Testing
+import UIKit
+import WhispCore
+
+@testable import Whisp
+
+@Suite @MainActor struct SendGateTests {
+  @Test func allowedResolvesWithoutPrompting() async {
+    let gate = SendGate(core: SafetyCore([.success(.allowed)]))
+    #expect(await gate.confirm())
+    #expect(gate.prompt == nil)
+  }
+
+  @Test func acceptanceRequiredPromptsThenAcceptsAndRechecks() async throws {
+    let core = SafetyCore([.success(.acceptanceRequired(policyVersion: contentPolicyVersion())), .success(.allowed)])
+    let gate = SendGate(core: core)
+    let result = Task { await gate.confirm() }
+    try await waitUntil { gate.prompt == .terms(saving: false, error: nil) }
+
+    await gate.accept()
+
+    #expect(await result.value)
+    #expect(core.acceptCount == 1)
+    #expect(gate.prompt == nil)
+  }
+
+  @Test func suspensionDuringAcceptanceStillBlocks() async throws {
+    let core = SafetyCore([.success(.acceptanceRequired(policyVersion: "v")), .success(.suspended)])
+    let gate = SendGate(core: core)
+    let result = Task { await gate.confirm() }
+    try await waitUntil { gate.prompt != nil }
+
+    await gate.accept()
+
+    guard case .unavailable(_, _, let recovery)? = gate.prompt else {
+      Issue.record("expected the suspension prompt")
+      return
+    }
+    #expect(recovery == .learnMore)
+    gate.cancel()
+    #expect(await result.value == false)
+  }
+
+  @Test func cancellingSendsNothing() async throws {
+    let gate = SendGate(core: SafetyCore([.success(.acceptanceRequired(policyVersion: "v"))]))
+    let result = Task { await gate.confirm() }
+    try await waitUntil { gate.prompt != nil }
+    gate.cancel()
+    #expect(await result.value == false)
+  }
+
+  @Test func failedCheckOffersRetry() async throws {
+    let gate = SendGate(core: SafetyCore([.failure(.Network(reason: "offline")), .success(.allowed)]))
+    let result = Task { await gate.confirm() }
+    try await waitUntil { gate.prompt != nil }
+    guard case .unavailable(_, _, .retry)? = gate.prompt else {
+      Issue.record("expected a retryable prompt")
+      return
+    }
+    await gate.retry()
+    #expect(await result.value)
+  }
+
+  @Test func failedAcceptanceKeepsTheTermsPromptWithAnError() async throws {
+    let core = SafetyCore(
+      [.success(.acceptanceRequired(policyVersion: "v"))], accept: .failure(.Network(reason: "offline")))
+    let gate = SendGate(core: core)
+    let result = Task { await gate.confirm() }
+    try await waitUntil { gate.prompt != nil }
+    await gate.accept()
+    guard case .terms(saving: false, let error?)? = gate.prompt else {
+      Issue.record("expected the terms prompt with an error")
+      return
+    }
+    #expect(error.contains("Nothing was sent"))
+    gate.cancel()
+    _ = await result.value
+  }
+
+  @Test func sendStopsWhenTermsAreDeclined() async throws {
+    let core = PreviewCore(safety: .acceptanceRequired(policyVersion: "v"), latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    await model.camera.start()
+    try await model.camera.shoot()
+    let capture = try #require(model.camera.capture)
+
+    let sending = Task { try await model.send(capture, to: .friends(["u-maya"])) }
+    try await waitUntil { model.sendGate.prompt != nil }
+    model.sendGate.cancel()
+
+    #expect(try await sending.value == false)
+    #expect(model.camera.capture == capture, "the capture stays for another try")
+    #expect(try await core.outbox().isEmpty)
+  }
+}
+
+@Suite @MainActor struct GroupAndRoutingTests {
+  @Test func groupSendsUseTheGroupJournal() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    await model.camera.start()
+    try await model.camera.shoot()
+    let capture = try #require(model.camera.capture)
+    model.router.target = .group("g-climb")
+
+    #expect(try await model.send(capture, to: .group("g-climb")))
+
+    let queued = try #require(try await core.outbox().first)
+    #expect(queued.groupId == "g-climb")
+    #expect(queued.recipientIds.isEmpty)
+    #expect(model.router.target == nil)
+  }
+
+  @Test func whispNotificationOpensThatSendersUnreadWhisps() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    try await waitUntil { !model.inbox.isEmpty && model.friends.value != nil }
+    model.router.friendsPath = [.group("g-fam")]
+
+    await model.open(.whisp(senderId: "u-maya", deliveryId: "d-2"))
+
+    #expect(model.router.tab == .friends)
+    #expect(model.router.friendsPath.isEmpty)
+    #expect(model.router.viewer?.entries.map(\.item.deliveryId) == ["d-1", "d-2"])
+    #expect(model.router.viewer?.entries.first?.sender.name == "Maya Chen")
+  }
+
+  /// The camera's hearth pill counts what the Friends badge counts, so a tap
+  /// opens group whisps too, everything oldest first.
+  @Test func hearthPillOpensDirectAndGroupWhispsOldestFirst() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    try await waitUntil { !model.inbox.isEmpty && model.groups.contains { $0.unreadCount > 0 } }
+
+    await model.openAllWhisps(source: "camera-hearth")
+
+    #expect(model.router.viewer?.entries.map(\.item.deliveryId) == ["d-3", "gd-2", "d-1", "gd-1", "d-2"])
+    #expect(model.router.viewerSource == "camera-hearth")
+  }
+
+  /// Who's waiting names people by first name and groups whole, newest
+  /// person first (the hearth pill's label, iPad's empty detail).
+  @Test func waitingNamesKeepGroupNamesWhole() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    try await waitUntil { !model.inbox.isEmpty && model.groups.contains { $0.unreadCount > 0 } }
+
+    #expect(model.waitingNames == "Maya, Priya and Climbing crew")
+    #expect(model.waitingFaces.map(\.id) == ["u-maya", "u-priya", "g-climb"])
+  }
+
+  /// A tap that cold-launches the app arrives before the session is restored.
+  @Test func notificationTappedBeforeRestoreOpensOnceSignedIn() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    #expect(model.session == .unknown)
+
+    await model.open(.whisp(senderId: "u-maya", deliveryId: "d-2"))
+    #expect(model.router.viewer == nil)
+    await model.start()
+
+    try await waitUntil { model.router.viewer != nil }
+    #expect(model.router.tab == .friends)
+    #expect(model.router.viewer?.entries.map(\.item.deliveryId) == ["d-1", "d-2"])
+  }
+
+  @Test func notificationTappedWhileSignedOutIsDropped() async throws {
+    let core = PreviewCore(storedSession: .signedOut, latency: .zero)
+    let model = makeModel(core)
+    await model.open(.groupWhisp(groupId: "g-climb"))
+    await model.start()
+    try await waitUntil { model.session == .signedOut }
+
+    #expect(model.router.friendsPath.isEmpty)
+  }
+
+  @Test func groupAndRequestNotificationsNavigate() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    try await waitUntil { model.account != nil }
+
+    await model.open(.groupWhisp(groupId: "g-climb"))
+    #expect(model.router.friendsPath == [.group("g-climb")])
+
+    await model.open(.friendRequest(requestId: nil))
+    #expect(model.router.friendsSheet == .addFriends)
+    #expect(model.router.friendsPath.isEmpty)
+  }
+
+  @Test func friendLinksOpenAddFriendsSearchingForThatUsername() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    try await waitUntil { model.account != nil }
+
+    model.open(friendLink: try #require(URL(string: "whisp://add/bea")))
+    #expect(model.router.tab == .friends)
+    #expect(model.router.friendsSheet == .addFriend(username: "bea"))
+
+    model.router.friendsSheet = nil
+    model.open(friendLink: try #require(URL(string: "whisp://auth/callback?cookie=x")))
+    #expect(model.router.friendsSheet == nil)
+  }
+
+  @Test func friendLinkOpenedWhileLaunchingOpensOnceSignedIn() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    model.open(friendLink: try #require(URL(string: "whisp://add/%40bea")))
+    #expect(model.router.friendsSheet == nil)
+
+    await model.start()
+    try await waitUntil { model.router.friendsSheet != nil }
+    #expect(model.router.friendsSheet == .addFriend(username: "bea"))
+  }
+
+  @Test func whispNotificationForABlockedSenderOpensNothing() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    try await waitUntil { !model.inbox.isEmpty }
+
+    try await model.block("u-maya")
+    try await waitUntil { !model.inbox.contains { $0.senderId == "u-maya" } }
+    await model.open(.whisp(senderId: "u-maya", deliveryId: "d-1"))
+
+    #expect(model.router.viewer == nil)
+  }
+
+  @Test func blockingTheSenderClosesTheirViewer() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    try await waitUntil { !model.inbox.isEmpty && model.friends.value != nil }
+    model.openWhisps(from: "u-priya")
+    #expect(model.router.viewer != nil)
+
+    try await model.block("u-priya")
+
+    #expect(model.router.viewer == nil)
+    try await waitUntil { model.friends.value?.contains { $0.id == "u-priya" } == false }
+  }
+
+  @Test func tappingAFriendWithoutWhispsStartsAReply() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    try await waitUntil { model.friends.value != nil && !model.inbox.isEmpty }
+    let lena = try #require(model.friends.value?.first { $0.id == "u-lena" })
+
+    model.select(lena)
+
+    #expect(model.router.tab == .camera)
+    #expect(model.router.target == .friends(["u-lena"]))
+  }
+}
+
+@Suite @MainActor struct ViewerQueueTests {
+  @Test func advancingReleasesThePreviousWhispAndOpensTheNext() async throws {
+    let core = PreviewCore(latency: .zero)
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+
+    await viewer.open()
+    let first = try await core.openWhisp(deliveryId: "d-1")
+    await viewer.didDisplay("d-1")
+    #expect(await viewer.advance())
+
+    #expect(viewer.index == 1)
+    #expect(!FileManager.default.fileExists(atPath: first.plaintextPath), "moving on deletes the previous plaintext")
+    #expect(try await core.refreshInbox().map(\.deliveryId) == ["d-2", "d-3"], "the second is unread until displayed")
+    #expect(await viewer.advance() == false, "no more whisps")
+  }
+
+  /// Tapping during "Decrypting…" starts the next open while the first is
+  /// still in flight; the late first result must not replace the second.
+  @Test func aLateEarlierOpenDoesNotReplaceTheCurrentWhisp() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    let advancing = Task { await viewer.advance() }
+    try await waitUntil { core.pendingOpens == ["d-1", "d-2"] }
+    core.resolve("d-2")
+    try await waitUntil { if case .showing = viewer.phase { true } else { false } }
+    core.resolve("d-1")
+    await first.value
+    #expect(await advancing.value)
+
+    await viewer.didDisplay("d-2")
+    #expect(core.acknowledged == ["d-2"], "only the whisp on screen is marked read")
+    await viewer.close()
+    #expect(Set(core.released) == ["d-1", "d-2"], "both plaintexts are deleted")
+  }
+
+  /// The next whisp decrypts while the current one shows, so a tap never
+  /// waits on it; opening ahead marks nothing read.
+  @Test func theNextWhispOpensAheadAndShowsAtOnce() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await first.value
+    await viewer.didDisplay("d-1")
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    core.resolve("d-2")
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(core.acknowledged == ["d-1"], "opening ahead marks nothing read")
+
+    let advancing = Task { await viewer.advance() }
+    try await waitUntil { viewer.index == 1 }
+    guard case .showing = viewer.phase else {
+      Issue.record("expected the next whisp at once, got \(viewer.phase)")
+      return
+    }
+    #expect(await advancing.value)
+    await viewer.close()
+    #expect(Set(core.released) == ["d-1", "d-2"])
+  }
+
+  /// View once across the account: a whisp opened ahead that another
+  /// device viewed meanwhile is never shown.
+  @Test func aWhispOpenedAheadButViewedElsewhereIsNotShown() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await first.value
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    core.resolve("d-2")
+    try await Task.sleep(for: .milliseconds(50))
+    core.viewedElsewhere.withLock { _ = $0.insert("d-2") }
+
+    #expect(await viewer.advance())
+    #expect(viewer.phase == .failed(FailureCopy.alreadyOpened))
+    await viewer.didDisplay("d-2")
+    #expect(core.acknowledged.isEmpty, "never shown, so never marked read here")
+    #expect(core.released.contains("d-2"), "its plaintext is deleted")
+  }
+
+  /// A decrypted video that won't play was never seen: it stays unread, and
+  /// Try again deletes the copy and opens it again.
+  @Test func aVideoThatWontPlayStaysUnreadAndOpensAgain() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), []), core: core)
+    let opening = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await opening.value
+
+    viewer.videoFailed("d-1")
+    #expect(viewer.phase == .failed(FailureCopy.unplayable))
+    #expect(viewer.canRetry)
+    await viewer.didDisplay("d-1")
+    #expect(core.acknowledged.isEmpty, "never seen, so never marked read")
+
+    let retrying = Task { await viewer.retry() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    #expect(core.released == ["d-1"], "the unplayable copy is deleted first")
+    core.resolve("d-1")
+    await retrying.value
+    guard case .showing(.video) = viewer.phase else {
+      Issue.record("expected the video again, got \(viewer.phase)")
+      return
+    }
+  }
+
+  /// A blip while the next whisp opens ahead is not final: the tap opens it
+  /// again instead of showing the stale failure.
+  @Test func aFailedOpenAheadIsRetriedByTheTap() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await first.value
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    core.fail("d-2")
+    try await Task.sleep(for: .milliseconds(50))
+
+    let advancing = Task { await viewer.advance() }
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    #expect(viewer.phase == .opening)
+    core.resolve("d-2")
+    #expect(await advancing.value)
+    guard case .showing = viewer.phase else {
+      Issue.record("expected the retried whisp, got \(viewer.phase)")
+      return
+    }
+    await viewer.close()
+  }
+
+  /// Closing while the next whisp waits ahead deletes its plaintext too.
+  @Test func closingReleasesTheWhispOpenedAhead() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await first.value
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    await viewer.close()
+    core.resolve("d-2")
+    try await waitUntil { Set(core.released) == ["d-1", "d-2"] }
+    #expect(core.acknowledged.isEmpty)
+  }
+
+  /// A display callback can land after a tap moved on: it marks the whisp
+  /// it came from read, never the one that replaced it.
+  @Test func aLateDisplayCallbackAcknowledgesTheWhispItCameFrom() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await first.value
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    core.resolve("d-2")
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(await viewer.advance())
+
+    await viewer.didDisplay("d-1")
+
+    #expect(core.acknowledged == ["d-1"])
+    await viewer.close()
+  }
+
+  /// Leaving the app right as a photo appears closes the viewer before its
+  /// display callback runs. It was on screen, so it is still marked read.
+  @Test func closingBeforeTheDisplayCallbackRunsStillAcknowledgesTheShownWhisp() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: PreviewData.inbox()[0], sender: maya)), core: core)
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await first.value
+
+    await viewer.close()
+    await viewer.didDisplay("d-1")
+
+    #expect(core.acknowledged == ["d-1"])
+    #expect(core.released == ["d-1"])
+  }
+
+  /// Only what this viewer put on screen counts: a whisp opened ahead, or
+  /// an unknown ID, is never marked read.
+  @Test func aWhispOpenedAheadIsNeverAcknowledgedByADisplayCallback() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await first.value
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    core.resolve("d-2")
+    try await Task.sleep(for: .milliseconds(50))
+
+    await viewer.didDisplay("d-2")
+    await viewer.didDisplay("d-9")
+
+    #expect(core.acknowledged.isEmpty)
+    await viewer.close()
+  }
+
+  /// Tapping and closing at once while the acknowledgment is in flight: the
+  /// shown whisp is marked read once and every plaintext is released.
+  @Test func advancingAndClosingAtOnceAcknowledgeOnceAndReleaseEverything() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await first.value
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    core.resolve("d-2")
+    try await Task.sleep(for: .milliseconds(50))
+
+    async let displayed: Void = viewer.didDisplay("d-1")
+    async let advanced = viewer.advance()
+    async let closed: Void = viewer.close()
+    _ = await (displayed, advanced, closed)
+    await viewer.didDisplay("d-1")
+
+    #expect(core.acknowledged == ["d-1"])
+    #expect(Set(core.released) == ["d-1", "d-2"])
+  }
+
+  @Test func videosOpenAsVideoWithTheirDuration() async throws {
+    let core = PreviewCore(latency: .zero)
+    let item = PreviewData.inbox()[2]
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: item, sender: Person(id: "u-priya", name: "Priya", imageURL: nil))),
+      core: core)
+
+    await viewer.open()
+
+    guard case .showing(.video(let url, let duration)) = viewer.phase else {
+      Issue.record("expected a video, got \(viewer.phase)")
+      return
+    }
+    #expect(FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
+    #expect(duration == .seconds(2))
+    #expect(AVAudioSession.sharedInstance().category == .playback, "sound plays with the silent switch on")
+    await viewer.close()
+    #expect(!FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
+    #expect(AVAudioSession.sharedInstance().category == .ambient, "other apps' audio can mix again")
+  }
+}
+
+@Suite @MainActor struct CameraPreferenceTests {
+  /// The last used camera comes back on the next launch (Expo `camera.preferredPosition`).
+  @Test func theLastUsedCameraIsRemembered() async throws {
+    let name = "whisp.tests.camera.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+
+    let first = CameraModel(source: .sample, preferences: defaults)
+    #expect(first.position == .back)
+    await first.flip()
+
+    #expect(CameraModel(source: .sample, preferences: defaults).position == .front)
+    #expect(CameraModel(source: .sample).position == .back, "no store, no memory")
+  }
+
+  /// The sample camera (Simulator demo) captures the frame its viewfinder
+  /// shows, and shows the next one once the capture is discarded.
+  @Test func aSamplePhotoIsTheFrameTheViewfinderShowed() async throws {
+    let camera = CameraModel(source: .sample)
+    await camera.start()
+
+    for _ in 0..<2 {
+      let shown = try #require(SampleArtwork.photo(seed: camera.sampleSeed))
+      try await camera.shoot()
+      let capture = try #require(camera.capture)
+      #expect(try Data(contentsOf: capture.fileURL) == shown)
+      camera.discard()
+    }
+  }
+
+  @Test func zoomStaysWithinTheOfferedRange() {
+    let camera = CameraModel(source: .sample)
+    camera.setZoom(40)
+    #expect(camera.zoom == CameraModel.maxZoom)
+    camera.setZoom(0.2)
+    #expect(camera.zoom == 1)
+  }
+}
+
+@Suite @MainActor struct VideoCaptureTests {
+  @Test func holdingTheShutterRecordsAVideoForReview() async throws {
+    let camera = CameraModel(source: .sample)
+    await camera.start()
+
+    try await camera.startRecording()
+    #expect(camera.isRecording)
+    await camera.stopRecording()
+
+    #expect(!camera.isRecording)
+    let capture = try #require(camera.capture)
+    #expect(capture.kind == .video)
+    guard case .video(let duration, let size) = capture.media else {
+      Issue.record("expected a video capture")
+      return
+    }
+    #expect(duration > .seconds(1))
+    #expect(size == SampleArtwork.videoSize)
+    camera.discard()
+    #expect(!FileManager.default.fileExists(atPath: capture.fileURL.path(percentEncoded: false)))
+  }
+
+  /// Lifting the finger while the start is still in flight (microphone
+  /// prompt, camera hop) must not leave a recording running.
+  @Test func releasingBeforeRecordingStartsRecordsNothing() async throws {
+    let camera = CameraModel(source: .sample)
+    await camera.start()
+
+    let starting = Task { try await camera.startRecording() }
+    await Task.yield()
+    await camera.stopRecording()
+    try await starting.value
+
+    #expect(!camera.isRecording)
+    #expect(camera.capture == nil)
+    try await camera.startRecording()
+    #expect(camera.isRecording, "the next hold still records")
+    await camera.stopRecording()
+    camera.discard()
+  }
+
+  /// The core copies captures into its job as `source`, with no extension.
+  @Test func videosWithoutAnExtensionCompress() async throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let recorded = directory.appending(path: "capture.mov")
+    try await SampleArtwork.writeVideo(to: recorded, seed: 2)
+    let source = directory.appending(path: "source")
+    try FileManager.default.moveItem(at: recorded, to: source)
+    let output = directory.appending(path: "compressed")
+
+    try await MediaCompressor.compress(.video, from: source.path(percentEncoded: false), to: output.path(percentEncoded: false))
+
+    let asset = AVURLAsset(url: output, options: [AVURLAssetOverrideMIMETypeKey: "video/mp4"])
+    #expect(try await asset.load(.duration).seconds > 1)
+  }
+
+  @Test func videosCompressToMP4() async throws {
+    let source = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
+    try await SampleArtwork.writeVideo(to: source, seed: 1)
+    let output = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).mp4")
+
+    try await MediaCompressor.compress(.video, from: source.path(percentEncoded: false), to: output.path(percentEncoded: false))
+
+    let asset = AVURLAsset(url: output)
+    #expect(try await asset.load(.duration).seconds > 1)
+    #expect(try await !asset.loadTracks(withMediaType: .video).isEmpty)
+  }
+}
+
+@Suite @MainActor struct CaptionTests {
+  @Test func visibleRectIsTheAspectFillCrop() {
+    // A 1000x1000 photo filling a 100x200 canvas shows its middle 500x1000.
+    let rect = CaptionRenderer.visibleRect(media: CGSize(width: 1000, height: 1000), canvas: CGSize(width: 100, height: 200))
+    #expect(rect == CGRect(x: 250, y: 0, width: 500, height: 1000))
+  }
+
+  @Test func captionsStayInsideTheMargins() {
+    let canvas = CGSize(width: 400, height: 800)
+    #expect(CaptionStyle.clampedY(-1, text: "hi", canvas: canvas) == CaptionStyle.margin / 800)
+    let bottom = CaptionStyle.clampedY(2, text: "hi", canvas: canvas) * 800
+    #expect(bottom + CaptionStyle.barHeight(for: "hi", width: 400) == 800 - CaptionStyle.margin)
+  }
+
+  @Test func longCaptionsWrapToTallerBars() {
+    let one = CaptionStyle.barHeight(for: "short", width: 300)
+    let many = CaptionStyle.barHeight(for: String(repeating: "a long caption ", count: 12), width: 300)
+    #expect(one == CaptionStyle.minimumHeight)
+    #expect(many > one * 2)
+  }
+
+  @Test func photoCaptionsAreDrawnWhereTheyWereShown() async throws {
+    let source = try TestImages.jpeg(width: 400, height: 800, orientation: 1)
+    let image = try #require(UIImage(contentsOfFile: source.path(percentEncoded: false)))
+    let capture = Capture(fileURL: source, media: .photo(image))
+    let canvas = CGSize(width: 200, height: 400)
+
+    let rendered = try await CaptionRenderer.render(
+      capture, captions: [Caption(text: "hello", y: 0.1), Caption(text: "  ", y: 0.5)], canvas: canvas)
+
+    #expect(rendered.fileURL != capture.fileURL)
+    let output = try #require(UIImage(contentsOfFile: rendered.fileURL.path(percentEncoded: false))?.cgImage)
+    #expect(output.width == 400 && output.height == 800)
+    // Bar at 10% (pixel row 80 + a few), photo untouched at 50%.
+    #expect(try brightness(output, x: 5, y: 90) < 0.6 * brightness(output, x: 5, y: 400))
+  }
+
+  @Test func nothingToDrawKeepsTheOriginal() async throws {
+    let source = try TestImages.jpeg(width: 40, height: 80, orientation: 1)
+    let capture = Capture(fileURL: source, media: .photo(UIImage()))
+    let rendered = try await CaptionRenderer.render(capture, captions: [Caption(y: 0.3)], canvas: CGSize(width: 20, height: 40))
+    #expect(rendered == capture)
+  }
+
+  /// Recorded videos carry their rotation in the track transform.
+  @Test func videoCaptionsFollowTheDisplayOrientation() async throws {
+    let source = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
+    // Landscape pixels rotated to portrait, like the camera's movie output.
+    try await SampleArtwork.writeVideo(
+      to: source, seed: 0, size: CGSize(width: 640, height: 360),
+      transform: CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 360, ty: 0))
+    let capture = Capture(fileURL: source, media: try await CaptureStore.videoMedia(source))
+    #expect(capture.displaySize == CGSize(width: 360, height: 640))
+
+    let rendered = try await CaptionRenderer.render(
+      capture, captions: [Caption(text: "top", y: 0.05)], canvas: CGSize(width: 180, height: 320))
+
+    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: rendered.fileURL))
+    generator.appliesPreferredTrackTransform = true
+    let frame = try await generator.image(at: .zero).image
+    #expect(frame.width == 360 && frame.height == 640)
+    // Bar near the top-left of the displayed frame; the sun is right of center.
+    #expect(try brightness(frame, x: 10, y: 45) < 0.6 * brightness(frame, x: 10, y: 600))
+  }
+
+  private func brightness(_ image: CGImage, x: Int, y: Int) throws -> Double {
+    var pixel = [UInt8](repeating: 0, count: 4)
+    let context = try #require(
+      CGContext(
+        data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.draw(image, in: CGRect(x: -x, y: -(image.height - 1 - y), width: image.width, height: image.height))
+    return (Double(pixel[0]) + Double(pixel[1]) + Double(pixel[2])) / (3 * 255)
+  }
+}
+
+@Suite struct SettingsCopyTests {
+  @Test func encryptionResetNamesUnsentWhisps() {
+    // The contract leads with what is lost, then says it can't be undone.
+    #expect(EncryptionRecoveryScreen.confirmation(unsent: 0).hasPrefix("No unsent whisps will be lost."))
+    #expect(EncryptionRecoveryScreen.confirmation(unsent: 1).hasPrefix("1 unsent whisp will be deleted."))
+    #expect(EncryptionRecoveryScreen.confirmation(unsent: 3).hasPrefix("3 unsent whisps will be deleted."))
+  }
+
+  @Test func installationIdIsStablePerInstall() {
+    let preferences = AppPreferences.ephemeral(onboarded: false)
+    let first = preferences.installationId
+    #expect(UUID(uuidString: first) != nil)
+    #expect(preferences.installationId == first)
+    #expect(first == first.lowercased())
+  }
+
+  @Test func reportReasonsCoverEveryServerReason() {
+    #expect(ReportReason.allCases.count == 6)
+    #expect(Set(ReportReason.allCases.map(\.label)).count == 6)
+  }
+}
+
+@Suite @MainActor struct GroupInboxTests {
+  static let first = InboxItem(
+    deliveryId: "gd-1", messageId: "gm-1", senderId: "u-theo", senderName: "Theo Park", receivedAt: .now,
+    mediaKind: .photo, groupId: "g-climb")
+
+  /// The inbox reads as people: one entry per sender, each opening oldest
+  /// first, the most recent sender on top.
+  @Test func groupsWhispsBySender() {
+    let now = Date(timeIntervalSince1970: 1_000_000)
+    func item(_ id: String, _ sender: String, _ minutesAgo: Double) -> InboxItem {
+      InboxItem(
+        deliveryId: id, messageId: "m-\(id)", senderId: sender, senderName: nil,
+        receivedAt: now.addingTimeInterval(-minutesAgo * 60), mediaKind: .photo, groupId: "g")
+    }
+    let senders = GroupInboxSender.grouped([
+      item("a", "theo", 60), item("b", "maya", 30), item("c", "theo", 240), item("d", "theo", 5),
+    ])
+    #expect(senders.map(\.id) == ["theo", "maya"])
+    #expect(senders[0].items.map(\.deliveryId) == ["c", "a", "d"])
+    #expect(senders[0].newest.deliveryId == "d")
+  }
+
+  @Test func followsTheCoreListenerInsteadOfReloading() async throws {
+    let core = GroupInboxCore(items: [Self.first])
+    let inbox = GroupInbox(groupId: "g-climb")
+    let following = Task { await inbox.follow(core: core) }
+
+    let loaded = await inbox.load(core: core)
+    #expect(loaded == [Self.first])
+    try await waitUntil { inbox.items.value == [Self.first] }
+
+    // An acknowledgment, a refresh, or leaving publishes without another load.
+    core.publish([])
+    try await waitUntil { inbox.items.value == [] }
+    #expect(core.loads == 1)
+    #expect(core.subscribedGroups == ["g-climb"])
+
+    following.cancel()
+    try await waitUntil { core.cancelled }
+  }
+
+  @Test func aFailedFirstLoadIsShownAndALaterOneKeepsTheList() async throws {
+    let core = GroupInboxCore(items: [Self.first])
+    let inbox = GroupInbox(groupId: "g-climb")
+    core.failLoads = true
+    await inbox.load(core: core)
+    #expect(inbox.items.problem?.kind == .offline)
+
+    core.failLoads = false
+    await inbox.load(core: core)
+    core.failLoads = true
+    await inbox.load(core: core)
+    #expect(inbox.items.value == [Self.first])
+  }
+}
+
+/// A group inbox whose loads publish to the listener, like whisp-core.
+private final class GroupInboxCore: StubCore, @unchecked Sendable {
+  private struct State {
+    var items: [InboxItem]
+    var listener: (any GroupInboxListener)?
+    var groups: [String] = []
+    var loads = 0
+    var failLoads = false
+    var cancelled = false
+  }
+
+  private let state: Mutex<State>
+  init(items: [InboxItem]) { state = Mutex(State(items: items)) }
+
+  var loads: Int { state.withLock { $0.loads } }
+  var subscribedGroups: [String] { state.withLock { $0.groups } }
+  var cancelled: Bool { state.withLock { $0.cancelled } }
+  var failLoads: Bool {
+    get { state.withLock { $0.failLoads } }
+    set { state.withLock { $0.failLoads = newValue } }
+  }
+
+  func publish(_ items: [InboxItem]) {
+    let listener = state.withLock { state in
+      state.items = items
+      return state.listener
+    }
+    listener?.onGroupInboxChanged(items: items)
+  }
+
+  override func subscribeGroupInbox(groupId: String, listener: any GroupInboxListener) throws -> Subscription {
+    state.withLock { state in
+      state.listener = listener
+      state.groups.append(groupId)
+    }
+    return CancellingSubscription { [weak self] in self?.state.withLock { $0.cancelled = true } }
+  }
+
+  override func groupInbox(groupId: String) async throws -> [InboxItem] {
+    let (items, fail) = state.withLock { state in
+      state.loads += 1
+      return (state.items, state.failLoads)
+    }
+    if fail { throw CoreError.Network(reason: "offline") }
+    publish(items)
+    return items
+  }
+}
+
+/// A `Subscription` that runs `onCancel` instead of calling into Rust.
+final class CancellingSubscription: Subscription, @unchecked Sendable {
+  private let onCancel: @Sendable () -> Void
+
+  init(onCancel: @escaping @Sendable () -> Void) {
+    self.onCancel = onCancel
+    super.init(noHandle: Subscription.NoHandle())
+  }
+
+  required init(unsafeFromHandle handle: UInt64) {
+    onCancel = {}
+    super.init(unsafeFromHandle: handle)
+  }
+
+  override func cancel() { onCancel() }
+}
+
+@Suite struct SendSheetOrderTests {
+  /// Sending changes streaks and activity; the sheet keeps the order it
+  /// opened with while it dismisses.
+  @Test func keepsTheOrderItOpenedWithAndPutsNewcomersLast() {
+    let items = ["c", "a", "d", "b"]
+    let ordered = SendSheet.ordered(items, by: ["a", "b", "c"], id: { $0 })
+    #expect(ordered == ["a", "b", "c", "d"])
+  }
+
+  @Test func withoutAFrozenOrderKeepsTheLiveOne() {
+    #expect(SendSheet.ordered(["b", "a"], by: nil, id: { $0 }) == ["b", "a"])
+  }
+}
+
+@Suite struct OutboxSummaryTests {
+  @Test func countsOnlyPendingWork() {
+    let summary = OutboxSummary(PreviewData.outbox())
+    #expect(summary.text == "1 sending, 1 paused, 1 failed")
+  }
+
+  @Test func deliveredSendsReadAsAllSent() {
+    let sent = PreviewData.outbox().filter { if case .sent = $0.status { true } else { false } }
+    #expect(OutboxSummary(sent).text == "All sent")
+    #expect(OutboxSummary(sent).isSettled)
+  }
+}
+
+@Suite struct OutboxAccessoryTests {
+  private func job(_ id: String, _ status: OutboxStatus) -> OutboxItem {
+    OutboxItem(jobId: id, mediaKind: .photo, recipientIds: ["u-maya"], createdAt: .now, status: status)
+  }
+
+  /// The accessory's "Sent" check is only for sends that were delivered.
+  @Test func finishesOnlyWhenEverySendThatWasSendingWasSent() {
+    let sending = [job("j-1", .sending(lastError: nil)), job("j-2", .sending(lastError: nil))]
+    #expect([job("j-1", .sent), job("j-2", .sent)].allSent(after: sending))
+    #expect([job("j-1", .sent)].allSent(after: sending), "a sent job dismissed at once still counts")
+
+    let failed = job("j-2", .failed(reason: "no keys", failure: .recipientUpdateRequired))
+    #expect(![job("j-1", .sent), failed].allSent(after: sending))
+    let paused = job("j-2", .blocked(reason: "signed out", failure: .signedOut))
+    #expect(![job("j-1", .sent), paused].allSent(after: sending))
+    #expect(![job("j-1", .sent), job("j-2", .sending(lastError: nil))].allSent(after: sending))
+    #expect(![job("j-1", .sent)].allSent(after: []), "nothing was sending")
+  }
+}
+
+@Suite struct NewRailEntranceTests {
+  /// Nothing shows before the rail exists; everything is in place once the
+  /// entrance is over, however late the cell is first drawn.
+  @Test func runsFromHiddenToInPlace() {
+    for index in 0..<10 {
+      #expect(NewRail.entrance(0, index: index) == 0)
+      #expect(NewRail.entrance(NewRail.entranceDuration, index: index) == 1)
+      #expect(NewRail.entrance(.infinity, index: index) == 1)
+    }
+  }
+
+  /// Faces stagger by 40 ms, at most six deep; the header (index 0) comes in
+  /// with the first face, never ahead of it.
+  @Test func staggersTheFirstSixFaces() {
+    let t = 0.1
+    #expect(NewRail.entrance(t, index: 0) > NewRail.entrance(t, index: 1))
+    #expect(NewRail.entrance(t, index: 1) > NewRail.entrance(t, index: 2))
+    #expect(NewRail.entrance(t + 0.04, index: 1) == NewRail.entrance(t, index: 0))
+    #expect(NewRail.entrance(t, index: 6) == NewRail.entrance(t, index: 9))
+  }
+
+  /// The entrance starts when the rail is first on screen, not when SwiftUI
+  /// builds it: on iPad the list's first layout (and the Swift runtime's
+  /// first look at every view type) can take a second on the simulator, and
+  /// a clock started earlier would play the stagger before anyone saw it.
+  @Test func startsWhenTheRailIsFirstOnScreen() {
+    let built = Date(timeIntervalSinceReferenceDate: 0)
+    let onScreen = built.addingTimeInterval(1.2)
+
+    #expect(NewRail.elapsed(at: onScreen, onScreenSince: nil) == 0)
+    #expect(NewRail.elapsed(at: onScreen, onScreenSince: onScreen) == 0)
+    #expect(abs(NewRail.elapsed(at: onScreen.addingTimeInterval(0.1), onScreenSince: onScreen) - 0.1) < 1e-9)
+  }
+}

@@ -1,0 +1,155 @@
+# Store checks and uploads for .github/workflows/release.yml. These lanes never
+# build: the workflow builds each app once and the upload lanes send that exact
+# artifact. See docs/native/release.md. The decisions live in release_rules.rb.
+#
+#   check   Before building. Fails unless WHISP_BUILD_NUMBER is above every build
+#           number the store already has (including the Expo app's), so a fresh
+#           run can neither reuse a number nor ship a build that older ones shadow.
+#   upload  Uploads the artifact. When a re-run finds that an earlier attempt of
+#           the same run already got this build into the store, it says so and
+#           uploads nothing, so re-running a failed upload job never ships twice.
+#
+# Inputs come from the environment: WHISP_VERSION, WHISP_BUILD_NUMBER,
+# WHISP_RUN_ATTEMPT, the artifact paths and the store credentials.
+
+require_relative "release_rules"
+
+opt_out_usage
+skip_docs
+
+BUNDLE_ID = "whisp.chat"
+PLAY_TRACKS = %w[internal alpha beta production].freeze
+PLAY_RELEASE_TRACK = "beta"
+
+def required_env(name)
+  value = ENV.fetch(name, "").strip
+  UI.user_error!("#{name} is not set. Set it in the release workflow (store credentials are secrets of the GitHub `release` environment).") if value.empty?
+  value
+end
+
+def positive_integer_env(name)
+  value = required_env(name)
+  UI.user_error!("#{name} must be a positive integer, but was '#{value}'.") unless value.match?(/\A[1-9][0-9]*\z/)
+  value.to_i
+end
+
+def required_file(name)
+  path = required_env(name)
+  UI.user_error!("#{name} points to '#{path}', which is not a file. The build artifact was not downloaded where the workflow expects it.") unless File.file?(path)
+  path
+end
+
+# Applies a ReleaseRules decision: true to upload, false to skip, raises on an error.
+def proceed?(decision)
+  kind, message = decision
+  case kind
+  when :upload then true
+  when :skip
+    UI.important(message)
+    false
+  when :error then UI.user_error!(message)
+  else UI.crash!("Unknown release decision #{decision.inspect}")
+  end
+end
+
+def check!(number, store_numbers)
+  kind, detail = ReleaseRules.check(number: number, store_numbers: store_numbers)
+  UI.user_error!(detail) if kind == :error
+  UI.success("Build number #{number} is above every number in the store (highest: #{detail || 'none'}).")
+end
+
+platform :ios do
+  # Authorizes Spaceship and returns the key for actions that take `api_key`.
+  private_lane :api_key do
+    app_store_connect_api_key(
+      key_id: required_env("APP_STORE_CONNECT_API_KEY_ID"),
+      issuer_id: required_env("APP_STORE_CONNECT_API_ISSUER_ID"),
+      key_content: required_env("APP_STORE_CONNECT_API_KEY_P8"),
+    )
+  end
+
+  # Every iOS build App Store Connect has for the app. Build numbers that are not
+  # plain integers cannot collide with ours and are left out.
+  private_lane :app_store_builds do
+    api_key
+    app = Spaceship::ConnectAPI::App.find(BUNDLE_ID)
+    UI.user_error!("App Store Connect has no app with bundle id #{BUNDLE_ID}, or the API key cannot see it. Check the key's team and role.") unless app
+    Spaceship::ConnectAPI::Build.all(app_id: app.id, platform: Spaceship::ConnectAPI::Platform::IOS, limit: 200)
+      .select { |build| build.version.to_s.match?(/\A[0-9]+\z/) }
+      .map { |build| ReleaseRules::Build.new(build.version.to_i, build.app_version, build.processing_state) }
+  end
+
+  desc "Fail unless WHISP_BUILD_NUMBER is above every build number on App Store Connect"
+  lane :check do
+    check!(positive_integer_env("WHISP_BUILD_NUMBER"), app_store_builds.map(&:number))
+  end
+
+  desc "Upload WHISP_IPA_PATH to TestFlight unless an earlier attempt of this run already did"
+  lane :upload do
+    version = required_env("WHISP_VERSION")
+    number = positive_integer_env("WHISP_BUILD_NUMBER")
+    ipa = required_file("WHISP_IPA_PATH")
+    decision = ReleaseRules.app_store_upload(
+      number: number,
+      version: version,
+      retry_attempt: positive_integer_env("WHISP_RUN_ATTEMPT") > 1,
+      builds: app_store_builds,
+    )
+    next unless proceed?(decision)
+
+    upload_to_testflight(
+      api_key: api_key,
+      ipa: ipa,
+      app_identifier: BUNDLE_ID,
+      skip_waiting_for_build_processing: true,
+      distribute_external: false,
+    )
+    UI.success("Uploaded whisp #{version} (#{number}) to App Store Connect. It appears in TestFlight once processing ends.")
+  end
+end
+
+platform :android do
+  # Version codes on each Play track.
+  private_lane :play_track_codes do
+    json_key_data = required_env("PLAY_SERVICE_ACCOUNT_JSON")
+    PLAY_TRACKS.to_h do |track|
+      [track, google_play_track_version_codes(package_name: BUNDLE_ID, track: track, json_key_data: json_key_data)]
+    end
+  end
+
+  desc "Fail unless WHISP_BUILD_NUMBER is above every version code on Play's tracks"
+  lane :check do
+    check!(positive_integer_env("WHISP_BUILD_NUMBER"), play_track_codes.values.flatten)
+  end
+
+  desc "Release WHISP_AAB_PATH on the Play beta track unless an earlier attempt of this run already did"
+  lane :upload do
+    version = required_env("WHISP_VERSION")
+    number = positive_integer_env("WHISP_BUILD_NUMBER")
+    aab = required_file("WHISP_AAB_PATH")
+    mapping = required_file("WHISP_MAPPING_PATH")
+    decision = ReleaseRules.play_upload(
+      number: number,
+      version: version,
+      retry_attempt: positive_integer_env("WHISP_RUN_ATTEMPT") > 1,
+      track_codes: play_track_codes,
+      track: PLAY_RELEASE_TRACK,
+    )
+    next unless proceed?(decision)
+
+    upload_to_play_store(
+      package_name: BUNDLE_ID,
+      track: PLAY_RELEASE_TRACK,
+      release_status: "completed",
+      aab: aab,
+      mapping: mapping,
+      json_key_data: required_env("PLAY_SERVICE_ACCOUNT_JSON"),
+      skip_upload_apk: true,
+      skip_upload_metadata: true,
+      skip_upload_changelogs: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true,
+    )
+    UI.success("Released whisp #{version} (#{number}) on the Play #{PLAY_RELEASE_TRACK} track.")
+  end
+end

@@ -8,6 +8,8 @@
       "default": "./src/index.ts"
     },
     "./enforcement": "./src/enforcement.ts",
+    "./transaction": "./src/transaction.ts",
+    "./connect": "./src/connect.ts",
     "./client": {
       "types": "./dist/client.d.ts",
       "default": "./src/client.ts"

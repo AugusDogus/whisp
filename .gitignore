@@ -17,15 +17,7 @@ next-env.d.ts
 .nitro/
 .output/
 
-# expo
-.expo/
-expo-env.d.ts
-apps/expo/.gitignore
-apps/expo/ios
-apps/expo/android
-
-# expo credentials (sensitive!)
-apps/expo/credentials/
+# signing and service credentials (sensitive!)
 credentials.json
 *.jks
 google-services.json

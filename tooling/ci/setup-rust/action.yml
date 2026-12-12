@@ -1,0 +1,35 @@
+name: "Set up Rust"
+description: "Installs the pinned Rust toolchain for the native jobs and restores the Cargo cache"
+
+inputs:
+  targets:
+    description: "Comma-separated extra rustup targets (for example aarch64-apple-ios,aarch64-apple-ios-sim)"
+    required: false
+    default: ""
+  workspaces:
+    description: "Newline-separated `<crate dir> -> <target dir>` pairs to cache (Swatinem/rust-cache syntax)"
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # RUST_TOOLCHAIN is set by each native workflow. Pinning it keeps
+    # `clippy -D warnings` from failing when a new stable release adds lints.
+    - name: Install Rust ${{ env.RUST_TOOLCHAIN }}
+      shell: bash
+      env:
+        TARGETS: ${{ inputs.targets }}
+      run: |
+        if [[ -z "${RUST_TOOLCHAIN:-}" ]]; then
+          echo "::error::RUST_TOOLCHAIN is not set. Set it in the workflow env (for example RUST_TOOLCHAIN: \"1.96.1\")."
+          exit 1
+        fi
+        args=(--profile minimal --component rustfmt,clippy)
+        if [[ -n "$TARGETS" ]]; then args+=(--target "$TARGETS"); fi
+        rustup toolchain install "$RUST_TOOLCHAIN" "${args[@]}"
+        rustup default "$RUST_TOOLCHAIN"
+        rustc --version
+
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: ${{ inputs.workspaces }}

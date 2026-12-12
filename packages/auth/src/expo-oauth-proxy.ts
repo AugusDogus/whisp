@@ -47,6 +47,25 @@ export function expoWithOAuthProxy(baseUrl: string, productionUrl: string) {
             return context.json({ ...response, url: browser.toString() });
           }),
         },
+        {
+          matcher: (context: { path?: string; headers?: Headers }) =>
+            baseUrl !== productionUrl &&
+            context.path === "/sign-in/social" &&
+            Boolean(context.headers?.has("x-whisp-auth-client")),
+          handler: createAuthMiddleware(async (context) => {
+            // On a preview the OAuth proxy carries the state inside the provider
+            // URL, so native clients skip the cookie handoff. Vercel also denies
+            // that handoff on *.vercel.app hosts.
+            const response = context.context.returned;
+            if (
+              !response ||
+              typeof response !== "object" ||
+              !("url" in response)
+            )
+              return;
+            return context.json({ ...response, browserHandoff: false });
+          }),
+        },
       ],
     },
   };

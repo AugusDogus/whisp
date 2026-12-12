@@ -71,12 +71,6 @@ test("ordinary deletion erases linked data and queues media, without retaining i
     { messageId: "group", recipientId: "carol", groupId: "owned" },
     { messageId: "received", recipientId: "alice" },
   ]);
-  await database.insert(schema.BackgroundUploadTestFile).values({
-    userId: "alice",
-    fileKey: "test-file",
-    fileUrl: "https://test.ufs.sh/f/test-file",
-    originalFileName: "private.jpg",
-  });
   await AccountDeletion.remove(database, "alice", undefined);
   for (const table of [
     schema.account,
@@ -88,7 +82,6 @@ test("ordinary deletion erases linked data and queues media, without retaining i
     schema.Group,
     schema.GroupMember,
     schema.MessageDelivery,
-    schema.BackgroundUploadTestFile,
     schema.AbuseEnforcement,
   ]) {
     expect(await database.select().from(table)).toHaveLength(0);
@@ -102,7 +95,7 @@ test("ordinary deletion erases linked data and queues media, without retaining i
         (file) => file.fileKey,
       ),
     ),
-  ).toEqual(new Set(["sent-file", "group-file", "test-file"]));
+  ).toEqual(new Set(["sent-file", "group-file"]));
   expect(await ContentAccess.status(database, "alice")).toEqual({
     status: "unavailable",
   });
@@ -113,7 +106,7 @@ test("ordinary deletion erases linked data and queues media, without retaining i
       .execute(),
   ).rejects.toThrow();
   await AccountDeletion.remove(database, "alice", undefined);
-  expect(await database.select().from(schema.FileDeletion)).toHaveLength(3);
+  expect(await database.select().from(schema.FileDeletion)).toHaveLength(2);
 });
 
 const enforcementConfig = {
@@ -459,6 +452,7 @@ test("retention queues media that no viewer will clean up, including after a blo
     return { success: true };
   });
   expect(await database.select().from(schema.Message)).toHaveLength(0);
-  expect(removed.sort()).toEqual(["blocked-file", "legacy-file"]);
+  expect(removed).toHaveLength(2);
+  expect(new Set(removed)).toEqual(new Set(["blocked-file", "legacy-file"]));
   expect(await database.select().from(schema.FileDeletion)).toHaveLength(0);
 });

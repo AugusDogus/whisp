@@ -1,0 +1,152 @@
+import Foundation
+import os
+import UIKit
+import UserNotifications
+import WhispCore
+
+/// APNs registration through the core, notification permission, and taps.
+///
+/// The server sends through Expo's push service, so the core exchanges the
+/// APNs token for an Expo token (core-contract.md, "Push notifications").
+/// Push data is only a navigation hint: taps go through
+/// `AppModel.open(_:)`, which refreshes before showing anything.
+@MainActor
+final class PushCoordinator: NSObject {
+  struct Configuration: Equatable, Sendable {
+    /// EAS project UUID; push registration is skipped without it.
+    var expoProjectId: String?
+    /// Must match the `aps-environment` entitlement.
+    var environment: ApnsEnvironment
+    var appId = "whisp.chat"
+  }
+
+  private let core: any WhispCoreProtocol
+  private let preferences: AppPreferences
+  private let configuration: Configuration
+  weak var model: AppModel?
+  /// The Expo token from the last successful registration.
+  private(set) var expoToken: String?
+  private var lastDeviceToken: String?
+
+  init(core: any WhispCoreProtocol, preferences: AppPreferences, configuration: Configuration) {
+    self.core = core
+    self.preferences = preferences
+    self.configuration = configuration
+    super.init()
+  }
+
+  /// Installs the notification delegate. Call during launch so a tap that
+  /// launched the app is delivered.
+  func install() {
+    UNUserNotificationCenter.current().delegate = self
+  }
+
+  /// Signed in and active: re-register so the server has a current token.
+  func refreshRegistration() {
+    Task {
+      let settings = await UNUserNotificationCenter.current().notificationSettings()
+      guard Self.isAllowed(settings.authorizationStatus) else { return }
+      UIApplication.shared.registerForRemoteNotifications()
+    }
+  }
+
+  /// Asks for alert, sound, and badge permission, then registers on success.
+  @discardableResult
+  func requestAuthorization() async -> Bool {
+    do {
+      let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+      if granted { UIApplication.shared.registerForRemoteNotifications() }
+      return granted
+    } catch {
+      Logger.push.error("Requesting notification permission failed: \(error.localizedDescription, privacy: .public)")
+      return false
+    }
+  }
+
+  static func isAllowed(_ status: UNAuthorizationStatus) -> Bool {
+    switch status {
+    case .authorized, .provisional, .ephemeral: true
+    case .denied, .notDetermined: false
+    @unknown default: false
+    }
+  }
+
+  func didRegister(deviceToken: Data) {
+    let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
+    guard let projectId = configuration.expoProjectId else {
+      Logger.push.notice("Push registration skipped: WhispEASProjectID is not set for this build.")
+      return
+    }
+    guard model?.account != nil else { return }
+    lastDeviceToken = hex
+    let registration = PushRegistration(
+      deviceToken: hex, service: .apns(environment: configuration.environment),
+      installationId: preferences.installationId, appId: configuration.appId, expoProjectId: projectId)
+    let core = core
+    Task {
+      do {
+        expoToken = try await core.registerPushToken(registration: registration)
+      } catch {
+        // Notifications stay off for this session; the next activation retries.
+        Logger.push.error("Registering the push token failed: \(error.localizedDescription, privacy: .public)")
+        Observability.recordLater(error, during: "register push token")
+      }
+    }
+  }
+
+  func didFailToRegister(_ error: any Error) {
+    Logger.push.error("APNs registration failed: \(error.localizedDescription, privacy: .public)")
+  }
+
+  /// Mirrors unread whisps on the app icon.
+  func updateBadge(_ count: Int) {
+    Task {
+      let settings = await UNUserNotificationCenter.current().notificationSettings()
+      guard settings.badgeSetting == .enabled else { return }
+      do {
+        try await UNUserNotificationCenter.current().setBadgeCount(count)
+      } catch {
+        Logger.push.notice("Updating the badge failed: \(error.localizedDescription, privacy: .public)")
+      }
+    }
+  }
+
+  fileprivate func handle(payload: String?, opened: Bool) async {
+    guard let payload, let target = parseNotification(payload: payload) else { return }
+    guard let model else { return }
+    if opened {
+      await model.open(target)
+    } else {
+      // In the foreground the lists update instead of a banner (as in Expo).
+      do { try await core.refreshForNotification(target: target) } catch {
+        Logger.push.notice("Refreshing for a notification failed: \(error.localizedDescription, privacy: .public)")
+        Observability.recordLater(error, during: "refresh for notification")
+      }
+    }
+  }
+
+  nonisolated static func payload(_ userInfo: [AnyHashable: Any]) -> String? {
+    let object = Dictionary(uniqueKeysWithValues: userInfo.compactMap { key, value in (key as? String).map { ($0, value) } })
+    guard JSONSerialization.isValidJSONObject(object),
+      let data = try? JSONSerialization.data(withJSONObject: object)
+    else { return nil }
+    return String(decoding: data, as: UTF8.self)
+  }
+}
+
+extension PushCoordinator: UNUserNotificationCenterDelegate {
+  nonisolated func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+  ) async -> UNNotificationPresentationOptions {
+    let payload = Self.payload(notification.request.content.userInfo)
+    await handle(payload: payload, opened: false)
+    return []
+  }
+
+  nonisolated func userNotificationCenter(
+    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
+  ) async {
+    let payload = Self.payload(response.notification.request.content.userInfo)
+    await handle(payload: payload, opened: true)
+  }
+}

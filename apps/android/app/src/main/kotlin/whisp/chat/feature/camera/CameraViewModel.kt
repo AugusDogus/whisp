@@ -1,0 +1,404 @@
+package whisp.chat.feature.camera
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import whisp.chat.core.CoreException
+import whisp.chat.core.GroupSendRequest
+import whisp.chat.core.MediaKind
+import whisp.chat.core.SafetyStatus
+import whisp.chat.core.SendRequest
+import whisp.chat.core.WhispCoreInterface
+import whisp.chat.data.CoreOutcome
+import whisp.chat.observability.Observability
+import whisp.chat.data.inboxCountSnapshots
+import whisp.chat.data.groupSnapshots
+import whisp.chat.data.inboxSnapshots
+import whisp.chat.data.friendSnapshots
+import whisp.chat.core.Friend
+import whisp.chat.core.GroupSummary
+import whisp.chat.core.InboxItem
+import whisp.chat.feature.viewer.ViewerItem
+import whisp.chat.feature.friends.FriendCodeReader
+import whisp.chat.feature.send.FriendsState
+import whisp.chat.feature.send.RecipientPicker
+import whisp.chat.feature.send.SendRefusal
+import whisp.chat.feature.send.SendScheduling
+import whisp.chat.feature.send.SendStart
+import whisp.chat.feature.send.SendStatus
+import whisp.chat.feature.send.SendTarget
+import java.io.File
+import java.time.Instant
+import java.io.IOException
+
+/** A photo or video waiting in [CaptureStore] for review. */
+data class CapturedMedia(val file: File, val kind: MediaKind)
+
+/** Burns captions into a copy of the media (Canvas for photos, a Media3 overlay for videos). */
+fun interface CaptionBurner {
+    /** Writes [media] with [captions] drawn in to [output]. Throws [IOException] on failure. */
+    suspend fun burn(media: CapturedMedia, captions: Captions, output: File)
+}
+
+/** Saves a copy of a capture to the device's photo library (Expo's Save button). */
+fun interface MediaGallery {
+    /** Throws [IOException] when the copy could not be written. */
+    suspend fun save(file: File, kind: MediaKind)
+}
+
+/** Someone whose unopened whisp waits, for the camera's hearth pill. */
+data class HearthFace(val id: String, val name: String, val imageUrl: String?)
+
+/**
+ * The camera's hearth pill: how many whisps wait (the Friends badge's count,
+ * direct and group whisps together), up to three faces of who is waiting (direct
+ * senders, newest first, then groups), the direct whisps to open, and the groups
+ * whose whisps a tap lists too. With nothing waiting it leads to Friends.
+ */
+data class Hearth(
+    val count: Int = 0,
+    val faces: List<HearthFace> = emptyList(),
+    val direct: List<ViewerItem> = emptyList(),
+    /** Groups with unopened whisps, newest first. */
+    val groups: List<SendTarget.Group> = emptyList(),
+    /** Friends by id, for the names and faces of group whisps listed on tap. */
+    private val friends: Map<String, Friend> = emptyMap(),
+) {
+    /** [item] for the viewer, replying to [replyTo] (a friend for a friend's direct whisp). */
+    fun viewerItem(item: InboxItem, replyTo: SendTarget?): ViewerItem {
+        val friend = friends[item.senderId]
+        return ViewerItem(
+            deliveryId = item.deliveryId,
+            senderId = item.senderId,
+            senderName = friend?.name ?: item.senderName,
+            replyTo = replyTo,
+            senderImageUrl = friend?.imageUrl,
+            receivedAtMillis = item.receivedAt.toEpochMilli(),
+        )
+    }
+
+    companion object {
+        /** [count] is the Friends badge's: `directUnread + groupUnread` from the core's inbox counts. */
+        fun of(count: Int, inbox: List<InboxItem>, friends: List<Friend>, groups: List<GroupSummary> = emptyList()): Hearth {
+            val byId = friends.associateBy { it.id }
+            val direct = inbox.filter { it.groupId == null }.sortedBy { it.receivedAt }
+            val people = direct.asReversed().distinctBy { it.senderId }.map { item ->
+                val friend = byId[item.senderId]
+                HearthFace(item.senderId, friend?.name ?: item.senderName.orEmpty(), friend?.imageUrl)
+            }
+            // Then groups, as on iOS: a group's face is its name's monogram.
+            val waitingGroups = groups.filter { it.unreadCount > 0u }
+                .sortedByDescending { it.lastMessageAt ?: Instant.MIN }
+            val faces = (people + waitingGroups.map { HearthFace(it.id, it.name, imageUrl = null) }).take(3)
+            val hearth = Hearth(
+                count = count,
+                faces = faces,
+                groups = waitingGroups.map { SendTarget.Group(it.id, it.name) },
+                friends = byId,
+            )
+            // Reply only where it can be delivered: friends, not strangers.
+            return hearth.copy(
+                direct = direct.map { hearth.viewerItem(it, byId[it.senderId]?.let { f -> SendTarget.Friend(f.id, f.name, f.imageUrl) }) },
+            )
+        }
+    }
+}
+
+sealed interface CaptureStage {
+    data object Viewfinder : CaptureStage
+
+    data class Review(
+        val media: CapturedMedia,
+        val captions: Captions = Captions(),
+        val picker: RecipientPicker = RecipientPicker(),
+        /** The username of a whisp code in the photo, once it has been read. */
+        val friendCode: String? = null,
+    ) : CaptureStage
+}
+
+sealed interface CameraMessage {
+    /** Queued to friends; [names] are who, in the order they were picked. */
+    data class Queued(val names: List<String>) : CameraMessage
+
+    data class QueuedToGroup(val name: String) : CameraMessage
+
+    data object CaptureFailed : CameraMessage
+
+    data object CaptionFailed : CameraMessage
+
+    data object Saved : CameraMessage
+
+    data object SaveFailed : CameraMessage
+}
+
+class CameraViewModel(
+    private val core: WhispCoreInterface,
+    private val captures: CaptureStore,
+    private val sends: SendScheduling,
+    /** Set when the camera was opened for a friend or group. */
+    val target: StateFlow<SendTarget?> = MutableStateFlow(null),
+    private val clearTarget: () -> Unit = {},
+    private val captionBurner: CaptionBurner = CaptionBurner { _, _, _ -> throw IOException("No caption renderer") },
+    private val gallery: MediaGallery = MediaGallery { _, _ -> throw IOException("No photo library") },
+    private val friendCodes: FriendCodeReader = FriendCodeReader { null },
+) : ViewModel() {
+    private val _stage = MutableStateFlow<CaptureStage>(CaptureStage.Viewfinder)
+    val stage: StateFlow<CaptureStage> = _stage.asStateFlow()
+
+    /** Unopened direct and group whisps, for the friends button badge. */
+    val unreadCount: StateFlow<Int> = core.inboxCountSnapshots()
+        .map { (it.directUnread + it.groupUnread).toInt() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /** The hearth pill: unread count with the faces of who is waiting. */
+    val hearth: StateFlow<Hearth> = combine(
+        unreadCount,
+        core.inboxSnapshots().onStart { emit(emptyList()) },
+        core.friendSnapshots().onStart { emit(emptyList()) },
+        core.groupSnapshots().onStart { emit(emptyList()) },
+    ) { count, inbox, friends, groups -> Hearth.of(count, inbox, friends, groups) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Hearth())
+
+    /**
+     * Every whisp [hearth] waits on, direct and from groups, oldest first: what
+     * the pill opens (as on iOS). A group whose whisps cannot be listed right now
+     * is left for its own screen; everything else still opens.
+     */
+    suspend fun hearthWhisps(hearth: Hearth): List<ViewerItem> {
+        val fromGroups = hearth.groups.flatMap { group ->
+            try {
+                core.groupInbox(group.id).map { hearth.viewerItem(it, replyTo = group) }
+            } catch (e: CoreException) {
+                Observability.record(e, "list group inbox for the hearth pill")
+                emptyList()
+            }
+        }
+        return (hearth.direct + fromGroups).sortedBy { it.receivedAtMillis }
+    }
+
+    private val _messages = Channel<CameraMessage>(Channel.BUFFERED)
+    val messages: Flow<CameraMessage> = _messages.receiveAsFlow()
+
+    init {
+        captures.clear()
+    }
+
+    fun newCaptureFile(kind: MediaKind): File = captures.newFile(kind)
+
+    fun onCaptured(file: File, kind: MediaKind) {
+        val preset = target.value
+        _stage.value = CaptureStage.Review(
+            media = CapturedMedia(file, kind),
+            picker = RecipientPicker(
+                selectedIds = listOfNotNull((preset as? SendTarget.Friend)?.id),
+                selectedGroupId = (preset as? SendTarget.Group)?.id,
+            ),
+        )
+        loadFriends()
+        if (kind == MediaKind.PHOTO) viewModelScope.launch {
+            val username = friendCodes.username(file) ?: return@launch
+            updateReview { review -> if (review.media.file == file) review.copy(friendCode = username) else review }
+        }
+    }
+
+    fun onCaptureFailed(file: File?) {
+        file?.let(captures::delete)
+        _messages.trySend(CameraMessage.CaptureFailed)
+    }
+
+    fun discard() {
+        val review = _stage.value as? CaptureStage.Review ?: return
+        if (review.picker.busy) return
+        captures.delete(review.media.file)
+        _stage.value = CaptureStage.Viewfinder
+    }
+
+    fun forgetTarget() = clearTarget()
+
+    /** Starts a caption at [position] (fraction of the visible height), or a free spot. */
+    fun addCaption(position: Float? = null) = updateCaptions { it.add(position) }
+
+    fun editCaption(id: Int) = updateCaptions { it.edit(id) }
+
+    fun setCaptionText(id: Int, text: String) = updateCaptions { it.setText(id, text) }
+
+    fun moveCaption(id: Int, position: Float) = updateCaptions { it.move(id, position) }
+
+    fun finishCaption() = updateCaptions { it.finishEditing() }
+
+    /** The review viewport's width / height: captions are burned within what it shows. */
+    fun setCaptionViewport(aspect: Float) = updateCaptions { it.copy(viewportAspect = aspect) }
+
+    /** Saves the capture, captions burned in, to the photo library; review continues. */
+    fun save() {
+        val review = _stage.value as? CaptureStage.Review ?: return
+        val media = review.media
+        val captions = review.captions.finishEditing()
+        viewModelScope.launch {
+            val copy = if (captions.isEmpty) null else captures.newFile(media.kind)
+            val saved = try {
+                if (copy != null) captionBurner.burn(media, captions, copy)
+                gallery.save(copy ?: media.file, media.kind)
+                true
+            } catch (e: IOException) {
+                false
+            } finally {
+                copy?.let(captures::delete)
+            }
+            _messages.trySend(if (saved) CameraMessage.Saved else CameraMessage.SaveFailed)
+        }
+    }
+
+    fun loadFriends() {
+        updatePicker { it.copy(friends = FriendsState.Loading) }
+        viewModelScope.launch {
+            val friends = async { CoreOutcome.of { core.friends() } }
+            val groups = async { CoreOutcome.of { core.groups() } }
+            val loaded = when (val outcome = friends.await()) {
+                is CoreOutcome.Success -> FriendsState.Loaded(
+                    friends = outcome.value.sortedByDescending { it.streak },
+                    // Groups are optional: a failure leaves just the friends.
+                    groups = (groups.await() as? CoreOutcome.Success)?.value.orEmpty(),
+                )
+                is CoreOutcome.Failure -> FriendsState.Failed(outcome.error)
+            }
+            updatePicker { picker ->
+                if (loaded !is FriendsState.Loaded) return@updatePicker picker.copy(friends = loaded)
+                // A friend who needs to update whisp cannot be preselected (Expo's reply case).
+                val friendIds = loaded.friends.filter { it.encryptionReady }.map { it.id }.toSet()
+                val groupIds = loaded.groups.map { it.id }.toSet()
+                picker.copy(
+                    friends = loaded,
+                    selectedIds = picker.selectedIds.filter(friendIds::contains),
+                    selectedGroupId = picker.selectedGroupId?.takeIf(groupIds::contains),
+                )
+            }
+        }
+    }
+
+    fun setQuery(query: String) = updatePicker { it.copy(query = query) }
+
+    fun toggle(friendId: String) = updatePicker { it.toggleFriend(friendId) }
+
+    fun toggleGroup(groupId: String) = updatePicker { it.toggleGroup(groupId) }
+
+    /** Checks sharing permission (Expo `useSendWithTerms`), then enqueues. */
+    fun send() {
+        val review = _stage.value as? CaptureStage.Review ?: return
+        if (!review.picker.hasRecipients || review.picker.busy) return
+        updatePicker { it.copy(send = SendStatus.Enqueueing) }
+        viewModelScope.launch { checkThenEnqueue() }
+    }
+
+    fun acceptTerms() {
+        val review = _stage.value as? CaptureStage.Review ?: return
+        val terms = review.picker.send as? SendStatus.TermsRequired ?: return
+        if (terms.saving) return
+        updatePicker { it.copy(send = SendStatus.TermsRequired(saving = true)) }
+        viewModelScope.launch {
+            when (val outcome = CoreOutcome.of { core.acceptContentPolicy() }) {
+                // Recheck: a suspension imposed meanwhile wins over the acceptance.
+                is CoreOutcome.Success -> {
+                    updatePicker { it.copy(send = SendStatus.Enqueueing) }
+                    checkThenEnqueue()
+                }
+                is CoreOutcome.Failure -> updatePicker { it.copy(send = SendStatus.TermsRequired(error = outcome.error)) }
+            }
+        }
+    }
+
+    /** A refused send whose account could not be verified: the session listener shows sign-in. */
+    fun signOut() {
+        viewModelScope.launch {
+            val outcome = CoreOutcome.of { core.signOut() }
+            if (outcome is CoreOutcome.Failure) updatePicker { it.copy(send = SendStatus.Failed(outcome.error)) }
+        }
+    }
+
+    fun dismissTerms() = updatePicker { picker ->
+        val terms = picker.send as? SendStatus.TermsRequired
+        if (terms != null && !terms.saving) picker.copy(send = SendStatus.Idle) else picker
+    }
+
+    private suspend fun checkThenEnqueue() {
+        when (val status = CoreOutcome.of { core.safetyStatus() }) {
+            is CoreOutcome.Failure -> updatePicker { it.copy(send = SendStatus.Failed(status.error)) }
+            is CoreOutcome.Success -> when (status.value) {
+                SafetyStatus.Allowed -> enqueue()
+                is SafetyStatus.AcceptanceRequired -> updatePicker { it.copy(send = SendStatus.TermsRequired()) }
+                SafetyStatus.Suspended -> updatePicker { it.copy(send = SendStatus.Refused(SendRefusal.Suspended)) }
+                SafetyStatus.Unavailable -> updatePicker { it.copy(send = SendStatus.Refused(SendRefusal.Unverified)) }
+            }
+        }
+    }
+
+    private suspend fun enqueue() {
+        val review = _stage.value as? CaptureStage.Review ?: return
+        val media = review.media
+        val captions = review.captions.finishEditing()
+        val source = if (captions.isEmpty) {
+            media.file
+        } else {
+            val burned = captures.newFile(media.kind)
+            try {
+                captionBurner.burn(media, captions, burned)
+                burned
+            } catch (e: IOException) {
+                captures.delete(burned)
+                updatePicker { it.copy(send = SendStatus.Idle) }
+                _messages.trySend(CameraMessage.CaptionFailed)
+                return
+            }
+        }
+        val picker = review.picker
+        val group = picker.selectedGroup
+        val outcome = CoreOutcome.of {
+            if (group != null) {
+                core.enqueueGroupSend(GroupSendRequest(source.absolutePath, media.kind, group.id))
+            } else {
+                core.enqueueSend(SendRequest(source.absolutePath, media.kind, picker.selectedIds))
+            }
+        }
+        if (source != media.file) captures.delete(source)
+        when (outcome) {
+            is CoreOutcome.Success -> {
+                // The job is durable in Rust's journal; the capture is no longer needed.
+                sends.enqueue(outcome.value, SendStart.New)
+                captures.delete(media.file)
+                _stage.value = CaptureStage.Viewfinder
+                clearTarget()
+                _messages.trySend(
+                    if (group != null) CameraMessage.QueuedToGroup(group.name) else CameraMessage.Queued(picker.selectedFriends.map { it.name }),
+                )
+            }
+            is CoreOutcome.Failure -> updatePicker { it.copy(send = SendStatus.Failed(outcome.error)) }
+        }
+    }
+
+    override fun onCleared() {
+        (_stage.value as? CaptureStage.Review)?.let { captures.delete(it.media.file) }
+    }
+
+    private fun updateReview(transform: (CaptureStage.Review) -> CaptureStage.Review) {
+        _stage.update { stage -> if (stage is CaptureStage.Review) transform(stage) else stage }
+    }
+
+    private fun updateCaptions(transform: (Captions) -> Captions) =
+        updateReview { it.copy(captions = transform(it.captions)) }
+
+    private fun updatePicker(transform: (RecipientPicker) -> RecipientPicker) =
+        updateReview { it.copy(picker = transform(it.picker)) }
+}

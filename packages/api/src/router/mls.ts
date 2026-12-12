@@ -1,8 +1,7 @@
-import type { TRPCRouterRecord } from "@trpc/server";
-
+import { TRPCError, type TRPCRouterRecord } from "@trpc/server";
 import { z } from "zod/v4";
 
-import { and, desc, eq, gt, isNull } from "@acme/db";
+import { and, desc, eq, gt, inArray, isNull } from "@acme/db";
 import {
   MlsDevice,
   MlsOperation,
@@ -11,6 +10,7 @@ import {
 } from "@acme/db/schema";
 
 import { mlsConflict, requireDevice } from "../services/mls";
+import { MlsCiphersuite } from "../services/mls-ciphersuite";
 import { registerMlsDevice, signatureKey } from "../services/mls-device";
 import { protectedProcedure } from "../trpc";
 import { mlsApplicationsRouter } from "./mls-applications";
@@ -63,8 +63,20 @@ export const mlsRouter = {
         );
       return { ok: true };
     }),
+  // Suites this server stores and serves KeyPackages for. Native clients
+  // publish post-quantum keys only when PQ is listed; a server without this
+  // procedure (404) is classical-only, so rolling the API back is safe.
+  capabilities: protectedProcedure.query(() => ({
+    ciphersuites: [MlsCiphersuite.classical, MlsCiphersuite.postQuantum],
+  })),
   inventory: protectedProcedure
-    .input(z.object({ deviceId: id }))
+    // Each suite keeps its own inventory; older clients count classical keys.
+    .input(
+      z.object({
+        deviceId: id,
+        ciphersuite: MlsCiphersuite.schema.default(MlsCiphersuite.classical),
+      }),
+    )
     .query(async ({ ctx, input }) => {
       await requireDevice(ctx.db, ctx.session.user.id, input.deviceId);
       const packages = await ctx.db
@@ -73,6 +85,7 @@ export const mlsRouter = {
         .where(
           and(
             eq(MlsKeyPackage.deviceId, input.deviceId),
+            eq(MlsKeyPackage.ciphersuite, input.ciphersuite),
             isNull(MlsKeyPackage.operationId),
             eq(MlsKeyPackage.lastResort, false),
             gt(MlsKeyPackage.expiresAt, new Date()),
@@ -81,7 +94,13 @@ export const mlsRouter = {
       return packages.map((p) => p.id);
     }),
   lastResortKey: protectedProcedure
-    .input(z.object({ deviceId: id }))
+    // One last-resort key per suite; older clients ask for the classical one.
+    .input(
+      z.object({
+        deviceId: id,
+        ciphersuite: MlsCiphersuite.schema.default(MlsCiphersuite.classical),
+      }),
+    )
     .query(async ({ ctx, input }) => {
       await requireDevice(ctx.db, ctx.session.user.id, input.deviceId);
       const [key] = await ctx.db
@@ -90,6 +109,7 @@ export const mlsRouter = {
         .where(
           and(
             eq(MlsKeyPackage.deviceId, input.deviceId),
+            eq(MlsKeyPackage.ciphersuite, input.ciphersuite),
             eq(MlsKeyPackage.lastResort, true),
             gt(MlsKeyPackage.expiresAt, new Date()),
           ),
@@ -131,21 +151,42 @@ export const mlsRouter = {
         deviceId: id,
         packages: z
           .array(
-            z.object({ id, data: bytes, lastResort: z.boolean().optional() }),
+            z.object({
+              id,
+              data: bytes,
+              // Older clients publish classical KeyPackages without a tag.
+              ciphersuite: MlsCiphersuite.schema.default(
+                MlsCiphersuite.classical,
+              ),
+              lastResort: z.boolean().optional(),
+            }),
           )
           .min(1)
           .max(32)
           .refine(
-            (packages) => packages.filter((p) => p.lastResort).length <= 1,
-            "Publish at most one last-resort key at a time.",
+            (packages) =>
+              new Set(
+                packages.filter((p) => p.lastResort).map((p) => p.ciphersuite),
+              ).size === packages.filter((p) => p.lastResort).length,
+            "Publish at most one last-resort key per ciphersuite at a time.",
           ),
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      for (const p of input.packages)
+        if (MlsCiphersuite.ofKeyPackage(p.data) !== p.ciphersuite)
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `KeyPackage ${p.id} is not an MLS KeyPackage for ciphersuite ${p.ciphersuite}. Nothing was published; regenerate the KeyPackage and declare the suite it encodes.`,
+          });
       await ctx.db.transaction(async (tx) => {
-        await requireDevice(tx, ctx.session.user.id, input.deviceId);
+        const device = await requireDevice(
+          tx,
+          ctx.session.user.id,
+          input.deviceId,
+        );
         const available = await tx
-          .select()
+          .select({ ciphersuite: MlsKeyPackage.ciphersuite })
           .from(MlsKeyPackage)
           .where(
             and(
@@ -154,12 +195,31 @@ export const mlsRouter = {
               gt(MlsKeyPackage.expiresAt, new Date()),
             ),
           );
-        if (available.length + input.packages.length > 64)
+        const suites = [...new Set(input.packages.map((p) => p.ciphersuite))];
+        // Each suite has its own cap, so PQ keys never crowd out classical ones.
+        if (
+          suites.some(
+            (suite) =>
+              available.filter((p) => p.ciphersuite === suite).length +
+                input.packages.filter((p) => p.ciphersuite === suite).length >
+              64,
+          )
+        )
           mlsConflict("This device already has enough unused encryption keys.");
+        const ciphersuites = MlsCiphersuite.union(device.ciphersuites, suites);
+        if (ciphersuites.length !== device.ciphersuites.length)
+          await tx
+            .update(MlsDevice)
+            .set({ ciphersuites })
+            .where(eq(MlsDevice.id, device.id));
         const now = new Date();
-        // A new last-resort key replaces the previous one. Pending claims of
-        // the old key keep its private file until their Welcomes are retired.
-        if (input.packages.some((p) => p.lastResort))
+        // A new last-resort key replaces the previous one of its suite; each
+        // suite keeps its own. Pending claims of the old key keep its private
+        // file until their Welcomes are retired.
+        const lastResortSuites = input.packages
+          .filter((p) => p.lastResort)
+          .map((p) => p.ciphersuite);
+        if (lastResortSuites.length)
           await tx
             .update(MlsKeyPackage)
             .set({ expiresAt: now })
@@ -167,6 +227,7 @@ export const mlsRouter = {
               and(
                 eq(MlsKeyPackage.deviceId, input.deviceId),
                 eq(MlsKeyPackage.lastResort, true),
+                inArray(MlsKeyPackage.ciphersuite, lastResortSuites),
                 gt(MlsKeyPackage.expiresAt, now),
               ),
             );
@@ -176,6 +237,7 @@ export const mlsRouter = {
             input.packages.map((p) => ({
               id: p.id,
               data: p.data,
+              ciphersuite: p.ciphersuite,
               lastResort: p.lastResort ?? false,
               deviceId: input.deviceId,
               expiresAt: new Date(now.getTime() + 30 * 86400_000),

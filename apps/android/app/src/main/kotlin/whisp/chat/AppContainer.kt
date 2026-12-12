@@ -1,0 +1,182 @@
+package whisp.chat
+
+import whisp.chat.observability.Observability
+import whisp.chat.migration.MigrationNotices
+import android.content.Context
+import android.os.Build
+import android.util.Log
+import androidx.work.WorkManager
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import whisp.chat.core.CoreConfig
+import whisp.chat.core.LegacyImporter
+import whisp.chat.core.Platform
+import whisp.chat.core.TransportSecurity
+import whisp.chat.core.WhispCore
+import whisp.chat.data.AuthCallbacks
+import whisp.chat.data.KeystoreSecureStore
+import whisp.chat.data.AppPreferences
+import whisp.chat.data.PersonalSignal
+import whisp.chat.data.SessionBootstrapper
+import whisp.chat.ui.theme.AvatarColor
+import coil3.SingletonImageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
+import whisp.chat.push.FirebasePushEnvironment
+import whisp.chat.push.PushRegistrar
+import whisp.chat.core.NotificationTarget
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import whisp.chat.dev.developerSignIn
+import whisp.chat.feature.auth.DeveloperSignIn
+import whisp.chat.feature.camera.CaptureStore
+import whisp.chat.feature.send.SendNotices
+import whisp.chat.feature.send.SendScheduler
+import whisp.chat.feature.send.SentJobJanitor
+import whisp.chat.migration.ExpoInstall
+import whisp.chat.migration.LegacyMigration
+import java.io.File
+
+/**
+ * Manual dependency graph. One per process, owned by [WhispApplication], shared by
+ * activities, view models, and WorkManager workers.
+ */
+class AppContainer(context: Context) {
+    private val appContext = context.applicationContext
+
+    /**
+     * Outlives screens: used for cleanup that must finish after a view model is
+     * cleared. A failed background step is logged instead of crashing the process.
+     */
+    val applicationScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
+            Log.e("WhispApp", "A background task failed; the app keeps running.", error)
+            Observability.record(error, "background task")
+        },
+    )
+
+    /** The shared Rust core. Construction validates the config and does no I/O. */
+    val core: WhispCore = WhispCore(coreConfig(appContext), KeystoreSecureStore(appContext))
+
+    val authCallbacks = AuthCallbacks(BuildConfig.AUTH_CALLBACK_SCHEME)
+
+    val sendScheduler = SendScheduler(WorkManager.getInstance(appContext))
+
+    val captures = CaptureStore(File(appContext.cacheDir, "captures"))
+
+    val preferences = AppPreferences(appContext)
+
+    val push = PushRegistrar(core, FirebasePushEnvironment(appContext, preferences))
+
+    /** Imports the shipping Expo app's data before the session is first restored. */
+    val legacyMigration = LegacyMigration(LegacyImporter(core), ExpoInstall(appContext))
+
+    /** What the import has to tell the person on this launch. */
+    val migrationNotices = MigrationNotices(legacyMigration.outcome)
+
+    val bootstrapper = SessionBootstrapper(
+        core,
+        sendScheduler,
+        applicationScope,
+        registerPush = { push.register() },
+        beforeRestore = {
+            legacyMigration.run()
+            // Someone who finished onboarding in the Expo app is not asked again.
+            if (legacyMigration.expoOnboardingComplete && !preferences.onboardingComplete.value) {
+                preferences.completeOnboarding()
+            }
+        },
+    )
+
+    /** Send toasts (partial delivery, paused, failed) for the camera and friends screens. */
+    val sendNotices = SendNotices(core)
+
+    /** The signed-in person's own color, which the signal wears. */
+    val personalSignal = PersonalSignal(core, preferences, applicationScope, loadAvatar = { url ->
+        // Through the shared image loader (and its disk cache), small and in software for reading pixels.
+        val request = ImageRequest.Builder(appContext)
+            .data(url)
+            .size(AvatarColor.SamplePx * 2)
+            .allowHardware(false)
+            .memoryCachePolicy(CachePolicy.DISABLED)
+            .build()
+        (SingletonImageLoader.get(appContext).execute(request) as? SuccessResult)?.image?.toBitmap()
+    }, warmBanner = { url ->
+        SingletonImageLoader.get(appContext).enqueue(ImageRequest.Builder(appContext).data(url).build())
+    })
+
+    init {
+        SentJobJanitor(core).start(applicationScope)
+        sendNotices.start(applicationScope)
+        personalSignal.start()
+    }
+
+    private val _notificationTargets = MutableStateFlow<NotificationTarget?>(null)
+
+    /** The notification the user tapped, until the signed-in graph routes to it. */
+    val notificationTargets: StateFlow<NotificationTarget?> = _notificationTargets.asStateFlow()
+
+    fun openNotification(target: NotificationTarget) {
+        _notificationTargets.value = target
+    }
+
+    fun consumeNotification(target: NotificationTarget) {
+        _notificationTargets.compareAndSet(target, null)
+    }
+
+    private val _friendLinks = MutableStateFlow<String?>(null)
+
+    /**
+     * The username of an opened `whisp://add/<username>` link, until the signed-in
+     * graph shows them. Signed out, it waits for sign-in.
+     */
+    val friendLinks: StateFlow<String?> = _friendLinks.asStateFlow()
+
+    fun openFriendLink(username: String) {
+        _friendLinks.value = username
+    }
+
+    fun consumeFriendLink(username: String) {
+        _friendLinks.compareAndSet(username, null)
+    }
+
+    /** Debug builds against a local backend only; always null in release builds. */
+    val developerSignIn: DeveloperSignIn? = developerSignIn(core, applicationScope, BuildConfig.API_BASE_URL)
+}
+
+private fun coreConfig(context: Context): CoreConfig {
+    check(BuildConfig.API_BASE_URL.isNotEmpty()) {
+        "This build has no backend origin. Rebuild with -Pwhisp.release.apiBaseUrl=https://<origin>."
+    }
+    val appData = File(context.noBackupFilesDir, "whisp").apply { mkdirs() }
+    val cache = File(context.cacheDir, "whisp").apply { mkdirs() }
+    return CoreConfig(
+        apiBaseUrl = BuildConfig.API_BASE_URL,
+        appDataDir = appData.absolutePath,
+        cacheDir = cache.absolutePath,
+        platform = Platform.ANDROID,
+        appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+        deviceName = deviceName(),
+        authCallbackScheme = BuildConfig.AUTH_CALLBACK_SCHEME,
+        transportSecurity = if (BuildConfig.ALLOW_CLEARTEXT_API) {
+            TransportSecurity.ALLOW_CLEARTEXT_FOR_DEVELOPMENT
+        } else {
+            TransportSecurity.REQUIRE_HTTPS
+        },
+    )
+}
+
+/**
+ * The name this device registers under, shown on the account's device list. Only the
+ * hardware model, as the Expo app sent: never `Settings.Global.DEVICE_NAME`, the name
+ * the user gave the phone (often their own), which the server would store.
+ */
+internal fun deviceName(): String =
+    listOf(Build.MANUFACTURER, Build.MODEL).joinToString(" ") { it.orEmpty().trim() }.trim()
+        .ifEmpty { "Android device" }

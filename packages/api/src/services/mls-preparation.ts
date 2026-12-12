@@ -1,11 +1,13 @@
 /* eslint-disable unicorn/no-array-sort -- Every sorted array is newly allocated. */
-import { and, eq, gt, inArray, isNull } from "@acme/db";
+import { and, eq, gt, inArray, isNull, or } from "@acme/db";
 import {
   MlsConversation,
   MlsDevice,
   MlsDraft,
   MlsDraftConversation,
   MlsKeyPackage,
+  type MlsCiphersuiteCode,
+  type MlsDowngrade,
 } from "@acme/db/schema";
 
 import { ContentAccess } from "./content-access";
@@ -17,11 +19,70 @@ import {
   sharingForbidden,
   type MlsDatabase,
 } from "./mls";
+import {
+  MlsCiphersuite,
+  type MlsSuiteDevice,
+  type MlsSuiteSelection,
+} from "./mls-ciphersuite";
+import {
+  MLS_ONE_TIME_CLAIMS_PER_DAY,
+  recentOneTimeClaims,
+} from "./mls-operation";
 
 type Conversation = typeof MlsConversation.$inferSelect;
 
+/**
+ * Current devices of `users` with their suites. A device that has never
+ * published a KeyPackage is left out: it cannot join yet (readiness reports it
+ * pending), and its suites are still the registration default, so counting it
+ * would downgrade a post-quantum scope while a native device is between
+ * `register` and its PQ publish. Once it publishes classical-only keys, it
+ * still causes a recorded downgrade. The sending device is always counted, as
+ * it creates groups without a KeyPackage.
+ */
+async function suiteDevices(
+  tx: MlsDatabase,
+  users: string[],
+  senderDeviceId: string,
+) {
+  const devices = await tx
+    .select({
+      deviceId: MlsDevice.id,
+      userId: MlsDevice.userId,
+      ciphersuites: MlsDevice.ciphersuites,
+    })
+    .from(MlsDevice)
+    .where(
+      and(
+        inArray(MlsDevice.userId, users),
+        isNull(MlsDevice.revokedAt),
+        or(
+          eq(MlsDevice.id, senderDeviceId),
+          inArray(
+            MlsDevice.id,
+            tx.select({ deviceId: MlsKeyPackage.deviceId }).from(MlsKeyPackage),
+          ),
+        ),
+      ),
+    );
+  const byUser = new Map<string, MlsSuiteDevice[]>();
+  for (const device of devices)
+    byUser.set(device.userId, [
+      ...(byUser.get(device.userId) ?? []),
+      {
+        deviceId: device.deviceId,
+        ciphersuites: device.ciphersuites,
+      },
+    ]);
+  return byUser;
+}
+
 export function directScope(senderId: string, recipientId: string) {
   return JSON.stringify(["direct", ...[senderId, recipientId].sort()]);
+}
+
+export function groupScope(groupId: string) {
+  return JSON.stringify(["group", groupId]);
 }
 
 function retiredScope(scope: string, id: string) {
@@ -58,7 +119,7 @@ export async function prepareMlsDraft(
   },
 ) {
   // Independent checks share one pipeline instead of adding a round trip.
-  const [, access] = await Promise.all([
+  const [device, access] = await Promise.all([
     requireDevice(tx, me, input.deviceId),
     ContentAccess.status(tx, me),
   ]);
@@ -98,7 +159,7 @@ export async function prepareMlsDraft(
   const scopes = input.groupId
     ? [
         {
-          scope: JSON.stringify(["group", input.groupId]),
+          scope: groupScope(input.groupId),
           users: [me, ...recipients].sort(),
         },
       ]
@@ -106,25 +167,87 @@ export async function prepareMlsDraft(
         scope: directScope(me, recipient),
         users: [...new Set([me, recipient])].sort(),
       }));
+  // Suite selection (docs/native/pq-mls.md). Capabilities are read once, and
+  // only when a post-quantum suite is possible: classical-only senders such as
+  // the Expo app keep their classical conversations without extra queries.
+  let devicesByUser: Map<string, MlsSuiteDevice[]> | undefined;
+  const senderPostQuantum = device.ciphersuites.includes(
+    MlsCiphersuite.postQuantum,
+  );
+  async function choose(
+    users: string[],
+    replacing: Conversation | undefined,
+  ): Promise<Extract<MlsSuiteSelection, { kind: "selected" }>> {
+    if (
+      !senderPostQuantum &&
+      replacing?.ciphersuite !== MlsCiphersuite.postQuantum
+    )
+      return {
+        kind: "selected",
+        ciphersuite: MlsCiphersuite.classical,
+        downgrade: null,
+      };
+    devicesByUser ??= await suiteDevices(
+      tx,
+      [...new Set(scopes.flatMap((s) => s.users))],
+      input.deviceId,
+    );
+    const known = devicesByUser;
+    const selection = MlsCiphersuite.select({
+      devices: users.flatMap((user) => known.get(user) ?? []),
+      replacing,
+    });
+    if (selection.kind === "refused")
+      mlsConflict(
+        `${selection.deviceIds.length} device(s) that already used post-quantum encryption in this conversation now report classical encryption only, so whisp will not lower its protection. Nothing was sent. Remove and re-add the affected device, then retry.`,
+      );
+    return selection;
+  }
+
   const conversationIds: string[] = [];
+  const encryption: {
+    conversationId: string;
+    ciphersuite: MlsCiphersuiteCode;
+    downgrade: MlsDowngrade | null;
+  }[] = [];
+  const use = (conversation: Conversation) => {
+    conversationIds.push(conversation.id);
+    encryption.push({
+      conversationId: conversation.id,
+      ciphersuite: conversation.ciphersuite,
+      downgrade: conversation.downgrade,
+    });
+  };
   for (const scope of scopes) {
     // Keep retries on their original session, including a published operation
-    // whose response was lost. A paused, never-joined draft may move to recovery.
+    // whose response was lost. A paused, never-joined draft may move to recovery,
+    // and a never-established session follows the current suite selection: a
+    // native client refuses a classical group whose devices were all in PQ ones.
     const prior = previous.find((c) => hasConversationScope(c, scope.scope));
     if (
       prior &&
-      (canSend(prior, input.deviceId) ||
-        published.some((entry) => entry.conversationId === prior.id))
+      (published.some((entry) => entry.conversationId === prior.id) ||
+        (canSend(prior, input.deviceId) &&
+          (prior.revision > 0 ||
+            (await choose(scope.users, prior)).ciphersuite ===
+              prior.ciphersuite)))
     ) {
-      conversationIds.push(prior.id);
+      use(prior);
       continue;
     }
     const [active] = await tx
       .select()
       .from(MlsConversation)
       .where(eq(MlsConversation.scope, scope.scope));
-    if (active && canSend(active, input.deviceId)) {
-      conversationIds.push(active.id);
+    // A suite is fixed per group. An upgrade (every device PQ-capable) or a newly
+    // added classical-only device replaces the session like a new device does.
+    const selection = await choose(scope.users, active);
+    if (
+      active &&
+      canSend(active, input.deviceId) &&
+      selection.ciphersuite === active.ciphersuite
+    ) {
+      use(active);
       continue;
     }
     if (active) {
@@ -136,15 +259,24 @@ export async function prepareMlsDraft(
         .set({ scope: retiredScope(scope.scope, active.id) })
         .where(eq(MlsConversation.id, active.id));
     }
-    const id = crypto.randomUUID();
-    await tx.insert(MlsConversation).values({
-      id,
-      scope: scope.scope,
-      users: scope.users,
-      groupId: input.groupId,
-      members: [],
-    });
-    conversationIds.push(id);
+    const [created] = await tx
+      .insert(MlsConversation)
+      .values({
+        id: crypto.randomUUID(),
+        scope: scope.scope,
+        users: scope.users,
+        groupId: input.groupId,
+        members: [],
+        ciphersuite: selection.ciphersuite,
+        replacesId: active?.id,
+        downgrade: selection.downgrade,
+      })
+      .returning();
+    if (!created)
+      throw new Error(
+        `MLS conversation insert for scope ${scope.scope} returned no row; the transaction is rolled back.`,
+      );
+    use(created);
   }
   if (draft) {
     if (
@@ -165,6 +297,7 @@ export async function prepareMlsDraft(
       expiresAt: new Date(Date.now() + 86400_000),
     });
   }
+  // `encryption` is separate so older clients keep parsing `conversations`.
   return {
     draftId,
     conversations: await conversationReadiness(tx, me, {
@@ -173,15 +306,22 @@ export async function prepareMlsDraft(
       published: new Set(published.map((entry) => entry.conversationId)),
       group: Boolean(input.groupId),
     }),
+    encryption,
   };
+}
+
+/** Key of one device's KeyPackages of one suite. */
+function slot(deviceId: string, ciphersuite: MlsCiphersuiteCode) {
+  return `${deviceId}:${ciphersuite}`;
 }
 
 /**
  * A direct conversation is ready when its descriptor is already published, or
  * when every user has an active device and every device that must join has an
- * unused KeyPackage. Clients send only to ready conversations, so a friend who
- * has not upgraded stays pending instead of pausing the whole send. Readiness
- * is advisory: begin still enforces it, and a lost race is retried.
+ * unused KeyPackage of the conversation's suite. Clients send only to ready
+ * conversations, so a friend who has not upgraded (or whose post-quantum keys
+ * ran out) stays pending instead of pausing the whole send. Readiness is
+ * advisory: begin still enforces it, and a lost race is retried.
  */
 async function conversationReadiness(
   tx: MlsDatabase,
@@ -220,26 +360,48 @@ async function conversationReadiness(
   ];
   // Each joining device spends one KeyPackage per conversation, so a device
   // shared by several new conversations (for example, the sender's other
-  // phone) is counted down. A last-resort key never runs out.
-  const keys = new Map<string, number>();
-  if (needKeys.length)
-    for (const row of await tx
-      .select({
-        deviceId: MlsKeyPackage.deviceId,
-        lastResort: MlsKeyPackage.lastResort,
-      })
-      .from(MlsKeyPackage)
-      .where(
-        and(
-          inArray(MlsKeyPackage.deviceId, needKeys),
-          isNull(MlsKeyPackage.operationId),
-          gt(MlsKeyPackage.expiresAt, new Date()),
+  // phone) is counted down. Keys are counted per suite: a PQ conversation can
+  // only claim PQ keys. `begin` hands out at most MLS_ONE_TIME_CLAIMS_PER_DAY
+  // one-time keys of a device to one user per day (across suites) and then
+  // only its last-resort key, which never runs out.
+  const oneTime = new Map<string, number>();
+  const lastResort = new Set<string>();
+  const budget = new Map<string, number>();
+  if (needKeys.length) {
+    const [rows, claims] = await Promise.all([
+      tx
+        .select({
+          deviceId: MlsKeyPackage.deviceId,
+          ciphersuite: MlsKeyPackage.ciphersuite,
+          lastResort: MlsKeyPackage.lastResort,
+        })
+        .from(MlsKeyPackage)
+        .where(
+          and(
+            inArray(MlsKeyPackage.deviceId, needKeys),
+            isNull(MlsKeyPackage.operationId),
+            gt(MlsKeyPackage.expiresAt, new Date()),
+          ),
         ),
-      ))
-      keys.set(
-        row.deviceId,
-        row.lastResort ? Infinity : (keys.get(row.deviceId) ?? 0) + 1,
+      recentOneTimeClaims(tx, me, needKeys),
+    ]);
+    for (const row of rows) {
+      const key = slot(row.deviceId, row.ciphersuite);
+      if (row.lastResort) lastResort.add(key);
+      else oneTime.set(key, (oneTime.get(key) ?? 0) + 1);
+    }
+    for (const deviceId of needKeys)
+      budget.set(
+        deviceId,
+        Math.max(0, MLS_ONE_TIME_CLAIMS_PER_DAY - (claims.get(deviceId) ?? 0)),
       );
+  }
+  /** One-time keys `begin` would still hand this user for the slot. */
+  const claimable = (deviceId: string, ciphersuite: MlsCiphersuiteCode) =>
+    Math.min(
+      oneTime.get(slot(deviceId, ciphersuite)) ?? 0,
+      budget.get(deviceId) ?? 0,
+    );
   return input.conversationIds.map((id) => {
     const conversation = conversations.find((c) => c.id === id);
     if (!conversation)
@@ -252,10 +414,20 @@ async function conversationReadiness(
     const ready =
       conversation.users.every((userId) =>
         devices.some((device) => device.userId === userId),
-      ) && newcomers.every((device) => (keys.get(device.id) ?? 0) > 0);
+      ) &&
+      newcomers.every(
+        (device) =>
+          lastResort.has(slot(device.id, conversation.ciphersuite)) ||
+          claimable(device.id, conversation.ciphersuite) > 0,
+      );
     if (ready)
-      for (const device of newcomers)
-        keys.set(device.id, (keys.get(device.id) ?? 0) - 1);
+      for (const device of newcomers) {
+        // Like `begin`, spend a one-time key first, then the last-resort key.
+        if (claimable(device.id, conversation.ciphersuite) === 0) continue;
+        const key = slot(device.id, conversation.ciphersuite);
+        oneTime.set(key, (oneTime.get(key) ?? 0) - 1);
+        budget.set(device.id, (budget.get(device.id) ?? 0) - 1);
+      }
     return { id, recipientId, ready };
   });
 }

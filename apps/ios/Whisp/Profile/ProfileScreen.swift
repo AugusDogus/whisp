@@ -1,0 +1,416 @@
+import SwiftUI
+import WhispCore
+
+/// Your Discord profile card, sending queue, settings, support, and build
+/// info (Expo `profile.tsx`).
+struct ProfileScreen: View {
+  @Environment(AppModel.self) private var model
+  @Environment(Router.self) private var router
+  @State private var profile: DiscordProfileModel?
+  @State private var confirmingSignOut = false
+  @State private var isSigningOut = false
+  /// Loaded here: a section with no rows yet never runs its own tasks.
+  @State private var safety: Loadable<SafetyStatus> = .loading
+  @State private var showingEnvironment = false
+  @State private var problem: Problem?
+
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @State private var width: CGFloat = 0
+  /// How far the list has scrolled from its resting top (negative when pulled
+  /// down), and where its content starts under the bar.
+  @State private var scroll = ScrollPosition()
+
+  private struct ScrollPosition: Equatable {
+    var offset: CGFloat = 0
+    var contentTop: CGFloat = 0
+  }
+
+  var body: some View {
+    @Bindable var router = router
+    NavigationStack(path: $router.profilePath) {
+      List {
+        if let account = model.account {
+          Section {
+            ProfileHero(person: person(account), model: profile, bannerBehind: true) {
+              stats.padding(.top, 10)
+            }
+            .padding(.bottom, 4)
+          }
+          .listRowInsets(EdgeInsets())
+          .listRowBackground(Color.clear)
+          .listSectionMargins(.top, 0)
+        }
+
+        TermsAcceptanceSection(status: $safety)
+
+        if !model.outbox.isEmpty {
+          Section {
+            NavigationLink(value: ProfileRoute.outbox) {
+              // The summary sits under the title, neutral as on Android.
+              Label {
+                VStack(alignment: .leading, spacing: 2) {
+                  Text("Sending")
+                  HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if outbox.sending > 0 { SpinnerRing(size: 12, lineWidth: 2) }
+                    Text(outbox.text)
+                      .foregroundStyle(.secondary)
+                      .contentTransition(.numericText())
+                  }
+                  .font(.subheadline)
+                }
+              } icon: {
+                SettingsTile(systemImage: "paperplane.fill", color: Theme.graphite)
+              }
+            }
+            .accessibilityElement(children: .combine)
+          }
+        }
+
+        Section("Account") {
+          NavigationLink(value: ProfileRoute.account) {
+            TileLabel("Account", systemImage: "person.crop.circle.fill", color: .gray)
+          }
+          NavigationLink(value: ProfileRoute.blocked) {
+            TileLabel("Blocked Accounts", systemImage: "person.crop.circle.badge.xmark", color: .red)
+          }
+          NavigationLink(value: ProfileRoute.devices) {
+            TileLabel("Devices", systemImage: "iphone.gen3", color: .blue)
+          }
+          NavigationLink(value: ProfileRoute.encryption) {
+            TileLabel("Encryption Recovery", systemImage: "key.fill", color: .green)
+          }
+        }
+
+        Section("App") {
+          NavigationLink(value: ProfileRoute.notifications) {
+            TileLabel("Notifications", systemImage: "bell.badge.fill", color: Theme.graphite)
+          }
+        }
+
+        Section("Support") {
+          if let url = Links.discord {
+            ExternalLink("Join our Discord", systemImage: "bubble.left.and.bubble.right.fill", color: Theme.discord, url: url)
+          }
+          if let url = Links.terms { ExternalLink("Terms of Service", systemImage: "doc.text.fill", color: .gray, url: url) }
+          if let url = Links.privacy {
+            ExternalLink("Privacy Policy", systemImage: "hand.raised.square.fill", color: .indigo, url: url)
+          }
+        }
+
+        Section {
+          Button(role: .destructive) {
+            confirmingSignOut = true
+          } label: {
+            HStack(spacing: 8) {
+              if isSigningOut { ProgressView() }
+              Text(isSigningOut ? "Signing Out…" : "Sign Out")
+            }
+            .frame(maxWidth: .infinity)
+          }
+          .disabled(isSigningOut)
+        }
+
+        Section {
+          Button {
+            showingEnvironment = true
+          } label: {
+            LabeledContent("Version", value: BuildInfo.appVersion)
+          }
+          .foregroundStyle(.primary)
+          .accessibilityHint("Shows build details")
+          LabeledContent("Core", value: coreVersion())
+        } header: {
+          Text("About")
+        } footer: {
+          Label(
+            "Photos and videos are end-to-end encrypted with MLS. Only your friends' devices can open them.",
+            systemImage: "lock.fill")
+        }
+      }
+      .listStyle(.insetGrouped)
+      .contentMargins(.horizontal, FriendsScreen.sideMargin(width), for: .scrollContent)
+      .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+      .onScrollGeometryChange(for: ScrollPosition.self) { geometry in
+        ScrollPosition(offset: geometry.contentOffset.y + geometry.contentInsets.top, contentTop: geometry.contentInsets.top)
+      } action: { _, position in
+        scroll = position
+      }
+      // The banner runs from the top edge, under a bar with no background,
+      // and stretches when pulled; the title arrives once it scrolls away.
+      .scrollContentBackground(.hidden)
+      .background(alignment: .top) {
+        if let account = model.account {
+          let height = scroll.contentTop + ProfileHero<EmptyView>.behindHeight
+          ProfileBanner(
+            person: person(account), cosmetics: profile?.profile.value?.cosmetics,
+            ownColor: PersonalSignal.shared.hue == .violet ? nil : PersonalSignal.shared.palette.signal)
+            .frame(height: height + max(0, -scroll.offset))
+            .offset(y: min(0, -scroll.offset))
+            .frame(maxHeight: .infinity, alignment: .top)
+            .ignoresSafeArea()
+        }
+      }
+      .background(Color(.systemGroupedBackground))
+      .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+      .navigationTitle("Profile")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar(removing: .title)
+      .toolbar {
+        ToolbarItem(placement: .principal) {
+          Text("Profile")
+            .font(.headline)
+            .opacity(scroll.offset > ProfileHero<EmptyView>.behindHeight + 60 ? 1 : 0)
+            .animation(.smooth(duration: 0.2), value: scroll.offset > ProfileHero<EmptyView>.behindHeight + 60)
+            .accessibilityAddTraits(.isHeader)
+        }
+      }
+      .navigationDestination(for: ProfileRoute.self) { route in
+        switch route {
+        case .account: AccountScreen()
+        case .blocked: BlockedAccountsScreen()
+        case .devices: DevicesScreen()
+        case .encryption: EncryptionRecoveryScreen()
+        case .notifications: NotificationSettingsScreen()
+        case .outbox: OutboxScreen()
+        }
+      }
+      .refreshable {
+        do { try await profile?.refresh() } catch {
+          let cause = Problem(error)
+          problem = Problem(kind: cause.kind, title: "Couldn't refresh from Discord", message: cause.message)
+        }
+      }
+    }
+    .task(id: model.account?.id) {
+      guard model.account != nil else { return }
+      do { safety = .loaded(try await model.core.safetyStatus()) } catch { safety = .failed(Problem(error)) }
+    }
+    .task(id: model.account?.id) {
+      guard let account = model.account else { return }
+      let profile = DiscordProfileModel(userId: account.id, core: model.core) { loaded in
+        await PersonalSignal.shared.offer(userId: account.id, profile: loaded)
+      }
+      self.profile = profile
+      await profile.load()
+    }
+    .confirmationDialog("Sign out of whisp?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
+      Button("Sign Out", role: .destructive) {
+        Task {
+          isSigningOut = true
+          defer { isSigningOut = false }
+          do { try await model.signOut() } catch { problem = Problem(error) }
+        }
+      }
+    } message: {
+      Text("whisps still sending stay on this \(DeviceNoun.current) and finish when you sign back in.")
+    }
+    .sheet(isPresented: $showingEnvironment) { BuildInfoSheet() }
+    .problemAlert($problem)
+  }
+
+  private var outbox: OutboxSummary { OutboxSummary(model.outbox) }
+
+  private func person(_ account: Account) -> Person {
+    Person(id: account.id, name: account.name, imageURL: account.imageUrl.flatMap(URL.init(string:)))
+  }
+
+  /// Friends, groups and the longest streak going, at a glance. Friends and
+  /// Groups open the Friends tab.
+  private var stats: some View {
+    let friends = model.friends.value ?? []
+    let topStreak = friends.map(\.streak).max() ?? 0
+    let layout =
+      dynamicTypeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+    return layout {
+      Button {
+        router.tab = .friends
+      } label: {
+        StatTile(value: "\(friends.count)", label: friends.count == 1 ? "Friend" : "Friends", systemImage: "person.2.fill")
+      }
+      .accessibilityHint("Opens Friends")
+      Button {
+        router.tab = .friends
+      } label: {
+        StatTile(
+          value: "\(model.groups.count)", label: model.groups.count == 1 ? "Group" : "Groups", systemImage: "person.3.fill")
+      }
+      .accessibilityHint("Opens Friends")
+      // No streak yet is nothing to show off: the tile waits for one.
+      if topStreak > 0 {
+        StatTile(value: "\(topStreak)", label: "Top streak", systemImage: "flame.fill", tint: Theme.primary)
+      }
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .buttonStyle(.plain)
+  }
+
+  private var outboxSummary: String { OutboxSummary(model.outbox).text }
+}
+
+/// What still needs the person's attention in the outbox: sends in flight,
+/// paused ones, failures. Delivered sends are history and are not counted.
+struct OutboxSummary: Equatable {
+  let sending: Int
+  let paused: Int
+  let failed: Int
+
+  init(_ outbox: [OutboxItem]) {
+    var sending = 0
+    var paused = 0
+    var failed = 0
+    for item in outbox {
+      switch item.status {
+      case .sending: sending += 1
+      case .blocked: paused += 1
+      case .failed: failed += 1
+      case .sent: break
+      }
+    }
+    self.sending = sending
+    self.paused = paused
+    self.failed = failed
+  }
+
+  var isSettled: Bool { sending + paused + failed == 0 }
+
+  /// "2 sending, 1 paused", or "All sent" when nothing is pending.
+  var text: String {
+    let parts = [(sending, "sending"), (paused, "paused"), (failed, "failed")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }
+    return parts.isEmpty ? "All sent" : parts.joined(separator: ", ")
+  }
+}
+
+private struct ExternalLink: View {
+  let title: String
+  let systemImage: String
+  let color: Color
+  let url: URL
+
+  init(_ title: String, systemImage: String, color: Color, url: URL) {
+    self.title = title
+    self.systemImage = systemImage
+    self.color = color
+    self.url = url
+  }
+
+  var body: some View {
+    Link(destination: url) {
+      HStack {
+        TileLabel(title, systemImage: systemImage, color: color)
+        Spacer()
+        Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+      }
+    }
+    .foregroundStyle(.primary)
+    .accessibilityHint("Opens in Safari")
+  }
+}
+
+/// Accept the terms from Profile when the account still needs to.
+private struct TermsAcceptanceSection: View {
+  @Environment(AppModel.self) private var model
+  @Binding var status: Loadable<SafetyStatus>
+  @State private var isSaving = false
+  @State private var error: String?
+
+  var body: some View {
+    Group {
+      switch status {
+      case .loaded(.acceptanceRequired):
+        Section {
+          VStack(alignment: .leading, spacing: 10) {
+            Label("Accept the Terms of Service to share on whisp.", systemImage: "hand.raised.fill")
+              .font(.subheadline.weight(.semibold))
+            TermsLinks()
+            if let error { Text(error).font(.footnote).foregroundStyle(.red) }
+            Button(isSaving ? "Saving…" : "Accept Terms") { Task { await accept() } }
+              .font(.headline)
+              .buttonStyle(.glassProminent)
+              .disabled(isSaving)
+          }
+          .padding(.vertical, 4)
+        }
+      case .loaded(.suspended):
+        Section {
+          Label("Sharing is suspended for this account. You can still receive whisps.", systemImage: "exclamationmark.octagon")
+            .font(.subheadline)
+        }
+      default:
+        EmptyView()
+      }
+    }
+  }
+
+  private func load() async {
+    do { status = .loaded(try await model.core.safetyStatus()) } catch { status = .failed(Problem(error)) }
+  }
+
+  private func accept() async {
+    isSaving = true
+    defer { isSaving = false }
+    do {
+      try await model.core.acceptContentPolicy()
+      error = nil
+      await load()
+    } catch {
+      self.error = Problem(error).message
+    }
+  }
+}
+
+enum BuildInfo {
+  static var appVersion: String {
+    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+    return "\(version) (\(build))"
+  }
+}
+
+/// Build and environment details (Expo's triple-tap environment dialog).
+private struct BuildInfoSheet: View {
+  @Environment(AppModel.self) private var model
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    NavigationStack {
+      List {
+        LabeledContent("App version", value: BuildInfo.appVersion)
+        LabeledContent("Core", value: coreVersion())
+        LabeledContent("Bundle", value: Bundle.main.bundleIdentifier ?? "?")
+        if let settings = model.settings {
+          LabeledContent("API server", value: settings.apiBaseURL)
+          LabeledContent(
+            "Transport", value: settings.transportSecurity == .requireHttps ? "HTTPS only" : "Cleartext allowed (development)")
+          LabeledContent("Push environment", value: settings.apnsEnvironment == .production ? "Production" : "Development")
+          LabeledContent("Push project", value: settings.easProjectID ?? "Not set")
+        }
+        LabeledContent("Content policy", value: contentPolicyVersion())
+        #if DEBUG
+          LabeledContent("Configuration", value: "Debug")
+        #else
+          LabeledContent("Configuration", value: "Release")
+        #endif
+      }
+      .textSelection(.enabled)
+      .navigationTitle("Build Info")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } }
+      }
+    }
+    .presentationDetents([.medium, .large])
+  }
+}
+
+extension AppModel {
+  var activeSends: Int {
+    outbox.count { if case .sending = $0.status { true } else { false } }
+  }
+}
+
+#if DEBUG
+  #Preview {
+    ProfileScreen().previewEnvironment(.signedIn)
+  }
+#endif

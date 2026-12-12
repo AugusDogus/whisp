@@ -20,6 +20,7 @@ import {
   getLastSentMessages,
   getPendingSentDeliveries,
 } from "../services/message-status";
+import { MlsReadability } from "../services/mls-readability";
 import { protectedProcedure, sharingProcedure } from "../trpc";
 import {
   notifyFriendAccept,
@@ -115,134 +116,161 @@ export const friendsRouter = {
       });
     }),
 
-  list: protectedProcedure.query(async ({ ctx }) => {
-    const me = ctx.session.user.id;
-    const rows = await ctx.db
-      .select()
-      .from(Friendship)
-      .where(
-        and(
-          or(eq(Friendship.userIdA, me), eq(Friendship.userIdB, me)),
-          Blocking.allowed(Friendship.userIdA, Friendship.userIdB),
-        ),
-      );
-
-    const friendIds = rows.map((r) =>
-      r.userIdA === me ? r.userIdB : r.userIdA,
-    );
-
-    // Feature flag: Allow sending messages to yourself for testing
-    const allowSelfMessages = process.env.ALLOW_SELF_MESSAGES === "true";
-    if (allowSelfMessages) {
-      friendIds.push(me);
-    }
-
-    if (friendIds.length === 0) return [];
-
-    const now = new Date();
-
-    const friendshipMap = new Map(
-      rows.map((r) => {
-        const isUserA = r.userIdA === me;
-        const friendId = isUserA ? r.userIdB : r.userIdA;
-        const myLastActivity = isUserA
-          ? r.lastActivityTimestampA
-          : r.lastActivityTimestampB;
-        const partnerLastActivity = isUserA
-          ? r.lastActivityTimestampB
-          : r.lastActivityTimestampA;
-        const streakState = deriveDisplayedStreakState({
-          currentStreak: r.currentStreak,
-          streakUpdatedAt: r.streakUpdatedAt,
-          myLastActivity,
-          partnerLastActivity,
-          now,
-        });
-
-        return [
-          friendId,
-          {
-            streak: streakState.streak,
-            shouldShowStreak: streakState.shouldShowStreak,
-            bothSentToday: streakState.bothSentToday,
-            isStreakAtRisk: streakState.isStreakAtRisk,
-            streakDayEndsAt: streakState.streakDayEndsAt,
-            myLastActivity,
-            partnerLastActivity,
-          },
-        ];
-      }),
-    );
-
-    const friendIdsWhereSentLast = friendIds.filter((fid) => {
-      const info = friendshipMap.get(fid);
-      if (!info?.myLastActivity) return false;
-      return (
-        !info.partnerLastActivity ||
-        info.myLastActivity > info.partnerLastActivity
-      );
-    });
-
-    const friendIdsWhereReceivedLast = friendIds.filter(
-      (fid) => !friendIdsWhereSentLast.includes(fid),
-    );
-
-    const [
-      friends,
-      hasPendingSentTo,
-      lastSentMessageMap,
-      lastReceivedMessageMap,
-      encryptionDevices,
-    ] = await Promise.all([
-      getFriendsWithDiscordIds(ctx.db, friendIds),
-      getPendingSentDeliveries(ctx.db, me, friendIdsWhereSentLast),
-      getLastSentMessages(ctx.db, me, friendIdsWhereSentLast),
-      getLastReceivedMessages(ctx.db, me, friendIdsWhereReceivedLast),
-      ctx.db
-        .selectDistinct({ userId: MlsDevice.userId })
-        .from(MlsDevice)
+  // `deviceId` (native clients) leaves out a friend's last whisp that device
+  // cannot open yet, as `messages.inbox` does.
+  list: protectedProcedure
+    .input(z.object({ deviceId: z.uuid() }).optional())
+    .query(async ({ ctx, input }) => {
+      const me = ctx.session.user.id;
+      const rows = await ctx.db
+        .select()
+        .from(Friendship)
         .where(
           and(
-            inArray(MlsDevice.userId, friendIds),
-            isNull(MlsDevice.revokedAt),
+            or(eq(Friendship.userIdA, me), eq(Friendship.userIdB, me)),
+            Blocking.allowed(Friendship.userIdA, Friendship.userIdB),
           ),
-        ),
-    ]);
-    // Friends on app versions without encryption have no active device, so
-    // they cannot receive whisps until they update. The picker labels them.
-    const encryptionReady = new Set(encryptionDevices.map((d) => d.userId));
+        );
 
-    return friends.map((u) => {
-      const streakInfo = friendshipMap.get(u.id);
-      const lastSentOpened = deriveLastSentOpened(
-        u.id,
-        friendIdsWhereSentLast,
-        hasPendingSentTo,
+      const friendIds = rows.map((r) =>
+        r.userIdA === me ? r.userIdB : r.userIdA,
       );
-      const lastMessage = friendIdsWhereSentLast.includes(u.id)
-        ? (lastSentMessageMap.get(u.id) ?? null)
-        : (lastReceivedMessageMap.get(u.id) ?? null);
 
-      return {
-        id: u.id,
-        name: u.name,
-        image: u.image ?? null,
-        discordId: u.discordId ?? null,
-        discordProfile: u.discordProfile,
-        streak: streakInfo?.streak ?? 0,
-        shouldShowStreak: streakInfo?.shouldShowStreak ?? false,
-        bothSentToday: streakInfo?.bothSentToday ?? false,
-        isStreakAtRisk: streakInfo?.isStreakAtRisk ?? false,
-        streakDayEndsAt: streakInfo?.streakDayEndsAt ?? null,
-        lastActivityTimestamp: streakInfo?.myLastActivity ?? null,
-        partnerLastActivityTimestamp: streakInfo?.partnerLastActivity ?? null,
-        lastSentOpened,
-        lastMimeType: lastMessage?.mimeType ?? null,
-        lastMessageId: lastMessage?.messageId ?? null,
-        encryptionReady: encryptionReady.has(u.id),
-      };
-    });
-  }),
+      if (friendIds.length === 0) return [];
+
+      const now = new Date();
+
+      const friendshipMap = new Map(
+        rows.map((r) => {
+          const isUserA = r.userIdA === me;
+          const friendId = isUserA ? r.userIdB : r.userIdA;
+          const myLastActivity = isUserA
+            ? r.lastActivityTimestampA
+            : r.lastActivityTimestampB;
+          const partnerLastActivity = isUserA
+            ? r.lastActivityTimestampB
+            : r.lastActivityTimestampA;
+          const streakState = deriveDisplayedStreakState({
+            currentStreak: r.currentStreak,
+            streakUpdatedAt: r.streakUpdatedAt,
+            myLastActivity,
+            partnerLastActivity,
+            now,
+          });
+
+          return [
+            friendId,
+            {
+              streak: streakState.streak,
+              shouldShowStreak: streakState.shouldShowStreak,
+              bothSentToday: streakState.bothSentToday,
+              isStreakAtRisk: streakState.isStreakAtRisk,
+              streakDayEndsAt: streakState.streakDayEndsAt,
+              myLastActivity,
+              partnerLastActivity,
+            },
+          ];
+        }),
+      );
+
+      const friendIdsWhereSentLast = friendIds.filter((fid) => {
+        const info = friendshipMap.get(fid);
+        if (!info?.myLastActivity) return false;
+        return (
+          !info.partnerLastActivity ||
+          info.myLastActivity > info.partnerLastActivity
+        );
+      });
+
+      const friendIdsWhereReceivedLast = friendIds.filter(
+        (fid) => !friendIdsWhereSentLast.includes(fid),
+      );
+
+      const [
+        friends,
+        hasPendingSentTo,
+        lastSentMessageMap,
+        lastReceivedMessageMap,
+        encryptionDevices,
+      ] = await Promise.all([
+        getFriendsWithDiscordIds(ctx.db, friendIds),
+        getPendingSentDeliveries(ctx.db, me, friendIdsWhereSentLast),
+        getLastSentMessages(ctx.db, me, friendIdsWhereSentLast),
+        getLastReceivedMessages(ctx.db, me, friendIdsWhereReceivedLast),
+        ctx.db
+          .selectDistinct({ userId: MlsDevice.userId })
+          .from(MlsDevice)
+          .where(
+            and(
+              inArray(MlsDevice.userId, friendIds),
+              isNull(MlsDevice.revokedAt),
+            ),
+          ),
+      ]);
+      // The last whisp I sent each friend, when none of their devices can open
+      // it yet (native clients show it as still sending, or not delivered).
+      const sentDelivery = await MlsReadability.sent(
+        ctx.db,
+        me,
+        new Map(
+          friendIdsWhereSentLast.flatMap((friendId) => {
+            const last = lastSentMessageMap.get(friendId);
+            return last ? [[friendId, last.messageId] as const] : [];
+          }),
+        ),
+      );
+      const hidden = input?.deviceId
+        ? await MlsReadability.hiddenReceived(
+            ctx.db,
+            me,
+            input.deviceId,
+            new Map(
+              [...lastReceivedMessageMap].map(
+                ([friendId, last]) => [friendId, last.messageId] as const,
+              ),
+            ),
+          )
+        : new Set<string>();
+      // Friends on app versions without encryption have no active device, so
+      // they cannot receive whisps until they update. The picker labels them.
+      const encryptionReady = new Set(encryptionDevices.map((d) => d.userId));
+
+      return friends.map((u) => {
+        const streakInfo = friendshipMap.get(u.id);
+        const lastSentOpened = deriveLastSentOpened(
+          u.id,
+          friendIdsWhereSentLast,
+          hasPendingSentTo,
+        );
+        const lastMessage = friendIdsWhereSentLast.includes(u.id)
+          ? (lastSentMessageMap.get(u.id) ?? null)
+          : hidden.has(u.id)
+            ? null
+            : (lastReceivedMessageMap.get(u.id) ?? null);
+
+        return {
+          id: u.id,
+          name: u.name,
+          image: u.image ?? null,
+          discordId: u.discordId ?? null,
+          discordProfile: u.discordProfile,
+          streak: streakInfo?.streak ?? 0,
+          shouldShowStreak: streakInfo?.shouldShowStreak ?? false,
+          bothSentToday: streakInfo?.bothSentToday ?? false,
+          isStreakAtRisk: streakInfo?.isStreakAtRisk ?? false,
+          streakDayEndsAt: streakInfo?.streakDayEndsAt ?? null,
+          lastActivityTimestamp: streakInfo?.myLastActivity ?? null,
+          partnerLastActivityTimestamp: hidden.has(u.id)
+            ? null
+            : (streakInfo?.partnerLastActivity ?? null),
+          lastSentOpened,
+          lastSentDelivery: sentDelivery.get(u.id) ?? null,
+          lastMimeType: lastMessage?.mimeType ?? null,
+          lastMessageId: lastMessage?.messageId ?? null,
+          encryptionReady: encryptionReady.has(u.id),
+        };
+      });
+    }),
 
   incomingRequests: protectedProcedure.query(async ({ ctx }) => {
     const me = ctx.session.user.id;

@@ -1,0 +1,11 @@
+# Rust and binding build outputs. Regenerate with scripts/build-apple.sh and
+# scripts/build-android.sh.
+/target/
+/build/
+/apple/WhispCoreFFI.xcframework/
+/apple/Sources/WhispCore/WhispCore.swift
+/apple/.build/
+/apple/.swiftpm/
+/android/build/
+/android/src/main/jniLibs/
+/android/src/main/kotlin/

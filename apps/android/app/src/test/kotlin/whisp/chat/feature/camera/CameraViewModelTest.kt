@@ -1,0 +1,381 @@
+package whisp.chat.feature.camera
+
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertNull
+import whisp.chat.core.CoreException
+import whisp.chat.core.Friend
+import whisp.chat.core.InboxItem
+import java.time.Instant
+import whisp.chat.core.GroupSendRequest
+import whisp.chat.core.GroupSummary
+import whisp.chat.core.SafetyStatus
+import whisp.chat.feature.send.SendRefusal
+import whisp.chat.feature.send.SendTarget
+import java.io.File
+import whisp.chat.core.MediaKind
+import whisp.chat.core.SendRequest
+import whisp.chat.data.UiError
+import whisp.chat.feature.send.FriendsState
+import whisp.chat.feature.send.SendStart
+import whisp.chat.feature.send.SendStatus
+import whisp.chat.testing.FakeCore
+import whisp.chat.testing.MainDispatcherRule
+
+class CameraViewModelTest {
+    @get:Rule
+    val main = MainDispatcherRule()
+
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val core = FakeCore().apply {
+        onSafetyStatus = { SafetyStatus.Allowed }
+        onGroups = { emptyList() }
+    }
+    private val scheduled = mutableListOf<Pair<String, SendStart>>()
+    private val captureDir by lazy { folder.newFolder("captures") }
+    private val captures by lazy { CaptureStore(captureDir) }
+    private val target = MutableStateFlow<SendTarget?>(null)
+
+    /** The username each photo's whisp code reads as, by file. */
+    private val codes = mutableMapOf<File, String>()
+
+    private fun viewModel() = CameraViewModel(
+        core = core,
+        captures = captures,
+        sends = { id, start -> scheduled += id to start },
+        target = target,
+        clearTarget = { target.value = null },
+        friendCodes = { photo -> codes[photo] },
+    )
+
+    private fun CameraViewModel.review() = stage.value as CaptureStage.Review
+
+    private fun CameraViewModel.capturePhoto(): File =
+        newCaptureFile(MediaKind.PHOTO).apply { writeText("jpeg") }.also { onCaptured(it, MediaKind.PHOTO) }
+
+    @Test
+    fun `capturing loads friends, sorted by streak`() = runTest(main.dispatcher) {
+        core.onFriends = { listOf(Friend("a", "Avery", null, 1u), Friend("r", "Riley", null, 9u)) }
+        val vm = viewModel()
+        vm.capturePhoto()
+        advanceUntilIdle()
+
+        val friends = vm.review().picker.friends as FriendsState.Loaded
+        assertEquals(listOf("r", "a"), friends.friends.map { it.id })
+    }
+
+    @Test
+    fun `a photo of someone's whisp code offers to add them, and other captures don't`() = runTest(main.dispatcher) {
+        val vm = viewModel()
+        val photo = vm.newCaptureFile(MediaKind.PHOTO).apply { writeText("jpeg") }
+        codes[photo] = "maya.chen"
+        vm.onCaptured(photo, MediaKind.PHOTO)
+        advanceUntilIdle()
+
+        assertEquals("maya.chen", vm.review().friendCode)
+
+        vm.discard()
+        vm.capturePhoto()
+        advanceUntilIdle()
+
+        assertNull(vm.review().friendCode)
+    }
+
+    @Test
+    fun `sending enqueues a durable job, schedules it and drops the capture`() = runTest(main.dispatcher) {
+        var request: SendRequest? = null
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
+        core.onEnqueueSend = { request = it; "job-1" }
+        val vm = viewModel()
+        val photo = vm.capturePhoto()
+        advanceUntilIdle()
+
+        vm.toggle("a")
+        vm.send()
+        advanceUntilIdle()
+
+        assertEquals(SendRequest(photo.absolutePath, MediaKind.PHOTO, listOf("a")), request)
+        assertEquals(listOf("job-1" to SendStart.New), scheduled)
+        assertFalse(photo.exists())
+        assertEquals(CaptureStage.Viewfinder, vm.stage.value)
+    }
+
+    @Test
+    fun `friends who need to update whisp cannot be picked, even when the camera was opened for them`() = runTest(main.dispatcher) {
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u, encryptionReady = false), Friend("r", "Riley", null, 0u)) }
+        target.value = SendTarget.Friend("a", "Avery")
+        val vm = viewModel()
+        vm.capturePhoto()
+        advanceUntilIdle()
+
+        assertEquals(emptyList<String>(), vm.review().picker.selectedIds)
+
+        vm.toggle("a")
+        vm.toggle("r")
+
+        assertEquals(listOf("r"), vm.review().picker.selectedIds)
+    }
+
+    @Test
+    fun `every caption is burned in, including the one still being typed, and blank ones are not`() = runTest(main.dispatcher) {
+        var burned: Captions? = null
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
+        core.onEnqueueSend = { "job-1" }
+        val vm = CameraViewModel(
+            core = core,
+            captures = captures,
+            sends = { id, start -> scheduled += id to start },
+            captionBurner = { _, captions, output -> burned = captions; output.writeText("burned") },
+        )
+        vm.capturePhoto()
+        advanceUntilIdle()
+
+        vm.addCaption(0.2f)
+        vm.setCaptionText(1, "top")
+        vm.addCaption(0.5f)
+        vm.addCaption(0.8f)
+        vm.setCaptionText(3, "bottom")
+        vm.setCaptionViewport(0.5f)
+        vm.toggle("a")
+        vm.send()
+        advanceUntilIdle()
+
+        assertEquals(listOf(Caption(1, "top", 0.2f), Caption(3, "bottom", 0.8f)), burned?.items)
+        assertEquals(0.5f, burned?.viewportAspect)
+        assertEquals(listOf("job-1" to SendStart.New), scheduled)
+    }
+
+    @Test
+    fun `a failed enqueue keeps the photo and the selection`() = runTest(main.dispatcher) {
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
+        val vm = viewModel()
+        val photo = vm.capturePhoto()
+        advanceUntilIdle()
+
+        vm.toggle("a")
+        vm.send()
+        advanceUntilIdle()
+
+        val picker = vm.review().picker
+        assertEquals(SendStatus.Failed(UiError.NotAvailableYet), picker.send)
+        assertEquals(listOf("a"), picker.selectedIds)
+        assertTrue(photo.exists())
+        assertTrue(scheduled.isEmpty())
+    }
+
+    @Test
+    fun `discarding deletes the capture`() = runTest(main.dispatcher) {
+        val vm = viewModel()
+        val photo = vm.capturePhoto()
+
+        vm.discard()
+
+        assertFalse(photo.exists())
+        assertEquals(CaptureStage.Viewfinder, vm.stage.value)
+    }
+
+    @Test
+    fun `search filters by name without losing the selection`() = runTest(main.dispatcher) {
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u), Friend("r", "Riley", null, 0u)) }
+        val vm = viewModel()
+        vm.capturePhoto()
+        advanceUntilIdle()
+
+        vm.toggle("a")
+        vm.setQuery("ril")
+
+        val picker = vm.review().picker
+        assertEquals(listOf("r"), picker.visibleFriends.map { it.id })
+        assertEquals(listOf("a"), picker.selectedFriends.map { it.id })
+    }
+
+    @Test
+    fun `sending needs the content policy accepted first`() = runTest(main.dispatcher) {
+        var accepted = false
+        core.onSafetyStatus = { if (accepted) SafetyStatus.Allowed else SafetyStatus.AcceptanceRequired("2026-09-21.1") }
+        core.onAcceptContentPolicy = { accepted = true }
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
+        core.onEnqueueSend = { "job-1" }
+        val vm = viewModel()
+        vm.capturePhoto()
+        advanceUntilIdle()
+        vm.toggle("a")
+
+        vm.send()
+        advanceUntilIdle()
+        assertEquals(SendStatus.TermsRequired(), vm.review().picker.send)
+        assertTrue(scheduled.isEmpty())
+
+        vm.acceptTerms()
+        advanceUntilIdle()
+
+        assertEquals(listOf("safetyStatus", "acceptContentPolicy", "safetyStatus"), core.calls.filter { it.startsWith("safety") || it.startsWith("accept") })
+        assertEquals(listOf("job-1" to SendStart.New), scheduled)
+        assertEquals(CaptureStage.Viewfinder, vm.stage.value)
+    }
+
+    @Test
+    fun `declining the terms sends nothing and keeps the capture`() = runTest(main.dispatcher) {
+        core.onSafetyStatus = { SafetyStatus.AcceptanceRequired("v") }
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
+        val vm = viewModel()
+        val photo = vm.capturePhoto()
+        advanceUntilIdle()
+        vm.toggle("a")
+        vm.send()
+        advanceUntilIdle()
+
+        vm.dismissTerms()
+
+        assertEquals(SendStatus.Idle, vm.review().picker.send)
+        assertTrue(photo.exists())
+        assertTrue(scheduled.isEmpty())
+    }
+
+    @Test
+    fun `a suspended account cannot send`() = runTest(main.dispatcher) {
+        core.onSafetyStatus = { SafetyStatus.Suspended }
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
+        val vm = viewModel()
+        vm.capturePhoto()
+        advanceUntilIdle()
+        vm.toggle("a")
+
+        vm.send()
+        advanceUntilIdle()
+
+        assertEquals(SendStatus.Refused(SendRefusal.Suspended), vm.review().picker.send)
+        assertTrue(scheduled.isEmpty())
+    }
+
+    @Test
+    fun `picking a group sends to the group alone`() = runTest(main.dispatcher) {
+        var request: GroupSendRequest? = null
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
+        core.onGroups = { listOf(GroupSummary("g1", "climbers", 3u, emptyList(), null, false, 0u)) }
+        core.onEnqueueGroupSend = { request = it; "job-g" }
+        val vm = viewModel()
+        val photo = vm.capturePhoto()
+        advanceUntilIdle()
+
+        vm.toggle("a")
+        vm.toggleGroup("g1")
+        assertEquals(emptyList<String>(), vm.review().picker.selectedIds)
+        vm.send()
+        advanceUntilIdle()
+
+        assertEquals(GroupSendRequest(photo.absolutePath, MediaKind.PHOTO, "g1"), request)
+        assertEquals(listOf("job-g" to SendStart.New), scheduled)
+    }
+
+    @Test
+    fun `a camera opened for a friend preselects them and forgets them after sending`() = runTest(main.dispatcher) {
+        target.value = SendTarget.Friend("a", "Avery")
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u), Friend("b", "Bea", null, 0u)) }
+        core.onEnqueueSend = { "job-1" }
+        val vm = viewModel()
+        vm.capturePhoto()
+        advanceUntilIdle()
+
+        assertEquals(listOf("a"), vm.review().picker.selectedIds)
+        val messages = mutableListOf<CameraMessage>()
+        val collecting = launch { vm.messages.collect { messages += it } }
+        vm.send()
+        advanceUntilIdle()
+
+        assertNull(target.value)
+        // The confirmation names who it went to, not a count.
+        assertEquals(listOf(CameraMessage.Queued(listOf("Avery"))), messages)
+        collecting.cancel()
+    }
+
+    @Test
+    fun `saving keeps the capture for review and saves captions burned in`() = runTest(main.dispatcher) {
+        val saved = mutableListOf<Pair<String, MediaKind>>()
+        val vm = CameraViewModel(
+            core = core,
+            captures = captures,
+            sends = { _, _ -> },
+            captionBurner = { _, _, output -> output.writeText("burned") },
+            gallery = { file, kind -> saved += file.readText() to kind },
+        )
+        val messages = mutableListOf<CameraMessage>()
+        val collecting = launch { vm.messages.collect { messages += it } }
+        val photo = vm.capturePhoto()
+        advanceUntilIdle()
+
+        vm.save()
+        advanceUntilIdle()
+        vm.addCaption(0.5f)
+        vm.setCaptionText(1, "hi")
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(listOf("jpeg" to MediaKind.PHOTO, "burned" to MediaKind.PHOTO), saved)
+        assertTrue("still reviewing", photo.exists())
+        assertEquals(listOf(CameraMessage.Saved, CameraMessage.Saved), messages)
+        assertEquals("burned copies are removed", listOf(photo.name), captureDir.list()?.toList())
+        collecting.cancel()
+    }
+
+    @Test
+    fun `a failed save says so and keeps the capture`() = runTest(main.dispatcher) {
+        val vm = CameraViewModel(
+            core = core,
+            captures = captures,
+            sends = { _, _ -> },
+            gallery = { _, _ -> throw java.io.IOException("full") },
+        )
+        val messages = mutableListOf<CameraMessage>()
+        val collecting = launch { vm.messages.collect { messages += it } }
+        val photo = vm.capturePhoto()
+        advanceUntilIdle()
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(listOf(CameraMessage.SaveFailed), messages)
+        assertTrue(photo.exists())
+        collecting.cancel()
+    }
+
+    @Test
+    fun `the hearth pill opens every waiting whisp, direct and group, oldest first`() = runTest(main.dispatcher) {
+        val now = Instant.parse("2026-12-05T12:00:00Z")
+        val maya = Friend("u1", "maya", "https://cdn.example/m.png", 0u)
+        val hike = GroupSummary("g1", "sunday hike", 5u, emptyList(), now, false, 1u)
+        val crew = GroupSummary("g2", "crew", 3u, emptyList(), now, false, 2u)
+        core.onGroupInbox = { id ->
+            when (id) {
+                "g1" -> listOf(InboxItem("h1", "mh", "u1", "maya", now.minusSeconds(90), MediaKind.VIDEO, groupId = "g1"))
+                else -> throw CoreException.Network("offline")
+            }
+        }
+        val hearth = Hearth.of(
+            count = 4,
+            inbox = listOf(
+                InboxItem("d2", "m2", "u1", "maya", now, MediaKind.PHOTO),
+                InboxItem("d1", "m1", "u1", "maya", now.minusSeconds(120), MediaKind.PHOTO),
+            ),
+            friends = listOf(maya),
+            groups = listOf(hike, crew),
+        )
+
+        val items = viewModel().hearthWhisps(hearth)
+
+        // crew could not be listed: it stays for its own screen, everything else opens.
+        assertEquals(listOf("d1", "h1", "d2"), items.map { it.deliveryId })
+        assertEquals(SendTarget.Group("g1", "sunday hike"), items[1].replyTo)
+        assertEquals("https://cdn.example/m.png", items[1].senderImageUrl)
+    }
+}

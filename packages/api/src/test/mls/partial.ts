@@ -12,7 +12,7 @@ import {
   outsider,
   senderDevice,
   signatureKey,
-  wire,
+  keyPackage,
   begin,
 } from "./fixture";
 
@@ -32,7 +32,7 @@ async function upgradeMallory(packages = 1) {
       deviceId: device,
       packages: Array.from({ length: packages }, () => ({
         id: crypto.randomUUID(),
-        data: wire,
+        data: keyPackage(),
       })),
     });
   return device;
@@ -76,7 +76,7 @@ export function registerPartialDeliveryTests() {
     expect(prepared.mallory.ready).toBe(false);
     await outsider.publish({
       deviceId: device,
-      packages: [{ id: crypto.randomUUID(), data: wire }],
+      packages: [{ id: crypto.randomUUID(), data: keyPackage() }],
     });
     prepared = await prepareBoth();
     expect(prepared.mallory.ready).toBe(true);
@@ -90,7 +90,7 @@ export function registerPartialDeliveryTests() {
     await sender.register({ deviceId: phone, signatureKey });
     await sender.publish({
       deviceId: phone,
-      packages: [{ id: crypto.randomUUID(), data: wire }],
+      packages: [{ id: crypto.randomUUID(), data: keyPackage() }],
     });
     const { bob, mallory } = await prepareBoth();
     expect([bob.ready, mallory.ready]).toEqual([true, false]);

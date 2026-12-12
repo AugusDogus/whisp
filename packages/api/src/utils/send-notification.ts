@@ -9,6 +9,7 @@ import {
 
 import { EXPO_PUSH_URL, NOTIFICATION_TYPE } from "../constants";
 import { Blocking } from "../services/blocking";
+import { MlsReadability } from "../services/mls-readability";
 
 interface NotificationPayload {
   to: string; // Expo push token
@@ -75,10 +76,12 @@ export async function sendNotificationToUser(
   title: string,
   body: string,
   data?: Record<string, unknown>,
+  /** Whether a token registered by this encryption device (null: Expo and older clients) gets it. */
+  forDevice: (deviceId: string | null) => boolean = () => true,
 ) {
   // Legacy, revoked, and expired sessions are never eligible for delivery.
-  const userTokens = await database
-    .select({ token: PushToken.token })
+  const registered = await database
+    .select({ token: PushToken.token, deviceId: PushToken.deviceId })
     .from(PushToken)
     .innerJoin(session, eq(PushToken.sessionId, session.id))
     .where(
@@ -88,6 +91,7 @@ export async function sendNotificationToUser(
         sql`${session.expiresAt} > ${Math.floor(Date.now() / 1000)}`,
       ),
     );
+  const userTokens = registered.filter((t) => forDevice(t.deviceId));
 
   if (userTokens.length === 0) {
     console.log(`No push tokens found for user ${userId}`);
@@ -146,6 +150,12 @@ export async function notifyNewMessage(
   deliveryId?: string,
   _thumbhash?: string,
   group?: { groupId: string; groupName: string },
+  /**
+   * Only these encryption devices, which just received the whisp's key
+   * (`MlsResharing`). Otherwise every device that can open it, plus tokens of
+   * clients that don't name their device.
+   */
+  reached?: ReadonlySet<string>,
 ) {
   if (!(await Blocking.canContact(database, senderId, recipientId)))
     return { success: false, reason: "unavailable" };
@@ -187,7 +197,25 @@ export async function notifyNewMessage(
     data.groupName = group.groupName;
   }
 
-  return sendNotificationToUser(database, recipientId, title, body, data);
+  // A device that can't open it yet is told when its key arrives instead.
+  const readers = reached
+    ? null
+    : await MlsReadability.readers(database, recipientId, {
+        messageId,
+        senderId,
+        groupId: group?.groupId,
+      });
+  return sendNotificationToUser(
+    database,
+    recipientId,
+    title,
+    body,
+    data,
+    (deviceId) =>
+      reached
+        ? deviceId !== null && reached.has(deviceId)
+        : deviceId === null || readers === null || readers.has(deviceId),
+  );
 }
 
 /** Asks a friend on an app version without encryption to update. */

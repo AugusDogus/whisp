@@ -11,13 +11,20 @@ import {
 import { Blocking } from "./blocking";
 import { ContentAccess } from "./content-access";
 import { directScope, hasConversationScope } from "./mls-preparation";
+import { MlsReadability } from "./mls-readability";
 
 /** Return unread deliveries and their direct MLS session in the same response.
  * The locator lets clients resolve display metadata without another delivery
  * request. Opening media still requires fresh device/delivery authorization.
+ * With `deviceId`, whisps that device cannot open yet are left out: they
+ * appear once the sender's device shares their key (`MlsResharing`).
  */
-export async function getMessageInbox(database: MlsDatabase, userId: string) {
-  const deliveries = await database
+export async function getMessageInbox(
+  database: MlsDatabase,
+  userId: string,
+  deviceId?: string,
+) {
+  const unread = await database
     .select({
       deliveryId: MessageDelivery.id,
       messageId: Message.id,
@@ -38,6 +45,10 @@ export async function getMessageInbox(database: MlsDatabase, userId: string) {
         ContentAccess.notSuspended(Message.senderId),
       ),
     );
+  const hidden = deviceId
+    ? await MlsReadability.unreadable(database, userId, deviceId, unread)
+    : new Set<string>();
+  const deliveries = unread.filter((d) => !hidden.has(d.messageId));
   const encrypted = deliveries.filter(
     (d) => !d.groupId && d.mimeType === "application/vnd.whisp.mls.v1",
   );
@@ -45,6 +56,7 @@ export async function getMessageInbox(database: MlsDatabase, userId: string) {
     ? await database
         .select({
           messageId: MlsDraftConversation.draftId,
+          members: MlsDraftConversation.members,
           conversation: MlsConversation,
         })
         .from(MlsDraftConversation)
@@ -66,11 +78,15 @@ export async function getMessageInbox(database: MlsDatabase, userId: string) {
       delivery.mimeType === "application/vnd.whisp.mls.v1"
     ) {
       const scope = directScope(delivery.senderId, userId);
-      const session = sessions.find(
+      const inScope = sessions.filter(
         (s) =>
           s.messageId === delivery.messageId &&
           hasConversationScope(s.conversation, scope),
       );
+      // A reshared whisp is in several; use one this device was in.
+      const session =
+        inScope.find((s) => s.members.some((m) => m.deviceId === deviceId)) ??
+        inScope[0];
       if (session) locator.conversationId = session.conversation.id;
     }
     return {

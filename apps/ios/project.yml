@@ -1,0 +1,143 @@
+# Generate the Xcode project with `xcodegen generate` (from apps/ios).
+# Whisp.xcodeproj is a build output and is gitignored.
+name: Whisp
+options:
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+  groupSortPosition: top
+configs:
+  Debug: debug
+  Release: release
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_UPCOMING_FEATURE_EXISTENTIAL_ANY: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    # iPhone and iPad: the App Store version (Expo, supportsTablet) supports both,
+    # and an update may not drop a device family.
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CODE_SIGN_STYLE: Automatic
+packages:
+  WhispCore:
+    path: ../../packages/whisp-core/apple
+  # Crash and error reporting, and product analytics. Both stay disabled
+  # unless the build sets WHISP_SENTRY_DSN / WHISP_POSTHOG_API_KEY
+  # (see Whisp/Observability/ObservabilitySettings.swift).
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa
+    exactVersion: 9.35.0
+  PostHog:
+    url: https://github.com/PostHog/posthog-ios
+    exactVersion: 4.0.2
+targets:
+  Whisp:
+    type: application
+    platform: iOS
+    sources:
+      - path: Whisp
+        excludes:
+          - Info.plist
+          - Whisp.entitlements
+    configFiles:
+      Debug: Config/Debug.xcconfig
+      Release: Config/Release.xcconfig
+    dependencies:
+      - package: WhispCore
+        product: WhispCore
+      - package: Sentry
+        product: Sentry
+      - package: PostHog
+        product: PostHog
+    settings:
+      base:
+        PRODUCT_NAME: Whisp
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: NO
+        SUPPORTS_MACCATALYST: NO
+        CODE_SIGN_ENTITLEMENTS: Whisp/Whisp.entitlements
+        # The release workflow passes WHISP_PROFILE_NAME (with CODE_SIGN_STYLE=Manual)
+        # so only the app uses the distribution profile; a command-line
+        # PROVISIONING_PROFILE_SPECIFIER would also reach SwiftPM resource bundles
+        # (PostHog), which reject profiles. Empty for automatic signing.
+        PROVISIONING_PROFILE_SPECIFIER: $(WHISP_PROFILE_NAME)
+    info:
+      path: Whisp/Info.plist
+      properties:
+        CFBundleDisplayName: $(WHISP_DISPLAY_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: whisp.chat.auth
+            CFBundleURLSchemes: [whisp]
+        ITSAppUsesNonExemptEncryption: false
+        LSRequiresIPhoneOS: true
+        NSCameraUsageDescription: whisp needs access to your Camera to capture and send photos and videos to your friends.
+        NSMicrophoneUsageDescription: whisp needs access to your Microphone to record videos with sound.
+        NSPhotoLibraryAddUsageDescription: whisp saves photos and videos you choose to your library.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UIBackgroundModes: [processing, remote-notification]
+        BGTaskSchedulerPermittedIdentifiers: [whisp.chat.send]
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+          UIImageName: LaunchIcon
+          UIImageRespectsSafeAreaInsets: false
+        UIStatusBarStyle: UIStatusBarStyleDefault
+        # iPhone stays portrait. iPad supports every orientation, which iPad
+        # multitasking (Split View, Slide Over, windows) requires, so it no
+        # longer opts out with UIRequiresFullScreen.
+        UISupportedInterfaceOrientations~iphone:
+          [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        WhispAPIBaseURL: $(WHISP_API_BASE_URL)
+        WhispAllowsCleartextHTTP: $(WHISP_ALLOW_CLEARTEXT_HTTP)
+        WhispEASProjectID: $(WHISP_EAS_PROJECT_ID)
+        WhispAPNsEnvironment: $(WHISP_APS_ENVIRONMENT)
+        # No defaults: set these in Config/Local.xcconfig or on the xcodebuild
+        # command line. Empty values leave Sentry and PostHog off.
+        WhispSentryDSN: $(WHISP_SENTRY_DSN)
+        WhispPostHogAPIKey: $(WHISP_POSTHOG_API_KEY)
+        WhispPostHogHost: $(WHISP_POSTHOG_HOST)
+        WhispPostHogSessionReplay: $(WHISP_POSTHOG_SESSION_REPLAY)
+  WhispTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: WhispTests
+        # Snapshot references are read from the source tree, not the bundle.
+        excludes:
+          - __Snapshots__
+    dependencies:
+      - target: Whisp
+      - package: WhispCore
+        product: WhispCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: whisp.chat.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Whisp:
+    build:
+      targets:
+        Whisp: all
+        WhispTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - WhispTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

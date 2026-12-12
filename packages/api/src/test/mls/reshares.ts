@@ -1,0 +1,400 @@
+import { TRPCError } from "@trpc/server";
+import { expect, test } from "bun:test";
+
+import { eq } from "@acme/db";
+import * as schema from "@acme/db/schema";
+
+import { getMessageInbox } from "../../services/message-inbox";
+import { MlsFailure } from "../../services/mls-failure";
+import { MlsReadability } from "../../services/mls-readability";
+import {
+  db,
+  sender,
+  receiver,
+  outsider,
+  senderDevice,
+  recipientDevice,
+  signatureKey,
+  wire,
+  keyPackage,
+  prepare,
+  begin,
+} from "./fixture";
+
+async function reason(operation: Promise<unknown>) {
+  const error = await operation.then(
+    () => null,
+    (rejection: unknown) => rejection,
+  );
+  if (!(error instanceof TRPCError)) throw new Error("Expected a TRPCError");
+  return MlsFailure.reasonOf(error);
+}
+
+/** alice's device sends one whisp to bob's only device, and the upload completes. */
+async function sentWhisp(groupId?: string) {
+  const draft = await prepare(groupId);
+  const pending = await begin(draft.conversationId);
+  await sender.append({ ...pending.request, draftId: draft.draftId });
+  await db.insert(schema.Message).values({
+    id: draft.draftId,
+    senderId: "alice",
+    groupId,
+    fileUrl: "https://files.test/whisp",
+    mimeType: "application/vnd.whisp.mls.v1",
+  });
+  await db
+    .update(schema.MlsDraft)
+    .set({ completedAt: new Date() })
+    .where(eq(schema.MlsDraft.id, draft.draftId));
+  const deliveryId = crypto.randomUUID();
+  await db.insert(schema.MessageDelivery).values({
+    id: deliveryId,
+    messageId: draft.draftId,
+    recipientId: "bob",
+    groupId,
+  });
+  return {
+    messageId: draft.draftId,
+    conversationId: draft.conversationId,
+    deliveryId,
+  };
+}
+
+/** bob signs in on a new phone, which publishes keys. */
+async function newPhone() {
+  const deviceId = crypto.randomUUID();
+  await receiver.register({ deviceId, signatureKey });
+  await receiver.publish({
+    deviceId,
+    packages: [{ id: crypto.randomUUID(), data: keyPackage() }],
+  });
+  return deviceId;
+}
+
+async function revisionOf(conversationId: string) {
+  const [conversation] = await db
+    .select()
+    .from(schema.MlsConversation)
+    .where(eq(schema.MlsConversation.id, conversationId));
+  if (!conversation) throw new Error("Missing test conversation");
+  return conversation;
+}
+
+export function registerReshareTests() {
+  test("a whisp sent before a device joined is reported as such, not as a broken conversation", async () => {
+    const whisp = await sentWhisp();
+    const phone = await newPhone();
+    expect(
+      await reason(
+        receiver.delivery({ deviceId: phone, deliveryId: whisp.deliveryId }),
+      ),
+    ).toBe("sent_before_device");
+    expect(
+      await receiver.delivery({
+        deviceId: recipientDevice,
+        deliveryId: whisp.deliveryId,
+      }),
+    ).toMatchObject({ conversationId: whisp.conversationId });
+  });
+
+  test("the sending device reshares the key so a recipient's new phone can open it", async () => {
+    const whisp = await sentWhisp();
+    expect(await sender.reshares({ deviceId: senderDevice })).toEqual({
+      held: [whisp.messageId],
+      reshare: [],
+    });
+    const phone = await newPhone();
+    expect(await sender.reshares({ deviceId: senderDevice })).toEqual({
+      held: [whisp.messageId],
+      reshare: [
+        { messageId: whisp.messageId, conversationId: whisp.conversationId },
+      ],
+    });
+    // Without the flag, a published draft is never encrypted again.
+    const { revision } = await revisionOf(whisp.conversationId);
+    expect(
+      await sender.beginSend({
+        deviceId: senderDevice,
+        conversationId: whisp.conversationId,
+        draftId: whisp.messageId,
+        revision,
+      }),
+    ).toMatchObject({ kind: "published" });
+    const begun = await sender.beginSend({
+      deviceId: senderDevice,
+      conversationId: whisp.conversationId,
+      draftId: whisp.messageId,
+      revision,
+      reshare: true,
+    });
+    if (begun.kind !== "operation") throw new Error("Expected an operation");
+    expect(begun.operation.packages.map((p) => p.deviceId)).toEqual([phone]);
+    await sender.append({
+      operationId: begun.operation.operationId,
+      deviceId: senderDevice,
+      draftId: whisp.messageId,
+      commits: [
+        { data: wire, members: begun.operation.members, welcome: wire },
+      ],
+      welcomes: begun.operation.packages.map((p) => ({
+        keyPackageId: p.keyPackageId,
+        commitIndex: 0,
+      })),
+      ciphertext: wire,
+      reshare: true,
+    });
+    expect(await sender.reshares({ deviceId: senderDevice })).toEqual({
+      held: [whisp.messageId],
+      reshare: [],
+    });
+    // Both phones open it; the original device keeps its original copy.
+    for (const deviceId of [phone, recipientDevice])
+      expect(
+        await receiver.delivery({ deviceId, deliveryId: whisp.deliveryId }),
+      ).toMatchObject({ conversationId: whisp.conversationId });
+    // The new phone reads from its Welcome, which precedes the reshared key.
+    const synced = await receiver.sync({
+      deviceId: phone,
+      conversationId: whisp.conversationId,
+      after: 0,
+    });
+    expect(synced.events.at(-1)?.entry).toMatchObject({
+      kind: "application",
+      messageId: whisp.messageId,
+    });
+    expect(synced.retainedMessageIds).toContain(whisp.messageId);
+    // Once opened, the sender stops holding the key.
+    await db
+      .update(schema.MessageDelivery)
+      .set({ readAt: new Date() })
+      .where(eq(schema.MessageDelivery.id, whisp.deliveryId));
+    expect(await sender.reshares({ deviceId: senderDevice })).toEqual({
+      held: [],
+      reshare: [],
+    });
+  });
+
+  test("a reshare goes to the replacement conversation a new phone started", async () => {
+    const whisp = await sentWhisp();
+    const phone = await newPhone();
+    await sender.publish({
+      deviceId: senderDevice,
+      packages: [{ id: crypto.randomUUID(), data: keyPackage() }],
+    });
+    // bob's new phone sends first, which replaces the conversation.
+    const reply = await receiver.prepare({
+      deviceId: phone,
+      recipients: ["alice"],
+    });
+    const replacement = reply.conversations[0];
+    if (!replacement) throw new Error("Missing replacement conversation");
+    expect(replacement.id).not.toBe(whisp.conversationId);
+    const operation = await receiver.begin({
+      deviceId: phone,
+      conversationId: replacement.id,
+      revision: 0,
+    });
+    await receiver.append({
+      operationId: operation.operationId,
+      deviceId: phone,
+      draftId: reply.draftId,
+      commits: [{ data: wire, members: operation.members, welcome: wire }],
+      welcomes: operation.packages.map((p) => ({
+        keyPackageId: p.keyPackageId,
+        commitIndex: 0,
+      })),
+      ciphertext: wire,
+    });
+    expect(await sender.reshares({ deviceId: senderDevice })).toMatchObject({
+      reshare: [{ messageId: whisp.messageId, conversationId: replacement.id }],
+    });
+    // Every device is already in the replacement: one application suffices.
+    const conversation = await revisionOf(replacement.id);
+    expect(
+      await sender.publishApplication({
+        deviceId: senderDevice,
+        conversationId: replacement.id,
+        draftId: whisp.messageId,
+        epoch: conversation.epoch,
+        ciphertext: Buffer.from("reshared-key").toString("base64"),
+        reshare: true,
+      }),
+    ).toMatchObject({ kind: "published" });
+    expect(await sender.reshares({ deviceId: senderDevice })).toMatchObject({
+      reshare: [],
+    });
+    expect(
+      await receiver.delivery({
+        deviceId: phone,
+        deliveryId: whisp.deliveryId,
+      }),
+    ).toMatchObject({ conversationId: replacement.id });
+    expect(
+      await receiver.delivery({
+        deviceId: recipientDevice,
+        deliveryId: whisp.deliveryId,
+      }),
+    ).toMatchObject({ conversationId: whisp.conversationId });
+  });
+
+  test("only the sending device reshares, and only unread whisps", async () => {
+    const whisp = await sentWhisp();
+    await newPhone();
+    const otherDevice = crypto.randomUUID();
+    await sender.register({ deviceId: otherDevice, signatureKey });
+    expect(await sender.reshares({ deviceId: otherDevice })).toEqual({
+      held: [],
+      reshare: [],
+    });
+    const { revision, epoch } = await revisionOf(whisp.conversationId);
+    await db
+      .update(schema.MessageDelivery)
+      .set({ readAt: new Date() })
+      .where(eq(schema.MessageDelivery.id, whisp.deliveryId));
+    // Opened meanwhile: nothing to do, and a late publish is refused.
+    expect(
+      await sender.beginSend({
+        deviceId: senderDevice,
+        conversationId: whisp.conversationId,
+        draftId: whisp.messageId,
+        revision,
+        reshare: true,
+      }),
+    ).toMatchObject({ kind: "published" });
+    expect(
+      await sender.publishApplication({
+        deviceId: senderDevice,
+        conversationId: whisp.conversationId,
+        draftId: whisp.messageId,
+        epoch,
+        ciphertext: Buffer.from("late-key").toString("base64"),
+        reshare: true,
+      }),
+    ).toEqual({ kind: "cancelled" });
+  });
+
+  test("a group whisp's key never reaches someone who joined the group after it was sent", async () => {
+    await db.insert(schema.GroupMember).values([
+      { groupId: "reshare-group", userId: "alice" },
+      { groupId: "reshare-group", userId: "bob" },
+    ]);
+    const whisp = await sentWhisp("reshare-group");
+    await newPhone();
+    expect(await sender.reshares({ deviceId: senderDevice })).toMatchObject({
+      reshare: [{ messageId: whisp.messageId }],
+    });
+    await db
+      .insert(schema.GroupMember)
+      .values({ groupId: "reshare-group", userId: "mallory" });
+    const malloryDevice = crypto.randomUUID();
+    await outsider.register({ deviceId: malloryDevice, signatureKey });
+    await outsider.publish({
+      deviceId: malloryDevice,
+      packages: [{ id: crypto.randomUUID(), data: keyPackage() }],
+    });
+    expect(await sender.reshares({ deviceId: senderDevice })).toEqual({
+      held: [whisp.messageId],
+      reshare: [],
+    });
+    const { revision } = await revisionOf(whisp.conversationId);
+    expect(
+      await sender.beginSend({
+        deviceId: senderDevice,
+        conversationId: whisp.conversationId,
+        draftId: whisp.messageId,
+        revision,
+        reshare: true,
+      }),
+    ).toMatchObject({ kind: "published" });
+  });
+
+  test("a new phone's inbox leaves out whisps it cannot open until their key is shared", async () => {
+    const whisp = await sentWhisp();
+    const phone = await newPhone();
+    const ids = async (deviceId?: string) =>
+      (await getMessageInbox(db, "bob", deviceId)).map((d) => d.messageId);
+    expect(await ids(phone)).toEqual([]);
+    expect(await ids(recipientDevice)).toEqual([whisp.messageId]);
+    // Older clients name no device and see every unread whisp.
+    expect(await ids()).toEqual([whisp.messageId]);
+    const { revision } = await revisionOf(whisp.conversationId);
+    const begun = await sender.beginSend({
+      deviceId: senderDevice,
+      conversationId: whisp.conversationId,
+      draftId: whisp.messageId,
+      revision,
+      reshare: true,
+    });
+    if (begun.kind !== "operation") throw new Error("Expected an operation");
+    await sender.append({
+      operationId: begun.operation.operationId,
+      deviceId: senderDevice,
+      draftId: whisp.messageId,
+      commits: [
+        { data: wire, members: begun.operation.members, welcome: wire },
+      ],
+      welcomes: begun.operation.packages.map((p) => ({
+        keyPackageId: p.keyPackageId,
+        commitIndex: 0,
+      })),
+      ciphertext: wire,
+      reshare: true,
+    });
+    expect(await ids(phone)).toEqual([whisp.messageId]);
+  });
+
+  test("a new phone's friend row leaves out the last whisp it cannot open, unless it was read", async () => {
+    const whisp = await sentWhisp();
+    const phone = await newPhone();
+    const last = new Map([["alice", whisp.messageId]]);
+    expect(await MlsReadability.hiddenReceived(db, "bob", phone, last)).toEqual(
+      new Set(["alice"]),
+    );
+    expect(
+      await MlsReadability.hiddenReceived(db, "bob", recipientDevice, last),
+    ).toEqual(new Set());
+    // Opened on the old phone: the row shows it as received and opened.
+    await db
+      .update(schema.MessageDelivery)
+      .set({ readAt: new Date() })
+      .where(eq(schema.MessageDelivery.id, whisp.deliveryId));
+    expect(await MlsReadability.hiddenReceived(db, "bob", phone, last)).toEqual(
+      new Set(),
+    );
+  });
+
+  test("the sender sees a whisp as waiting until a recipient device can open it, or undeliverable", async () => {
+    const whisp = await sentWhisp();
+    const last = new Map([["bob", whisp.messageId]]);
+    expect(await MlsReadability.sent(db, "alice", last)).toEqual(new Map());
+    // bob reinstalls: the old device is gone, the new one has no key yet.
+    await db
+      .update(schema.MlsDevice)
+      .set({ revokedAt: new Date() })
+      .where(eq(schema.MlsDevice.id, recipientDevice));
+    await newPhone();
+    // A sending device that never published post-quantum keys is the Expo app.
+    expect(await MlsReadability.sent(db, "alice", last)).toEqual(
+      new Map([["bob", "undeliverable"]]),
+    );
+    await db
+      .update(schema.MlsDevice)
+      .set({ ciphersuites: [1, 0x4f] })
+      .where(eq(schema.MlsDevice.id, senderDevice));
+    expect(await MlsReadability.sent(db, "alice", last)).toEqual(
+      new Map([["bob", "waiting"]]),
+    );
+    await db
+      .update(schema.MlsDevice)
+      .set({ revokedAt: new Date() })
+      .where(eq(schema.MlsDevice.id, senderDevice));
+    expect(await MlsReadability.sent(db, "alice", last)).toEqual(
+      new Map([["bob", "undeliverable"]]),
+    );
+    await db
+      .update(schema.MessageDelivery)
+      .set({ readAt: new Date() })
+      .where(eq(schema.MessageDelivery.id, whisp.deliveryId));
+    expect(await MlsReadability.sent(db, "alice", last)).toEqual(new Map());
+  });
+}

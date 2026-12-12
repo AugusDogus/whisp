@@ -196,6 +196,9 @@ test.each(previewCases)(
     ) {
       throw new Error("Sign-in response did not include a provider URL.");
     }
+    expect("browserHandoff" in body ? body.browserHandoff : undefined).toBe(
+      client === "current" ? false : undefined,
+    );
     const providerURL =
       client === "legacy"
         ? location(await preview.auth.handler(new Request(body.url)))
@@ -278,6 +281,7 @@ test.each(["legacy", "current"])(
     ) {
       throw new Error("Sign-in response did not include a provider URL.");
     }
+    expect("browserHandoff" in body).toBe(false);
     const proxy =
       client === "legacy"
         ? new URL(body.url)

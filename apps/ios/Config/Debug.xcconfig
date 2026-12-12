@@ -1,0 +1,17 @@
+// Debug builds talk to a local or preview backend, never production.
+// Put machine-specific overrides (for example a tunnel URL that Discord OAuth
+// can reach) in Config/Local.xcconfig, which is gitignored:
+//   WHISP_API_BASE_URL = https:/$()/your-tunnel.example
+//   WHISP_ALLOW_CLEARTEXT_HTTP = NO
+// `/$()/` keeps xcconfig from reading `//` as a comment.
+#include "Version.xcconfig"
+PRODUCT_BUNDLE_IDENTIFIER = whisp.chat.dev
+WHISP_DISPLAY_NAME = whisp dev
+WHISP_API_BASE_URL = http:/$()/localhost:3000
+// The EAS project push tokens are exchanged under (public; the former Expo app's project).
+WHISP_EAS_PROJECT_ID = 9d685be4-a82e-4a29-885f-4fbb76fb008c
+// Must match the aps-environment entitlement (Whisp/Whisp.entitlements reads it).
+WHISP_APS_ENVIRONMENT = development
+WHISP_ALLOW_CLEARTEXT_HTTP = YES
+
+#include? "Local.xcconfig"

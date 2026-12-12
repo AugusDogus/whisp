@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose draws everything; the window theme only covers the first frame. -->
+    <style name="Theme.Whisp" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+
+    <!-- The launch screen, as the Expo app's expo-splash-screen: its flame on its
+         background. androidx core-splashscreen draws it on Android 10 and 11 too,
+         then MainActivity's installSplashScreen() switches to Theme.Whisp. -->
+    <style name="Theme.Whisp.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon_inset</item>
+        <item name="postSplashScreenTheme">@style/Theme.Whisp</item>
+    </style>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Splash screen icon on Android 10 and 11: core-splashscreen draws the icon in a
+     288dp area (not the platform's 240dp), so a wider inset keeps the Expo flame
+     100dp wide, as on Android 12+ (drawable-v31). -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/splash_icon"
+    android:inset="32.5%" />

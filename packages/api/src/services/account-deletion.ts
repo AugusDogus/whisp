@@ -2,13 +2,7 @@ import type { PreviewScope } from "../uploadthing/preview-scope";
 
 import { eq, inArray, or } from "@acme/db";
 import type { db } from "@acme/db/client";
-import {
-  BackgroundUploadTestFile,
-  FileDeletion,
-  Group,
-  Message,
-  user,
-} from "@acme/db/schema";
+import { FileDeletion, Group, Message, user } from "@acme/db/schema";
 
 import { PreviewUploads } from "../uploadthing/preview-uploads";
 import { FileDeletions } from "./file-deletions";
@@ -33,11 +27,7 @@ export const AccountDeletion = {
             inArray(Message.groupId, ownedGroups),
           ),
         );
-      const testFiles = await tx
-        .select({ fileKey: BackgroundUploadTestFile.fileKey })
-        .from(BackgroundUploadTestFile)
-        .where(eq(BackgroundUploadTestFile.userId, userId));
-      const keys = new Set(testFiles.map((file) => file.fileKey));
+      const keys = new Set<string>();
       for (const message of messages) {
         const key = FileDeletions.keyOf(message);
         if (key) keys.add(key);
