@@ -828,6 +828,93 @@ async fn a_sign_in_during_an_unfinished_import_never_supersedes_the_expo_identit
     assert_eq!(device.device_id, expo.device_id);
 }
 
+/// Asserts a sign-in cannot create a native identity for `USER` now.
+async fn identity_creation_is_refused(fixture: &Fixture) {
+    crate::test_server::sign_in(&fixture.store);
+    let core = fixture.core();
+    let session = core.active_session().await.expect("session");
+    assert!(matches!(
+        core.device(&session, crate::device::DeviceAccess::CreateIfMissing)
+            .await,
+        Err(CoreError::ProtocolFailure { .. })
+    ));
+    assert_eq!(fixture.native_key(USER), None);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_failed_plaintext_sweep_still_keeps_the_expo_identity_pending() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut fixture = Fixture::new();
+    fixture.expo_account(USER, false);
+    // Leftover plaintext that cannot be deleted: its parent is read-only.
+    let caches = PathBuf::from(&fixture.install.cache_dir);
+    fs::create_dir_all(caches.join("whisp-decrypted")).expect("leftover");
+    fs::set_permissions(&caches, fs::Permissions::from_mode(0o555)).expect("read-only");
+    let outcome = fixture.run(LAUNCH_A);
+    fs::set_permissions(&caches, fs::Permissions::from_mode(0o755)).expect("writable");
+    assert!(matches!(
+        outcome,
+        LegacyImportOutcome::Failed {
+            reason: LegacyImportFailure::Storage { .. }
+        }
+    ));
+    identity_creation_is_refused(&fixture).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_unlistable_expo_directory_blocks_every_new_identity() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut fixture = Fixture::new();
+    fixture.expo_account(USER, false);
+    let mls = fixture.documents().join(LEGACY_MLS_DIR);
+    fs::set_permissions(&mls, fs::Permissions::from_mode(0o000)).expect("unreadable");
+    let outcome = fixture.run(LAUNCH_A);
+    fs::set_permissions(&mls, fs::Permissions::from_mode(0o755)).expect("readable");
+    assert!(matches!(
+        outcome,
+        LegacyImportOutcome::Failed {
+            reason: LegacyImportFailure::Storage { .. }
+        }
+    ));
+    identity_creation_is_refused(&fixture).await;
+}
+
+#[tokio::test]
+async fn signing_out_while_the_import_retries_stays_signed_out() {
+    let mut fixture = Fixture::new();
+    fixture.sign_in_expo(0);
+    let expo = fixture.expo_account(USER, false);
+    // The key is unreadable, so the import stays pending and retries; the
+    // session is imported on the first launch.
+    fixture.install.secure_items =
+        with_unreadable(&fixture, &[format!("whisp.mls.v1.{}", expo.name)]);
+    let report = imported(fixture.run(LAUNCH_A));
+    assert!(matches!(
+        report.session,
+        LegacySessionImport::Imported { .. }
+    ));
+    fixture.core().sign_out().await.expect("sign out");
+    assert!(
+        crate::session::read_stored(&fixture.store)
+            .expect("read")
+            .is_none()
+    );
+
+    // The retry must not bring the Expo sign-in back.
+    let report = imported(fixture.run(LAUNCH_B));
+    assert!(matches!(
+        report.session,
+        LegacySessionImport::Imported { .. }
+    ));
+    assert!(
+        crate::session::read_stored(&fixture.store)
+            .expect("read")
+            .is_none()
+    );
+}
+
 #[tokio::test]
 async fn a_locked_or_unreadable_keychain_keeps_the_import_pending_for_its_accounts() {
     for secure_items in [

@@ -140,10 +140,13 @@ with `KEEP` would otherwise keep the Expo periodic work forever).
 
 ### First launch: import
 
-1. Delete `<caches>/whisp-decrypted/` (plaintext must never outlive a launch).
-2. If there are Expo accounts, write the marker `pending` with their user IDs
-   (`{"state": "pending", "accounts": [...], "attempts": n}`) before anything
-   else can fail. See [An unfinished import](#an-unfinished-import).
+1. List the Expo accounts. If there are any, write the marker `pending` with
+   their user IDs (`{"state": "pending", "accounts": [...], "attempts": n}`)
+   before anything else can fail. See [An unfinished import](#an-unfinished-import).
+   If they cannot be listed, write `pending` with `"accounts": null`, which
+   blocks a new identity for every account, and return `Failed(Storage)`; the
+   third such launch gives up and blocks none.
+2. Delete `<caches>/whisp-decrypted/` (plaintext must never outlive a launch).
 3. `Locked` secure items: return `Locked`. iOS waits once for
    `protectedDataDidBecomeAvailable` and retries; otherwise the next launch
    retries. `Unavailable` secure items: return `Failed(Storage)`; the next
@@ -186,7 +189,10 @@ with `KEEP` would otherwise keep the Expo periodic work forever).
    `whisp_cookie` or `whisp_session_data` could not be decrypted, and this
    is not the third such launch: keep the marker `pending` for those accounts
    and return `Imported(report)`, so the next launch reads secure storage
-   again (a Keystore or Keychain failure may be transient). Otherwise write the
+   again (a Keystore or Keychain failure may be transient). The marker also
+   keeps the session's result (`"session"`): a retry reuses it instead of
+   importing the Expo sign-in again, so signing out meanwhile stays signed out
+   (an `Unreadable` session is read again). Otherwise write the
    marker `imported` and return `Imported(report)`.
 
 An install with no Expo account, no signed-in jar, and no Expo files gets the

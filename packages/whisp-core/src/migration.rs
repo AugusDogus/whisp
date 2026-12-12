@@ -224,12 +224,18 @@ enum Marker {
     /// An import began but did not complete (`Locked`, a failed read or
     /// write, or items it reads again). No native identity may be created for
     /// `accounts` (user IDs) meanwhile: it would supersede their Expo identity
-    /// for good. `attempts` counts launches whose secure items (or some of
-    /// them) could not be read, up to [`MAX_READ_ATTEMPTS`].
+    /// for good. `None` when the Expo accounts could not be listed, which
+    /// blocks every account. `attempts` counts launches whose secure items
+    /// (or some of them, or the account list) could not be read, up to
+    /// [`MAX_READ_ATTEMPTS`]. `session` is the Expo sign-in's import once it
+    /// happened: a retry keeps it instead of importing the sign-in again,
+    /// which would undo a sign-out made meanwhile.
     Pending {
-        accounts: Vec<String>,
+        accounts: Option<Vec<String>>,
         #[serde(default)]
         attempts: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<LegacySessionImport>,
     },
     /// `launch` identifies the process that imported, so verification only
     /// happens on a later launch.
@@ -322,10 +328,10 @@ pub(crate) fn run(
             report,
         }) if imported == launch => return Ok(LegacyImportOutcome::Imported { report }),
         Some(Marker::Imported { report, .. }) => verify_and_retire(config, store, install, report),
-        None => import(config, store, install, launch, now, 0),
-        Some(Marker::Pending { attempts, .. }) => {
-            import(config, store, install, launch, now, attempts)
-        }
+        None => import(config, store, install, launch, now, 0, None),
+        Some(Marker::Pending {
+            attempts, session, ..
+        }) => import(config, store, install, launch, now, attempts, session),
     };
     match result {
         Err(CoreError::ProtectedDataUnavailable) => Ok(LegacyImportOutcome::Locked),
@@ -359,23 +365,39 @@ fn import(
     launch: &str,
     now: SystemTime,
     attempts: u32,
+    imported_session: Option<LegacySessionImport>,
 ) -> Result<LegacyImportOutcome, CoreError> {
     let legacy = LegacyPaths::new(install);
-    // Decrypted whisps a crash left behind are plaintext: never keep them.
-    remove_path(&legacy.cache.join("whisp-decrypted"))?;
-    let accounts = legacy.accounts()?;
+    let last_attempt = attempts + 1 >= MAX_READ_ATTEMPTS;
+    let accounts = match legacy.accounts() {
+        Ok(accounts) => accounts,
+        Err(error) => {
+            // Which accounts wait is unknown, so none may get a new identity
+            // until a launch lists them, or the attempts are given up.
+            let pending = Marker::Pending {
+                accounts: if last_attempt { Some(Vec::new()) } else { None },
+                attempts: attempts + 1,
+                session: imported_session,
+            };
+            write_marker(config, &pending)?;
+            return Err(error);
+        }
+    };
+    let ids = |accounts: &[LegacyAccount]| accounts.iter().map(|a| a.user_id.clone()).collect();
     if !accounts.is_empty() {
         // Before anything can fail: until the final marker, a sign-in must
         // not create a native identity for these accounts.
         write_marker(
             config,
             &Marker::Pending {
-                accounts: accounts.iter().map(|a| a.user_id.clone()).collect(),
+                accounts: Some(ids(&accounts)),
                 attempts,
+                session: imported_session.clone(),
             },
         )?;
     }
-    let last_attempt = attempts + 1 >= MAX_READ_ATTEMPTS;
+    // Decrypted whisps a crash left behind are plaintext: never keep them.
+    remove_path(&legacy.cache.join("whisp-decrypted"))?;
     let items = match &install.secure_items {
         // Without the Keychain the cookie jar and keys are unknown.
         LegacySecureItems::Locked => return Ok(LegacyImportOutcome::Locked),
@@ -383,8 +405,9 @@ fn import(
             write_marker(
                 config,
                 &Marker::Pending {
-                    accounts: accounts.iter().map(|a| a.user_id.clone()).collect(),
+                    accounts: Some(ids(&accounts)),
                     attempts: attempts + 1,
+                    session: imported_session,
                 },
             )?;
             return Err(CoreError::storage("legacy secure storage read", reason));
@@ -413,7 +436,11 @@ fn import(
             result,
         });
     }
-    let session = import_session(store, session)?;
+    // Imported (or settled) on an earlier attempt: a sign-out since then stands.
+    let session = match imported_session {
+        Some(done) if done != LegacySessionImport::Unreadable => done,
+        _ => import_session(store, session)?,
+    };
     let report = LegacyImportReport {
         accounts: imported,
         session,
@@ -440,8 +467,9 @@ fn import(
         write_marker(
             config,
             &Marker::Pending {
-                accounts: retry,
+                accounts: Some(retry),
                 attempts: attempts + 1,
+                session: Some(report.session.clone()),
             },
         )?;
         return Ok(LegacyImportOutcome::Imported { report });
@@ -471,7 +499,9 @@ pub(crate) fn ensure_not_awaiting_import(
         return Ok(());
     }
     match read_marker(config) {
-        Ok(Some(Marker::Pending { accounts, .. })) if accounts.iter().any(|a| a == user_id) => {
+        Ok(Some(Marker::Pending { accounts, .. }))
+            if accounts.as_ref().is_none_or(|ids| ids.iter().any(|a| a == user_id)) =>
+        {
             Err(CoreError::ProtocolFailure {
                 operation: "encryption setup".into(),
                 reason: "whisp is still moving this account's encryption from the previous version of the app. Restart whisp to finish the update, then try again; whisps from before the update are kept".into(),
@@ -921,7 +951,10 @@ impl LegacyPaths {
             let Some(user_id) = user_id(&name) else {
                 continue;
             };
-            if dir.is_dir() && dir.join("device.json").exists() {
+            let listing = |e| CoreError::storage("legacy state listing", e);
+            if dir.metadata().map_err(listing)?.is_dir()
+                && dir.join("device.json").try_exists().map_err(listing)?
+            {
                 accounts.push(LegacyAccount { name, user_id, dir });
             }
         }
