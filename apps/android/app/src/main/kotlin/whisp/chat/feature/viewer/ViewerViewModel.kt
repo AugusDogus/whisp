@@ -101,9 +101,40 @@ class ViewerViewModel(
         index += 1
         // A failure opening ahead may have passed (a busy server): open it again now.
         val ready = ahead.remove(index) as? CoreOutcome.Success
-        if (ready != null) show(ready) else open()
-        // Only once the tapped whisp is on screen: the screen drops photos neither shown nor next.
-        _upNext.value = null
+        if (ready != null) {
+            showConfirmed(ready.value)
+        } else {
+            open()
+            _upNext.value = null
+        }
+    }
+
+    /**
+     * Shows [whisp], opened ahead, only once the server confirms it is still unviewed:
+     * another of the account's devices may have viewed it since. Unconfirmed, the core
+     * deleted it, so a retry opens it again.
+     */
+    private fun showConfirmed(whisp: OpenedWhisp) {
+        val at = index
+        val id = whisp.deliveryId
+        applicationScope.launch {
+            val outcome = try {
+                core.confirmUnviewed(id)
+                CoreOutcome.Success(whisp)
+            } catch (e: CoreException) {
+                Observability.record(e, "confirm whisp unviewed")
+                CoreOutcome.Failure(UiError.from(e))
+            }
+            withContext(Dispatchers.Main) {
+                if (_state.value == ViewerUiState.Closed || at != index || id in released) {
+                    if (outcome is CoreOutcome.Success) releaseNow(id)
+                    return@withContext
+                }
+                show(outcome)
+                // Only once the tapped whisp is on screen: the screen drops photos neither shown nor next.
+                _upNext.value = null
+            }
+        }
     }
 
     /** Close the viewer: deletes the current plaintext, and any opened ahead. Idempotent. */

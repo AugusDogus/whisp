@@ -457,6 +457,10 @@
       }
     }
 
+    func confirmUnviewed(deliveryId: String) async throws {
+      try await network("confirm_unviewed")
+    }
+
     func acknowledgeViewed(deliveryId: String) async throws {
       state.withLock { state in
         if let item = state.inbox.first(where: { $0.deliveryId == deliveryId }),

@@ -124,17 +124,39 @@ class ViewerViewModelTest {
         }
 
     @Test
-    fun `a tap shows the whisp decrypted ahead at once`() = runTest(main.dispatcher) {
+    fun `a tap shows the whisp decrypted ahead once the server confirms it is unviewed`() = runTest(main.dispatcher) {
         val vm = viewModel("d1", "d2")
         advanceUntilIdle()
         vm.onDisplayed("d1")
         advanceUntilIdle()
 
         vm.next()
+        advanceUntilIdle()
 
-        // No Opening state in between: nothing has run since the tap.
+        // No Opening state in between and no second open: only the server's
+        // confirmation that it is still unviewed ran since the tap.
         assertEquals("d2", (vm.state.value as ViewerUiState.Showing).whisp.deliveryId)
         assertEquals(null, vm.upNext.value)
+        assertEquals(1, core.calls.count { it == "openWhisp:d2" })
+        assertEquals(true, "confirmUnviewed:d2" in core.calls)
+    }
+
+    @Test
+    fun `a whisp decrypted ahead but viewed on another device meanwhile is not shown`() = runTest(main.dispatcher) {
+        core.onConfirmUnviewed = { id ->
+            if (id == "d2") throw CoreException.Server("Opening this whisp", 412u, "viewed", FailureReason.ALREADY_VIEWED)
+        }
+        val vm = viewModel("d1", "d2")
+        advanceUntilIdle()
+        vm.onDisplayed("d1")
+        advanceUntilIdle()
+
+        vm.next()
+        advanceUntilIdle()
+
+        val failed = vm.state.value as ViewerUiState.Failed
+        assertEquals(UiError.Failure(FailureReason.ALREADY_VIEWED), failed.error)
+        assertEquals(false, "acknowledgeViewed:d2" in core.calls)
     }
 
     @Test
@@ -172,6 +194,7 @@ class ViewerViewModelTest {
             }
 
             vm.next()
+            advanceUntilIdle()
 
             assertEquals("d2", (onScreenWhenCleared.single() as ViewerUiState.Showing).whisp.deliveryId)
         }

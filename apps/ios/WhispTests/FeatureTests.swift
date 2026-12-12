@@ -340,6 +340,32 @@ import WhispCore
     #expect(Set(core.released) == ["d-1", "d-2"])
   }
 
+  /// View once across the account: a whisp opened ahead that another
+  /// device viewed meanwhile is never shown.
+  @Test func aWhispOpenedAheadButViewedElsewhereIsNotShown() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await first.value
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    core.resolve("d-2")
+    try await Task.sleep(for: .milliseconds(50))
+    core.viewedElsewhere.withLock { _ = $0.insert("d-2") }
+
+    #expect(await viewer.advance())
+    #expect(viewer.phase == .failed(FailureCopy.alreadyOpened))
+    await viewer.didDisplay("d-2")
+    #expect(core.acknowledged.isEmpty, "never shown, so never marked read here")
+    #expect(core.released.contains("d-2"), "its plaintext is deleted")
+  }
+
   /// A blip while the next whisp opens ahead is not final: the tap opens it
   /// again instead of showing the stale failure.
   @Test func aFailedOpenAheadIsRetriedByTheTap() async throws {

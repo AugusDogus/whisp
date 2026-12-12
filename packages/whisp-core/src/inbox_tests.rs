@@ -63,6 +63,13 @@ fn server() -> Server {
             "/api/trpc/mls.delivery" => {
                 if request.input()["deliveryId"] == "d-legacy" {
                     Response::trpc(json!({"kind": "legacy"}), None)
+                } else if *authorization.lock().expect("authorization") == json!("viewed") {
+                    // Another of the account's devices viewed it.
+                    Response::json(
+                        412,
+                        &json!({"error": {"json": {"message": "This whisp has already been viewed on your account.",
+                            "data": {"httpStatus": 412, "reason": "already_viewed"}}}}),
+                    )
                 } else {
                     Response::trpc(authorization.lock().expect("authorization").clone(), None)
                 }
@@ -193,6 +200,35 @@ async fn refresh_inbox_verifies_media_kinds_from_local_descriptors() {
     store_descriptor(&core, "AGE-SECRET-KEY-UNUSED", "u2").await;
     let items = core.refresh_inbox().await.expect("refresh");
     assert_eq!(items[0].media_kind, Some(MediaKind::Photo));
+}
+
+#[tokio::test]
+async fn a_whisp_opened_ahead_is_confirmed_unviewed_before_it_shows() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    let (ciphertext, key) = ciphertext_for(root.path(), b"secret jpeg");
+    *server.media.lock().expect("media") = ciphertext;
+    store_descriptor(&core, &key, "u2").await;
+    let opened = core.open_whisp("d-mls".into()).await.expect("open");
+
+    core.confirm_unviewed("d-mls".into())
+        .await
+        .expect("still unviewed");
+
+    // Another device of the account views it before this one shows it.
+    *server.authorization.lock().expect("authorization") = json!("viewed");
+    assert!(matches!(
+        core.confirm_unviewed("d-mls".into()).await,
+        Err(CoreError::Server {
+            failure: Some(crate::FailureReason::AlreadyViewed),
+            ..
+        })
+    ));
+    assert!(
+        !std::path::Path::new(&opened.plaintext_path).exists(),
+        "a whisp viewed elsewhere is deleted, never shown"
+    );
 }
 
 #[tokio::test]

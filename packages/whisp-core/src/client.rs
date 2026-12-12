@@ -326,6 +326,16 @@ impl WhispCore {
         self.open_whisp_impl(delivery_id).await
     }
 
+    /// Asks the server again whether `delivery_id`, opened ahead with
+    /// `open_whisp`, is still unviewed on this account. Call right before
+    /// showing a whisp opened ahead: another of the account's devices may
+    /// have viewed it since. On any error it must not be shown, and its
+    /// plaintext is already deleted: `AlreadyViewed` means it was viewed;
+    /// otherwise it could not be checked, and `open_whisp` opens it again.
+    pub async fn confirm_unviewed(&self, delivery_id: String) -> Result<(), CoreError> {
+        self.confirm_unviewed_impl(delivery_id).await
+    }
+
     /// Records durably that the whisp was shown, retires its key, and marks
     /// the delivery read. Call once, after the image rendered or the video
     /// became ready to play, before or after `release_whisp`. From the moment

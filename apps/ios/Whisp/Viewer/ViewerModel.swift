@@ -202,9 +202,13 @@ final class ViewerModel {
     opened = nil
     index += 1
     progress = 0
-    if let ready = ahead, ready.index == index, ready.loaded.opened != nil {
+    if let ready = ahead, ready.index == index, let whisp = ready.loaded.opened {
       ahead = nil
-      show(ready.loaded)
+      if case .ready = ready.loaded {
+        await showConfirmed(ready.loaded, whisp, at: index)
+      } else {
+        show(ready.loaded)
+      }
     } else {
       // An open ahead that decrypted nothing (offline, server busy) is
       // retried by `open()` below instead of shown as final.
@@ -214,6 +218,22 @@ final class ViewerModel {
     if let previous { await release(previous) }
     await open()
     return true
+  }
+
+  /// Shows a whisp opened ahead only once the server confirms it is still
+  /// unviewed: another of the account's devices may have viewed it since.
+  /// Unconfirmed, the core deleted it, so a retry opens it again.
+  private func showConfirmed(_ loaded: Loaded, _ whisp: OpenedWhisp, at position: Int) async {
+    do {
+      try await core.confirmUnviewed(deliveryId: whisp.deliveryId)
+    } catch {
+      released.insert(whisp.deliveryId)
+      guard !isClosed, position == index else { return }
+      show(.failed(nil, FailureCopy.open(error)))
+      return
+    }
+    guard !isClosed, position == index else { return await release(whisp) }
+    show(loaded)
   }
 
   /// Drops the media, deletes the plaintext (and any opened ahead), and lets

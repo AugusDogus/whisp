@@ -644,6 +644,45 @@ impl WhispCore {
         self.deliver_receipt(&session, &delivery_id).await
     }
 
+    pub(crate) async fn confirm_unviewed_impl(&self, delivery_id: String) -> Result<(), CoreError> {
+        let session = self.active_session().await?;
+        let device_id = {
+            let opened = self.opened.lock().map_err(|_| poisoned())?;
+            match opened.get(&delivery_id) {
+                Some(open) if open.target.device.user_id == session.account.id => {
+                    open.target.device.device_id.clone()
+                }
+                _ => {
+                    return Err(CoreError::input(
+                        "confirming a whisp is unviewed",
+                        "this whisp is not open on this account; open it first",
+                    ));
+                }
+            }
+        };
+        let viewed = if self
+            .receipt_pending(&session.account.id, &delivery_id)
+            .await?
+        {
+            Err(crate::receipts::already_viewed())
+        } else {
+            let authorization = self
+                .api
+                .query::<Authorization>(
+                    &session.cookie,
+                    "mls.delivery",
+                    Some(json!({"deviceId": device_id, "deliveryId": delivery_id})),
+                )
+                .await;
+            self.authorized(&session, authorization).await.map(|_| ())
+        };
+        if viewed.is_err() {
+            // Unconfirmed is never shown: `open_whisp` must authorize it again.
+            self.release_whisp_impl(delivery_id).await?;
+        }
+        viewed
+    }
+
     pub(crate) async fn release_whisp_impl(&self, delivery_id: String) -> Result<(), CoreError> {
         let record = {
             let mut opened = self.opened.lock().map_err(|_| poisoned())?;

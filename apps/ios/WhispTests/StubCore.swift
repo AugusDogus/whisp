@@ -82,6 +82,7 @@ class StubCore: WhispCoreProtocol, @unchecked Sendable {
   func openWhisp(deliveryId: String) async throws -> OpenedWhisp { throw stub("open_whisp") }
   func acknowledgeViewed(deliveryId: String) async throws { throw stub("acknowledge_viewed") }
   func releaseWhisp(deliveryId: String) async throws {}
+  func confirmUnviewed(deliveryId: String) async throws {}
   func purgePlaintext() throws {}
 }
 
@@ -192,5 +193,15 @@ final class GatedOpenCore: StubCore, @unchecked Sendable {
 
   override func releaseWhisp(deliveryId: String) async throws {
     state.withLock { $0.released.append(deliveryId) }
+  }
+
+  /// Deliveries another device of the account viewed meanwhile.
+  let viewedElsewhere = Mutex(Set<String>())
+
+  override func confirmUnviewed(deliveryId: String) async throws {
+    guard viewedElsewhere.withLock({ $0.contains(deliveryId) }) else { return }
+    state.withLock { $0.released.append(deliveryId) }
+    throw CoreError.Server(
+      operation: "Opening this whisp", status: 412, reason: "already viewed", failure: .alreadyViewed)
   }
 }

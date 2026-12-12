@@ -86,6 +86,7 @@ open class FakeCore : WhispCoreInterface {
     var onOpenWhisp: suspend (String) -> OpenedWhisp = { notImplemented("open_whisp") }
     var onAcknowledge: suspend (String) -> Unit = { notImplemented("acknowledge_viewed") }
     var onRelease: suspend (String) -> Unit = { notImplemented("release_whisp") }
+    var onConfirmUnviewed: suspend (String) -> Unit = {}
     var onDevices: suspend () -> List<RegisteredDevice> = { notImplemented("devices") }
     var onRevokeDevice: suspend (String) -> Unit = { notImplemented("revoke_device") }
     var onResetPreview: suspend () -> EncryptionResetPreview = { notImplemented("encryption_reset_preview") }
@@ -411,6 +412,11 @@ open class FakeCore : WhispCoreInterface {
     override suspend fun releaseWhisp(deliveryId: String) {
         calls += "releaseWhisp:$deliveryId"
         onRelease(deliveryId)
+    }
+
+    override suspend fun confirmUnviewed(deliveryId: String) {
+        calls += "confirmUnviewed:$deliveryId"
+        onConfirmUnviewed(deliveryId)
     }
 
     override fun purgePlaintext() {

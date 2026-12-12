@@ -314,6 +314,7 @@ Android use `filesDir/whisp` with backups disabled.
 | `async refresh_inbox() -> Vec<InboxItem>`                                     | `refreshInbox()`                             | `refreshInbox()`                             | real                   |
 | `async start_live_updates() -> Subscription`                                  | `startLiveUpdates()`                         | `startLiveUpdates()`                         | real                   |
 | `async open_whisp(delivery_id) -> OpenedWhisp`                                | `openWhisp(deliveryId:)`                     | `openWhisp(deliveryId)`                      | real                   |
+| `async confirm_unviewed(delivery_id)`                                         | `confirmUnviewed(deliveryId:)`               | `confirmUnviewed(deliveryId)`                | real                   |
 | `async acknowledge_viewed(delivery_id)`                                       | `acknowledgeViewed(deliveryId:)`             | `acknowledgeViewed(deliveryId)`              | real                   |
 | `async release_whisp(delivery_id)`                                            | `releaseWhisp(deliveryId:)`                  | `releaseWhisp(deliveryId)`                   | real                   |
 | `purge_plaintext()`                                                           | `purgePlaintext()`                           | `purgePlaintext()`                           | real                   |
@@ -841,6 +842,13 @@ successful display, before or after `releaseWhisp`. `releaseWhisp` deletes the
 plaintext and lets the server clean up; it is idempotent and must run when the
 viewer closes or the app backgrounds. `purgePlaintext` at launch removes
 anything a crash left behind.
+
+A whisp opened ahead (while the one before it shows) is shown only after
+`confirmUnviewed` succeeds right before it appears: another of the account's
+devices may have viewed it since it was opened, and view once holds across the
+account. On any error it is not shown and its plaintext is already deleted:
+`AlreadyViewed` shows "already opened", anything else a retry, which opens it
+again.
 
 ### Resharing keys
 
