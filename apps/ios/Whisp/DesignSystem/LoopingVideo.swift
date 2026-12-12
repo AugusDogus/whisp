@@ -12,10 +12,12 @@ struct LoopingVideo: UIViewRepresentable {
   var fits = false
   var onReadyForDisplay: @MainActor @Sendable () -> Void = {}
   var onProgress: @MainActor @Sendable (Double) -> Void = { _ in }
+  /// The file can't be played (an unreadable or unsupported video).
+  var onFailure: @MainActor @Sendable () -> Void = {}
 
   func makeUIView(context: Context) -> PlayerView {
     let view = PlayerView()
-    view.configure(url: url, onReady: onReadyForDisplay, onProgress: onProgress)
+    view.configure(url: url, onReady: onReadyForDisplay, onProgress: onProgress, onFailure: onFailure)
     view.isAccessibilityElement = false
     return view
   }
@@ -35,6 +37,7 @@ struct LoopingVideo: UIViewRepresentable {
     private var player: AVQueuePlayer?
     private var looper: AVPlayerLooper?
     private var readyObservation: NSKeyValueObservation?
+    private var failureObservation: NSKeyValueObservation?
     private var timeObserver: Any?
 
     private var playerLayer: AVPlayerLayer {
@@ -46,12 +49,18 @@ struct LoopingVideo: UIViewRepresentable {
 
     func configure(
       url: URL, onReady: @escaping @MainActor @Sendable () -> Void,
-      onProgress: @escaping @MainActor @Sendable (Double) -> Void
+      onProgress: @escaping @MainActor @Sendable (Double) -> Void,
+      onFailure: @escaping @MainActor @Sendable () -> Void
     ) {
       let item = AVPlayerItem(url: url)
       let player = AVQueuePlayer()
       player.preventsDisplaySleepDuringVideoPlayback = true
-      looper = AVPlayerLooper(player: player, templateItem: item)
+      let looper = AVPlayerLooper(player: player, templateItem: item)
+      self.looper = looper
+      failureObservation = looper.observe(\.status, options: [.initial, .new]) { looper, _ in
+        guard looper.status == .failed else { return }
+        Task { @MainActor in onFailure() }
+      }
       playerLayer.videoGravity = .resizeAspectFill
       playerLayer.player = player
       readyObservation = playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { layer, _ in
@@ -85,6 +94,7 @@ struct LoopingVideo: UIViewRepresentable {
       if let timeObserver { player?.removeTimeObserver(timeObserver) }
       timeObserver = nil
       readyObservation = nil
+      failureObservation = nil
       player?.pause()
       looper?.disableLooping()
       player?.removeAllItems()

@@ -7,6 +7,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.animation.AnimatedContent
@@ -232,6 +233,7 @@ fun ViewerRoute(
         },
         onClose = viewModel::close,
         onRetry = viewModel::retry,
+        onUnreadable = viewModel::onUnreadable,
         onReply = { target ->
             viewModel.close()
             onReply(target)
@@ -257,6 +259,8 @@ fun ViewerScreen(
     onClose: () -> Unit,
     onRetry: () -> Unit,
     onReply: (SendTarget) -> Unit = {},
+    /** The whisp's media could not be decoded or played before it was drawn. */
+    onUnreadable: (deliveryId: String) -> Unit = {},
     /** The next whisp, already decrypted: its photo is decoded before the tap. */
     upNext: OpenedWhisp? = null,
     unknownSender: String = "",
@@ -279,6 +283,7 @@ fun ViewerScreen(
         is ViewerUiState.Opening -> state.position
         is ViewerUiState.Showing -> state.position
         is ViewerUiState.Failed -> state.position
+        is ViewerUiState.Unreadable -> state.position
         ViewerUiState.Closed -> null
     }
     val item = position?.let { items.getOrNull(it.index) }
@@ -371,6 +376,7 @@ fun ViewerScreen(
                     is ViewerUiState.Showing -> "showing-${current.whisp.deliveryId}"
                     is ViewerUiState.Opening -> "opening-${current.position.index}"
                     is ViewerUiState.Failed -> "failed-${current.position.index}"
+                    is ViewerUiState.Unreadable -> "unreadable-${current.position.index}"
                     ViewerUiState.Closed -> "closed"
                 }
             },
@@ -428,6 +434,7 @@ fun ViewerScreen(
                             if (burn > 0f) haptics.gestureEnd()
                         }
                         val showingItem = items.getOrNull(current.position.index)
+                        CompositionLocalProvider(LocalMediaUnreadable provides { onUnreadable(deliveryId) }) {
                         Showing(
                             whisp = current.whisp,
                             position = current.position,
@@ -446,9 +453,22 @@ fun ViewerScreen(
                             // Until the photo draws: the same hero, same turn, so it blooms out of the face.
                             waiting = { DecryptingHero(showingItem, unknownSender, source = null, turn = { turn?.value ?: 0f }) },
                         )
+                        }
                     }
                     is ViewerUiState.Failed -> FailedPane(
                         error = current.error,
+                        isLast = current.position.isLast,
+                        onRetry = onRetry,
+                        onNext = next,
+                        onReply = reply,
+                    )
+                    is ViewerUiState.Unreadable -> ProblemPane(
+                        icon = Icons.Rounded.BrokenImage,
+                        title = stringResource(R.string.viewer_unreadable_title),
+                        body = stringResource(
+                            if (current.kind == MediaKind.VIDEO) R.string.viewer_unplayable_body else R.string.viewer_unreadable_body,
+                        ),
+                        retryable = true,
                         isLast = current.position.isLast,
                         onRetry = onRetry,
                         onNext = next,
@@ -477,7 +497,7 @@ fun ViewerScreen(
                 // While decrypting, the face is the hero in the middle; the header names it.
                 showFace = when (state) {
                     is ViewerUiState.Showing -> revealed == state.whisp.deliveryId
-                    is ViewerUiState.Failed -> true
+                    is ViewerUiState.Failed, is ViewerUiState.Unreadable -> true
                     else -> false
                 },
                 now = now,
@@ -778,8 +798,9 @@ private fun LoadedImage(file: File, description: String, onDisplayed: () -> Unit
             modifier = modifier,
         )
     }
-    // Never acknowledged, so it stays unread.
-    if (unreadable) PhotoUnreadable()
+    // Never acknowledged, so it stays unread; the viewer offers it again.
+    val onUnreadable = LocalMediaUnreadable.current
+    if (unreadable) LaunchedEffect(Unit) { onUnreadable() }
     if (loaded) {
         LaunchedEffect(Unit) {
             awaitDrawnFrame()
@@ -797,6 +818,7 @@ private fun LoadedImage(file: File, description: String, onDisplayed: () -> Unit
 @Composable
 private fun DisplayedVideo(file: File, description: String, onDisplayed: () -> Unit, onProgress: (Float) -> Unit) {
     val context = LocalContext.current
+    val onUnreadable = LocalMediaUnreadable.current
     val player = remember(file) {
         WhispPlayer.create(context).apply {
             repeatMode = Player.REPEAT_MODE_ONE
@@ -808,6 +830,8 @@ private fun DisplayedVideo(file: File, description: String, onDisplayed: () -> U
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() = onDisplayed()
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) = onUnreadable()
         }
         player.addListener(listener)
         onDispose {
@@ -856,23 +880,8 @@ fun FitOverBlur(content: @Composable (scale: ContentScale, modifier: Modifier, d
     }
 }
 
-/** The photo couldn't be decoded: it stays unread so it can be tried again. */
-@Composable
-private fun PhotoUnreadable() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
-            StatusPane(
-                icon = Icons.Rounded.BrokenImage,
-                title = stringResource(R.string.viewer_unreadable_title),
-                body = stringResource(R.string.viewer_unreadable_body),
-                heroShape = MaterialShapes.Circle,
-                heroSize = 120.dp,
-                heroContainer = Color.White.copy(alpha = 0.08f),
-                heroContent = Color.White.copy(alpha = 0.6f),
-            )
-        }
-    }
-}
+/** Reports, inside the viewer, that the media on screen cannot be decoded or played. */
+val LocalMediaUnreadable = compositionLocalOf<() -> Unit> { {} }
 
 
 /**
@@ -1058,8 +1067,7 @@ private fun BoxScope.FailedPane(
 ) {
     val reason = (error as? UiError.Failure)?.reason
     val alreadyOpened = reason == FailureReason.ALREADY_VIEWED
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
-    StatusPane(
+    ProblemPane(
         icon = if (alreadyOpened) Icons.Rounded.LocalFireDepartment else error.icon(),
         title = stringResource(
             when (reason) {
@@ -1074,7 +1082,32 @@ private fun BoxScope.FailedPane(
             error is UiError.Problem -> stringResource(R.string.failure_open)
             else -> error.message()
         },
-        actionLabel = if (error.retryable) stringResource(R.string.action_try_again) else null,
+        retryable = error.retryable,
+        isLast = isLast,
+        onRetry = onRetry,
+        onNext = onNext,
+        onReply = onReply,
+    )
+}
+
+/** A whisp the viewer cannot show: [title] and [body], Try again when [retryable], then Next or Close, and Reply. */
+@Composable
+private fun BoxScope.ProblemPane(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    body: String,
+    retryable: Boolean,
+    isLast: Boolean,
+    onRetry: () -> Unit,
+    onNext: () -> Unit,
+    onReply: (() -> Unit)?,
+) {
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
+    StatusPane(
+        icon = icon,
+        title = title,
+        body = body,
+        actionLabel = if (retryable) stringResource(R.string.action_try_again) else null,
         onAction = onRetry,
         heroShape = MaterialShapes.Circle,
         heroSize = 120.dp,

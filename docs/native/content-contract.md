@@ -160,16 +160,16 @@ Section order (both): refresh problem, New rail, Needs attention, requests row, 
 
 ## 11. Viewer
 
-| Item                 | Contract (both)                                                                                                                                                                                                                 | Exception |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| Footer hint          | "Viewing once · tap for next" / "Viewing once · tap to close"                                                                                                                                                                   | None      |
-| Reply                | Hidden when sender can't receive from you                                                                                                                                                                                       | None      |
-| Failed               | "Couldn't open this whisp" / "Close it and try again. It stays unread." + "Try again" when retryable, then Next/Close + Reply. Offline keeps the title with the cause "Can't reach whisp. Check your connection and try again." | None      |
-| Already opened       | "Already opened" / "You already saw this whisp. Each whisp can be viewed once."                                                                                                                                                 | None      |
-| Not ready yet        | Whisps this device can't open yet are left out of the inbox and counts. Opening one from a stale list: "Not ready yet" / "Check back in a bit." No Try again                                                                    | None      |
-| Photo decode failure | "Couldn't show this whisp" / "The photo couldn't be read. It stays unread so you can try again."                                                                                                                                | None      |
-| Wide / landscape     | Fit over blurred fill                                                                                                                                                                                                           | None      |
-| Screenshots          | Allowed, as in the Expo app: no screenshot or recording protection on either platform (the user's decision, 2026-12-09)                                                                                                         | None      |
+| Item             | Contract (both)                                                                                                                                                                                                                 | Exception |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| Footer hint      | "Viewing once · tap for next" / "Viewing once · tap to close"                                                                                                                                                                   | None      |
+| Reply            | Hidden when sender can't receive from you                                                                                                                                                                                       | None      |
+| Failed           | "Couldn't open this whisp" / "Close it and try again. It stays unread." + "Try again" when retryable, then Next/Close + Reply. Offline keeps the title with the cause "Can't reach whisp. Check your connection and try again." | None      |
+| Already opened   | "Already opened" / "You already saw this whisp. Each whisp can be viewed once."                                                                                                                                                 | None      |
+| Not ready yet    | Whisps this device can't open yet are left out of the inbox and counts. Opening one from a stale list: "Not ready yet" / "Check back in a bit." No Try again                                                                    | None      |
+| Unreadable media | "Couldn't show this whisp" / "The photo couldn't be read. It stays unread so you can try again." (a video: "The video couldn't be played. …") + "Try again", then Next/Close + Reply                                            | None      |
+| Wide / landscape | Fit over blurred fill                                                                                                                                                                                                           | None      |
+| Screenshots      | Allowed, as in the Expo app: no screenshot or recording protection on either platform (the user's decision, 2026-12-09)                                                                                                         | None      |
 
 ## 12. Groups
 

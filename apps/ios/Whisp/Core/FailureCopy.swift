@@ -51,6 +51,11 @@ enum FailureCopy {
   static let alreadyOpened = Problem(
     kind: .failure, title: "Already opened", message: "You already saw this whisp. Each whisp can be viewed once.")
 
+  /// A decrypted video that won't play. Never shown, so it stays unread.
+  static let unplayable = Problem(
+    kind: .failure, title: "Couldn't show this whisp",
+    message: "The video couldn't be played. It stays unread so you can try again.")
+
   /// Opening a whisp whose key hasn't reached this device yet (the inbox
   /// normally hides these). It arrives when the sender's whisp next runs.
   static let sentBeforeDevice = Problem(kind: .failure, title: "Not ready yet", message: "Check back in a bit.")

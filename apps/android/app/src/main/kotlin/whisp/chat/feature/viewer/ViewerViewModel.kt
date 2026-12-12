@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import whisp.chat.core.CoreException
+import whisp.chat.core.MediaKind
 import whisp.chat.core.OpenedWhisp
 import whisp.chat.core.WhispCoreInterface
 import whisp.chat.data.CoreOutcome
@@ -27,6 +28,12 @@ sealed interface ViewerUiState {
     data class Showing(val whisp: OpenedWhisp, val position: ViewerPosition) : ViewerUiState
 
     data class Failed(val error: UiError, val position: ViewerPosition) : ViewerUiState
+
+    /**
+     * Decrypted, but the photo could not be decoded or the video could not be played.
+     * Never shown, so it stays unread; Try again opens it afresh.
+     */
+    data class Unreadable(val kind: MediaKind, val position: ViewerPosition) : ViewerUiState
 
     /** Released: the plaintext is gone and the viewer must not show it again. */
     data object Closed : ViewerUiState
@@ -72,7 +79,39 @@ class ViewerViewModel(
     }
 
     fun retry() {
-        if (_state.value is ViewerUiState.Failed) open()
+        when (_state.value) {
+            is ViewerUiState.Failed -> open()
+            is ViewerUiState.Unreadable -> reopen(deliveryIds[index])
+            else -> Unit
+        }
+    }
+
+    /**
+     * Call when [deliveryId]'s media turned out unreadable (a photo that will not decode,
+     * a video that will not play) before it was drawn: it was never seen, so it stays
+     * unread and is offered again.
+     */
+    fun onUnreadable(deliveryId: String) {
+        val showing = _state.value as? ViewerUiState.Showing ?: return
+        if (showing.whisp.deliveryId != deliveryId || deliveryId in drawn) return
+        _state.value = ViewerUiState.Unreadable(showing.whisp.mediaKind, showing.position)
+        openAhead()
+    }
+
+    /** Deletes [id]'s unreadable plaintext, then opens it again from the server. */
+    private fun reopen(id: String) {
+        _state.value = ViewerUiState.Opening(position())
+        applicationScope.launch {
+            try {
+                core.releaseWhisp(id)
+            } catch (e: CoreException) {
+                Log.w(TAG, "releaseWhisp failed for delivery $id: ${e.message}")
+                Observability.record(e, "release whisp")
+            }
+            withContext(Dispatchers.Main) {
+                if (_state.value is ViewerUiState.Opening && deliveryIds.getOrNull(index) == id) load(index)
+            }
+        }
     }
 
     /** Call when [deliveryId]'s media first rendered on screen, even partly faded in. */

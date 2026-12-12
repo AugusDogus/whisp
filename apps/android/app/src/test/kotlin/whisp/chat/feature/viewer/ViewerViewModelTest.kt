@@ -142,6 +142,36 @@ class ViewerViewModelTest {
     }
 
     @Test
+    fun `media that cannot be decoded or played stays unread and opens afresh on try again`() =
+        runTest(main.dispatcher) {
+            val vm = viewModel("d1")
+            advanceUntilIdle()
+
+            vm.onUnreadable("d1")
+
+            assertEquals(ViewerUiState.Unreadable(MediaKind.PHOTO, ViewerPosition(0, 1)), vm.state.value)
+            vm.retry()
+            advanceUntilIdle()
+            assertEquals("d1", (vm.state.value as ViewerUiState.Showing).whisp.deliveryId)
+            assertEquals(
+                listOf("openWhisp:d1", "releaseWhisp:d1", "openWhisp:d1"),
+                core.calls.filter { it.endsWith(":d1") },
+            )
+            assertEquals(false, "acknowledgeViewed:d1" in core.calls)
+        }
+
+    @Test
+    fun `a decode error after the whisp was drawn does not take it back`() = runTest(main.dispatcher) {
+        val vm = viewModel("d1")
+        advanceUntilIdle()
+        vm.onDrawn("d1")
+
+        vm.onUnreadable("d1")
+
+        assertEquals(true, vm.state.value is ViewerUiState.Showing)
+    }
+
+    @Test
     fun `a whisp decrypted ahead but viewed on another device meanwhile is not shown`() = runTest(main.dispatcher) {
         core.onConfirmUnviewed = { id ->
             if (id == "d2") throw CoreException.Server("Opening this whisp", 412u, "viewed", FailureReason.ALREADY_VIEWED)

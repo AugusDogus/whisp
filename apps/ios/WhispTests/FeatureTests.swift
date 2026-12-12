@@ -366,6 +366,35 @@ import WhispCore
     #expect(core.released.contains("d-2"), "its plaintext is deleted")
   }
 
+  /// A decrypted video that won't play was never seen: it stays unread, and
+  /// Try again deletes the copy and opens it again.
+  @Test func aVideoThatWontPlayStaysUnreadAndOpensAgain() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), []), core: core)
+    let opening = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await opening.value
+
+    viewer.videoFailed("d-1")
+    #expect(viewer.phase == .failed(FailureCopy.unplayable))
+    #expect(viewer.canRetry)
+    await viewer.didDisplay("d-1")
+    #expect(core.acknowledged.isEmpty, "never seen, so never marked read")
+
+    let retrying = Task { await viewer.retry() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    #expect(core.released == ["d-1"], "the unplayable copy is deleted first")
+    core.resolve("d-1")
+    await retrying.value
+    guard case .showing(.video) = viewer.phase else {
+      Issue.record("expected the video again, got \(viewer.phase)")
+      return
+    }
+  }
+
   /// A blip while the next whisp opens ahead is not final: the tap opens it
   /// again instead of showing the stale failure.
   @Test func aFailedOpenAheadIsRetriedByTheTap() async throws {

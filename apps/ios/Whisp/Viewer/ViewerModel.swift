@@ -189,6 +189,17 @@ final class ViewerModel {
     }
   }
 
+  /// Call when the video on screen can't be played. Before its first frame
+  /// it was never seen: it stays unread, and Try again opens it afresh.
+  func videoFailed(_ deliveryId: String) {
+    guard opened?.deliveryId == deliveryId, !acknowledged.contains(deliveryId),
+      case .showing(.video) = phase
+    else { return }
+    shown.remove(deliveryId)
+    endPlayback()
+    phase = .failed(FailureCopy.unplayable)
+  }
+
   func updateProgress(_ value: Double) {
     progress = value
   }

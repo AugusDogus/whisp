@@ -999,9 +999,31 @@ class ScreenshotTest {
     @Test
     fun viewerNotAvailable() = viewerFailure("viewer_not_available", UiError.NotAvailableYet, ViewerPosition(0, 1))
 
-    private fun viewerFailure(name: String, error: UiError, position: ViewerPosition) = capture(name) {
+    /** Decrypted, but the video won't play: it stays unread with Try again. */
+    @Test
+    fun viewerUnplayableVideo() = viewerState(
+        "viewer_unplayable_video",
+        ViewerUiState.Unreadable(MediaKind.VIDEO, ViewerPosition(0, 2)),
+    )
+
+    /** Decrypted, but the photo won't decode: it stays unread with Try again. */
+    @Test
+    fun viewerUnreadablePhoto() = viewerState(
+        "viewer_unreadable_photo",
+        ViewerUiState.Unreadable(MediaKind.PHOTO, ViewerPosition(0, 1)),
+    )
+
+    private fun viewerFailure(name: String, error: UiError, position: ViewerPosition) =
+        viewerState(name, ViewerUiState.Failed(error, position))
+
+    private fun viewerState(name: String, state: ViewerUiState) = capture(name) {
+        val position = when (state) {
+            is ViewerUiState.Failed -> state.position
+            is ViewerUiState.Unreadable -> state.position
+            else -> ViewerPosition(0, 1)
+        }
         ViewerScreen(
-            ViewerUiState.Failed(error, position),
+            state,
             items = ViewerItems.take(position.count),
             onDrawn = {},
             onDisplayed = {},
