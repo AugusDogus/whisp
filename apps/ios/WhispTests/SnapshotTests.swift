@@ -877,8 +877,16 @@ import WhispCore
   @Test func viewerVideo() async throws {
     // The video plays, so its frame drifts between runs (up to about 10% of
     // the pixels); the limit still catches lost or moved chrome over it.
-    try await render("viewer-video", settle: .seconds(2.5), changeThreshold: 0.2) {
-      ViewerScreen(model: PreviewEnvironment.signedIn.videoViewerModel()).previewEnvironment(.signedIn)
+    let model = PreviewEnvironment.signedIn.videoViewerModel()
+    try await render(
+      "viewer-video", settle: .zero, changeThreshold: 0.2,
+      check: { _ in
+        // Generating the movie can take several seconds on CI. Wait for
+        // actual playback, so the snapshot never captures the loading screen.
+        try await waitUntil(timeout: .seconds(15)) { model.progress >= 0.5 }
+      }
+    ) {
+      ViewerScreen(model: model).previewEnvironment(.signedIn)
     }
   }
 
@@ -1088,7 +1096,7 @@ import WhispCore
     _ name: String, style: UIUserInterfaceStyle = .light, landscape: Bool = false, phoneHeight: CGFloat? = nil,
     settle: Duration = .seconds(1), capturing: Capturing = .afterSettle,
     changeThreshold: Double = SnapshotComparison.changeThreshold,
-    check: (UIWindow) -> Void = { _ in }, interact: ((UIWindow) -> Void)? = nil,
+    check: (UIWindow) async throws -> Void = { _ in }, interact: ((UIWindow) -> Void)? = nil,
     @ViewBuilder _ content: () -> some View
   ) async throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -1119,7 +1127,7 @@ import WhispCore
       if case .afterSettle = capturing { try await Task.sleep(for: .seconds(1.5)) }
     }
     if case .whenStill = capturing { try await Self.waitUntilStill(window, name: name) }
-    check(window)
+    try await check(window)
 
     let image = Self.draw(window)
     let data = try #require(image.pngData())
