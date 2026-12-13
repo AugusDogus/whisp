@@ -76,7 +76,7 @@ import WhispCore
   }
 
   @Test func developerSignIn() async throws {
-    try await render("developer-sign-in", style: .dark, settle: .seconds(3)) {
+    try await render("developer-sign-in", style: .dark, settle: .seconds(3), capturing: .whenStill) {
       Color.black
         .sheet(isPresented: .constant(true)) { DeveloperSignInSheet() }
         .previewEnvironment(.signedOut)
