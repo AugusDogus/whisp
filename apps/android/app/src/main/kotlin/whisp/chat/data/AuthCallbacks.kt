@@ -36,7 +36,7 @@ class AuthCallbacks(private val scheme: String) {
     /** Returns true when [url] is the callback of the outstanding sign-in and was queued. */
     fun offer(urlScheme: String?, url: String): Boolean = synchronized(lock) {
         if (!armed || !urlScheme.equals(scheme, ignoreCase = true)) return false
-        // Rust consumes its pending sign-in with the first callback; later ones are stale.
+        // Rust checks the attempt-specific callback path before accepting a session.
         armed = false
         pending.trySend(url).isSuccess
     }

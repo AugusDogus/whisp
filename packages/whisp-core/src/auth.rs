@@ -35,6 +35,8 @@ pub(crate) const PENDING_SIGN_IN_TTL: Duration = Duration::from_secs(600);
 pub(crate) struct PendingSignIn {
     /// OAuth state cookies from `sign-in/social`.
     pub jar: CookieJar,
+    /// Exact redirect for this browser attempt, before Better Auth adds cookies.
+    callback: String,
     pub started_at: Instant,
 }
 
@@ -65,12 +67,17 @@ impl WhispCore {
             AuthProvider::Discord => "discord",
         };
         let scheme = &self.config.auth_callback_scheme;
+        let callback = format!(
+            "{}://{CALLBACK_PATH}/{}",
+            scheme.to_ascii_lowercase(),
+            uuid::Uuid::new_v4()
+        );
         let response = self
             .api
             .auth_post(
                 "",
                 "sign-in/social",
-                json!({"provider": provider, "callbackURL": format!("{scheme}://{CALLBACK_PATH}")}),
+                json!({"provider": provider, "callbackURL": callback}),
             )
             .await?;
         let provider_url = provider_url(&response.body)?;
@@ -82,6 +89,7 @@ impl WhispCore {
             authorize_url(self.api.base_url(), &provider_url, &jar)?
         };
         *self.pending_sign_in.lock().map_err(|_| poisoned())? = Some(PendingSignIn {
+            callback,
             jar,
             started_at: Instant::now(),
         });
@@ -95,18 +103,26 @@ impl WhispCore {
         &self,
         callback_url: String,
     ) -> Result<Account, CoreError> {
-        // One-shot: any callback, usable or not, consumes the pending sign-in.
-        let pending = self
-            .pending_sign_in
-            .lock()
-            .map_err(|_| poisoned())?
-            .take()
-            .ok_or_else(|| failed("no sign-in is in progress. Start signing in again"))?;
+        let url = reqwest::Url::parse(&callback_url)
+            .map_err(|_| failed("the sign-in callback URL is malformed"))?;
+        // A late redirect from a cancelled browser must not consume the new attempt.
+        let pending = {
+            let mut slot = self.pending_sign_in.lock().map_err(|_| poisoned())?;
+            if let Some(active) = slot.as_ref()
+                && url.as_str().split(['?', '#']).next() != Some(active.callback.as_str())
+            {
+                return Err(failed(
+                    "this link belongs to another sign-in. Finish the current sign-in",
+                ));
+            }
+            slot.take()
+                .ok_or_else(|| failed("no sign-in is in progress. Start signing in again"))?
+        };
         if pending.started_at.elapsed() > PENDING_SIGN_IN_TTL {
             return Err(failed("the sign-in took too long. Start signing in again"));
         }
         let mut jar = pending.jar;
-        let cookie = callback_cookie(&callback_url, &self.config.auth_callback_scheme)?;
+        let cookie = callback_cookie(&url)?;
         let now = SystemTime::now();
         cookies::merge_set_cookie(&mut jar, &cookie, unix_ms(now));
         self.finish_sign_in(jar, now, "the server did not accept the new session")
@@ -282,12 +298,7 @@ fn authorize_url(base_url: &str, provider_url: &str, jar: &CookieJar) -> Result<
 }
 
 /// Extracts the `cookie` parameter from `<scheme>://...?cookie=...`.
-fn callback_cookie(callback_url: &str, scheme: &str) -> Result<String, CoreError> {
-    let url = reqwest::Url::parse(callback_url)
-        .map_err(|_| failed("the sign-in callback URL is malformed"))?;
-    if !url.scheme().eq_ignore_ascii_case(scheme) {
-        return Err(failed("the sign-in callback used an unexpected scheme"));
-    }
+fn callback_cookie(url: &reqwest::Url) -> Result<String, CoreError> {
     let mut cookie = None;
     for (key, value) in url.query_pairs() {
         match key.as_ref() {

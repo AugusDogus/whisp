@@ -551,7 +551,7 @@ Mirrors `@better-auth/expo` 1.6 as used by the Expo app
 history, and `packages/auth/src/expo-oauth-proxy.ts`):
 
 1. `beginSignIn(.discord)`: Rust POSTs `/api/auth/sign-in/social`
-   (`{provider: "discord", callbackURL: "<scheme>://auth/callback"}` with headers
+   (`{provider: "discord", callbackURL: "<scheme>://auth/callback/<attempt>"}` with headers
    `expo-origin: <scheme>://`, `x-skip-oauth-proxy: true`,
    `x-whisp-auth-client: 1.6`), keeps any Better Auth `Set-Cookie` (OAuth state)
    in memory, and returns `authorizeUrl` =
@@ -563,7 +563,9 @@ history, and `packages/auth/src/expo-oauth-proxy.ts`):
 2. Native opens `authorizeUrl` in `ASWebAuthenticationSession`
    (`callbackURLScheme: callbackScheme`, `prefersEphemeralWebBrowserSession = false`)
    or a Custom Tab with an intent filter for `callbackScheme`.
-3. The server redirects to `<scheme>://...?cookie=<Set-Cookie header>`. Native
+3. The server redirects to the callback URL with `?cookie=<Set-Cookie header>`.
+   Rust generates a fresh random UUID for each attempt and checks the returned
+   scheme, host and path before accepting the cookie. Native
    passes that URL to `completeSignIn(callbackUrl:)`. Rust merges the cookie
    into its jar (same rules as the Expo client's `getSetCookie`: `Max-Age <= 0`
    or a past `Expires` deletes, values are percent-decoded), fetches
@@ -600,8 +602,9 @@ or consume a pending `beginSignIn`. Native apps should expose it only in debug
 builds.
 
 `completeSignIn` is one-shot: it only succeeds for the sign-in most recently
-started by `beginSignIn` in this process, within 10 minutes, and any callback
-(usable or not) consumes it. A callback without a pending sign-in fails with
+started by `beginSignIn` in this process, within 10 minutes. A matching
+callback consumes it, even if the cookie is unusable. A stale callback leaves
+the current attempt intact in the core. A callback without a pending sign-in fails with
 `SignInFailed`. Native must forward a callback URL only while its own web auth
 session is pending (iOS: the URL `ASWebAuthenticationSession` returns; Android:
 a `<callbackScheme>://` intent received while the Custom Tab sign-in it

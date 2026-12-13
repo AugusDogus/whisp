@@ -182,7 +182,10 @@ test.each(previewCases)(
         },
         body: JSON.stringify({
           provider: "discord",
-          callbackURL: "whisp-preview://camera",
+          callbackURL:
+            client === "current"
+              ? "whisp-preview://auth/callback/attempt"
+              : "whisp-preview://camera",
         }),
       }),
     );
@@ -223,7 +226,11 @@ test.each(previewCases)(
 
     const complete = await preview.auth.handler(new Request(relay.toString()));
     const mobile = location(complete);
-    expect(`${mobile.protocol}//${mobile.host}`).toBe("whisp-preview://camera");
+    expect(`${mobile.protocol}//${mobile.host}${mobile.pathname}`).toBe(
+      client === "current"
+        ? "whisp-preview://auth/callback/attempt"
+        : "whisp-preview://camera",
+    );
     expect(mobile.searchParams.get("cookie")).toContain(
       "better-auth.session_token",
     );
@@ -267,7 +274,10 @@ test.each(["legacy", "current"])(
         },
         body: JSON.stringify({
           provider: "discord",
-          callbackURL: "whisp://camera",
+          callbackURL:
+            client === "current"
+              ? "whisp://auth/callback/attempt"
+              : "whisp://camera",
         }),
       }),
     );
@@ -309,6 +319,8 @@ test.each(["legacy", "current"])(
       ),
     );
     expect(complete.protocol).toBe("whisp:");
+    if (client === "current")
+      expect(complete.pathname).toBe("/callback/attempt");
     expect(complete.searchParams.get("cookie")).toContain(
       "better-auth.session_token",
     );

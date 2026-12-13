@@ -43,8 +43,19 @@ fn auth_server() -> MockServer {
     )
 }
 
-fn callback(set_cookie: &str) -> String {
-    let mut url = reqwest::Url::parse("whisp://auth/callback").expect("url");
+fn callback(server: &MockServer, set_cookie: &str) -> String {
+    let request = server
+        .requests()
+        .into_iter()
+        .rev()
+        .find(|r| r.path == "/api/auth/sign-in/social")
+        .expect("sign-in request");
+    let mut url = reqwest::Url::parse(
+        request.body_json()["callbackURL"]
+            .as_str()
+            .expect("callback"),
+    )
+    .expect("url");
     url.query_pairs_mut().append_pair("cookie", set_cookie);
     url.into()
 }
@@ -73,9 +84,18 @@ async fn begin_sign_in_uses_the_expo_handoff() {
     assert_eq!(sign_in.header("x-skip-oauth-proxy"), Some("true"));
     assert_eq!(sign_in.header("x-whisp-auth-client"), Some("1.6"));
     assert_eq!(sign_in.header("cookie"), None);
+    let body = sign_in.body_json();
+    assert_eq!(body["provider"], "discord");
+    let nonce = body["callbackURL"]
+        .as_str()
+        .expect("url")
+        .strip_prefix("whisp://auth/callback/")
+        .expect("callback path");
     assert_eq!(
-        sign_in.body_json(),
-        json!({"provider": "discord", "callbackURL": "whisp://auth/callback"})
+        uuid::Uuid::parse_str(nonce)
+            .expect("attempt id")
+            .get_version_num(),
+        4
     );
 }
 
@@ -114,7 +134,7 @@ async fn complete_sign_in_persists_the_callback_session() {
         .await
         .expect("begin");
     let account = core
-        .complete_sign_in(callback(
+        .complete_sign_in(callback(&server,
             "better-auth.session_token=tok.sig%2F%3D; Max-Age=604800; Path=/; HttpOnly; SameSite=Lax",
         ))
         .await
@@ -163,21 +183,33 @@ async fn complete_sign_in_rejects_unusable_callbacks() {
     let root = tempfile::tempdir().expect("temp dir");
     let store = MemoryStore::default();
     let core = core_at(&server, root.path(), &store);
-    for url in [
-        "whisp://auth/callback?error=access_denied".to_owned(),
-        "whisp://auth/callback".to_owned(),
-        "evil://auth/callback?cookie=better-auth.session_token%3Dtok.sig%252F%253D".to_owned(),
-        "not a url".to_owned(),
-        // A cookie the server does not recognize yields a null session.
-        callback("better-auth.session_token=other; Path=/"),
-        callback("better-auth.state=only-state; Path=/"),
+    for invalid in [
+        "error",
+        "missing",
+        "foreign",
+        "malformed",
+        "unknown",
+        "no-session",
     ] {
+        core.begin_sign_in(AuthProvider::Discord)
+            .await
+            .expect("begin");
+        let valid = callback(&server, "better-auth.session_token=tok.sig%2F%3D; Path=/");
+        let base = valid.split('?').next().expect("callback path");
+        let url = match invalid {
+            "error" => format!("{valid}&error=access_denied"),
+            "missing" => base.to_owned(),
+            "foreign" => valid.replacen("whisp:", "evil:", 1),
+            "malformed" => "not a url".to_owned(),
+            "unknown" => callback(&server, "better-auth.session_token=other; Path=/"),
+            _ => callback(&server, "better-auth.state=only-state; Path=/"),
+        };
         assert!(
             matches!(
-                core.complete_sign_in(url.clone()).await,
+                core.complete_sign_in(url).await,
                 Err(CoreError::SignInFailed { .. })
             ),
-            "{url}"
+            "{invalid}"
         );
     }
     assert!(store.values.lock().expect("values").is_empty());
@@ -230,7 +262,8 @@ async fn complete_sign_in_requires_a_pending_sign_in_and_is_one_shot() {
     let root = tempfile::tempdir().expect("temp dir");
     let store = MemoryStore::default();
     let core = core_at(&server, root.path(), &store);
-    let valid = callback("better-auth.session_token=tok.sig%2F%3D; Max-Age=604800; Path=/");
+    let valid =
+        "whisp://auth/callback?cookie=better-auth.session_token%3Dtok.sig%252F%253D".to_owned();
     // A forwarded deep link without a sign-in in progress is ignored.
     assert!(matches!(
         core.complete_sign_in(valid.clone()).await,
@@ -246,6 +279,10 @@ async fn complete_sign_in_requires_a_pending_sign_in_and_is_one_shot() {
     core.begin_sign_in(AuthProvider::Discord)
         .await
         .expect("begin");
+    let valid = callback(
+        &server,
+        "better-auth.session_token=tok.sig%2F%3D; Max-Age=604800; Path=/",
+    );
     core.complete_sign_in(valid.clone())
         .await
         .expect("complete");
@@ -256,6 +293,32 @@ async fn complete_sign_in_requires_a_pending_sign_in_and_is_one_shot() {
         Err(CoreError::SignInFailed { .. })
     ));
     assert!(store.values.lock().expect("values").is_empty());
+}
+
+#[tokio::test]
+async fn a_late_callback_cannot_complete_or_consume_the_next_sign_in() {
+    let server = auth_server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    let core = core_at(&server, root.path(), &store);
+    let cookie = "better-auth.session_token=tok.sig%2F%3D; Path=/";
+    core.begin_sign_in(AuthProvider::Discord)
+        .await
+        .expect("first");
+    let stale = callback(&server, cookie);
+    core.begin_sign_in(AuthProvider::Discord)
+        .await
+        .expect("second");
+    let current = callback(&server, cookie);
+    assert!(matches!(
+        core.complete_sign_in(stale).await,
+        Err(CoreError::SignInFailed { .. })
+    ));
+    assert!(store.values.lock().expect("values").is_empty());
+    assert_eq!(server.requests().len(), 2);
+    core.complete_sign_in(current)
+        .await
+        .expect("current sign-in");
 }
 
 #[tokio::test]
@@ -271,8 +334,11 @@ async fn complete_sign_in_rejects_an_expired_pending_sign_in() {
         pending.started_at -= PENDING_SIGN_IN_TTL + std::time::Duration::from_secs(1);
     }
     assert!(matches!(
-        core.complete_sign_in(callback("better-auth.session_token=tok.sig%2F%3D; Path=/"))
-            .await,
+        core.complete_sign_in(callback(
+            &server,
+            "better-auth.session_token=tok.sig%2F%3D; Path=/"
+        ))
+        .await,
         Err(CoreError::SignInFailed { .. })
     ));
     assert!(store.values.lock().expect("values").is_empty());
