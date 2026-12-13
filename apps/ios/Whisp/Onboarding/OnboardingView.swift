@@ -87,9 +87,12 @@ struct OnboardingView: View {
           Button {
             Task { await request(step) }
           } label: {
-            Text(isRequesting ? "One moment…" : step.allowTitle)
-              .font(.headline.bold())
-              .frame(maxWidth: .infinity)
+            Group {
+              if isRequesting { ProgressView().accessibilityLabel("Requesting permission") }
+              else { Text(step.allowTitle) }
+            }
+            .font(.headline.bold())
+            .frame(maxWidth: .infinity)
           }
           .buttonStyle(.glassProminent)
           .tint(Theme.primary)
@@ -336,7 +339,7 @@ struct ContentPolicyView: View {
       Spacer()
       switch status {
       case .loading:
-        ProgressView("Checking account…").tint(.white).foregroundStyle(.white)
+        ProgressView().tint(.white).accessibilityLabel("Checking account")
       case .loaded, .failed:
         VStack(spacing: 20) {
           Image(systemName: "hand.raised.fill")
@@ -373,7 +376,12 @@ struct ContentPolicyView: View {
             Button {
               Task { await accept() }
             } label: {
-              Text(isSaving ? "Saving…" : "Agree and Continue").font(.headline.bold()).frame(maxWidth: .infinity)
+              Group {
+                if isSaving { ProgressView().accessibilityLabel("Saving") }
+                else { Text("Agree and Continue") }
+              }
+              .font(.headline.bold())
+              .frame(maxWidth: .infinity)
             }
             .buttonStyle(.glassProminent)
             .tint(Theme.primary)

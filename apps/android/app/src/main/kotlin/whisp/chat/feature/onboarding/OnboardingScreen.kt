@@ -246,17 +246,17 @@ fun OnboardingScreen(
                         shapes = ButtonDefaults.shapesFor(height),
                         modifier = Modifier.fillMaxWidth().height(height),
                     ) {
-                        Text(
-                            stringResource(
-                                when {
-                                    requesting -> R.string.onboarding_requesting
-                                    state.step == PermissionStep.Camera -> R.string.camera_permission_grant
-                                    state.step == PermissionStep.Microphone -> R.string.onboarding_allow_microphone
-                                    else -> R.string.notifications_turn_on
-                                },
-                            ),
-                            style = ButtonDefaults.textStyleFor(height),
-                        )
+                        if (requesting) {
+                            val label = stringResource(R.string.onboarding_requesting)
+                            LoadingIndicator(Modifier.size(32.dp).semantics { contentDescription = label })
+                        } else {
+                            val title = when (state.step) {
+                                PermissionStep.Camera -> R.string.camera_permission_grant
+                                PermissionStep.Microphone -> R.string.onboarding_allow_microphone
+                                PermissionStep.Notifications -> R.string.notifications_turn_on
+                            }
+                            Text(stringResource(title), style = ButtonDefaults.textStyleFor(height))
+                        }
                     }
                     Box(Modifier.height(56.dp), contentAlignment = Alignment.Center) {
                         if (state.step == PermissionStep.Notifications) {

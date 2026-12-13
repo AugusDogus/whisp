@@ -197,10 +197,9 @@ struct AddFriendsSheet: View {
         }
         .redacted(reason: .placeholder)
         .emberShimmer()
-        .accessibilityHidden(true)
-      } header: {
-        Text("Searching for @\(trimmed)")
       }
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("Searching for @\(trimmed)")
     case .failed(let problem)?:
       Section {
         EmptyState(systemImage: problem.systemImage, title: problem.title, message: problem.message) {

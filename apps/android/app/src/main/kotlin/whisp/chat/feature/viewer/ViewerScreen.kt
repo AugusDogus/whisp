@@ -91,7 +91,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -884,66 +883,52 @@ fun FitOverBlur(content: @Composable (scale: ContentScale, modifier: Modifier, d
 val LocalMediaUnreadable = compositionLocalOf<() -> Unit> { {} }
 
 
-/**
- * Decrypting (spec 5.7): the sender's 96dp face on a violet cookie that turns with
- * [turn], and "Decrypting" under it. One motion system: the turning cookie is the
- * loader, so there is no second spinner. Never a black screen with a bare spinner.
- */
+/** The shape spinning behind the sender doubles as the progress indicator. */
 @Composable
 private fun BoxScope.DecryptingHero(item: ViewerItem?, unknownSender: String, source: String?, turn: () -> Float) {
     val brand = WhispTheme.brand
     val name = item?.senderName ?: unknownSender
     val cookie = MaterialShapes.Cookie9Sided.toShape()
-    Column(
+    val opening = stringResource(R.string.viewer_opening, name)
+    Box(
         modifier = Modifier
             .align(Alignment.Center)
-            // The face, not the face and its caption, at the center: the photo blooms
-            // from a face-sized cookie there.
-            .layout { measurable, constraints ->
-                val hero = measurable.measure(constraints)
-                layout(hero.width, hero.height) { hero.place(0, hero.height / 2 - HeroHalo.roundToPx() / 2) }
-            }
             // Compiles the burn shader while the wait is visible anyway, so the first
             // burn starts on time (an exact pass-through until then).
             .burnOut({ 0f }, warm = WhispTheme.ambientMotion)
-            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .semantics(mergeDescendants = true) {
+                contentDescription = opening
+                liveRegion = LiveRegionMode.Polite
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            // The halo: faint accent light behind the cookie, so the hero glows rather
-            // than sits. Faint because the viewer is always dark (spec 3.2).
-            Box(
-                Modifier
-                    .size(HeroHalo)
-                    .background(Brush.radialGradient(listOf(brand.signal.copy(alpha = 0.14f), Color.Transparent))),
-            )
-            Box(
-                Modifier
-                    .size(132.dp)
-                    .graphicsLayer { rotationZ = turn() }
-                    .background(
-                        Brush.sweepGradient(listOf(brand.signal, brand.signalLight, brand.signal, brand.signalLight, brand.signal)),
-                        cookie,
-                    ),
-            )
-            if (item != null) {
-                Avatar(
-                    name = name,
-                    id = item.senderId,
-                    imageUrl = item.senderImageUrl,
-                    size = 96.dp,
-                    modifier = Modifier
-                        .sharedAvatar(source)
-                        .testTag(DECRYPT_FACE_TAG),
-                )
-            }
-        }
-        Spacer(Modifier.height(20.dp))
-        Text(
-            stringResource(R.string.viewer_opening),
-            style = MaterialTheme.typography.titleMedium,
-            color = Color.White.copy(alpha = 0.8f),
+        // The halo: faint accent light behind the cookie, so the hero glows rather
+        // than sits. Faint because the viewer is always dark (spec 3.2).
+        Box(
+            Modifier
+                .size(HeroHalo)
+                .background(Brush.radialGradient(listOf(brand.signal.copy(alpha = 0.14f), Color.Transparent))),
         )
+        Box(
+            Modifier
+                .size(132.dp)
+                .graphicsLayer { rotationZ = turn() }
+                .background(
+                    Brush.sweepGradient(listOf(brand.signal, brand.signalLight, brand.signal, brand.signalLight, brand.signal)),
+                    cookie,
+                ),
+        )
+        if (item != null) {
+            Avatar(
+                name = name,
+                id = item.senderId,
+                imageUrl = item.senderImageUrl,
+                size = 96.dp,
+                modifier = Modifier
+                    .sharedAvatar(source)
+                    .testTag(DECRYPT_FACE_TAG),
+            )
+        }
     }
 }
 

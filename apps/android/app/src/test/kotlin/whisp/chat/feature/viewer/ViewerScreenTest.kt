@@ -14,7 +14,9 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -98,7 +100,7 @@ class ViewerScreenTest {
     @Test
     fun `the photo blooms out of the face, which stays until the bloom has opened`() {
         // The bloom starts as a face-sized cookie at the screen's center: the face must
-        // be there (not above it, over "Decrypting"), and stay until it is covered.
+        // be there and stay until it is covered.
         var state: ViewerUiState by mutableStateOf(ViewerUiState.Opening(ViewerPosition(0, 1)))
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -116,6 +118,8 @@ class ViewerScreenTest {
             }
         }
         compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithContentDescription("Decrypting a whisp from Avery").assertExists()
+        compose.onNodeWithText("Decrypting", substring = true).assertDoesNotExist()
         val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
         val face = compose.onNodeWithTag(DECRYPT_FACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertEquals(root.center.y, face.center.y, 1f)

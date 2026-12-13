@@ -69,9 +69,9 @@ struct SendGatePromptSheet: View {
         Button {
           Task { await gate.accept() }
         } label: {
-          HStack {
-            if saving { ProgressView() }
-            Text(saving ? "Saving…" : "Agree and Send")
+          Group {
+            if saving { ProgressView().accessibilityLabel("Saving") }
+            else { Text("Agree and Send") }
           }
           .font(.headline)
           .frame(maxWidth: .infinity)

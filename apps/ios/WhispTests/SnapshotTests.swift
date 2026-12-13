@@ -435,7 +435,7 @@ import WhispCore
     }
   }
 
-  /// A search on its way: "Searching for @maya" over placeholder rows.
+  /// A pending search shows placeholder rows.
   @Test func addFriendsSearching() async throws {
     let model = makeModel(SlowSearchCore())
     model.seedForPreview(session: .signedIn(account: PreviewData.account), friends: .loaded(PreviewData.friends()))

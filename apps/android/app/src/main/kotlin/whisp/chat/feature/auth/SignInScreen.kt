@@ -1,7 +1,5 @@
 package whisp.chat.feature.auth
 
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.LoadingIndicator
@@ -230,8 +228,7 @@ private fun SignInAction(state: SignInUiState, onSignIn: () -> Unit, onCancel: (
                             style = ButtonDefaults.textStyleFor(height),
                         )
                     }
-                    // Busy, the pill folds to a circle of progress (as on iOS); what is
-                    // happening reads underneath, so the button never grows.
+                    // Only the browser step needs instructions below the indicator.
                     else -> {
                         val signingIn = stringResource(R.string.sign_in_finishing)
                         LoadingIndicator(
@@ -243,18 +240,10 @@ private fun SignInAction(state: SignInUiState, onSignIn: () -> Unit, onCancel: (
             }
         }
     }
-    val status = when (state) {
-        SignInUiState.WaitingForBrowser -> R.string.sign_in_waiting
-        SignInUiState.Finishing -> R.string.sign_in_finishing
-        else -> null
-    }
-    // Fading out, the line keeps the words it had.
-    var lastStatus by remember { mutableStateOf(R.string.sign_in_waiting) }
-    if (status != null) lastStatus = status
     Box(Modifier.heightIn(min = 32.dp).padding(top = 12.dp), contentAlignment = Alignment.Center) {
-        AnimatedVisibility(visible = status != null, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(visible = state == SignInUiState.WaitingForBrowser, enter = fadeIn(), exit = fadeOut()) {
             Text(
-                text = stringResource(lastStatus),
+                text = stringResource(R.string.sign_in_waiting),
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

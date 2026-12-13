@@ -629,7 +629,7 @@ iOS:
 ```
 
 1. **Arrival**: `.navigationTransition(.zoom(sourceID:))` from the tapped avatar; default cover when no live source.
-2. **Decrypting** (`.opening`): backdrop is a blurred MeshGradient of the sender's avatar palette (never flat black). Center: the sender's 96pt avatar in an `EmberRing` spinning at 2.6 s/turn with a small `lock.fill` badge, "Decrypting..." `.subheadline` white 70% below.
+2. **Decrypting** (`.opening`): backdrop is a blurred MeshGradient of the sender's avatar palette (never flat black). Center: the sender's 96pt avatar in an `EmberRing` spinning at 2.6 s/turn with a small `lock.fill` badge. The ring shows progress. VoiceOver announces the sender and decryption.
 3. **Reveal**: the badge magic-replaces `lock.fill` to `lock.open.fill` (250 ms), the avatar shrinks into the header pill, the media goes from `blur(24)` + `scaleEffect(1.04)` to sharp over 450 ms (`Motion.reveal`), `.sensoryFeedback(.impact(flexibility: .soft, intensity: 0.6))`. `didDisplay` timing is unchanged (onAppear of the decoded image).
 4. **Advance**: tap (as today). The outgoing photo burns (3.7) while the next one decrypts beneath; input is never blocked; `.selection` (exists). Video advances with the fallback dissolve.
 5. **Video**: `LoopingVideo` with the active segment filled from playback `progress` (exists); the fuse spark rides its head.
@@ -642,7 +642,7 @@ iOS:
 Android:
 
 - **Arrival**: the viewer is opaque and dark from its first frame, over the screen it was opened from (no fade, which would show the light window between the two). The sender `EmberAvatar` is a shared element from rail or row into the decrypt hero (`sharedElement` with `LocalNavAnimatedContentScope`). The camera's hearth pill shares no face (its faces are newest first, the queue opens oldest first), so the first sender's face is centered from the first frame.
-- **Decrypting**: 96dp sender avatar on a Cookie9 turning behind it and "Decrypting…" under it; the turning cookie is the loader (no second spinner). The face, not the face and its caption, sits at the screen's center, because the bloom starts there. Every whisp in a queue decrypts under its own sender's face, including one tapped to before it was decrypted ahead, so each bloom opens out of a face, never a bare cookie.
+- **Decrypting**: The shape turning behind the 96dp sender avatar shows progress. TalkBack announces the sender and decryption. The face sits at the center where the bloom starts. Every whisp in a queue decrypts under its own sender's face, including one tapped to before it was decrypted ahead, so each bloom opens out of a face, never a bare cookie.
 - **Reveal (bloom)**: when the first frame draws, the media is clipped by `MorphShape(Morph(Cookie9Sided, Circle), p)` whose scale grows from avatar size to the screen diagonal (`slowSpatialSpec`, about 550 ms), `Confirm`. The decrypt hero stays beneath until the bloom has covered it, so the photo opens out of the face rather than as a dark disk beside it. Animations off: instant.
 - **Progress**: fuse segments; video's active segment is `LinearWavyProgressIndicator`.
 - **Header**: shared avatar, `titleMediumEmphasized` name, relative time, overlay `FilledTonalIconButton` close. Footer: `AssistChip(eye, "Opens once")` and a `FilledTonalButton("Reply")`. Today's header line "Opens once. Tap anywhere to close." moves into the footer chip.

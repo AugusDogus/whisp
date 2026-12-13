@@ -407,34 +407,28 @@ private struct ViewerBackdrop: View {
 /// glow faint because the viewer is always dark.
 private struct DecryptingView: View {
   let sender: Person
-  @Environment(\.isStill) private var isStill
 
   var body: some View {
-    VStack(spacing: 18) {
-      ZStack {
-        AmbientClock { t in
-          Circle()
-            .strokeBorder(
-              AngularGradient(
-                colors: [Theme.signal, Theme.signalLight, Theme.signal.opacity(0.35), Theme.signal], center: .center,
-                angle: .radians(t / 2.6 * 2 * .pi)),
-              lineWidth: 4)
-            .shadow(color: Theme.signal.opacity(0.25), radius: 14)
-        }
-        .frame(width: 110, height: 110)
-        Avatar(sender, size: 96)
+    ZStack {
+      AmbientClock { t in
+        Circle()
+          .strokeBorder(
+            AngularGradient(
+              colors: [Theme.signal, Theme.signalLight, Theme.signal.opacity(0.35), Theme.signal], center: .center,
+              angle: .radians(t / 2.6 * 2 * .pi)),
+            lineWidth: 4)
+          .shadow(color: Theme.signal.opacity(0.25), radius: 14)
       }
-      .overlay(alignment: .bottomTrailing) {
-        Image(systemName: "lock.fill")
-          .font(.system(size: 13, weight: .bold))
-          .foregroundStyle(.white)
-          .frame(width: 30, height: 30)
-          .glassEffect(.regular.tint(Theme.signal), in: .circle)
-          .offset(x: 2, y: 2)
-      }
-      Text("Decrypting…")
-        .font(.subheadline.weight(.medium))
-        .foregroundStyle(.white.opacity(0.7))
+      .frame(width: 110, height: 110)
+      Avatar(sender, size: 96)
+    }
+    .overlay(alignment: .bottomTrailing) {
+      Image(systemName: "lock.fill")
+        .font(.system(size: 13, weight: .bold))
+        .foregroundStyle(.white)
+        .frame(width: 30, height: 30)
+        .glassEffect(.regular.tint(Theme.signal), in: .circle)
+        .offset(x: 2, y: 2)
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Decrypting a whisp from \(sender.name)")

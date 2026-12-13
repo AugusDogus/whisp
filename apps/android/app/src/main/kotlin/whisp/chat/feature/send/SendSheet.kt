@@ -801,7 +801,12 @@ fun TermsDialog(terms: SendStatus.TermsRequired, onAccept: () -> Unit, onDismiss
         },
         confirmButton = {
             TextButton(onClick = onAccept, enabled = !terms.saving) {
-                Text(stringResource(if (terms.saving) R.string.terms_saving else R.string.terms_accept_send))
+                if (terms.saving) {
+                    val label = stringResource(R.string.terms_saving)
+                    LoadingIndicator(Modifier.size(20.dp).semantics { contentDescription = label })
+                } else {
+                    Text(stringResource(R.string.terms_accept_send))
+                }
             }
         },
         dismissButton = {

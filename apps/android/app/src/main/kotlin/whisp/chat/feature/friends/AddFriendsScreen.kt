@@ -253,15 +253,7 @@ fun AddFriendsScreen(
                 UserSearch.Idle -> Unit
                 is UserSearch.Searching -> item(key = "searching") {
                     val label = stringResource(R.string.add_friends_searching, search.query)
-                    Column {
-                        Text(
-                            label,
-                            style = MaterialTheme.typography.titleSmallEmphasized,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 8.dp, top = 20.dp, bottom = 8.dp),
-                        )
-                        SkeletonRows(label, count = 2, face = 48.dp)
-                    }
+                    SkeletonRows(label, count = 2, face = 48.dp)
                 }
                 is UserSearch.Yourself -> item(key = "yourself") {
                     StatusPane(

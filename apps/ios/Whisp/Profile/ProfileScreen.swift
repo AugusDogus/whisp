@@ -101,9 +101,9 @@ struct ProfileScreen: View {
           Button(role: .destructive) {
             confirmingSignOut = true
           } label: {
-            HStack(spacing: 8) {
-              if isSigningOut { ProgressView() }
-              Text(isSigningOut ? "Signing Out…" : "Sign Out")
+            Group {
+              if isSigningOut { ProgressView().accessibilityLabel("Signing out") }
+              else { Text("Sign Out") }
             }
             .frame(maxWidth: .infinity)
           }
@@ -324,10 +324,15 @@ private struct TermsAcceptanceSection: View {
               .font(.subheadline.weight(.semibold))
             TermsLinks()
             if let error { Text(error).font(.footnote).foregroundStyle(.red) }
-            Button(isSaving ? "Saving…" : "Accept Terms") { Task { await accept() } }
-              .font(.headline)
-              .buttonStyle(.glassProminent)
-              .disabled(isSaving)
+            Button {
+              Task { await accept() }
+            } label: {
+              if isSaving { ProgressView().accessibilityLabel("Saving") }
+              else { Text("Accept Terms") }
+            }
+            .font(.headline)
+            .buttonStyle(.glassProminent)
+            .disabled(isSaving)
           }
           .padding(.vertical, 4)
         }

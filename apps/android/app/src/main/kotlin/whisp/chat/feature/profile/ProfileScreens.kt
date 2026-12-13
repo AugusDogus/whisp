@@ -533,7 +533,12 @@ private fun TermsCallout(accepting: Boolean, error: UiError?, onAccept: () -> Un
                 Text(it.message(), color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
             Button(onClick = onAccept, enabled = !accepting, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(if (accepting) R.string.terms_saving else R.string.terms_accept))
+                if (accepting) {
+                    val label = stringResource(R.string.terms_saving)
+                    LoadingIndicator(Modifier.size(20.dp).semantics { contentDescription = label })
+                } else {
+                    Text(stringResource(R.string.terms_accept))
+                }
             }
         }
     }

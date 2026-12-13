@@ -128,7 +128,7 @@
     </plurals>
 
     <!-- Viewer -->
-    <string name="viewer_opening">Decrypting…</string>
+    <string name="viewer_opening">Decrypting a whisp from %1$s</string>
     <string name="viewer_close">Close</string>
     <string name="viewer_failed">Couldn\'t open this whisp</string>
     <string name="viewer_sent_before_device">Not ready yet</string>
@@ -185,7 +185,7 @@
     <string name="terms_link">Terms of Service</string>
     <string name="privacy_link">Privacy Policy</string>
     <string name="terms_accept_send">Agree and send</string>
-    <string name="terms_saving">Saving…</string>
+    <string name="terms_saving">Saving</string>
     <string name="terms_title">Before you share</string>
     <string name="terms_agree">Agree and continue</string>
     <string name="terms_callout">Accept the Terms of Service to share on whisp.</string>
@@ -498,7 +498,7 @@
     <string name="onboarding_notifications_title">Know when they send</string>
     <string name="onboarding_notifications_body">Get a heads-up when friends send you whisps or accept your friend requests. Notifications never show the photo.</string>
     <string name="onboarding_allow_microphone">Allow microphone</string>
-    <string name="onboarding_requesting">One moment…</string>
+    <string name="onboarding_requesting">Requesting permission</string>
     <string name="onboarding_terms_body">By continuing, you confirm you\'re 13 or older and agree to whisp\'s terms. Be kind: every whisp is seen once, by real friends.</string>
     <string name="terms_check_failed">Couldn\'t check your account. %1$s You can accept later from Profile.</string>
     <string name="terms_save_failed">Couldn\'t save your acceptance. %1$s</string>

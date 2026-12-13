@@ -283,7 +283,7 @@ import WhispCore
     #expect(await viewer.advance() == false, "no more whisps")
   }
 
-  /// Tapping during "Decrypting…" starts the next open while the first is
+  /// Tapping during decryption starts the next open while the first is
   /// still in flight; the late first result must not replace the second.
   @Test func aLateEarlierOpenDoesNotReplaceTheCurrentWhisp() async throws {
     let core = GatedOpenCore()
