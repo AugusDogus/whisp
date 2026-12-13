@@ -24,6 +24,7 @@ import {
   type MlsSuiteDevice,
   type MlsSuiteSelection,
 } from "./mls-ciphersuite";
+import { incompleteInvitations } from "./mls-invitations";
 import {
   MLS_ONE_TIME_CLAIMS_PER_DAY,
   recentOneTimeClaims,
@@ -204,6 +205,21 @@ export async function prepareMlsDraft(
     return selection;
   }
 
+  const sessions = await tx
+    .select()
+    .from(MlsConversation)
+    .where(
+      inArray(
+        MlsConversation.scope,
+        scopes.map((s) => s.scope),
+      ),
+    );
+  // Keep sealed drafts on their original session. For new sends, replace
+  // sessions a member could never join, just as for a new sending device.
+  const incomplete = await incompleteInvitations(
+    tx,
+    [...sessions, ...previous].map((c) => c.id),
+  );
   const conversationIds: string[] = [];
   const encryption: {
     conversationId: string;
@@ -227,7 +243,8 @@ export async function prepareMlsDraft(
     if (
       prior &&
       (published.some((entry) => entry.conversationId === prior.id) ||
-        (canSend(prior, input.deviceId) &&
+        (!incomplete.has(prior.id) &&
+          canSend(prior, input.deviceId) &&
           (prior.revision > 0 ||
             (await choose(scope.users, prior)).ciphersuite ===
               prior.ciphersuite)))
@@ -235,15 +252,13 @@ export async function prepareMlsDraft(
       use(prior);
       continue;
     }
-    const [active] = await tx
-      .select()
-      .from(MlsConversation)
-      .where(eq(MlsConversation.scope, scope.scope));
+    const active = sessions.find((c) => c.scope === scope.scope);
     // A suite is fixed per group. An upgrade (every device PQ-capable) or a newly
     // added classical-only device replaces the session like a new device does.
     const selection = await choose(scope.users, active);
     if (
       active &&
+      !incomplete.has(active.id) &&
       canSend(active, input.deviceId) &&
       selection.ciphersuite === active.ciphersuite
     ) {

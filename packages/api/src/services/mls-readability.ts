@@ -10,6 +10,7 @@ import {
 } from "@acme/db/schema";
 
 import { MlsCiphersuite } from "./mls-ciphersuite";
+import { incompleteInvitations } from "./mls-invitations";
 import {
   directScope,
   groupScope,
@@ -24,15 +25,22 @@ export type MlsSentDelivery =
   | "undeliverable";
 
 type Receipt = {
+  id: string;
+  incomplete: boolean;
   draftId: string;
   members: { deviceId: string }[];
   conversation: typeof MlsConversation.$inferSelect;
 };
 
-async function receiptsOf(database: MlsDatabase, draftIds: string[]) {
-  if (!draftIds.length) return [] as Receipt[];
-  return database
+async function receiptsOf(
+  database: MlsDatabase,
+  draftIds: string[],
+  checkInvitations = true,
+): Promise<Receipt[]> {
+  if (!draftIds.length) return [];
+  const rows = await database
     .select({
+      id: MlsDraftConversation.id,
       draftId: MlsDraftConversation.draftId,
       members: MlsDraftConversation.members,
       conversation: MlsConversation,
@@ -43,6 +51,20 @@ async function receiptsOf(database: MlsDatabase, draftIds: string[]) {
       eq(MlsConversation.id, MlsDraftConversation.conversationId),
     )
     .where(inArray(MlsDraftConversation.draftId, draftIds));
+  const incomplete = await incompleteInvitations(
+    database,
+    checkInvitations ? rows.map((r) => r.conversation.id) : [],
+  );
+  return rows.map((row) => {
+    const missing = incomplete.get(row.conversation.id);
+    return {
+      ...row,
+      incomplete: Boolean(missing),
+      members: missing
+        ? row.members.filter((m) => !missing.has(m.deviceId))
+        : row.members,
+    };
+  });
 }
 
 /** Devices that received the key of `draftId` in `scope`, or null before any did. */
@@ -62,6 +84,7 @@ function readers(receipts: Receipt[], draftId: string, scope: string) {
  * count as readable.
  */
 export const MlsReadability = {
+  receiptsOf,
   /**
    * Devices that can open a whisp sent to `recipientId`, or null when every
    * device can (its key was never published through MLS).
@@ -86,11 +109,14 @@ export const MlsReadability = {
     recipientId: string,
     deviceId: string,
     whisps: { messageId: string; senderId: string; groupId?: string | null }[],
+    knownReceipts?: Receipt[],
   ) {
-    const receipts = await receiptsOf(
-      database,
-      whisps.map((w) => w.messageId),
-    );
+    const receipts =
+      knownReceipts ??
+      (await receiptsOf(
+        database,
+        whisps.map((w) => w.messageId),
+      ));
     return new Set(
       whisps
         .filter((w) => {

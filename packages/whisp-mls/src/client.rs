@@ -64,6 +64,15 @@ const SIGNATURE_SCHEME: SignatureScheme = SignatureScheme::ED25519;
 const MAX_WIRE_BYTES: usize = 1024 * 1024;
 const MAX_PLAINTEXT_BYTES: usize = 64 * 1024;
 
+// whisp has no out-of-band ratchet tree. Every inviter must include it in
+// the Welcome, including members who joined a group created by another device.
+fn join_config() -> MlsGroupJoinConfig {
+    MlsGroupJoinConfig::builder()
+        .use_ratchet_tree_extension(true)
+        .wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
+        .build()
+}
+
 #[derive(uniffi::Record)]
 pub struct Invitation {
     /// Deliver to existing members before subsequent application messages.
@@ -343,6 +352,14 @@ impl MlsClient {
             ..
         } = &mut *state;
         let group = group.as_mut().ok_or(MlsError::NotJoined)?;
+        // Earlier joiners persisted OpenMLS's default (no tree). Repair that
+        // setting before their next invitation without changing group history.
+        let config = join_config();
+        if group.configuration() != &config {
+            group
+                .set_configuration(provider.storage(), &config)
+                .map_err(|_| MlsError::protocol("invitation configuration"))?;
+        }
         let (commit, welcome, _) = group
             .add_members(provider, signer, &packages)
             .map_err(|_| MlsError::protocol("member addition"))?;
@@ -367,13 +384,13 @@ impl MlsClient {
         if state.group.is_some() {
             return Err(MlsError::AlreadyJoined);
         }
-        let config = MlsGroupJoinConfig::builder()
-            .wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
-            .build();
         let invited: Vec<_> = welcome.secrets().iter().map(|s| s.new_member()).collect();
         state.group = Some(
-            StagedWelcome::new_from_welcome(&state.provider, &config, welcome, None)
-                .map_err(|_| MlsError::protocol("Welcome validation"))?
+            StagedWelcome::new_from_welcome(&state.provider, &join_config(), welcome, None)
+                .map_err(|error| match error {
+                    WelcomeError::MissingRatchetTree => MlsError::protocol("missing Welcome tree"),
+                    _ => MlsError::protocol("Welcome validation"),
+                })?
                 .into_group(&state.provider)
                 .map_err(|_| MlsError::protocol("group join"))?,
         );
@@ -645,6 +662,50 @@ mod tests {
         let stored: Option<KeyPackageBundle> =
             state.provider.storage().key_package(&reference).unwrap();
         stored.is_some()
+    }
+
+    #[test]
+    fn legacy_invitation_without_a_tree_has_a_specific_failure() {
+        let original = MlsClient::new(crate::new_id()).unwrap();
+        let friend = MlsClient::new(crate::new_id()).unwrap();
+        let phone = MlsClient::new(crate::new_id()).unwrap();
+        original.create_group(crate::new_id().into_bytes()).unwrap();
+        let first = original.add_member(friend.key_package().unwrap()).unwrap();
+        friend.join_group(first.welcome).unwrap();
+
+        // Reproduce the old inviter directly with OpenMLS, bypassing the
+        // repair in add_members.
+        let mut state = friend.lock().unwrap();
+        let State {
+            provider,
+            signer,
+            group,
+            ..
+        } = &mut *state;
+        let group = group.as_mut().unwrap();
+        let old_config = MlsGroupJoinConfig::builder()
+            .wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
+            .build();
+        group
+            .set_configuration(provider.storage(), &old_config)
+            .unwrap();
+        let package = phone.key_package().unwrap();
+        let MlsMessageBodyIn::KeyPackage(package) = decode(&package).unwrap().extract() else {
+            panic!("expected a KeyPackage");
+        };
+        let package = package
+            .validate(provider.crypto(), ProtocolVersion::Mls10)
+            .unwrap();
+        let (_, welcome, _) = group.add_members(provider, signer, &[package]).unwrap();
+        let bytes = encode(&welcome).unwrap();
+        // Matches the old classical Welcome framing in the API recovery test.
+        assert_eq!(bytes.len(), 398);
+        assert_eq!(&bytes[6..8], &[0x40, 152]);
+        assert_eq!(&bytes[160..162], &[0x40, 236]);
+        assert!(matches!(
+            phone.join_group(bytes),
+            Err(MlsError::Protocol { operation, .. }) if operation == "missing Welcome tree"
+        ));
     }
 
     #[test]

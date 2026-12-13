@@ -99,6 +99,36 @@ async fn second_device_registered_later_receives_new_whisps() {
     open_and_check(&bob_tablet, &second_item.delivery_id, &second).await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn reply_from_a_joiner_reaches_the_creators_new_phone() {
+    let Some(stack) = Stack::connect().await else {
+        return;
+    };
+    let users = stack.seed(&["alice", "bob"]);
+    let (alice_user, bob_user) = (&users[0], &users[1]);
+    let original = Device::sign_in(&stack, alice_user, "original").await;
+    let bob = Device::sign_in(&stack, bob_user, "friend").await;
+    stack.befriend(alice_user, bob_user).await;
+
+    let first = photo_bytes();
+    let job = original.enqueue_photo(&first, &[bob_user]).await;
+    assert_eq!(original.drive_send(&stack, &job).await, SendStep::Sent);
+    let item = wait_for_whisp(&bob, alice_user, &[]).await;
+    open_and_check(&bob, &item.delivery_id, &first).await;
+
+    // Bob joined Alice's conversation. His reply must invite her new phone.
+    let again = stack.seed_exact(std::slice::from_ref(&alice_user.name));
+    assert_eq!(again[0].id, alice_user.id);
+    let phone = Device::sign_in(&stack, &again[0], "replacement").await;
+    let reply = photo_bytes();
+    let job = bob.enqueue_photo(&reply, &[alice_user]).await;
+    assert_eq!(bob.drive_send(&stack, &job).await, SendStep::Sent);
+    let item = wait_for_whisp(&phone, bob_user, &[]).await;
+    open_and_check(&phone, &item.delivery_id, &reply).await;
+    let inbox = retrying("original: refresh_inbox", || original.core.refresh_inbox()).await;
+    assert!(inbox.is_empty(), "the reply was viewed on the new phone");
+}
+
 /// What `device`'s friend list shows for `friend`.
 async fn activity_with(
     device: &Device,

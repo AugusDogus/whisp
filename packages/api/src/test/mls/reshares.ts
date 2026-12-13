@@ -81,6 +81,77 @@ async function revisionOf(conversationId: string) {
 }
 
 export function registerReshareTests() {
+  test("a missing Welcome tree triggers a fresh conversation and a usable reshare", async () => {
+    const whisp = await sentWhisp();
+    // A classical Welcome from an older joiner: 152 bytes of encrypted
+    // secrets followed by 236 bytes of encrypted GroupInfo, with no tree.
+    const incomplete = Buffer.concat([
+      Buffer.from([0, 1, 0, 3, 0, 1, 0x40, 152]),
+      Buffer.alloc(152),
+      Buffer.from([0x40, 236]),
+      Buffer.alloc(236),
+    ]).toString("base64");
+    await db
+      .update(schema.MlsWelcome)
+      .set({ data: incomplete })
+      .where(eq(schema.MlsWelcome.conversationId, whisp.conversationId));
+
+    expect(await getMessageInbox(db, "bob", recipientDevice)).toEqual([]);
+    expect(await sender.reshares({ deviceId: senderDevice })).toEqual({
+      held: [whisp.messageId],
+      reshare: [],
+    });
+    expect(
+      await reason(
+        receiver.delivery({
+          deviceId: recipientDevice,
+          deliveryId: whisp.deliveryId,
+        }),
+      ),
+    ).toBe("sent_before_device");
+    const next = await prepare();
+    expect(next.conversationId).not.toBe(whisp.conversationId);
+    const first = await begin(next.conversationId);
+    expect(first.operation.packages.map((p) => p.deviceId)).toEqual([
+      recipientDevice,
+    ]);
+    await sender.append({ ...first.request, draftId: next.draftId });
+    const retry = await sender.prepare({
+      deviceId: senderDevice,
+      recipients: ["bob"],
+      draftId: whisp.messageId,
+    });
+    expect(retry.conversations[0]?.id).toBe(whisp.conversationId);
+    expect(await sender.reshares({ deviceId: senderDevice })).toMatchObject({
+      reshare: [
+        { messageId: whisp.messageId, conversationId: next.conversationId },
+      ],
+    });
+    const conversation = await revisionOf(next.conversationId);
+    expect(
+      await sender.publishApplication({
+        deviceId: senderDevice,
+        conversationId: conversation.id,
+        draftId: whisp.messageId,
+        epoch: conversation.epoch,
+        ciphertext: Buffer.from("reshared-key").toString("base64"),
+        reshare: true,
+      }),
+    ).toMatchObject({ kind: "published" });
+    expect(
+      await receiver.delivery({
+        deviceId: recipientDevice,
+        deliveryId: whisp.deliveryId,
+      }),
+    ).toMatchObject({ conversationId: next.conversationId });
+    expect(await getMessageInbox(db, "bob", recipientDevice)).toMatchObject([
+      { conversationId: next.conversationId },
+    ]);
+    expect(await sender.reshares({ deviceId: senderDevice })).toMatchObject({
+      reshare: [],
+    });
+  });
+
   test("a whisp sent before a device joined is reported as such, not as a broken conversation", async () => {
     const whisp = await sentWhisp();
     const phone = await newPhone();

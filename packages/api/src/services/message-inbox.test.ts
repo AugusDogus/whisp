@@ -18,7 +18,7 @@ await client.executeMultiple(`
   CREATE TABLE message_delivery (id TEXT PRIMARY KEY, messageId TEXT, recipientId TEXT, groupId TEXT, readAt INTEGER);
   CREATE TABLE user_block (blockerId TEXT, blockedId TEXT, createdAt INTEGER);
   CREATE TABLE account_suspension (userId TEXT PRIMARY KEY, createdAt INTEGER, enforcementId TEXT, expiresAt INTEGER);
-  CREATE TABLE mls_draft_conversation (draftId TEXT, conversationId TEXT, members TEXT NOT NULL DEFAULT '[]');
+  CREATE TABLE mls_draft_conversation (id TEXT, draftId TEXT, conversationId TEXT, members TEXT NOT NULL DEFAULT '[]');
   CREATE TABLE mls_conversation (id TEXT PRIMARY KEY, scope TEXT, groupId TEXT, users TEXT, revision INTEGER, epoch INTEGER, members TEXT);
   INSERT INTO message VALUES
     ('multi', 'alice', 'https://example.test/encrypted', 'application/vnd.whisp.mls.v1', NULL, 10),

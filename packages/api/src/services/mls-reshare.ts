@@ -7,7 +7,6 @@ import {
   MlsConversation,
   MlsDevice,
   MlsDraft,
-  MlsDraftConversation,
   MlsKeyPackage,
 } from "@acme/db/schema";
 
@@ -18,6 +17,7 @@ import {
   groupScope,
   hasConversationScope,
 } from "./mls-preparation";
+import { MlsReadability } from "./mls-readability";
 
 type Conversation = typeof MlsConversation.$inferSelect;
 type Draft = typeof MlsDraft.$inferSelect;
@@ -98,18 +98,7 @@ export const MlsResharing = {
           })),
     );
     const [receipts, active, devices] = await Promise.all([
-      tx
-        .select({
-          draftId: MlsDraftConversation.draftId,
-          members: MlsDraftConversation.members,
-          conversation: MlsConversation,
-        })
-        .from(MlsDraftConversation)
-        .innerJoin(
-          MlsConversation,
-          eq(MlsConversation.id, MlsDraftConversation.conversationId),
-        )
-        .where(inArray(MlsDraftConversation.draftId, held)),
+      MlsReadability.receiptsOf(tx, held),
       tx
         .select()
         .from(MlsConversation)
@@ -164,6 +153,10 @@ export const MlsResharing = {
       // sender whose own device was replaced reshares from that device.
       if (
         !conversation ||
+        // Republishing into the same broken session cannot fix its Welcome.
+        receipts.some(
+          (r) => r.conversation.id === conversation.id && r.incomplete,
+        ) ||
         (conversation.revision > 0 &&
           !conversation.members.some((m) => m.deviceId === deviceId))
       )
@@ -264,10 +257,7 @@ export const MlsResharing = {
     draftId: string,
     roster: { deviceId: string }[],
   ) {
-    const receipts = await tx
-      .select({ members: MlsDraftConversation.members })
-      .from(MlsDraftConversation)
-      .where(eq(MlsDraftConversation.draftId, draftId));
+    const receipts = await MlsReadability.receiptsOf(tx, [draftId]);
     const reached = new Set(
       receipts.flatMap((r) => r.members.map((m) => m.deviceId)),
     );

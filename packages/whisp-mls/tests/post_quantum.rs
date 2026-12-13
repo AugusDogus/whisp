@@ -20,6 +20,39 @@ fn key_package_codepoint(bytes: &[u8]) -> u16 {
 }
 
 #[test]
+fn a_joined_member_can_invite_a_replacement_phone() -> Result<(), MlsError> {
+    for suite in [CLASSICAL, PQ] {
+        let original = MlsClient::new("original".into())?;
+        let friend = MlsClient::new("friend".into())?;
+        let phone = MlsClient::new("replacement".into())?;
+        original.create_group_with(b"existing".to_vec(), suite)?;
+        friend.join_group(original.add_member(friend.key_package_for(suite)?)?.welcome)?;
+        let invite = friend.add_member(phone.key_package_for(suite)?)?;
+        phone.join_group(invite.welcome)?;
+        phone.process(friend.update_keys()?)?;
+        assert_eq!(
+            phone.process(friend.encrypt(b"new whisp".to_vec())?)?,
+            application("friend", b"new whisp")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_pre_upgrade_joiner_can_invite_another_device() -> Result<(), MlsError> {
+    let fixture = fixture();
+    let key = fixture["storageKey"].as_str().unwrap().to_owned();
+    let bob = MlsClient::restore_state(fixture_bytes(&fixture, "bobJoined"), key)?;
+    let phone = MlsClient::new("new-phone".into())?;
+    phone.join_group(bob.add_member(phone.key_package()?)?.welcome)?;
+    assert_eq!(
+        phone.process(bob.encrypt(b"new whisp".to_vec())?)?,
+        application("bob-device", b"new whisp")
+    );
+    Ok(())
+}
+
+#[test]
 fn post_quantum_group_creates_adds_sends_receives_and_removes() -> Result<(), MlsError> {
     let alice = MlsClient::new("alice".into())?;
     let bob = MlsClient::new("bob".into())?;
