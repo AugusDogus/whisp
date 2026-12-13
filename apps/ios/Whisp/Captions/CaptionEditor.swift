@@ -52,11 +52,15 @@ struct CaptionEditor: View {
         TextField("", text: caption.text, axis: .vertical)
           .focused($focused, equals: value.id)
           .submitLabel(.done)
-          .onChange(of: value.text) { _, text in
-            if text.count > CaptionStyle.maxLength { caption.wrappedValue.text = String(text.prefix(CaptionStyle.maxLength)) }
-            if text.hasSuffix("\n") {
-              caption.wrappedValue.text = String(text.dropLast())
-              focused = nil
+          .onSubmit { finishEditing() }
+          .onChange(of: value.text) { previous, text in
+            // A vertical field can insert a newline at the cursor instead of submitting.
+            if text.contains("\n"), text.filter({ $0 != "\n" }) == previous {
+              caption.wrappedValue.text = previous
+              finishEditing()
+            } else {
+              let trimmed = String(text.prefix(CaptionStyle.maxLength)).replacingOccurrences(of: "\n", with: " ")
+              if trimmed != text { caption.wrappedValue.text = trimmed }
             }
           }
           .accessibilityLabel("Caption")

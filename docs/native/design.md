@@ -548,7 +548,7 @@ iOS:
 ```
 
 - The send capsule is **centered on the shutter's center point**, so the thumb does not move. It morphs out of the shutter through today's `glassEffectID("primary")`. Label: "Send to" (no target), "Send to maya", "Send to maya and theo", "Send to maya and 2 others", "Send to climbing crew". `paperplane.fill` bounces once on appear.
-- Captions: CaptionEditor (exists); while editing, Done takes the primary glass ID (exists).
+- While editing a caption, Send hides. Tap the keyboard’s Done key or tap outside the caption to finish.
 - Save: `square.and.arrow.down` magic-replaces to `checkmark` with `.success` and the toast (exists).
 - Discard: `.impact(weight: .light)`. Photos burn (3.7, at 60% duration 0.36 s) while the viewfinder fades back in beneath; video uses the fallback (scale 0.96, opacity 0, `.smooth(duration: 0.3)`).
 - Tap Send with a target: sends directly (existing behavior). Without a target: opens the send sheet.
@@ -568,7 +568,7 @@ AC:
 - S: Android review toolbar is neutral dark with a near-white send FAB; no accent anywhere on a photo review unless a recipient is armed.
 - R: iOS shutter visibly morphs into the capsule; Android shutter visibly moves into the FAB.
 - R: discard burns a photo upward with an ember edge (iOS 26 / Android 13+); video discards with a fade.
-- S: caption editing never hides the Done button behind the keyboard.
+- S: iOS uses the keyboard’s Done key with no duplicate button over the photo. Android keeps Done above the keyboard.
 
 ### 5.6 Send sheet
 

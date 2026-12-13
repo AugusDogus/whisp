@@ -461,22 +461,12 @@ struct CameraScreen: View {
     }
   }
 
-  /// The shutter, which morphs into Send (or Done while captioning). Send is
-  /// centered where the shutter was, so the thumb doesn't move between snap
-  /// and send; in landscape it keeps the shutter's trailing edge.
+  /// Send takes the shutter's place. While editing, the keyboard's Done key
+  /// finishes the caption and the photo stays clear of controls.
   private var primary: some View {
     ZStack {
       if camera.capture != nil {
-        if editingCaption != nil {
-          Button("Done") {
-            captions.removeAll(where: \.isEmpty)
-            editingCaption = nil
-          }
-          .font(.headline)
-          .buttonStyle(.glassProminent)
-          .controlSize(.large)
-          .glassEffectID("primary", in: glass)
-        } else {
+        if editingCaption == nil {
           sendButton.glassEffectID("primary", in: glass)
         }
       } else {
