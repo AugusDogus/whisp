@@ -564,6 +564,37 @@ import WhispCore
 }
 
 @Suite @MainActor struct CameraPreferenceTests {
+  @Test func reviewingACaptureKeepsTheLivePreviewAttached() async throws {
+    func preview(in view: UIView) -> CameraPreview.PreviewView? {
+      if let preview = view as? CameraPreview.PreviewView { return preview }
+      for child in view.subviews {
+        if let found = preview(in: child) { return found }
+      }
+      return nil
+    }
+
+    let camera = CameraModel(source: .live(CaptureEngine()))
+    let model = makeModel(PreviewCore(), camera: camera)
+    // Exercise the real preview layer without starting the hardware or requesting permission.
+    let screen = CameraScreen().environment(model).environment(model.router).environment(\.scenePhase, .background)
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.rootViewController = UIHostingController(rootView: screen)
+    window.isHidden = false
+    defer { window.isHidden = true }
+    try await waitUntil { preview(in: window) != nil }
+    let original = try #require(preview(in: window))
+
+    let file = try TestImages.jpeg(width: 120, height: 160, orientation: 1)
+    let photo = try #require(UIImage(contentsOfFile: file.path(percentEncoded: false)))
+    camera.present(Capture(fileURL: file, media: .photo(photo)))
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(preview(in: window) === original)
+    camera.discard()
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(preview(in: window) === original)
+  }
+
   /// The last used camera comes back on the next launch (Expo `camera.preferredPosition`).
   @Test func theLastUsedCameraIsRemembered() async throws {
     let name = "whisp.tests.camera.\(UUID().uuidString)"

@@ -150,21 +150,27 @@ struct CameraScreen: View {
   private var viewfinder: some View {
     Color.black
       .overlay {
-        if let capture = camera.capture {
-          media(capture)
-        } else {
-          switch camera.source {
-          case .live(let engine):
-            switch camera.status {
-            case .idle, .starting, .running:
-              CameraPreview(session: engine.session) { point in camera.focus(at: point) }
-            case .denied, .unavailable, .failed: AmbientBackground()
-            }
-          case .sample:
+        switch camera.source {
+        case .live(let engine):
+          switch camera.status {
+          case .idle, .starting, .running:
+            // Keep the preview attached while the session stops. Tearing it
+            // down at the same time can block the main thread in AVFoundation.
+            CameraPreview(session: engine.session) { point in camera.focus(at: point) }
+              .opacity(camera.capture == nil ? 1 : 0)
+              .allowsHitTesting(camera.capture == nil)
+              .accessibilityHidden(camera.capture != nil)
+          case .denied, .unavailable, .failed: AmbientBackground()
+          }
+        case .sample:
+          if camera.capture == nil {
             SampleArtwork.Scene(seed: camera.sampleSeed)
               .accessibilityLabel("Sample viewfinder")
           }
         }
+      }
+      .overlay {
+        if let capture = camera.capture { media(capture) }
       }
       .clipped()
       .overlay {
