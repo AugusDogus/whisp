@@ -886,7 +886,9 @@ descriptor (the media key, never the media) sealed under `held/`, and
 `reshareSentKeys()` (apps call it after `prepareDevice()` on every foreground
 activation) asks `mls.reshares` which of them a recipient still has unread
 (the rest are deleted) and which a recipient's current device cannot read.
-Each of those is published again in the scope's active conversation through
+The device first filters the candidates to keys it holds locally, then attempts
+up to 20 per activation. This keeps old Expo sends without local keys from
+taking up the batch. Each key is shared in the scope's active conversation through
 the normal send path with `reshare: true` (`beginSend`, `append`,
 `publishApplication`), which adds the new devices first. The server records a
 receipt per publication with the devices it reached, and `mls.delivery` points

@@ -88,9 +88,22 @@ struct Pending {
     reshare: Vec<Reshare>,
 }
 
+/// Limit network work per activation, after skipping keys Expo never kept.
+const RESHARES_PER_CALL: usize = 20;
+
+impl Pending {
+    fn available<'a>(&'a self, held: &[String]) -> impl Iterator<Item = &'a Reshare> {
+        let local: HashSet<_> = held.iter().collect();
+        self.reshare
+            .iter()
+            .filter(move |item| local.contains(&item.message_id))
+            .take(RESHARES_PER_CALL)
+    }
+}
+
 /// Shares held keys with recipients' newer devices and deletes keys no
 /// recipient still needs. Returns how many whisps it shared. Makes no request
-/// when nothing is held. Every reshare is attempted; the first failure is
+/// when nothing is held. Each reshare in this batch is attempted; the first failure is
 /// returned after the others ran. The caller holds the device lease.
 #[uniffi::export(async_runtime = "tokio")]
 pub async fn reshare_held_whisps(config: String) -> Result<u32, MlsError> {
@@ -119,9 +132,14 @@ pub(crate) fn reshare_held(c: &SendConfig) -> Result<u32, MlsError> {
     }
     let mut shared = 0;
     let mut failure = None;
-    for item in pending.reshare {
-        let Some(descriptor) = load(c, &item.message_id)? else {
-            continue;
+    for item in pending.available(&held) {
+        let descriptor = match load(c, &item.message_id) {
+            Ok(Some(descriptor)) => descriptor,
+            Ok(None) => continue,
+            Err(error) => {
+                failure.get_or_insert(error);
+                continue;
+            }
         };
         match conversation::reshare(&api, &item.conversation_id, &descriptor) {
             Ok(()) => shared += 1,
@@ -133,5 +151,31 @@ pub(crate) fn reshare_held(c: &SendConfig) -> Result<u32, MlsError> {
     match failure {
         Some(error) => Err(error),
         None => Ok(shared),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_local_keys_count_toward_the_reshare_limit() {
+        let held: Vec<_> = (0..41).map(|i| i.to_string()).collect();
+        let pending = Pending {
+            reshare: held
+                .iter()
+                .map(|id| Reshare {
+                    message_id: id.clone(),
+                    conversation_id: "conversation".into(),
+                })
+                .collect(),
+            held,
+        };
+        let local = &pending.held[20..];
+        let batch: Vec<_> = pending
+            .available(local)
+            .map(|item| item.message_id.clone())
+            .collect();
+        assert_eq!(batch, local[..20]);
     }
 }

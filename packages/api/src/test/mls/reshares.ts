@@ -97,6 +97,43 @@ export function registerReshareTests() {
     ).toMatchObject({ conversationId: whisp.conversationId });
   });
 
+  test("an Expo backlog cannot hide candidates whose keys the native app holds", async () => {
+    const { conversationId } = await sentWhisp();
+    const drafts = Array.from({ length: 20 }, () => crypto.randomUUID());
+    await db.insert(schema.MlsDraft).values(
+      drafts.map((id) => ({
+        id,
+        senderId: "alice",
+        senderDeviceId: senderDevice,
+        recipients: ["bob"],
+        conversationIds: [conversationId],
+        completedAt: new Date(),
+        expiresAt: new Date(),
+      })),
+    );
+    await db.insert(schema.Message).values(
+      drafts.map((id) => ({
+        id,
+        senderId: "alice",
+        fileUrl: "https://files.test/whisp",
+        mimeType: "application/vnd.whisp.mls.v1",
+      })),
+    );
+    await db.insert(schema.MessageDelivery).values(
+      drafts.map((messageId) => ({
+        id: crypto.randomUUID(),
+        messageId,
+        recipientId: "bob",
+      })),
+    );
+    await newPhone();
+    const pending = await sender.reshares({ deviceId: senderDevice });
+    expect(pending.held).toHaveLength(21);
+    expect(new Set(pending.reshare.map((item) => item.messageId))).toEqual(
+      new Set(pending.held),
+    );
+  });
+
   test("the sending device reshares the key so a recipient's new phone can open it", async () => {
     const whisp = await sentWhisp();
     expect(await sender.reshares({ deviceId: senderDevice })).toEqual({

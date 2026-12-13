@@ -35,9 +35,6 @@ function onlyRecipients(draft: Draft, users: string[]) {
 /** One sent whisp a recipient's newer device cannot read yet. */
 export type MlsReshare = { messageId: string; conversationId: string };
 
-/** Reshares returned per call; the rest follow on the next one. */
-const RESHARES_PER_CALL = 20;
-
 /**
  * Resharing a sent whisp's key (docs/native/core-contract.md, "Resharing
  * keys"). A descriptor reaches the devices in the group when it is published,
@@ -204,7 +201,9 @@ export const MlsResharing = {
       if (waiting)
         reshare.push({ messageId: draft.id, conversationId: conversation.id });
     }
-    return { held, reshare: reshare.slice(0, RESHARES_PER_CALL) };
+    // Only the sending device knows which keys survived an upgrade. It
+    // limits the work after matching these candidates against its local keys.
+    return { held, reshare };
   },
 
   /**
