@@ -14,6 +14,9 @@ import WhispCore
 /// Liquid Glass) intact.
 @Suite(.serialized) @MainActor struct SnapshotTests {
   init() {
+    // A previous sign-in test may have left its account's accent active.
+    // Personalized snapshots set their own color after this reset.
+    PersonalSignal.shared.signedOut()
     // "2m ago" on every run, as on Android.
     AppClock.fix(PreviewData.clock)
   }
@@ -293,8 +296,7 @@ import WhispCore
     return MainTabView().environment(model).environment(model.router)
   }
 
-  // Shell renders settle 3 s: the tab bar's signal badge tint lands after
-  // SwiftUI's own bar appearance, which a busy simulator applies late.
+  // Allow the tab bar's glass and badge color to settle on a busy simulator.
   @Test func friends() async throws {
     try await render("friends", settle: .seconds(3)) { shell(PreviewEnvironment.signedIn.makeModel()) }
   }
