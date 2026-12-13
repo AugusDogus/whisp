@@ -3,10 +3,10 @@
 #   install                    Imports the distribution certificate into a temporary
 #                              keychain and installs the App Store profile. Reads
 #                              CERTIFICATE_P12 (base64), CERTIFICATE_PASSWORD and
-#                              PROFILE (base64). Writes team_id and profile_name to
-#                              GITHUB_OUTPUT.
+#                              PROFILE (base64). Writes team_id, profile_name
+#                              and signing_identity to GITHUB_OUTPUT.
 #   export <xcarchive> <dir>   Exports <dir>/Whisp.ipa for App Store Connect, signed
-#                              with that profile. Reads TEAM_ID and PROFILE_NAME.
+#                              with TEAM_ID, PROFILE_NAME and SIGNING_IDENTITY.
 #   verify <ipa>               Fails unless the .ipa is whisp.chat at VERSION
 #                              (BUILD_NUMBER), signed for production push, pointed at
 #                              WHISP_RELEASE_API_BASE_URL, with Sentry and PostHog keys.
@@ -84,19 +84,20 @@ install() {
     existing+=("${line//\"/}")
   done < <(security list-keychains -d user)
   security list-keychains -d user -s "$keychain" "${existing[@]}"
-  security find-identity -v -p codesigning "$keychain" | grep -q "Apple Distribution" ||
-    fail "The imported certificate is not an Apple Distribution identity. Nothing was signed. Export the Apple Distribution certificate of team $team with its private key."
+  local identities signing_identity
+  identities="$(security find-identity -v -p codesigning "$keychain")"
+  signing_identity="$(python3 "$(dirname "$0")/ios-identity.py" "$identities" <"$profile_plist")"
   rm -rf "$work"
 
   echo "Installed \"$name\" ($uuid) for team $team."
   if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-    printf 'team_id=%s\nprofile_name=%s\n' "$team" "$name" >>"$GITHUB_OUTPUT"
+    printf 'team_id=%s\nprofile_name=%s\nsigning_identity=%s\n' "$team" "$name" "$signing_identity" >>"$GITHUB_OUTPUT"
   fi
 }
 
 export_ipa() {
   local archive="$1" out="$2"
-  require TEAM_ID PROFILE_NAME
+  require TEAM_ID PROFILE_NAME SIGNING_IDENTITY
   [[ -d "$archive" ]] || fail "$archive does not exist. The archive step did not produce it."
   mkdir -p "$out"
   local options="$temp/ExportOptions.plist"
@@ -105,7 +106,7 @@ export_ipa() {
     -c "Add :method string app-store-connect" \
     -c "Add :destination string export" \
     -c "Add :signingStyle string manual" \
-    -c "Add :signingCertificate string Apple Distribution" \
+    -c "Add :signingCertificate string $SIGNING_IDENTITY" \
     -c "Add :teamID string $TEAM_ID" \
     -c "Add :provisioningProfiles dict" \
     -c "Add :provisioningProfiles:$bundle_id string $PROFILE_NAME" \

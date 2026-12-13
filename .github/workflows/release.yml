@@ -157,6 +157,7 @@ jobs:
           WHISP_POSTHOG_HOST: ${{ vars.WHISP_POSTHOG_HOST }}
           TEAM_ID: ${{ steps.signing.outputs.team_id }}
           PROFILE_NAME: ${{ steps.signing.outputs.profile_name }}
+          SIGNING_IDENTITY: ${{ steps.signing.outputs.signing_identity }}
         run: |
           xcodebuild archive \
             -project Whisp.xcodeproj \
@@ -168,7 +169,7 @@ jobs:
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             DEVELOPMENT_TEAM="$TEAM_ID" \
             CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="Apple Distribution" \
+            CODE_SIGN_IDENTITY="$SIGNING_IDENTITY" \
             WHISP_PROFILE_NAME="$PROFILE_NAME" \
             WHISP_SENTRY_DSN="$WHISP_SENTRY_DSN" \
             WHISP_POSTHOG_API_KEY="$WHISP_POSTHOG_API_KEY" \
@@ -178,6 +179,7 @@ jobs:
         env:
           TEAM_ID: ${{ steps.signing.outputs.team_id }}
           PROFILE_NAME: ${{ steps.signing.outputs.profile_name }}
+          SIGNING_IDENTITY: ${{ steps.signing.outputs.signing_identity }}
         run: tooling/ci/release/ios-signing.sh export "$RUNNER_TEMP/Whisp.xcarchive" "$RUNNER_TEMP/export"
 
       - name: Verify the .ipa
