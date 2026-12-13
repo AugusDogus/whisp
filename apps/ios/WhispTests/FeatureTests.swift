@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import SwiftUI
 import Synchronization
 import Testing
 import UIKit
@@ -672,6 +673,28 @@ import WhispCore
 }
 
 @Suite @MainActor struct CaptionTests {
+  @Test func endingEditingCannotReadOrOverwriteAnotherCaption() {
+    let empty = Caption(y: 0.2)
+    let next = Caption(text: "keep me", y: 0.6)
+    var captions = [empty, next]
+    let editor = CaptionEditor(
+      captions: Binding(get: { captions }, set: { captions = $0 }), editing: .constant(empty.id))
+    let field = editor.binding(for: empty).text
+    let survivingField = editor.binding(for: next).text
+
+    captions.removeAll(where: \.isEmpty)
+    #expect(field.wrappedValue == "")
+    field.wrappedValue = "late edit"
+    #expect(captions == [next])
+
+    survivingField.wrappedValue = "still editable"
+    #expect(captions.first?.text == "still editable")
+    captions.removeAll()
+    #expect(survivingField.wrappedValue == next.text)
+    survivingField.wrappedValue = "late edit"
+    #expect(captions.isEmpty)
+  }
+
   @Test func visibleRectIsTheAspectFillCrop() {
     // A 1000x1000 photo filling a 100x200 canvas shows its middle 500x1000.
     let rect = CaptionRenderer.visibleRect(media: CGSize(width: 1000, height: 1000), canvas: CGSize(width: 100, height: 200))

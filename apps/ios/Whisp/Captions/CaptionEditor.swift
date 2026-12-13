@@ -17,8 +17,8 @@ struct CaptionEditor: View {
           .contentShape(.rect)
           .onTapGesture { location in tapEmpty(at: location, canvas: canvas) }
           .accessibilityHidden(true)
-        ForEach($captions) { $caption in
-          bar($caption, canvas: canvas)
+        ForEach(captions) { caption in
+          bar(binding(for: caption), canvas: canvas)
         }
       }
     }
@@ -28,6 +28,17 @@ struct CaptionEditor: View {
     }
     .accessibilityElement(children: .contain)
     .accessibilityAction(named: "Add caption") { add(at: 0.4) }
+  }
+
+  // SwiftUI can read or write the field as it resigns focus, after its
+  // caption was removed. The old array index may now belong to another bar.
+  func binding(for caption: Caption) -> Binding<Caption> {
+    Binding(
+      get: { captions.first { $0.id == caption.id } ?? caption },
+      set: { updated in
+        guard let index = captions.firstIndex(where: { $0.id == caption.id }) else { return }
+        captions[index] = updated
+      })
   }
 
   @ViewBuilder
