@@ -1,12 +1,7 @@
 import type { MlsDatabase } from "./mls";
 
-import { and, eq, inArray, isNull } from "@acme/db";
-import {
-  Message,
-  MessageDelivery,
-  MlsConversation,
-  MlsDraftConversation,
-} from "@acme/db/schema";
+import { and, eq, isNull } from "@acme/db";
+import { Message, MessageDelivery } from "@acme/db/schema";
 
 import { Blocking } from "./blocking";
 import { ContentAccess } from "./content-access";
@@ -45,32 +40,27 @@ export async function getMessageInbox(
         ContentAccess.notSuspended(Message.senderId),
       ),
     );
+  const sessions = await MlsReadability.receiptsOf(
+    database,
+    unread
+      .filter(
+        (d) =>
+          deviceId ||
+          (!d.groupId && d.mimeType === "application/vnd.whisp.mls.v1"),
+      )
+      .map((d) => d.messageId),
+    deviceId !== undefined,
+  );
   const hidden = deviceId
-    ? await MlsReadability.unreadable(database, userId, deviceId, unread)
+    ? await MlsReadability.unreadable(
+        database,
+        userId,
+        deviceId,
+        unread,
+        sessions,
+      )
     : new Set<string>();
   const deliveries = unread.filter((d) => !hidden.has(d.messageId));
-  const encrypted = deliveries.filter(
-    (d) => !d.groupId && d.mimeType === "application/vnd.whisp.mls.v1",
-  );
-  const sessions = encrypted.length
-    ? await database
-        .select({
-          messageId: MlsDraftConversation.draftId,
-          members: MlsDraftConversation.members,
-          conversation: MlsConversation,
-        })
-        .from(MlsDraftConversation)
-        .innerJoin(
-          MlsConversation,
-          eq(MlsConversation.id, MlsDraftConversation.conversationId),
-        )
-        .where(
-          inArray(
-            MlsDraftConversation.draftId,
-            encrypted.map((d) => d.messageId),
-          ),
-        )
-    : [];
   return deliveries.map((delivery) => {
     const locator: { conversationId?: string } = {};
     if (
@@ -80,7 +70,7 @@ export async function getMessageInbox(
       const scope = directScope(delivery.senderId, userId);
       const inScope = sessions.filter(
         (s) =>
-          s.messageId === delivery.messageId &&
+          s.draftId === delivery.messageId &&
           hasConversationScope(s.conversation, scope),
       );
       // A reshared whisp is in several; use one this device was in.

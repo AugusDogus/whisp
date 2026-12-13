@@ -75,7 +75,7 @@ final class ViewerModel {
   /// (its key comes later), a signed-out session, or a pending update.
   var canRetry: Bool {
     guard case .failed(let problem) = phase, problem != FailureCopy.alreadyOpened,
-      problem != FailureCopy.sentBeforeDevice
+      problem != FailureCopy.sentBeforeDevice, problem != FailureCopy.incompleteInvitation
     else { return false }
     switch problem.kind {
     case .offline, .locked, .failure: return true

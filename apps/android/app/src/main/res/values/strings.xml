@@ -32,6 +32,7 @@
     <string name="failure_send_paused">This whisp is paused until you retry it.</string>
     <string name="failure_send_failed">This whisp couldn\'t be sent. Try sending it again.</string>
     <string name="failure_open">Close it and try again. It stays unread.</string>
+    <string name="failure_incomplete_invitation">This phone can\'t decrypt this whisp. It stays unread. Try another device or ask the sender to send it again.</string>
     <string name="failure_needs_update_someone">Someone you picked needs to update whisp first.</string>
     <plurals name="failure_needs_update">
         <item quantity="one">%1$s needs to update whisp before they can get encrypted whisps.</item>

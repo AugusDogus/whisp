@@ -77,6 +77,16 @@ class FailureCopyTest {
     }
 
     @Test
+    fun `an incomplete invitation needs another device or a resend`() {
+        val error = UiError.from(CoreException.ProtocolFailure("missing Welcome tree", "diagnostic"))
+        assertFalse(error.retryable)
+        assertEquals(
+            "This phone can't decrypt this whisp. It stays unread. Try another device or ask the sender to send it again.",
+            error.message(resources),
+        )
+    }
+
+    @Test
     fun `an unfinished Expo import asks for a restart instead of showing the core's text`() {
         // whisp-core's refusal to create a new identity while the Expo import is pending.
         val error = UiError.from(

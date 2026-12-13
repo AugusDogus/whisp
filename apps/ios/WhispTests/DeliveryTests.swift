@@ -196,6 +196,13 @@ import WhispCore
     #expect(problem.message == "Close it and try again. It stays unread.")
   }
 
+  @Test func anIncompleteInvitationCannotBeRetried() async throws {
+    let viewer = ViewerModel(request: try #require(viewerRequest()), core: IncompleteInvitationCore())
+    await viewer.open()
+    #expect(viewer.phase == .failed(FailureCopy.incompleteInvitation))
+    #expect(!viewer.canRetry)
+  }
+
   private func viewerRequest() -> ViewerRequest? {
     ViewerRequest(entries: [
       ViewerEntry(
@@ -211,6 +218,12 @@ private final class RetryCore: StubCore, @unchecked Sendable {
 
   override func retrySend(jobId: String) async throws {
     calls.withLock { $0.append(jobId) }
+  }
+}
+
+private final class IncompleteInvitationCore: StubCore, @unchecked Sendable {
+  override func openWhisp(deliveryId: String) async throws -> OpenedWhisp {
+    throw CoreError.ProtocolFailure(operation: "missing Welcome tree", reason: "diagnostic")
   }
 }
 

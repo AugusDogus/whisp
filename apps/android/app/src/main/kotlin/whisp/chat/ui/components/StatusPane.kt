@@ -146,5 +146,5 @@ fun UiError.icon(): ImageVector = when (this) {
     UiError.Gone -> Icons.Rounded.SearchOff
     UiError.FinishingUpdate -> Icons.Rounded.RestartAlt
     is UiError.Failure -> if (reason == FailureReason.OFFLINE) Icons.Rounded.CloudOff else Icons.Rounded.ErrorOutline
-    is UiError.Problem -> Icons.Rounded.ErrorOutline
+    UiError.IncompleteInvitation, is UiError.Problem -> Icons.Rounded.ErrorOutline
 }

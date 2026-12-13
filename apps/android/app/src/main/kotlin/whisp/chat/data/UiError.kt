@@ -30,6 +30,9 @@ sealed interface UiError {
      */
     data object FinishingUpdate : UiError
 
+    /** An older inviter omitted the tree. Retrying the same invitation cannot repair it. */
+    data object IncompleteInvitation : UiError
+
     /** The server refused with a stable reason; worded by [FailureCopy], never [CoreException] text. */
     data class Failure(val reason: FailureReason) : UiError
 
@@ -40,7 +43,7 @@ sealed interface UiError {
     val retryable: Boolean
         get() = when (this) {
             Offline, DeviceLocked, is Problem -> true
-            NotAvailableYet, SignedOut, Gone, FinishingUpdate -> false
+            NotAvailableYet, SignedOut, Gone, FinishingUpdate, IncompleteInvitation -> false
             is Failure -> reason in RETRYABLE
         }
 
@@ -66,6 +69,7 @@ sealed interface UiError {
             is CoreException.ProtectedDataUnavailable -> DeviceLocked
             is CoreException.NotFound -> Gone
             is CoreException.ProtocolFailure if error.operation == PENDING_IMPORT_OPERATION -> FinishingUpdate
+            is CoreException.ProtocolFailure if error.operation == "missing Welcome tree" -> IncompleteInvitation
             is CoreException.Server -> error.failure?.takeIf { it != FailureReason.UNKNOWN }?.let(::Failure)
                 ?: Problem(error.toString())
             // CoreException.toString() is the Rust Display text: safe to show.
@@ -82,6 +86,7 @@ fun UiError.message(resources: Resources): String = when (this) {
     UiError.DeviceLocked -> resources.getString(R.string.error_locked)
     UiError.Gone -> resources.getString(R.string.error_gone)
     UiError.FinishingUpdate -> resources.getString(R.string.error_finishing_update)
+    UiError.IncompleteInvitation -> resources.getString(R.string.failure_incomplete_invitation)
     // from() never builds Failure(UNKNOWN), the one reason without copy.
     is UiError.Failure -> FailureCopy.reason(resources, reason) ?: resources.getString(R.string.failure_send_failed)
     is UiError.Problem -> detail
@@ -96,7 +101,7 @@ fun UiError.title(resources: Resources): String = resources.getString(
         UiError.DeviceLocked -> R.string.error_title_locked
         UiError.Gone -> R.string.error_title_gone
         UiError.FinishingUpdate -> R.string.migration_restart_title
-        is UiError.Failure, is UiError.Problem -> R.string.error_title_problem
+        UiError.IncompleteInvitation, is UiError.Failure, is UiError.Problem -> R.string.error_title_problem
     },
 )
 

@@ -32,6 +32,7 @@ import {
   hasConversationScope,
   prepareMlsDraft,
 } from "../services/mls-preparation";
+import { MlsReadability } from "../services/mls-readability";
 import { MlsResharing } from "../services/mls-reshare";
 import { retainedMlsMessages } from "../services/mls-retention";
 import { protectedProcedure } from "../trpc";
@@ -730,18 +731,7 @@ export const mlsConversationsRouter = {
         : directScope(draft.senderId, ctx.session.user.id);
       // Each publication of the descriptor reached the devices in the group
       // then. Resolve one this device was in; the original comes first.
-      const receipts = await ctx.db
-        .select({
-          id: MlsDraftConversation.id,
-          members: MlsDraftConversation.members,
-          conversation: MlsConversation,
-        })
-        .from(MlsDraftConversation)
-        .innerJoin(
-          MlsConversation,
-          eq(MlsConversation.id, MlsDraftConversation.conversationId),
-        )
-        .where(eq(MlsDraftConversation.draftId, draft.id));
+      const receipts = await MlsReadability.receiptsOf(ctx.db, [draft.id]);
       const original = (r: (typeof receipts)[number]) =>
         r.id === `${draft.id}:${r.conversation.id}`;
       const published = receipts

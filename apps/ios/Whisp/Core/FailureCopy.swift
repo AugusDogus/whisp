@@ -60,6 +60,10 @@ enum FailureCopy {
   /// normally hides these). It arrives when the sender's whisp next runs.
   static let sentBeforeDevice = Problem(kind: .failure, title: "Not ready yet", message: "Check back in a bit.")
 
+  static let incompleteInvitation = Problem(
+    kind: .failure, title: "Couldn't open this whisp",
+    message: "This device can't decrypt this whisp. It stays unread. Try another device or ask the sender to send it again.")
+
   /// A received whisp that could not be opened. It stays unread unless it was
   /// already opened.
   static func open(_ error: any Error) -> Problem {
@@ -69,6 +73,9 @@ enum FailureCopy {
     }
     if case CoreError.Server(_, _, _, .sentBeforeDevice?) = error {
       return sentBeforeDevice
+    }
+    if case CoreError.ProtocolFailure(operation: "missing Welcome tree", _) = error {
+      return incompleteInvitation
     }
     let problem = Problem(error)
     switch problem.kind {
