@@ -100,6 +100,39 @@ import WhispCore
 }
 
 @Suite @MainActor struct GroupAndRoutingTests {
+  @Test func swipingMovesOneTabWithoutWrappingOrEnteringSearch() {
+    let router = Router()
+    #expect(router.swipeDestination(from: .camera, forward: false) == .friends)
+    #expect(router.swipeDestination(from: .camera, forward: true) == .profile)
+    router.tab = .profile
+    #expect(router.swipeDestination(from: .profile, forward: true) == nil)
+    #expect(router.swipeDestination(from: .profile, forward: false) == .camera)
+    router.tab = .friends
+    #expect(router.swipeDestination(from: .friends, forward: false) == nil)
+    #expect(router.swipeDestination(from: .friends, forward: true) == .camera)
+    router.tab = .search
+    #expect(router.swipeDestination(from: .search, forward: false) == nil)
+  }
+
+  @Test func swipingLeavesDetailsSheetsAndTheViewerAlone() {
+    let router = Router()
+    router.tab = .profile
+    router.profilePath = [.devices]
+    #expect(router.swipeDestination(from: .profile, forward: false) == nil)
+    router.tab = .friends
+    router.friendsPath = [.group("friends")]
+    #expect(router.swipeDestination(from: .friends, forward: true) == nil)
+    router.friendsPath = []
+    router.friendsSheet = .addFriends
+    #expect(router.swipeDestination(from: .friends, forward: true) == nil)
+    router.friendsSheet = nil
+    router.isViewerUp = true
+    #expect(router.swipeDestination(from: .friends, forward: true) == nil)
+    router.isViewerUp = false
+    #expect(router.swipeDestination(from: .friends, forward: true) == .camera)
+    #expect(router.swipeDestination(from: .camera, forward: true) == nil)
+  }
+
   @Test func groupSendsUseTheGroupJournal() async throws {
     let core = PreviewCore(latency: .zero)
     let model = makeModel(core)
@@ -622,6 +655,18 @@ import WhispCore
       #expect(try Data(contentsOf: capture.fileURL) == shown)
       camera.discard()
     }
+  }
+
+  @Test func restartingKeepsZoomAndFlippingResetsIt() async {
+    let camera = CameraModel(source: .sample)
+    await camera.start()
+    camera.setZoom(2.5)
+    await camera.stop()
+    #expect(camera.status == .idle)
+    await camera.start()
+    #expect(camera.zoom == 2.5)
+    await camera.flip()
+    #expect(camera.zoom == 1)
   }
 
   @Test func zoomStaysWithinTheOfferedRange() {

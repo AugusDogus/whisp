@@ -79,6 +79,8 @@ struct CameraScreen: View {
     }
     .background(.black)
     .environment(\.colorScheme, .dark)
+    // The viewfinder may be bright or dark. Keep the selected camera legible
+    // without waiting for the glass to sample the video.
     .toolbarColorScheme(.dark, for: .tabBar)
     .toolbarVisibility(barHidden ? .hidden : .automatic, for: .tabBar)
     // The bar leaves with the shutter's morph, not in one cut frame.
@@ -110,9 +112,6 @@ struct CameraScreen: View {
       }
     }
     .sendGatePrompt(model.sendGate, isActive: picking == nil)
-    .task(id: cameraShouldRun) {
-      if cameraShouldRun { await camera.start() } else { await camera.stop() }
-    }
     .onChange(of: camera.capture?.id) { _, _ in
       captions = []
       editingCaption = nil
@@ -184,6 +183,7 @@ struct CameraScreen: View {
         guard camera.capture == nil else { return }
         Task { await camera.flip() }
       }
+      .modifier(TabSwipe(.camera))
       .simultaneousGesture(pinchToZoom, isEnabled: camera.capture == nil)
       // Volume buttons and Camera Control take a photo (Expo `useVolumeKeyShutter`).
       // The photo output plays its own shutter sound.
@@ -320,7 +320,8 @@ struct CameraScreen: View {
           }
           .frame(width: isLandscape ? ShutterButton.size : nil)
           .transition(.opacity)
-        } else if camera.capture == nil, camera.status == .running, !camera.isRecording {
+        } else if camera.capture == nil, camera.lens != nil, !camera.isRecording {
+          // Keep the last lens's controls in place through a tab round trip.
           VStack(spacing: 12) {
             if camera.hasFlash || camera.position == .front {
               GlassIconButton(
@@ -334,6 +335,7 @@ struct CameraScreen: View {
             }
           }
           .frame(width: isLandscape ? ShutterButton.size : nil)
+          .disabled(camera.status != .running)
           .transition(.opacity)
         }
       }

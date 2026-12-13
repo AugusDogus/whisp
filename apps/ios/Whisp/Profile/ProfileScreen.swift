@@ -6,7 +6,7 @@ import WhispCore
 struct ProfileScreen: View {
   @Environment(AppModel.self) private var model
   @Environment(Router.self) private var router
-  @State private var profile: DiscordProfileModel?
+  private var profile: DiscordProfileModel? { model.ownProfile }
   @State private var confirmingSignOut = false
   @State private var isSigningOut = false
   /// Loaded here: a section with no rows yet never runs its own tasks.
@@ -127,6 +127,7 @@ struct ProfileScreen: View {
             systemImage: "lock.fill")
         }
       }
+      .modifier(TabSwipe(.profile))
       .listStyle(.insetGrouped)
       .contentMargins(.horizontal, FriendsScreen.sideMargin(width), for: .scrollContent)
       .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
@@ -187,11 +188,7 @@ struct ProfileScreen: View {
     }
     .task(id: model.account?.id) {
       guard let account = model.account else { return }
-      let profile = DiscordProfileModel(userId: account.id, core: model.core) { loaded in
-        await PersonalSignal.shared.offer(userId: account.id, profile: loaded)
-      }
-      self.profile = profile
-      await profile.load()
+      await model.profileForAccount(account).load()
     }
     .confirmationDialog("Sign out of whisp?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
       Button("Sign Out", role: .destructive) {

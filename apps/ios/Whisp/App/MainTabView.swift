@@ -10,7 +10,15 @@ struct MainTabView: View {
   @Namespace private var viewerNamespace
   @Environment(\.horizontalSizeClass) private var sizeClass
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.scenePhase) private var scenePhase
   @State private var isLandscape = false
+
+  // The shell stays mounted when the camera tab disappears, so even a quick
+  // switch away can stop the session while it is starting.
+  private var cameraShouldRun: Bool {
+    router.tab == .camera && router.viewer == nil && model.camera.capture == nil
+      && scenePhase != .background && model.onboardingComplete
+  }
 
   /// Capture review and recording are full bleed: the camera hides the tab
   /// bar itself, and the iPad sidebar with it (`TabSidebarHidden`).
@@ -57,14 +65,14 @@ struct MainTabView: View {
     .defaultAdaptableTabBarPlacement(isLandscape ? .sidebar : .tabBar)
     .onGeometryChange(for: Bool.self, of: { $0.size.width > $0.size.height }) { isLandscape = $0 }
     .background { TabSidebarHidden(isHidden: cameraIsFullBleed, isLandscape: isLandscape) }
-    .background { TabBarGlassResample(tab: router.tab) }
+    .task(id: cameraShouldRun) {
+      if cameraShouldRun { await model.camera.start() } else { await model.camera.stop() }
+    }
+    .onDisappear {
+      Task { await model.camera.stop() }
+    }
     .background {
-      EmberTabBadges(refresh: [
-        model.unreadCount, router.tab.hashValue, model.activeSends, router.viewer == nil ? 0 : 1,
-        model.camera.capture == nil ? 0 : 1, model.camera.isRecording ? 1 : 0,
-        // Your own color arriving recolors the badges.
-        Int(PersonalSignal.shared.palette.signal),
-      ])
+      EmberTabBadges(tab: router.tab, hidden: cameraIsFullBleed, count: model.unreadCount, signal: UIColor(Theme.signal))
     }
     // The camera always shows the whole bar: its Friends badge is the way to
     // new whisps, and a bar minimized on Friends must not strand it.
@@ -124,13 +132,19 @@ private struct ProfileTabFace: View {
   }
 }
 
-/// Tab badges in the unread color: the signal with white digits (4.84:1), as
-/// count badges are everywhere else. SwiftUI has no badge color
-/// and resets the bar's appearance when a tab changes its color scheme (the
-/// camera's dark bar), so each item is tinted directly, after every change.
+/// SwiftUI replaces the badge appearance when the camera's dark bar arrives.
+/// Recheck once after selection settles, cancelling work for an abandoned tab.
 private struct EmberTabBadges: UIViewRepresentable {
-  /// Values whose change may have rebuilt the items.
-  let refresh: [Int]
+  let tab: AppTab
+  let hidden: Bool
+  let count: Int
+  let signal: UIColor
+
+  final class Coordinator {
+    var pending: Task<Void, Never>?
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
 
   func makeUIView(context: Context) -> UIView {
     let view = UIView()
@@ -140,37 +154,43 @@ private struct EmberTabBadges: UIViewRepresentable {
   }
 
   func updateUIView(_ view: UIView, context: Context) {
-    // Once after this update, and again after SwiftUI applies a tab's bar
-    // color scheme, which replaces the appearance.
-    Task { @MainActor in
-      for delay in [0, 300, 600] {
-        do { try await Task.sleep(for: .milliseconds(delay == 0 ? 0 : 300)) } catch { return }
-        guard let root = view.window?.rootViewController else { return }
-        for controller in UITabBarController.all(under: root) {
-          let bar = controller.tabBar
-          bar.standardAppearance = Self.tinted(bar.standardAppearance)
-          if let edge = bar.scrollEdgeAppearance { bar.scrollEdgeAppearance = Self.tinted(edge) }
-          for item in bar.items ?? [] {
-            item.badgeColor = UIColor(Theme.signal)
-            item.setBadgeTextAttributes([.foregroundColor: UIColor.white], for: .normal)
-            if let own = item.standardAppearance { item.standardAppearance = Self.tinted(own) }
-            if let own = item.scrollEdgeAppearance { item.scrollEdgeAppearance = Self.tinted(own) }
-          }
+    context.coordinator.pending?.cancel()
+    guard count > 0, !hidden else { return }
+    context.coordinator.pending = Task { @MainActor [weak view] in
+      guard !Task.isCancelled else { return }
+      tintBadges(in: view?.window)
+      do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+      tintBadges(in: view?.window)
+    }
+  }
+
+  private func tintBadges(in window: UIWindow?) {
+    guard let root = window?.rootViewController else { return }
+    for controller in UITabBarController.all(under: root) {
+      let bar = controller.tabBar
+      if let tinted = tinted(bar.standardAppearance) { bar.standardAppearance = tinted }
+      if let tinted = tinted(bar.scrollEdgeAppearance) { bar.scrollEdgeAppearance = tinted }
+      // The selected item's appearance can style the entire bar, including
+      // the Friends badge while Camera is selected.
+      for item in bar.items ?? [] {
+        if item.badgeColor != signal {
+          item.badgeColor = signal
+          item.setBadgeTextAttributes([.foregroundColor: UIColor.white], for: .normal)
         }
+        if let tinted = tinted(item.standardAppearance) { item.standardAppearance = tinted }
+        if let tinted = tinted(item.scrollEdgeAppearance) { item.scrollEdgeAppearance = tinted }
       }
     }
   }
 
-  private static func tinted(_ appearance: UITabBarAppearance) -> UITabBarAppearance {
-    let signal = UIColor(Theme.signal)
-    let ink: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor.white]
-    let layouts = [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance, appearance.compactInlineLayoutAppearance]
-    guard layouts.contains(where: { $0.normal.badgeBackgroundColor != signal }) else { return appearance }
+  /// Never replace unchanged appearances during the glass transition.
+  private func tinted(_ appearance: UITabBarAppearance?) -> UITabBarAppearance? {
+    guard let appearance, appearance.stackedLayoutAppearance.normal.badgeBackgroundColor != signal else { return nil }
     let copy = appearance.copy()
     for layout in [copy.stackedLayoutAppearance, copy.inlineLayoutAppearance, copy.compactInlineLayoutAppearance] {
       for state in [layout.normal, layout.selected] {
         state.badgeBackgroundColor = signal
-        state.badgeTextAttributes = ink
+        state.badgeTextAttributes = [.foregroundColor: UIColor.white]
       }
     }
     return copy
@@ -228,39 +248,77 @@ private struct TabSidebarHidden: UIViewRepresentable {
   }
 }
 
-/// Makes the tab bar's glass take its look from the new tab once the camera
-/// is left. Leaving the camera's dark bar for a light tab often (most of the
-/// time after the system appearance changed) left the glass dark gray, with
-/// light-mode items, over the light list until another tab was picked,
-/// though the bar's traits and appearance were all light. Hiding and showing
-/// the bar in one pass, which never draws, rebuilds its glass.
-private struct TabBarGlassResample: UIViewRepresentable {
-  let tab: AppTab
+/// Attached only to the root lists and viewfinder, outside the shutter controls.
+struct TabSwipe: ViewModifier {
+  let page: AppTab
+  @Environment(Router.self) private var router
+  @Environment(AppModel.self) private var model
+  @Environment(\.horizontalSizeClass) private var sizeClass
+  @Environment(\.layoutDirection) private var direction
 
-  final class Coordinator {
-    var previous: AppTab?
-  }
+  init(_ page: AppTab) { self.page = page }
 
-  func makeCoordinator() -> Coordinator { Coordinator() }
-
-  func makeUIView(context: Context) -> UIView {
-    let view = UIView()
-    view.isUserInteractionEnabled = false
-    view.isAccessibilityElement = false
-    return view
-  }
-
-  func updateUIView(_ view: UIView, context: Context) {
-    let coordinator = context.coordinator
-    defer { coordinator.previous = tab }
-    guard coordinator.previous == .camera, tab != .camera else { return }
-    // Once SwiftUI has applied the selection.
-    Task { @MainActor in
-      guard let root = view.window?.rootViewController else { return }
-      for controller in UITabBarController.all(under: root) where !controller.isTabBarHidden {
-        controller.setTabBarHidden(true, animated: false)
-        controller.setTabBarHidden(false, animated: false)
+  func body(content: Content) -> some View {
+    let enabled = sizeClass == .compact && !model.camera.isCapturing
+      && !model.camera.isRecording && model.camera.capture == nil
+    content.gesture(PagePan(enabled: enabled) { left in
+      let forward = direction == .leftToRight ? left : !left
+      if let destination = router.swipeDestination(from: page, forward: forward) {
+        router.tab = destination
       }
+    })
+  }
+}
+
+private struct PagePan: UIGestureRecognizerRepresentable {
+  let enabled: Bool
+  let swipe: (Bool) -> Void
+
+  func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+  func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+    let pan = UIPanGestureRecognizer()
+    pan.isEnabled = enabled
+    pan.maximumNumberOfTouches = 1
+    pan.delegate = context.coordinator
+    return pan
+  }
+
+  func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
+    pan.isEnabled = enabled
+  }
+
+  func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+    guard pan.state == .ended else { return }
+    let delta = pan.translation(in: nil)
+    guard abs(delta.x) > abs(delta.y) * 1.5,
+      abs(delta.x) >= 60 || (abs(delta.x) >= 24 && abs(pan.velocity(in: nil).x) > 500)
+    else { return }
+    swipe(delta.x < 0)
+  }
+
+  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+      guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+      let velocity = pan.velocity(in: nil)
+      return abs(velocity.x) > abs(velocity.y) * 1.5
+    }
+
+    // The New rail owns its horizontal gestures, including at either end.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+      var view = touch.view
+      while let current = view {
+        if let scroll = current as? UIScrollView,
+          scroll.alwaysBounceHorizontal || scroll.contentSize.width > scroll.bounds.width + 1 { return false }
+        view = current.superview
+      }
+      return true
+    }
+
+    func gestureRecognizer(
+      _ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool {
+      other.view is UIScrollView
     }
   }
 }

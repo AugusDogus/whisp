@@ -4,6 +4,15 @@ import WhispCore
 
 enum AppTab: Hashable {
   case friends, camera, profile, search
+
+  func adjacent(forward: Bool) -> AppTab? {
+    switch (self, forward) {
+    case (.friends, true), (.profile, false): .camera
+    case (.camera, true): .profile
+    case (.camera, false): .friends
+    default: nil
+    }
+  }
 }
 
 /// Someone shown in the UI: a friend, a group member, or a sender.
@@ -123,6 +132,14 @@ final class Router {
   var target: SendTarget?
   /// A group screen about to open should start the viewer on its unread whisps.
   var autoOpenGroup: String?
+
+  /// Only the three root pages participate. A push keeps its own back gesture.
+  func swipeDestination(from page: AppTab, forward: Bool) -> AppTab? {
+    guard tab == page, viewer == nil, !isViewerUp, friendsSheet == nil else { return nil }
+    if page == .friends, !friendsPath.isEmpty { return nil }
+    if page == .profile, !profilePath.isEmpty { return nil }
+    return page.adjacent(forward: forward)
+  }
 
   /// Back to the camera with nothing open (sign-out, account switch).
   func reset() {

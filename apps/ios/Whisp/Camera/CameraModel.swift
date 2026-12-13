@@ -25,8 +25,12 @@ final class CameraModel {
 
   let source: Source
   private(set) var status: Status = .idle
+  /// A quick round trip through another tab can start a new session before
+  /// the previous start returns from AVFoundation.
+  @ObservationIgnored private var sessionGeneration = 0
   private(set) var position: CameraPosition = .back
-  private(set) var hasFlash = false
+  private(set) var lens: CameraLens?
+  var hasFlash: Bool { lens?.hasFlash ?? false }
   var flash: FlashMode = .off
   private(set) var isCapturing = false
   private(set) var capture: Capture?
@@ -50,7 +54,7 @@ final class CameraModel {
   /// the shutter up.
   private(set) var zoom: CGFloat = 1
   /// The widest zoom the camera offers: 0.5 with an ultra wide lens.
-  private(set) var minZoom: CGFloat = 1
+  var minZoom: CGFloat { lens?.minZoom ?? 1 }
 
   /// A recording start in flight (microphone prompt, camera hop), and
   /// whether the shutter was released during it.
@@ -90,8 +94,8 @@ final class CameraModel {
   func start() async {
     guard status != .running, status != .starting else { return }
     guard case .live(let engine) = source else {
+      adopt(CameraLens(hasFlash: true, minZoom: 1))
       status = .running
-      hasFlash = true
       return
     }
     guard CaptureEngine.hasCamera else {
@@ -99,12 +103,17 @@ final class CameraModel {
       return
     }
     status = .starting
-    guard await Self.requestAccess() else {
+    let generation = sessionGeneration
+    let authorized = await Self.requestAccess()
+    guard generation == sessionGeneration else { return }
+    guard authorized else {
       status = .denied
       return
     }
     do {
-      adopt(try await engine.start(position: position))
+      let lens = try await engine.start(position: position, zoom: zoom)
+      guard generation == sessionGeneration else { return }
+      adopt(lens)
       status = .running
       if codeWatch == nil {
         codeWatch = Task { [weak self] in
@@ -112,14 +121,17 @@ final class CameraModel {
         }
       }
     } catch {
+      guard generation == sessionGeneration else { return }
       Logger.camera.error("Starting the camera failed: \(error.localizedDescription, privacy: .public)")
       status = .failed(Problem(kind: .failure, title: "Camera unavailable", message: error.localizedDescription))
     }
   }
 
   func stop() async {
-    guard case .live(let engine) = source, status == .running else { return }
+    guard status == .running || status == .starting else { return }
+    sessionGeneration += 1
     status = .idle
+    guard case .live(let engine) = source else { return }
     await engine.stop()
     await recordingDone?.value
   }
@@ -129,6 +141,7 @@ final class CameraModel {
     guard case .live(let engine) = source else {
       position = next
       remember(next)
+      zoom = 1
       return
     }
     guard !isRecording else { return }
@@ -255,9 +268,8 @@ final class CameraModel {
   nonisolated static let maxZoom: CGFloat = 10
 
   private func adopt(_ lens: CameraLens) {
-    hasFlash = lens.hasFlash
-    minZoom = lens.minZoom
-    zoom = 1
+    self.lens = lens
+    zoom = min(max(zoom, minZoom), Self.maxZoom)
   }
 
   /// The zoom buttons: 0.5 when there is an ultra wide lens, then 1 and 2.

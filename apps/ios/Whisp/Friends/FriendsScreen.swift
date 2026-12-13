@@ -66,6 +66,7 @@ struct FriendsScreen: View {
       } else {
         NavigationStack(path: $router.friendsPath) {
           content
+            .modifier(TabSwipe(.friends))
             .navigationTitle("Friends")
             .navigationSubtitle(Self.subtitle(unread: model.unreadCount) ?? "")
             .toolbar { toolbar }
@@ -312,8 +313,10 @@ struct FriendsScreen: View {
                 .tint(Theme.graphite)
             }
             .swipeActions(edge: .trailing) {
-              Button("More", systemImage: "ellipsis") { more = row }
-                .tint(Color(.systemGray))
+              if sizeClass == .regular {
+                Button("More", systemImage: "ellipsis") { more = row }
+                  .tint(Color(.systemGray))
+              }
             }
             .contextMenu { friendMenu(row) } preview: { FriendPreviewCard(friend: row.friend) }
             .accessibilityActions {

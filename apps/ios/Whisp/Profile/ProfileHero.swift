@@ -75,7 +75,7 @@ struct ProfileHero<Below: View>: View {
       below
     }
     .frame(maxWidth: .infinity)
-    .redacted(reason: model?.profile == .loading && profile == nil ? .placeholder : [])
+    .redacted(reason: !bannerBehind && model?.profile == .loading ? .placeholder : [])
     .accessibilityElement(children: .contain)
   }
 

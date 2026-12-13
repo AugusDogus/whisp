@@ -134,19 +134,20 @@ final class PersonalSignal {
 
   /// Signed in, or the account changed (a new avatar republishes it): wear
   /// the cached color, then read the profile and derive again if needed.
-  func signedIn(_ account: Account, core: any WhispCoreProtocol) async {
-    guard account != self.account else { return }
+  @discardableResult
+  func signedIn(_ account: Account, core: any WhispCoreProtocol) async -> DiscordProfile? {
+    guard account != self.account else { return nil }
     self.account = account
     userId = account.id
     wear(preferences.personalColor.flatMap { $0.userId == account.id ? $0.hue : nil } ?? .violet)
     do {
       let profile = try await core.discordProfile(userId: account.id)
-      // Profile's banner is ready before Profile opens.
-      if let banner = profile.cosmetics?.bannerUrl.flatMap(URL.init(string:)) {
-        AvatarImages.shared.prefetch([banner])
-      }
+      guard self.account == account else { return nil }
+      let images = [account.imageUrl, profile.avatarUrl, profile.cosmetics?.bannerUrl, profile.cosmetics?.avatarDecorationUrl]
+      AvatarImages.shared.prefetch(images.compactMap { $0.flatMap(URL.init(string:)) })
       await derive(
         userId: account.id, from: PersonalColor(profile, fallbackAvatar: account.imageUrl.flatMap(URL.init(string:))))
+      return profile
     } catch {
       // The accent only comes with the saved profile. Unreachable: keep the
       // cached color (or violet); the next session update or Profile visit
@@ -154,6 +155,7 @@ final class PersonalSignal {
       if self.account == account { self.account = nil }
       Logger.app.notice(
         "Loading your profile for your signal color failed: \(error.localizedDescription, privacy: .public)")
+      return nil
     }
   }
 

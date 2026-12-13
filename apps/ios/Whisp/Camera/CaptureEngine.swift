@@ -96,7 +96,7 @@ actor CaptureEngine {
 
   /// Configures on first use, then starts the session. Returns what the
   /// active camera offers.
-  func start(position: CameraPosition) throws -> CameraLens {
+  func start(position: CameraPosition, zoom factor: CGFloat) throws -> CameraLens {
     if !isConfigured {
       session.beginConfiguration()
       defer { session.commitConfiguration() }
@@ -123,7 +123,10 @@ actor CaptureEngine {
       session.automaticallyConfiguresApplicationAudioSession = false
       isConfigured = true
     }
-    if !session.isRunning { session.startRunning() }
+    if !session.isRunning {
+      zoom(to: factor)
+      session.startRunning()
+    }
     return lens
   }
 
@@ -215,6 +218,7 @@ actor CaptureEngine {
     let clamped = min(
       max(factor * wideFactor, device.minAvailableVideoZoomFactor),
       min(device.maxAvailableVideoZoomFactor, CameraModel.maxZoom * wideFactor))
+    guard device.videoZoomFactor != clamped else { return }
     do {
       try device.lockForConfiguration()
       device.videoZoomFactor = clamped

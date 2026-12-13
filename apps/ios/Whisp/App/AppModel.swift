@@ -23,6 +23,8 @@ final class AppModel {
   let settings: BuildSettings?
 
   private(set) var session: SessionState
+  /// Shared across tab visits. Sign-in reads this profile for the personal accent.
+  private(set) var ownProfile: DiscordProfileModel?
   /// Why the session could not be restored (locked Keychain, unreadable record).
   private(set) var startupProblem: Problem?
   private(set) var friends: Loadable<[Friend]> = .loading {
@@ -230,7 +232,12 @@ final class AppModel {
     // Your own color: at sign-in, and again when the account changes (a new avatar).
     if case .signedIn(let account) = state {
       let core = core
-      Task { await PersonalSignal.shared.signedIn(account, core: core) }
+      Task { [weak self] in
+        guard self?.account == account,
+          let saved = await PersonalSignal.shared.signedIn(account, core: core),
+          let self, self.account == account else { return }
+        profileForAccount(account).seedIfNeeded(saved)
+      }
     } else if case .signedOut = state {
       PersonalSignal.shared.signedOut()
     }
@@ -256,8 +263,18 @@ final class AppModel {
     }
   }
 
+  func profileForAccount(_ account: Account) -> DiscordProfileModel {
+    if let ownProfile, ownProfile.userId == account.id { return ownProfile }
+    let profile = DiscordProfileModel(userId: account.id, core: core) { loaded in
+      await PersonalSignal.shared.offer(userId: account.id, profile: loaded)
+    }
+    ownProfile = profile
+    return profile
+  }
+
   /// The next account must not inherit this one's capture, screens, or lists.
   private func clearAccountState() {
+    ownProfile = nil
     friends = .loading
     inbox = []
     inboxProblem = nil

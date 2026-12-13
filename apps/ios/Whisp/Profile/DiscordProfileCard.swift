@@ -8,7 +8,7 @@ final class DiscordProfileModel {
   let userId: String
   private(set) var profile: Loadable<DiscordProfile> = .loading
   @ObservationIgnored private let core: any WhispCoreProtocol
-  @ObservationIgnored private var refreshed = false
+  @ObservationIgnored private var request = 0
   /// Every profile loaded or refreshed, so your own color follows a new accent or avatar.
   @ObservationIgnored private let onProfile: @MainActor (DiscordProfile) async -> Void
 
@@ -18,22 +18,33 @@ final class DiscordProfileModel {
     self.onProfile = onProfile
   }
 
+  func seedIfNeeded(_ saved: DiscordProfile) {
+    if profile.value == nil { profile = .loaded(saved) }
+  }
+
   func load() async {
+    // Sign-in or a previous visit may already have the server's profile.
+    // Discord cosmetics expire after a day. A failed refresh retries on the next visit.
+    let cached = profile.value
+    if let cached, !cached.needsRefresh, let synced = cached.cosmetics?.lastSyncedAt,
+      AppClock.now.timeIntervalSince(synced) < 24 * 60 * 60 { return }
+
+    request += 1
+    let current = request
     do {
-      let saved = try await core.discordProfile(userId: userId)
-      profile = .loaded(saved)
-      await onProfile(saved)
-      guard saved.needsRefresh, !refreshed else { return }
-      refreshed = true
-      do {
-        let fresh = try await core.refreshDiscordProfile(userId: userId, mode: .ifStale)
-        profile = .loaded(fresh)
-        await onProfile(fresh)
-      } catch {
-        // Discord unreachable: keep showing the saved profile.
+      if cached == nil {
+        let saved = try await core.discordProfile(userId: userId)
+        guard current == request else { return }
+        profile = .loaded(saved)
+        await onProfile(saved)
+        guard saved.needsRefresh, current == request else { return }
       }
+      let fresh = try await core.refreshDiscordProfile(userId: userId, mode: .ifStale)
+      guard current == request else { return }
+      profile = .loaded(fresh)
+      await onProfile(fresh)
     } catch {
-      if profile.value == nil { profile = .failed(Problem(error)) }
+      if current == request, profile.value == nil { profile = .failed(Problem(error)) }
     }
   }
 
@@ -41,8 +52,11 @@ final class DiscordProfileModel {
   /// refresh). The saved profile stays on screen when it fails.
   func refresh() async throws(Problem) {
     do {
-      profile = .loaded(try await core.refreshDiscordProfile(userId: userId, mode: .force))
-      refreshed = true
+      let fresh = try await core.refreshDiscordProfile(userId: userId, mode: .force)
+      // A saved profile request still in flight must not undo a successful pull.
+      request += 1
+      profile = .loaded(fresh)
+      await onProfile(fresh)
     } catch {
       throw Problem(error)
     }

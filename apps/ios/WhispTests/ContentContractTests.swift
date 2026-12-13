@@ -313,6 +313,39 @@ private final class BlockingCore: StubCore, @unchecked Sendable {
 }
 
 @Suite @MainActor struct ProfileRefreshTests {
+  @Test func tabVisitsKeepTheLoadedProfileUntilSignOut() async throws {
+    let model = makeModel(PreviewCore(latency: .zero))
+    await model.start()
+    try await waitUntil { model.account != nil }
+    let account = try #require(model.account)
+    let first = model.profileForAccount(account)
+    await first.load()
+    let loaded = try #require(first.profile.value)
+    let returning = model.profileForAccount(account)
+    #expect(returning === first)
+    #expect(returning.profile.value == loaded)
+    try await model.signOut()
+    try await waitUntil { model.account == nil }
+    #expect(model.ownProfile == nil)
+  }
+
+  @Test func freshProfileNeedsNoRequestAndStaleProfileRefreshes() async {
+    let core = ProfileCore()
+    let profile = DiscordProfileModel(userId: "u-me", core: core)
+    profile.seedIfNeeded(DiscordProfile(name: "Saved", username: nil, avatarUrl: nil, cosmetics: nil, needsRefresh: true))
+    await profile.load()
+    await profile.load()
+    #expect(core.modes == [.ifStale])
+    #expect(profile.profile.value?.name == "Alex Rivera")
+  }
+
+  @Test func lateSignInCannotReplaceARefreshedProfile() async throws {
+    let profile = DiscordProfileModel(userId: "u-me", core: ProfileCore())
+    try await profile.refresh()
+    profile.seedIfNeeded(PreviewData.profile(for: "u-me", name: "Older"))
+    #expect(profile.profile.value?.name == "Alex Rivera")
+  }
+
   @Test func pullingProfileForcesARefreshFromDiscord() async throws {
     let core = ProfileCore()
     let profile = DiscordProfileModel(userId: "u-me", core: core)
