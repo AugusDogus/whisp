@@ -60,7 +60,7 @@ struct CameraScreen: View {
 
   /// The camera runs only while it is on screen.
   private var cameraShouldRun: Bool {
-    router.tab == .camera && router.viewer == nil && scenePhase != .background && model.onboardingComplete
+    router.tab == .camera && router.viewer == nil && camera.capture == nil && scenePhase != .background && model.onboardingComplete
   }
 
   var body: some View {
@@ -182,7 +182,7 @@ struct CameraScreen: View {
       // Volume buttons and Camera Control take a photo (Expo `useVolumeKeyShutter`).
       // The photo output plays its own shutter sound.
       .onCameraCaptureEvent(
-        isEnabled: cameraShouldRun && camera.capture == nil && !camera.isRecording, defaultSoundDisabled: true
+        isEnabled: cameraShouldRun && !camera.isRecording, defaultSoundDisabled: true
       ) { event in
         if event.phase == .ended { Task { await shoot() } }
       }

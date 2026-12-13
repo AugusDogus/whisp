@@ -1,6 +1,5 @@
 import AVFoundation
 import CoreImage.CIFilterBuiltins
-import ImageIO
 import os
 import SwiftUI
 import Vision
@@ -33,18 +32,8 @@ struct FriendCodeSheet: View {
 
 /// Finds a whisp code in a photo you took.
 enum FriendCodeReader {
-  /// The username of the first whisp code in the photo at `url`, read from a
-  /// copy at most 2048 px on its long side; nil when there is none. A photo
-  /// that can't be read has no code: the review simply offers none.
-  nonisolated static func username(inPhotoAt url: URL) async -> String? {
-    let options = [
-      kCGImageSourceCreateThumbnailFromImageAlways: true,
-      kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceThumbnailMaxPixelSize: 2048,
-    ] as CFDictionary
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options)
-    else { return nil }
+  /// Scan the same oriented pixels the camera is already showing.
+  @concurrent static func username(in image: CGImage) async -> String? {
     var request = DetectBarcodesRequest()
     request.symbologies = [.qr]
     do {

@@ -178,6 +178,16 @@ private final class TransferRecordingCore: StubCore, @unchecked Sendable {
 }
 
 @Suite struct CaptureStoreTests {
+  @Test func photoReviewBoundsDecodedPixelsAndKeepsTheOrientedOriginal() async throws {
+    let url = try TestImages.jpeg(width: 4032, height: 3024, orientation: 6)
+    defer { CaptureStore.remove(url) }
+    let image = try #require(await CaptureStore.decodeForDisplay(url))
+    #expect(image.size == CGSize(width: 1536, height: 2048))
+    #expect(image.imageOrientation == .up)
+    let original = try #require(UIImage(contentsOfFile: url.path(percentEncoded: false)))
+    #expect(original.size == CGSize(width: 3024, height: 4032))
+  }
+
   /// The camera returns HEIC on most devices; the file name must say so.
   @Test func namesCapturesAfterTheirEncodedFormat() throws {
     let jpeg = try Data(contentsOf: TestImages.jpeg(width: 8, height: 8, orientation: 1))

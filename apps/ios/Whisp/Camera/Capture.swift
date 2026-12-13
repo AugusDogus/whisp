@@ -87,10 +87,32 @@ enum CaptureStore {
     remove(directory)
   }
 
-  /// Decodes and pre-renders an image off the main thread.
-  static func decodeForDisplay(_ url: URL) async -> UIImage? {
-    guard let image = UIImage(contentsOfFile: url.path(percentEncoded: false)) else { return nil }
-    return await image.byPreparingForDisplay() ?? image
+  /// Keep file I/O and decoding off the camera UI. Only the review is
+  /// downsampled. Saving and caption export still read the original file.
+  @concurrent static func storePhoto(_ data: Data) async throws -> Capture {
+    guard let fileExtension = fileExtension(for: data) else {
+      throw CaptureEngineError.captureFailed("unrecognized image format")
+    }
+    let url = try save(data, fileExtension: fileExtension)
+    guard let image = await decodeForDisplay(url) else {
+      remove(url)
+      throw CaptureEngineError.captureFailed("unreadable image")
+    }
+    return Capture(fileURL: url, media: .photo(image))
+  }
+
+  /// One oriented, decoded image for both display and barcode detection.
+  @concurrent static func decodeForDisplay(_ url: URL) async -> UIImage? {
+    let options = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceShouldCacheImmediately: true,
+      kCGImageSourceThumbnailMaxPixelSize: 2048,
+    ] as CFDictionary
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options)
+    else { return nil }
+    return UIImage(cgImage: image)
   }
 
   /// Reads a recorded movie's duration and display size.

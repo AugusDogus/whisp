@@ -371,7 +371,9 @@ private final class ProfileCore: StubCore, @unchecked Sendable {
     let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).jpeg")
     try image.write(to: url)
     defer { try? FileManager.default.removeItem(at: url) }
-    #expect(await FriendCodeReader.username(inPhotoAt: url) == "maya.chen")
+    let photo = try #require(await CaptureStore.decodeForDisplay(url))
+    let pixels = try #require(photo.cgImage)
+    #expect(await FriendCodeReader.username(in: pixels) == "maya.chen")
   }
 
   @Test func successSaysWhatHappened() {

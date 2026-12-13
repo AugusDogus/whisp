@@ -158,20 +158,12 @@ final class CameraModel {
       data = sample
       sampleSeed += 1
     }
-    // The camera encodes HEIC on most devices and JPEG elsewhere.
-    guard let fileExtension = CaptureStore.fileExtension(for: data) else {
-      throw CaptureEngineError.captureFailed("unrecognized image format")
-    }
-    let url = try CaptureStore.save(data, fileExtension: fileExtension)
-    guard let image = await CaptureStore.decodeForDisplay(url) else {
-      CaptureStore.remove(url)
-      throw CaptureEngineError.captureFailed("unreadable image")
-    }
-    let photo = Capture(fileURL: url, media: .photo(image))
+    let photo = try await CaptureStore.storePhoto(data)
     capture = photo
-    Task {
-      guard let username = await FriendCodeReader.username(inPhotoAt: url), capture?.id == photo.id else { return }
-      friendCode = (photo.id, username)
+    guard case .photo(let image) = photo.media, let pixels = image.cgImage else { return }
+    Task { [id = photo.id] in
+      guard let username = await FriendCodeReader.username(in: pixels), capture?.id == id else { return }
+      friendCode = (id, username)
     }
   }
 
