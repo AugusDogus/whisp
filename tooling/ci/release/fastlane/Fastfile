@@ -13,6 +13,7 @@
 # WHISP_RUN_ATTEMPT, the artifact paths and the store credentials.
 
 require_relative "release_rules"
+require_relative "testflight_beta"
 
 opt_out_usage
 skip_docs
@@ -105,6 +106,31 @@ platform :ios do
       distribute_external: false,
     )
     UI.success("Uploaded whisp #{version} (#{number}) to App Store Connect. It appears in TestFlight once processing ends.")
+  end
+
+  desc "Wait for the uploaded iOS build and submit it to Public Beta review"
+  lane :distribute do
+    version = required_env("WHISP_VERSION")
+    number = positive_integer_env("WHISP_BUILD_NUMBER")
+    api_key
+    app = Spaceship::ConnectAPI::App.find(BUNDLE_ID)
+    UI.user_error!("Cannot find #{BUNDLE_ID} in App Store Connect.") unless app
+    uploaded = FastlaneCore::BuildWatcher.wait_for_build_processing_to_be_complete(
+      app_id: app.id, platform: "ios", app_version: version, build_version: number.to_s,
+      poll_interval: 30, timeout_duration: 3600, return_spaceship_testflight_build: false,
+      wait_for_build_beta_detail_processing: true,
+    )
+    refresh = lambda do
+      Spaceship::ConnectAPI::Build.get(
+        build_id: uploaded.id, includes: "app,preReleaseVersion,buildBetaDetail,betaAppReviewSubmission",
+      )
+    end
+    state = TestFlightBeta.distribute(
+      app: app, build: refresh.call, version: version, number: number, api: Spaceship::ConnectAPI, &refresh
+    )
+    message = "whisp #{version} (#{number}) is linked to Public Beta. TestFlight status is #{state}."
+    UI.success(message)
+    File.open(ENV["GITHUB_STEP_SUMMARY"], "a") { |file| file.puts message } if ENV["GITHUB_STEP_SUMMARY"]
   end
 end
 

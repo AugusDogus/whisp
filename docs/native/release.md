@@ -25,7 +25,8 @@ The server goes first, always.
    post-quantum `mls.*` procedures. Confirm it is live before going on:
    `/api/health` and `/api/health/db` answer, `mls.capabilities` answers (not 404) with both ciphersuites, `mls.lastResortKey` accepts `ciphersuite`, and
    `mls.prepare` returns `encryption`.
-3. **Native clients.** Only now run the release workflow. A native client
+3. **Native clients.** Beta releases wait for deployment and health checks.
+   A native client
    publishes X-Wing (`0x004F`) KeyPackages on its first `prepareDevice`; a
    pre-PQ API ignores `ciphersuite` and stores them as classical, which later
    breaks sends to that device (see "Rolling the API back" in
@@ -44,8 +45,8 @@ One source of truth each, checked by `tooling/ci/release-version.sh`:
 - **Version** (user visible): `MARKETING_VERSION` in
   `apps/ios/Config/Version.xcconfig`. Android's `versionName` in
   `apps/android/app/build.gradle.kts` must be the same; the workflow fails
-  before building if they differ. Bump both in one commit per release. If the
-  version has already been released on the App Store (by the Expo app or an
+  before building if they differ. Beta builds can share a version. When changing
+  it, bump both together. If the version has already been released on the App Store (by the Expo app or an
   earlier native build), App Store Connect rejects new builds for it.
 - **Build number**: `BUILD_NUMBER_OFFSET` (in `.github/workflows/release.yml`)
   plus the workflow's run number. The same number is the iOS
@@ -72,7 +73,21 @@ commit to `main` and start a new run. Never lower the offset.
 
 ## The release workflow
 
-`.github/workflows/release.yml` runs only from `main`, by hand:
+`.github/workflows/release.yml` automatically releases native changes pushed to
+`main` to current testers. iOS or Android changes ship the affected app. Changes
+to either shared Rust package ship both. The workflow skips documentation,
+app test directories and the Android benchmark app when selecting platforms.
+Each run has a unique build number. Runs queue in order.
+
+Before automatic signing, `prepare` checks the push workflows for the exact
+commit, including CI, the affected native tests and any applicable core and
+end-to-end tests. It waits for the Vercel production deployment, then checks
+the API and database health endpoints. If checks fail, fix or rerun the failed
+checks first, then rerun the failed release jobs. No public launch is automated.
+
+A manual run from `main` is still available for a deliberate new build, including
+a single-platform recovery. It checks production health and uses the selected
+platforms. Verify CI for the commit before starting it.
 
 ```sh
 gh workflow run release.yml                  # both platforms
@@ -84,6 +99,7 @@ gh workflow run release.yml -f platforms=ios # or android
 | `prepare`        | Ubuntu   | Reads the version, build number and EAS project ID (`tooling/ci/release-version.sh`).                                                           |
 | `ios-build`      | macOS 26 | Checks the build number against App Store Connect, archives a signed Release build, exports `Whisp.ipa`, verifies it, stores it with its dSYMs. |
 | `ios-upload`     | macOS 26 | Downloads that `.ipa` and uploads it to App Store Connect for TestFlight (`fastlane ios upload`).                                               |
+| `ios-distribute` | Ubuntu   | Waits for the exact TestFlight build to process, links it to Public Beta and submits it for external beta review.                               |
 | `android-build`  | Ubuntu   | Checks the version code against Play, builds the signed `.aab` with push configured, verifies the signature, stores it with `mapping.txt`.      |
 | `android-upload` | Ubuntu   | Downloads that `.aab` and releases it on the Play **beta** (open testing) track with its R8 mapping (`fastlane android upload`).                |
 
@@ -158,8 +174,19 @@ Android releases use the `whisp-play-publisher@whispchat-fcm` service account,
 the same one EAS Submit used. In Play Console it can release to testing tracks
 only; grant **Release to production** before the app ships on the production
 track. Releases go out on the beta track with status `completed`, as with EAS.
-iOS builds land in TestFlight after processing; the workflow does not wait for
-processing or distribute to external testers.
+A completed track can still be under review or propagating. Verify which version
+Google Play offers on the device before reporting it as available.
+
+The iOS distribution job verifies the exact build, export declaration and
+existing external Public Beta group. It preserves existing tester notes and
+enables automatic notification for new submissions. If this step fails, retry
+`ios-distribute` on the same run. Waiting for review means Apple accepted the
+submission. External testers get access after approval.
+
+Update regular whisp only through Google Play or TestFlight. A direct install
+of even a Play-signed APK can trigger Google's installer check. Never sideload
+over a tester’s app or remove it to force an update. Wait for the store to
+offer the build and verify the installed version and normal launch afterward.
 
 ## iOS
 
