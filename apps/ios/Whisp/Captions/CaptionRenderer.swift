@@ -1,41 +1,40 @@
 @preconcurrency import AVFoundation
 import CoreImage
-import ImageIO
 import UIKit
-import UniformTypeIdentifiers
 
 /// Draws captions into a capture's pixels before it is sent (the Expo
 /// `react-native-media-compositor` step), with Core Graphics for photos and
 /// an `AVVideoComposition` for videos (audio is kept).
 ///
-/// The editor shows media aspect-filled in a canvas, so captions are mapped
-/// into the part of the media that was visible: what you saw is what is sent.
+/// Photos are cropped to the review canvas before saving or queuing a send.
+/// Video captions are mapped into the visible part of the original frame.
 enum CaptionRenderer {
   enum Failure: Error, LocalizedError, Equatable {
+    case missingFrame
     case unreadableMedia
     case encodingFailed
     case exportFailed(String)
 
     var errorDescription: String? {
       switch self {
-      case .unreadableMedia: "The captured media couldn't be read to add captions. Your capture is unchanged."
-      case .encodingFailed: "The captioned photo couldn't be saved. Your capture is unchanged."
+      case .missingFrame: "The photo frame isn't ready. Wait for the preview and try again."
+      case .unreadableMedia: "The capture couldn't be read. Your original is unchanged."
+      case .encodingFailed: "The photo couldn't be prepared. Your original is unchanged."
       case .exportFailed(let reason): "The captioned video couldn't be made (\(reason)). Your capture is unchanged."
       }
     }
   }
 
-  /// Returns `capture` with `captions` drawn in, as a new file. Returns the
-  /// capture unchanged when there is nothing to draw.
-  static func render(_ capture: Capture, captions: [Caption], canvas: CGSize) async throws -> Capture {
+  @concurrent static func render(_ capture: Capture, captions: [Caption], canvas: CGSize) async throws -> Capture {
     let visible = captions.filter { !$0.isEmpty }
-    guard !visible.isEmpty, canvas.width > 0, canvas.height > 0 else { return capture }
     switch capture.media {
     case .photo:
-      let url = try CaptureStore.newFile(extension: "jpeg")
-      let image = try renderPhoto(source: capture.fileURL, captions: visible, canvas: canvas, to: url)
-      return Capture(fileURL: url, media: .photo(image))
+      guard canvas.width.isFinite, canvas.height.isFinite, canvas.width > 0, canvas.height > 0 else {
+        throw Failure.missingFrame
+      }
+      return try renderPhoto(capture, captions: visible, canvas: canvas)
     case .video:
+      guard !visible.isEmpty, canvas.width > 0, canvas.height > 0 else { return capture }
       let url = try CaptureStore.newFile(extension: "mov")
       try await renderVideo(source: capture.fileURL, captions: visible, canvas: canvas, to: url)
       return Capture(fileURL: url, media: try await CaptureStore.videoMedia(url))
@@ -44,8 +43,9 @@ enum CaptionRenderer {
 
   /// The part of `media` (pixels) visible when it aspect-fills `canvas` (points).
   static func visibleRect(media: CGSize, canvas: CGSize) -> CGRect {
-    let scale = max(canvas.width / media.width, canvas.height / media.height)
-    let size = CGSize(width: canvas.width / scale, height: canvas.height / scale)
+    let size = CGSize(
+      width: min(media.width, media.height * canvas.width / canvas.height),
+      height: min(media.height, media.width * canvas.height / canvas.width))
     return CGRect(
       x: (media.width - size.width) / 2, y: (media.height - size.height) / 2, width: size.width, height: size.height)
   }
@@ -70,24 +70,27 @@ enum CaptionRenderer {
 
   // MARK: Photo
 
-  private static func renderPhoto(source: URL, captions: [Caption], canvas: CGSize, to url: URL) throws -> UIImage {
-    guard let image = UIImage(contentsOfFile: source.path(percentEncoded: false)) else { throw Failure.unreadableMedia }
+  private static func renderPhoto(_ capture: Capture, captions: [Caption], canvas: CGSize) throws -> Capture {
+    guard let image = UIImage(contentsOfFile: capture.fileURL.path(percentEncoded: false)) else { throw Failure.unreadableMedia }
     let pixelSize = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+    if captions.isEmpty, pixelSize.width * canvas.height == pixelSize.height * canvas.width { return capture }
     let visible = visibleRect(media: pixelSize, canvas: canvas)
-    let overlay = overlay(captions, canvas: canvas, pixelSize: visible.size)
+    // Round toward the center so even a fractional edge cannot add a hidden column or row.
+    let x = ceil(visible.minX), y = ceil(visible.minY)
+    let size = CGSize(width: pixelSize.width - 2 * x, height: pixelSize.height - 2 * y)
+    guard size.width > 0, size.height > 0 else { throw Failure.missingFrame }
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
     format.opaque = true
-    let rendered = UIGraphicsImageRenderer(size: pixelSize, format: format).image { _ in
-      image.draw(in: CGRect(origin: .zero, size: pixelSize))
-      overlay.draw(in: visible)
+    let rendered = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+      image.draw(in: CGRect(origin: CGPoint(x: -x, y: -y), size: pixelSize))
+      if !captions.isEmpty {
+        overlay(captions, canvas: canvas, pixelSize: size).draw(in: CGRect(origin: .zero, size: size))
+      }
     }
-    guard let cgImage = rendered.cgImage,
-      let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
-    else { throw Failure.encodingFailed }
-    CGImageDestinationAddImage(destination, cgImage, [kCGImageDestinationLossyCompressionQuality: 0.95] as CFDictionary)
-    guard CGImageDestinationFinalize(destination) else { throw Failure.encodingFailed }
-    return rendered
+    guard let data = rendered.jpegData(compressionQuality: 0.95) else { throw Failure.encodingFailed }
+    let url = try CaptureStore.save(data, fileExtension: "jpeg")
+    return Capture(fileURL: url, media: .photo(rendered))
   }
 
   // MARK: Video

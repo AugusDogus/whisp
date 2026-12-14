@@ -325,14 +325,14 @@ fun CameraRoute(
         viewModel.messages.collect { message ->
             when (message) {
                 CameraMessage.Saved -> routeHaptics.confirm()
-                CameraMessage.SaveFailed, CameraMessage.CaptureFailed, CameraMessage.CaptionFailed -> routeHaptics.reject()
+                CameraMessage.SaveFailed, CameraMessage.CaptureFailed, CameraMessage.PreparationFailed -> routeHaptics.reject()
                 // Queued sends confirm on the button that sent them.
                 is CameraMessage.Queued, is CameraMessage.QueuedToGroup -> Unit
             }
             val tone = when (message) {
                 is CameraMessage.Queued, is CameraMessage.QueuedToGroup -> CameraNotice.Tone.Sending
                 CameraMessage.Saved -> CameraNotice.Tone.Done
-                CameraMessage.SaveFailed, CameraMessage.CaptureFailed, CameraMessage.CaptionFailed -> CameraNotice.Tone.Problem
+                CameraMessage.SaveFailed, CameraMessage.CaptureFailed, CameraMessage.PreparationFailed -> CameraNotice.Tone.Problem
             }
             snackbar.showSnackbar(CameraNotice(messages(message), tone))
         }
@@ -596,7 +596,7 @@ private fun cameraMessageText(): (CameraMessage) -> String {
             }
             is CameraMessage.QueuedToGroup -> resources.getString(R.string.send_queued_group, message.name)
             CameraMessage.CaptureFailed -> resources.getString(R.string.camera_capture_failed)
-            CameraMessage.CaptionFailed -> resources.getString(R.string.caption_failed)
+            CameraMessage.PreparationFailed -> resources.getString(R.string.review_prepare_failed)
             CameraMessage.Saved -> resources.getString(R.string.review_saved)
             CameraMessage.SaveFailed -> resources.getString(R.string.review_save_failed)
         }
@@ -675,8 +675,12 @@ fun CameraScreen(
                             reviewMedia(shown.media)
                             ScrimEdges()
                         }
-                        val aspect = maxWidth / maxHeight
-                        LaunchedEffect(aspect) { actions.onCaptionViewport(aspect) }
+                        // Keep the last reviewed crop when the picker or a dialog
+                        // covers the camera, including during window resizes.
+                        if (!sheetOpen && !shown.picker.busy && shown.picker.send !is SendStatus.TermsRequired) {
+                            val aspect = constraints.maxWidth.toFloat() / constraints.maxHeight
+                            LaunchedEffect(shown.media, aspect) { actions.onCaptionViewport(aspect) }
+                        }
                         CaptionOverlay(
                             captions = shown.captions,
                             actions = actions.captions,
