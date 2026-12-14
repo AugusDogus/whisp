@@ -1,7 +1,10 @@
 package whisp.chat.feature.camera
 
 import android.app.Application
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.runtime.getValue
@@ -11,7 +14,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
@@ -50,6 +55,34 @@ class CameraReviewTest {
                 reviewMedia = { FakeViewfinder() },
             )
         }
+    }
+
+    @Test
+    fun `a wider window behind the send sheet cannot widen the reviewed crop`() {
+        var width by mutableStateOf(300.dp)
+        var aspect: Float? = null
+        compose.setContent {
+            Box(Modifier.requiredSize(width, 600.dp)) {
+                CameraScreen(
+                    stage = CaptureStage.Review(CapturedMedia(File("/photo"), MediaKind.PHOTO)),
+                    account = Account("me", "Avery", null, "avery"),
+                    target = null,
+                    hearth = Hearth(),
+                    lens = Lens.Back,
+                    flash = FlashMode.Off,
+                    availability = CameraAvailability.Ready,
+                    shutter = ShutterState.Idle,
+                    snackbarHostState = SnackbarHostState(),
+                    actions = CameraActions(onCaptionViewport = { aspect = it }),
+                    viewfinder = { FakeViewfinder() },
+                    reviewMedia = { FakeViewfinder() },
+                )
+            }
+        }
+        compose.runOnIdle { assertEquals(0.5f, aspect) }
+        compose.onNodeWithText("Send to").performClick()
+        compose.runOnIdle { width = 450.dp }
+        compose.runOnIdle { assertEquals(0.5f, aspect) }
     }
 
     @Test

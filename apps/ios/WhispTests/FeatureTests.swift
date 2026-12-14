@@ -873,6 +873,48 @@ import WhispCore
     #expect(rendered == capture)
   }
 
+  @Test func hiddenPhotoEdgesAreRemovedBeforeSavingAndCompressing() async throws {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 400), format: format).image { context in
+      UIColor.black.setFill()
+      context.fill(CGRect(x: 0, y: 0, width: 400, height: 400))
+      UIColor.white.setFill()
+      context.fill(CGRect(x: 100, y: 0, width: 200, height: 400))
+    }
+    let source = try CaptureStore.save(try #require(image.pngData()), fileExtension: "png")
+    defer { CaptureStore.remove(source) }
+    let capture = Capture(fileURL: source, media: .photo(image))
+    for captions in [[], [Caption(text: "hello", y: 0.4)]] {
+      let rendered = try await CaptionRenderer.render(capture, captions: captions, canvas: CGSize(width: 200, height: 400))
+      defer { if rendered.fileURL != source { CaptureStore.remove(rendered.fileURL) } }
+      let compressed = try CaptureStore.newFile(extension: "jpeg")
+      defer { CaptureStore.remove(compressed) }
+      try await MediaCompressor.compress(.photo, from: rendered.fileURL.path, to: compressed.path)
+      for file in [rendered.fileURL, compressed] {
+        let output = try #require(UIImage(contentsOfFile: file.path)?.cgImage)
+        #expect(output.width == 200 && output.height == 400)
+        #expect(try brightness(output, x: 0, y: 20) > 0.9)
+        #expect(try brightness(output, x: output.width - 1, y: 20) > 0.9)
+        #expect((try brightness(output, x: 4, y: 165) < 0.6) == !captions.isEmpty)
+      }
+    }
+  }
+
+  @Test func photoFramingUsesTheUprightOriginalAndRequiresLayout() async throws {
+    let source = try TestImages.jpeg(width: 3200, height: 2400, orientation: 6)
+    defer { CaptureStore.remove(source) }
+    let review = try #require(await CaptureStore.decodeForDisplay(source))
+    let capture = Capture(fileURL: source, media: .photo(review))
+    await #expect(throws: CaptionRenderer.Failure.self) {
+      try await CaptionRenderer.render(capture, captions: [], canvas: .zero)
+    }
+    let rendered = try await CaptionRenderer.render(capture, captions: [], canvas: CGSize(width: 600, height: 400))
+    defer { if rendered.fileURL != source { CaptureStore.remove(rendered.fileURL) } }
+    let output = try #require(UIImage(contentsOfFile: rendered.fileURL.path)?.cgImage)
+    #expect(output.width == 2400 && output.height == 1600)
+  }
+
   /// Recorded videos carry their rotation in the track transform.
   @Test func videoCaptionsFollowTheDisplayOrientation() async throws {
     let source = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")

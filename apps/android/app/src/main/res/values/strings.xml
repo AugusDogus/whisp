@@ -178,7 +178,7 @@
     <string name="action_done">Done</string>
     <string name="caption_edit">Edit caption</string>
     <string name="caption_description">Caption: %1$s</string>
-    <string name="caption_failed">The caption couldn\'t be added. Nothing was sent; try again.</string>
+    <string name="review_prepare_failed">Couldn\'t prepare your capture. Nothing was sent. Try again.</string>
 
     <!-- Terms -->
     <string name="terms_send_title">Accept terms to send</string>

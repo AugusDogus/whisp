@@ -55,13 +55,17 @@ class CameraViewModelTest {
         sends = { id, start -> scheduled += id to start },
         target = target,
         clearTarget = { target.value = null },
+        captionBurner = { _, _, output -> output.writeText("framed") },
         friendCodes = { photo -> codes[photo] },
     )
 
     private fun CameraViewModel.review() = stage.value as CaptureStage.Review
 
     private fun CameraViewModel.capturePhoto(): File =
-        newCaptureFile(MediaKind.PHOTO).apply { writeText("jpeg") }.also { onCaptured(it, MediaKind.PHOTO) }
+        newCaptureFile(MediaKind.PHOTO).apply { writeText("jpeg") }.also {
+            onCaptured(it, MediaKind.PHOTO)
+            setCaptionViewport(0.5f)
+        }
 
     @Test
     fun `capturing loads friends, sorted by streak`() = runTest(main.dispatcher) {
@@ -95,7 +99,11 @@ class CameraViewModelTest {
     fun `sending enqueues a durable job, schedules it and drops the capture`() = runTest(main.dispatcher) {
         var request: SendRequest? = null
         core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
-        core.onEnqueueSend = { request = it; "job-1" }
+        core.onEnqueueSend = {
+            assertEquals("framed", File(it.sourcePath).readText())
+            request = it
+            "job-1"
+        }
         val vm = viewModel()
         val photo = vm.capturePhoto()
         advanceUntilIdle()
@@ -104,7 +112,10 @@ class CameraViewModelTest {
         vm.send()
         advanceUntilIdle()
 
-        assertEquals(SendRequest(photo.absolutePath, MediaKind.PHOTO, listOf("a")), request)
+        val exported = requireNotNull(request).sourcePath
+        assertTrue(exported != photo.absolutePath)
+        assertEquals(SendRequest(exported, MediaKind.PHOTO, listOf("a")), request)
+        assertFalse(File(exported).exists())
         assertEquals(listOf("job-1" to SendStart.New), scheduled)
         assertFalse(photo.exists())
         assertEquals(CaptureStage.Viewfinder, vm.stage.value)
@@ -153,6 +164,33 @@ class CameraViewModelTest {
         assertEquals(listOf(Caption(1, "top", 0.2f), Caption(3, "bottom", 0.8f)), burned?.items)
         assertEquals(0.5f, burned?.viewportAspect)
         assertEquals(listOf("job-1" to SendStart.New), scheduled)
+    }
+
+    @Test
+    fun `a failed crop never saves or sends the original and removes the partial copy`() = runTest(main.dispatcher) {
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
+        core.onEnqueueSend = { error("An unframed photo reached the outbox") }
+        val vm = CameraViewModel(
+            core = core,
+            captures = captures,
+            sends = { _, _ -> error("Unexpected send") },
+            captionBurner = { _, _, output ->
+                output.writeText("partial")
+                throw java.io.IOException("Crop failed")
+            },
+            gallery = { _, _ -> error("An unframed photo reached the gallery") },
+        )
+        val photo = vm.capturePhoto()
+        advanceUntilIdle()
+        vm.save()
+        vm.toggle("a")
+        vm.send()
+        advanceUntilIdle()
+
+        assertEquals(SendStatus.Idle, vm.review().picker.send)
+        assertEquals(listOf("a"), vm.review().picker.selectedIds)
+        assertEquals(listOf(photo.name), captureDir.list()?.toList())
+        assertEquals("jpeg", photo.readText())
     }
 
     @Test
@@ -263,7 +301,11 @@ class CameraViewModelTest {
         var request: GroupSendRequest? = null
         core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
         core.onGroups = { listOf(GroupSummary("g1", "climbers", 3u, emptyList(), null, false, 0u)) }
-        core.onEnqueueGroupSend = { request = it; "job-g" }
+        core.onEnqueueGroupSend = {
+            assertEquals("framed", File(it.sourcePath).readText())
+            request = it
+            "job-g"
+        }
         val vm = viewModel()
         val photo = vm.capturePhoto()
         advanceUntilIdle()
@@ -274,7 +316,9 @@ class CameraViewModelTest {
         vm.send()
         advanceUntilIdle()
 
-        assertEquals(GroupSendRequest(photo.absolutePath, MediaKind.PHOTO, "g1"), request)
+        val exported = requireNotNull(request).sourcePath
+        assertTrue(exported != photo.absolutePath)
+        assertEquals(GroupSendRequest(exported, MediaKind.PHOTO, "g1"), request)
         assertEquals(listOf("job-g" to SendStart.New), scheduled)
     }
 
@@ -306,7 +350,7 @@ class CameraViewModelTest {
             core = core,
             captures = captures,
             sends = { _, _ -> },
-            captionBurner = { _, _, output -> output.writeText("burned") },
+            captionBurner = { _, captions, output -> output.writeText(if (captions.isEmpty) "framed" else "burned") },
             gallery = { file, kind -> saved += file.readText() to kind },
         )
         val messages = mutableListOf<CameraMessage>()
@@ -321,7 +365,7 @@ class CameraViewModelTest {
         vm.save()
         advanceUntilIdle()
 
-        assertEquals(listOf("jpeg" to MediaKind.PHOTO, "burned" to MediaKind.PHOTO), saved)
+        assertEquals(listOf("framed" to MediaKind.PHOTO, "burned" to MediaKind.PHOTO), saved)
         assertTrue("still reviewing", photo.exists())
         assertEquals(listOf(CameraMessage.Saved, CameraMessage.Saved), messages)
         assertEquals("burned copies are removed", listOf(photo.name), captureDir.list()?.toList())
@@ -334,6 +378,7 @@ class CameraViewModelTest {
             core = core,
             captures = captures,
             sends = { _, _ -> },
+            captionBurner = { _, _, output -> output.writeText("framed") },
             gallery = { _, _ -> throw java.io.IOException("full") },
         )
         val messages = mutableListOf<CameraMessage>()

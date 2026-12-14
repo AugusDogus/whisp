@@ -17,7 +17,13 @@ struct CameraScreen: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.horizontalSizeClass) private var sizeClass
   @Namespace private var glass
-  @State private var picking: Capture?
+  // Resizing behind the recipient sheet must not reveal more than the last review.
+  private struct Selection: Identifiable {
+    let capture: Capture
+    let canvas: CGSize
+    var id: UUID { capture.id }
+  }
+  @State private var picking: Selection?
   /// The review's Send hides the instant the send sheet is asked for and
   /// returns only once the sheet is gone: glass under a translucent sheet
   /// shows through as an ember band, and a fade would show it while the
@@ -106,9 +112,9 @@ struct CameraScreen: View {
     }
     .sheet(item: $picking, onDismiss: {
       withAnimation(.glass(reduceMotion: reduceMotion)) { sheetCoversSend = false }
-    }) { capture in
-      SendSheet(capture: capture, initialTarget: router.target) { (target) throws(Problem) -> Bool in
-        try await send(capture, to: target)
+    }) { selection in
+      SendSheet(capture: selection.capture, initialTarget: router.target) { (target) throws(Problem) -> Bool in
+        try await send(selection.capture, canvas: selection.canvas, to: target)
       }
     }
     .sendGatePrompt(model.sendGate, isActive: picking == nil)
@@ -587,7 +593,7 @@ struct CameraScreen: View {
     var hide = Transaction()
     hide.disablesAnimations = true
     withTransaction(hide) { sheetCoversSend = true }
-    picking = capture
+    picking = Selection(capture: capture, canvas: canvas)
   }
 
   /// Addressed: Send goes straight there, and Choose opens the sheet to
@@ -686,7 +692,7 @@ struct CameraScreen: View {
 
   /// Draws the captions in, then queues the result. The original capture is
   /// kept until the send is queued, so backing out keeps the captions editable.
-  private func send(_ capture: Capture, to target: SendTarget) async throws(Problem) -> Bool {
+  private func send(_ capture: Capture, canvas: CGSize, to target: SendTarget) async throws(Problem) -> Bool {
     isPreparing = true
     defer { isPreparing = false }
     let rendered: Capture
@@ -703,7 +709,7 @@ struct CameraScreen: View {
 
   private func sendDirectly(_ capture: Capture, to target: SendTarget) async {
     do {
-      _ = try await send(capture, to: target)
+      _ = try await send(capture, canvas: canvas, to: target)
     } catch {
       problem = Problem(error)
     }

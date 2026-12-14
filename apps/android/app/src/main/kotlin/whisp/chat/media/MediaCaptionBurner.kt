@@ -3,6 +3,8 @@ package whisp.chat.media
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ImageDecoder
+import android.graphics.Rect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -13,11 +15,11 @@ import whisp.chat.feature.camera.CapturedMedia
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import kotlin.math.ceil
 
 /**
- * Draws the captions into the media's pixels before the send is enqueued, as the
- * Expo caption editor does: Canvas for photos, a Media3 bitmap overlay for videos.
- * The send's Compress step then sizes and strips the result as usual.
+ * Crops photos to the reviewed frame and draws any captions before saving or
+ * queuing a send. Videos use a Media3 bitmap overlay.
  */
 class MediaCaptionBurner(private val context: Context) : CaptionBurner {
     override suspend fun burn(media: CapturedMedia, captions: Captions, output: File) {
@@ -30,21 +32,36 @@ class MediaCaptionBurner(private val context: Context) : CaptionBurner {
         } catch (e: CancellationException) {
             throw e
         } catch (e: OutOfMemoryError) {
-            throw IOException("Not enough memory to add the caption.", e)
+            throw IOException("Not enough memory to prepare the capture.", e)
         } catch (e: RuntimeException) {
-            throw IOException("The caption could not be added: ${e.message}", e)
+            throw IOException("The capture could not be prepared.", e)
         }
     }
 
     private fun photo(source: File, bands: List<CaptionBand.Band>, viewportAspect: Float?, output: File) {
-        val bitmap = PhotoDecoder.decodeUpright(source, maxEdge = PHOTO_EDGE)
+        if (viewportAspect == null || !viewportAspect.isFinite() || viewportAspect <= 0f) {
+            throw IOException("The photo review size is unavailable.")
+        }
+        // ImageDecoder applies EXIF orientation before cropping. Keep full resolution
+        // for gallery saves without allocating a second full-size bitmap.
+        val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(source)) { decoder, info, _ ->
+            val width = info.size.width
+            val height = info.size.height
+            val visible = CaptionBand.visible(width, height, viewportAspect)
+            // Round inward so no pixels outside the review enter the export.
+            val left = ceil(visible.left).toInt()
+            val top = ceil(visible.top).toInt()
+            val crop = Rect(left, top, width - left, height - top)
+            if (crop.isEmpty) throw IOException("The photo review frame is empty.")
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.isMutableRequired = bands.isNotEmpty()
+            decoder.crop = crop
+        }
         try {
-            val canvasBitmap = if (bitmap.isMutable) bitmap else bitmap.copy(Bitmap.Config.ARGB_8888, true)
-            CaptionBand.drawAll(Canvas(canvasBitmap), canvasBitmap.width, canvasBitmap.height, bands, viewportAspect)
+            if (bands.isNotEmpty()) CaptionBand.drawAll(Canvas(bitmap), bitmap.width, bitmap.height, bands, null)
             FileOutputStream(output).use { stream ->
-                if (!canvasBitmap.compress(Bitmap.CompressFormat.JPEG, 95, stream)) throw IOException("JPEG encoding failed.")
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 95, stream)) throw IOException("JPEG encoding failed.")
             }
-            if (canvasBitmap !== bitmap) canvasBitmap.recycle()
         } finally {
             bitmap.recycle()
         }
@@ -58,10 +75,5 @@ class MediaCaptionBurner(private val context: Context) : CaptionBurner {
         } finally {
             overlay.recycle()
         }
-    }
-
-    private companion object {
-        /** Large enough that the later 1280 px compression loses nothing. */
-        const val PHOTO_EDGE = 2560
     }
 }

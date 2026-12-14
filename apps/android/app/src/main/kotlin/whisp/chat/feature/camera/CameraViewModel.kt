@@ -47,7 +47,7 @@ import java.io.IOException
 /** A photo or video waiting in [CaptureStore] for review. */
 data class CapturedMedia(val file: File, val kind: MediaKind)
 
-/** Burns captions into a copy of the media (Canvas for photos, a Media3 overlay for videos). */
+/** Crops photos to the review frame and burns in any captions. */
 fun interface CaptionBurner {
     /** Writes [media] with [captions] drawn in to [output]. Throws [IOException] on failure. */
     suspend fun burn(media: CapturedMedia, captions: Captions, output: File)
@@ -137,7 +137,7 @@ sealed interface CameraMessage {
 
     data object CaptureFailed : CameraMessage
 
-    data object CaptionFailed : CameraMessage
+    data object PreparationFailed : CameraMessage
 
     data object Saved : CameraMessage
 
@@ -151,7 +151,7 @@ class CameraViewModel(
     /** Set when the camera was opened for a friend or group. */
     val target: StateFlow<SendTarget?> = MutableStateFlow(null),
     private val clearTarget: () -> Unit = {},
-    private val captionBurner: CaptionBurner = CaptionBurner { _, _, _ -> throw IOException("No caption renderer") },
+    private val captionBurner: CaptionBurner,
     private val gallery: MediaGallery = MediaGallery { _, _ -> throw IOException("No photo library") },
     private val friendCodes: FriendCodeReader = FriendCodeReader { null },
 ) : ViewModel() {
@@ -239,24 +239,32 @@ class CameraViewModel(
 
     fun finishCaption() = updateCaptions { it.finishEditing() }
 
-    /** The review viewport's width / height: captions are burned within what it shows. */
+    /** The review viewport determines the photo crop and caption placement. */
     fun setCaptionViewport(aspect: Float) = updateCaptions { it.copy(viewportAspect = aspect) }
+
+    /** Only an uncaptioned video may bypass rendering. Never fall back to an uncropped photo. */
+    private suspend fun <T> withExport(review: CaptureStage.Review, use: suspend (File) -> T): T {
+        val media = review.media
+        val captions = review.captions.finishEditing()
+        if (media.kind == MediaKind.VIDEO && captions.isEmpty) return use(media.file)
+        val copy = captures.newFile(media.kind)
+        try {
+            captionBurner.burn(media, captions, copy)
+            return use(copy)
+        } finally {
+            captures.delete(copy)
+        }
+    }
 
     /** Saves the capture, captions burned in, to the photo library; review continues. */
     fun save() {
         val review = _stage.value as? CaptureStage.Review ?: return
-        val media = review.media
-        val captions = review.captions.finishEditing()
         viewModelScope.launch {
-            val copy = if (captions.isEmpty) null else captures.newFile(media.kind)
             val saved = try {
-                if (copy != null) captionBurner.burn(media, captions, copy)
-                gallery.save(copy ?: media.file, media.kind)
+                withExport(review) { gallery.save(it, review.media.kind) }
                 true
             } catch (e: IOException) {
                 false
-            } finally {
-                copy?.let(captures::delete)
             }
             _messages.trySend(if (saved) CameraMessage.Saved else CameraMessage.SaveFailed)
         }
@@ -348,31 +356,23 @@ class CameraViewModel(
     private suspend fun enqueue() {
         val review = _stage.value as? CaptureStage.Review ?: return
         val media = review.media
-        val captions = review.captions.finishEditing()
-        val source = if (captions.isEmpty) {
-            media.file
-        } else {
-            val burned = captures.newFile(media.kind)
-            try {
-                captionBurner.burn(media, captions, burned)
-                burned
-            } catch (e: IOException) {
-                captures.delete(burned)
-                updatePicker { it.copy(send = SendStatus.Idle) }
-                _messages.trySend(CameraMessage.CaptionFailed)
-                return
-            }
-        }
         val picker = review.picker
         val group = picker.selectedGroup
-        val outcome = CoreOutcome.of {
-            if (group != null) {
-                core.enqueueGroupSend(GroupSendRequest(source.absolutePath, media.kind, group.id))
-            } else {
-                core.enqueueSend(SendRequest(source.absolutePath, media.kind, picker.selectedIds))
+        val outcome = try {
+            withExport(review) { source ->
+                CoreOutcome.of {
+                    if (group != null) {
+                        core.enqueueGroupSend(GroupSendRequest(source.absolutePath, media.kind, group.id))
+                    } else {
+                        core.enqueueSend(SendRequest(source.absolutePath, media.kind, picker.selectedIds))
+                    }
+                }
             }
+        } catch (e: IOException) {
+            updatePicker { it.copy(send = SendStatus.Idle) }
+            _messages.trySend(CameraMessage.PreparationFailed)
+            return
         }
-        if (source != media.file) captures.delete(source)
         when (outcome) {
             is CoreOutcome.Success -> {
                 // The job is durable in Rust's journal; the capture is no longer needed.
