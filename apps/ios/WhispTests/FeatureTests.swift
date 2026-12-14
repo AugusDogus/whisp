@@ -100,6 +100,65 @@ import WhispCore
 }
 
 @Suite @MainActor struct GroupAndRoutingTests {
+  @Test func interactiveTabSwipeCanCancelThenFinishOnTheSameScreen() async throws {
+    let model = PreviewEnvironment.signedIn.makeModel()
+    let router = model.router
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    let host = UIHostingController(rootView: MainTabView().environment(model).environment(router))
+    window.rootViewController = host
+    window.isHidden = false
+    defer { window.isHidden = true }
+    try await waitUntil { UITabBarController.all(under: host).first?.selectedIndex == 1 }
+    let tabs = try #require(UITabBarController.all(under: host).first)
+    let camera = try #require(tabs.selectedViewController?.view)
+    let delegate = tabs.delegate
+    let drag = PageDrag(width: tabs.view.bounds.width, left: false)
+    func swipe(hold: Bool, finish: Bool) async throws {
+      let slide = TabSlide(drag: drag, destination: .friends)
+      slide.begin(in: tabs, forward: false, router: router, source: .camera)
+      try #require(slide.started)
+      slide.track(.drag(0.5))
+      #expect(tabs.delegate === delegate)
+      #expect(router.tab == .camera)
+      #expect(router.selectedTab == .friends)
+      if hold {
+        // While the touch is still down the camera should be half a screen to the right.
+        try await waitUntil {
+          guard let frame = camera.layer.presentation()?.frame else { return false }
+          return abs(frame.minX - drag.width / 2) < 2
+        }
+      }
+      slide.track(finish ? .finish : .cancel)
+      try await waitUntil { router.swipeTarget == nil && tabs.transitionCoordinator == nil }
+      #expect(tabs.selectedIndex == (finish ? 0 : 1))
+      #expect(router.tab == (finish ? .friends : .camera))
+    }
+    try await swipe(hold: false, finish: false)
+    try await swipe(hold: true, finish: false)
+    try await swipe(hold: true, finish: true)
+  }
+
+  @Test func tabDragFollowsTheFingerAndClampsAtThePageEdges() {
+    let left = PageDrag(width: 400, left: true)
+    #expect(left.progress(-100) == 0.25)
+    #expect(left.progress(-300) == 0.75)
+    #expect(left.progress(-40) == 0.1)
+    #expect(left.progress(40) == 0)
+    #expect(left.progress(-420) == 1)
+    #expect(PageDrag(width: 400, left: false).progress(200) == 0.5)
+  }
+
+  @Test func tabDragSettlesWithDistanceOrAFlickAndCancelsWhenReversed() {
+    let right = PageDrag(width: 400, left: false)
+    #expect(!right.commits(translation: 80, velocity: 0))
+    #expect(right.commits(translation: 180, velocity: 0))
+    #expect(right.commits(translation: 40, velocity: 600))
+    #expect(!right.commits(translation: 180, velocity: -600))
+    #expect(!right.commits(translation: -100, velocity: -800))
+    #expect(PageDrag(width: 400, left: true).commits(translation: -40, velocity: -600))
+  }
+
   @Test func swipingMovesOneTabWithoutWrappingOrEnteringSearch() {
     let router = Router()
     #expect(router.swipeDestination(from: .camera, forward: false) == .friends)

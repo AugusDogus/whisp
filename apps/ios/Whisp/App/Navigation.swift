@@ -117,6 +117,16 @@ enum FriendsSheet: Identifiable, Hashable {
 @Observable @MainActor
 final class Router {
   var tab: AppTab = .camera
+  // UIKit selects the incoming page at the start of an interactive transition.
+  // Hold off on committing the route until the swipe actually finishes.
+  var swipeTarget: AppTab?
+  var selectedTab: AppTab {
+    get { swipeTarget ?? tab }
+    set {
+      swipeTarget = nil
+      tab = newValue
+    }
+  }
   var friendsPath: [FriendsRoute] = []
   var profilePath: [ProfileRoute] = []
   var friendsSheet: FriendsSheet?
@@ -144,6 +154,7 @@ final class Router {
   /// Back to the camera with nothing open (sign-out, account switch).
   func reset() {
     tab = .camera
+    swipeTarget = nil
     friendsPath = []
     profilePath = []
     friendsSheet = nil
