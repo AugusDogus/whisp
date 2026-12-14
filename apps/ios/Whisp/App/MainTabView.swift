@@ -16,7 +16,7 @@ struct MainTabView: View {
   // The shell stays mounted when the camera tab disappears, so even a quick
   // switch away can stop the session while it is starting.
   private var cameraShouldRun: Bool {
-    router.tab == .camera && router.viewer == nil && model.camera.capture == nil
+    (router.tab == .camera || router.swipeTarget == .camera) && router.viewer == nil && model.camera.capture == nil
       && scenePhase != .background && model.onboardingComplete
   }
 
@@ -39,7 +39,7 @@ struct MainTabView: View {
   var body: some View {
     @Bindable var router = router
     @Bindable var model = model
-    TabView(selection: $router.tab) {
+    TabView(selection: $router.selectedTab) {
       Tab("Friends", systemImage: "person.2.fill", value: AppTab.friends) {
         FriendsScreen()
       }
@@ -244,81 +244,6 @@ private struct TabSidebarHidden: UIViewRepresentable {
           controller.sidebar.isHidden = false
         }
       }
-    }
-  }
-}
-
-/// Attached only to the root lists and viewfinder, outside the shutter controls.
-struct TabSwipe: ViewModifier {
-  let page: AppTab
-  @Environment(Router.self) private var router
-  @Environment(AppModel.self) private var model
-  @Environment(\.horizontalSizeClass) private var sizeClass
-  @Environment(\.layoutDirection) private var direction
-
-  init(_ page: AppTab) { self.page = page }
-
-  func body(content: Content) -> some View {
-    let enabled = sizeClass == .compact && !model.camera.isCapturing
-      && !model.camera.isRecording && model.camera.capture == nil
-    content.gesture(PagePan(enabled: enabled) { left in
-      let forward = direction == .leftToRight ? left : !left
-      if let destination = router.swipeDestination(from: page, forward: forward) {
-        router.tab = destination
-      }
-    })
-  }
-}
-
-private struct PagePan: UIGestureRecognizerRepresentable {
-  let enabled: Bool
-  let swipe: (Bool) -> Void
-
-  func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-
-  func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-    let pan = UIPanGestureRecognizer()
-    pan.isEnabled = enabled
-    pan.maximumNumberOfTouches = 1
-    pan.delegate = context.coordinator
-    return pan
-  }
-
-  func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
-    pan.isEnabled = enabled
-  }
-
-  func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
-    guard pan.state == .ended else { return }
-    let delta = pan.translation(in: nil)
-    guard abs(delta.x) > abs(delta.y) * 1.5,
-      abs(delta.x) >= 60 || (abs(delta.x) >= 24 && abs(pan.velocity(in: nil).x) > 500)
-    else { return }
-    swipe(delta.x < 0)
-  }
-
-  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-      guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
-      let velocity = pan.velocity(in: nil)
-      return abs(velocity.x) > abs(velocity.y) * 1.5
-    }
-
-    // The New rail owns its horizontal gestures, including at either end.
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-      var view = touch.view
-      while let current = view {
-        if let scroll = current as? UIScrollView,
-          scroll.alwaysBounceHorizontal || scroll.contentSize.width > scroll.bounds.width + 1 { return false }
-        view = current.superview
-      }
-      return true
-    }
-
-    func gestureRecognizer(
-      _ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-    ) -> Bool {
-      other.view is UIScrollView
     }
   }
 }
