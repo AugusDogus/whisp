@@ -18,16 +18,20 @@ import java.io.IOException
 import kotlin.math.ceil
 
 /**
- * Crops photos to the reviewed frame and draws any captions before saving or
+ * Crops captures to the reviewed frame and draws any captions before saving or
  * queuing a send. Videos use a Media3 bitmap overlay.
  */
 class MediaCaptionBurner(private val context: Context) : CaptionBurner {
     override suspend fun burn(media: CapturedMedia, captions: Captions, output: File) {
+        val aspect = captions.viewportAspect
+        if (aspect == null || !aspect.isFinite() || aspect <= 0f) {
+            throw IOException("The capture review size is unavailable.")
+        }
         val bands = captions.burned.map { CaptionBand.Band(it.text.trim(), it.position) }
         try {
             when (media.kind) {
-                MediaKind.PHOTO -> withContext(Dispatchers.Default) { photo(media.file, bands, captions.viewportAspect, output) }
-                MediaKind.VIDEO -> video(media.file, bands, captions.viewportAspect, output)
+                MediaKind.PHOTO -> withContext(Dispatchers.Default) { photo(media.file, bands, aspect, output) }
+                MediaKind.VIDEO -> VideoTranscoder.transcode(context, media.file, output, aspect, bands)
             }
         } catch (e: CancellationException) {
             throw e
@@ -38,10 +42,7 @@ class MediaCaptionBurner(private val context: Context) : CaptionBurner {
         }
     }
 
-    private fun photo(source: File, bands: List<CaptionBand.Band>, viewportAspect: Float?, output: File) {
-        if (viewportAspect == null || !viewportAspect.isFinite() || viewportAspect <= 0f) {
-            throw IOException("The photo review size is unavailable.")
-        }
+    private fun photo(source: File, bands: List<CaptionBand.Band>, viewportAspect: Float, output: File) {
         // ImageDecoder applies EXIF orientation before cropping. Keep full resolution
         // for gallery saves without allocating a second full-size bitmap.
         val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(source)) { decoder, info, _ ->
@@ -64,16 +65,6 @@ class MediaCaptionBurner(private val context: Context) : CaptionBurner {
             }
         } finally {
             bitmap.recycle()
-        }
-    }
-
-    private suspend fun video(source: File, bands: List<CaptionBand.Band>, viewportAspect: Float?, output: File) {
-        val size = withContext(Dispatchers.IO) { VideoTranscoder.outputSize(source) }
-        val overlay = CaptionBand.overlay(size.width, size.height, bands, viewportAspect)
-        try {
-            VideoTranscoder.transcode(context, source, output, overlay)
-        } finally {
-            overlay.recycle()
         }
     }
 }

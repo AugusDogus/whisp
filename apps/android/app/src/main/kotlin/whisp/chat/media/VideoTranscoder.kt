@@ -11,6 +11,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.Effect
 import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.Crop
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
@@ -33,6 +34,14 @@ import kotlin.math.roundToInt
 /** A video's upright (display) size. */
 data class VideoSize(val width: Int, val height: Int) {
     val shortSide: Int get() = min(width, height)
+
+    /** Round inward to encoder-compatible dimensions before scaling or adding captions. */
+    fun croppedTo(aspect: Float): VideoSize {
+        val visible = CaptionBand.visible(width, height, aspect)
+        val crop = VideoSize(visible.width.toInt().even(), visible.height.toInt().even())
+        if (crop.shortSide <= 0) throw IOException("The video review frame is empty.")
+        return crop
+    }
 
     /** The size after scaling the short side down to [maxShortSide] (never up), with even sides. */
     fun fitShortSide(maxShortSide: Int): VideoSize {
@@ -72,14 +81,38 @@ object VideoTranscoder {
         }
     }
 
-    /**
-     * Transcodes [input] to [output]. [overlay] is drawn over every frame; it must be
-     * the output frame size (`size(input).fitShortSide(MAX_SHORT_SIDE)`).
-     */
-    suspend fun transcode(context: Context, input: File, output: File, overlay: Bitmap? = null) {
-        val source = size(input)
+    /** The send worker compresses an already framed export, so it needs no further crop. */
+    suspend fun transcode(
+        context: Context,
+        input: File,
+        output: File,
+        viewportAspect: Float? = null,
+        bands: List<CaptionBand.Band> = emptyList(),
+    ) {
+        val source = withContext(Dispatchers.IO) { size(input) }
+        val crop = viewportAspect?.let { source.croppedTo(it) } ?: source
+        val size = crop.fitShortSide(MAX_SHORT_SIDE)
+        val overlay = if (bands.isEmpty()) null else withContext(Dispatchers.Default) {
+            CaptionBand.overlay(size.width, size.height, bands, null)
+        }
+        try {
+            export(context, input, output, source, crop, overlay)
+        } finally {
+            overlay?.recycle()
+        }
+    }
+
+    private suspend fun export(
+        context: Context, input: File, output: File, source: VideoSize, crop: VideoSize, overlay: Bitmap?,
+    ) {
         val effects = buildList<Effect> {
-            if (source.shortSide > MAX_SHORT_SIDE) add(Presentation.createForShortSide(MAX_SHORT_SIDE))
+            if (crop != source) {
+                // Media3 applies rotation first. Crop uses normalized coordinates from -1 to 1.
+                val x = crop.width.toFloat() / source.width
+                val y = crop.height.toFloat() / source.height
+                add(Crop(-x, x, -y, y))
+            }
+            if (crop.shortSide > MAX_SHORT_SIDE) add(Presentation.createForShortSide(MAX_SHORT_SIDE))
             if (overlay != null) add(OverlayEffect(listOf(BitmapOverlay.createStaticBitmapOverlay(overlay))))
         }
         val item = EditedMediaItem.Builder(MediaItem.fromUri(android.net.Uri.fromFile(input)))
@@ -114,9 +147,6 @@ object VideoTranscoder {
         }
         if (output.length() == 0L) throw IOException("Video processing produced an empty file.")
     }
-
-    /** The frame size [transcode] produces for [input]: the size a caption overlay must have. */
-    fun outputSize(input: File): VideoSize = size(input).fitShortSide(MAX_SHORT_SIDE)
 
     private val main = Handler(Looper.getMainLooper())
 }

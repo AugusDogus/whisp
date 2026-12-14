@@ -11,7 +11,7 @@ data class Caption(val id: Int, val text: String, val position: Float)
 /**
  * The review's captions, like Expo's caption editor: any number of full-width
  * bands, each placed anywhere vertically. [editingId] is the band being typed in.
- * [viewportAspect] is the review screen's width / height. Photo export requires
+ * [viewportAspect] is the review screen's width / height. Export requires
  * this value even without captions. It is null until the review has laid out.
  * Ids are never reused, so a late gesture on a removed caption changes nothing.
  */
