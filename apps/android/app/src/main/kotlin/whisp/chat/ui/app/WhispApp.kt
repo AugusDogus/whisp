@@ -45,7 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -72,6 +74,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalConfiguration
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.DisposableEffect
@@ -316,10 +319,8 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
         Screen.of(onboarded = true, top = top, hasCapture = reviewingCapture, friendProfileOpen = friendProfileOpen && top == Route.Friends),
     )
     val context = LocalContext.current
-    // One camera for the signed-in graph, outliving the camera page, which the home
-    // pager drops whenever it is swiped off screen.
-    val cameraScope = rememberCoroutineScope()
-    val cameraController = remember { CameraController(context.applicationContext, cameraScope) }
+    // One camera for the signed-in graph, including overlapping navigation transitions.
+    val cameraController = remember { CameraController(context.applicationContext) }
     DisposableEffect(cameraController) { onDispose { cameraController.release() } }
     // A tapped notification: refresh what it affects, then open what is still there.
     val notification by container.notificationTargets.collectAsStateWithLifecycle()
@@ -706,7 +707,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
  * the camera runs under it. [onBack], when set, returns to the camera from another root.
  */
 @Composable
-private fun HomePager(
+internal fun HomePager(
     pager: PagerState,
     swipeable: Boolean,
     onBack: (() -> Unit)?,
@@ -727,13 +728,38 @@ private fun HomePager(
         }
         CompositionLocalProvider(LocalPageInView provides inView) {
             if (tab == TopLevel.Camera) {
-                page(tab)
+                CameraPage(inView) { page(tab) }
             } else {
                 // Lists run under the bar, which blurs them, and pad themselves to clear it.
                 CompositionLocalProvider(LocalBarOverlap provides LocalNavigationBarSpace.current) { page(tab) }
             }
         }
     }
+}
+
+private const val CAMERA_LINGER_MS = 5_000L
+
+/**
+ * Keep the live surface attached across quick swipes. An open CameraX device
+ * still needs a new stream if the pager disposes its PreviewView.
+ */
+@Composable
+private fun CameraPage(inView: Boolean, content: @Composable () -> Unit) {
+    var retained by remember { mutableStateOf(inView) }
+    LaunchedEffect(inView) {
+        if (!inView) delay(CAMERA_LINGER_MS)
+        retained = inView
+    }
+    // Prefetching a page must never start the camera.
+    if (!inView && !retained) return
+    val container = LocalPinnableContainer.current
+    DisposableEffect(container) {
+        val handle = container?.pin()
+        onDispose { handle?.release() }
+    }
+    // CameraX scales the surface wider than a tall screen. Keep that crop inside
+    // this page, including while the preview is pinned just off screen.
+    Box(Modifier.fillMaxSize().clipToBounds()) { content() }
 }
 
 /**

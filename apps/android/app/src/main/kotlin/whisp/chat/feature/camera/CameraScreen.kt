@@ -227,7 +227,7 @@ private const val MIN_RECORDING_MS = 500L
 
 /**
  * The camera shared by the signed-in screens, or null for a camera of the screen's own
- * (previews and tests). It keeps the camera open for a moment after its page goes.
+ * (previews and tests).
  */
 val LocalCameraController = staticCompositionLocalOf<CameraController?> { null }
 
@@ -282,7 +282,6 @@ fun CameraRoute(
         lastHearthCount = hearth.count
     }
     val target by viewModel.target.collectAsStateWithLifecycle()
-    // The signed-in graph's camera outlives this page, so swiping away and back is cheap.
     val shared = LocalCameraController.current
     val controller = shared ?: remember { CameraController(context.applicationContext) }
     // Debug builds with demo media: real photos and clips stand in for CameraX.

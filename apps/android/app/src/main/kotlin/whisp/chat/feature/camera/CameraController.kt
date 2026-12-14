@@ -25,10 +25,6 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,9 +34,6 @@ import java.io.File
 import kotlin.coroutines.resume
 
 enum class Lens { Back, Front }
-
-/** How long the camera stays open after the screen that bound it goes away. */
-const val LINGER_MS = 5_000L
 
 /** Highest zoom ratio offered, whatever the lens supports beyond it (as on iOS). */
 const val MAX_ZOOM = 10f
@@ -102,15 +95,8 @@ sealed interface RecordingResult {
  * CameraX preview, still capture, and video capture bound to a lifecycle. Not a view
  * model: the binding must follow a lifecycle, and capture state worth keeping (the
  * media) lives in the view model.
- *
- * Given a [lingerScope], the camera outlives the screen that bound it for
- * [LINGER_MS]: leaving only detaches the preview, and binding the same lens to the
- * same owner again within that time reattaches it instead of reopening the camera
- * (CameraX's bind blocks the main thread for tens of milliseconds). The home pager
- * drops the camera's page as soon as it is swiped off screen, so without this a
- * look at Friends and back restarted the camera every time.
  */
-class CameraController(private val context: Context, private val lingerScope: CoroutineScope? = null) {
+class CameraController(private val context: Context) {
     private val _surfaceRequest = MutableStateFlow<SurfaceRequest?>(null)
     val surfaceRequest: StateFlow<SurfaceRequest?> = _surfaceRequest.asStateFlow()
 
@@ -145,18 +131,15 @@ class CameraController(private val context: Context, private val lingerScope: Co
 
     /** Screens bound right now (two overlap during a navigation transition). */
     private var binders = 0
-    private var pendingRelease: Job? = null
     private var flash = FlashMode.Off
     private var recording: Recording? = null
 
     /** Binds until cancelled. Relaunch to switch [lens]. */
     suspend fun bind(owner: LifecycleOwner, lens: Lens) {
-        pendingRelease?.cancel()
-        pendingRelease = null
         binders++
         try {
             if (camera != null && boundOwner === owner && boundLens == lens) {
-                // Still open from a moment ago: only the preview needs a surface again.
+                // Another screen is still bound during a navigation transition.
                 preview.setSurfaceProvider(surfaceProvider)
                 _availability.value = CameraAvailability.Ready
             } else {
@@ -168,26 +151,14 @@ class CameraController(private val context: Context, private val lingerScope: Co
             recording?.stop()
             recording = null
             if (binders == 0) {
-                // The viewfinder is gone: stop streaming to it now, close the camera later.
                 preview.setSurfaceProvider(null)
-                _surfaceRequest.value = null
-                val scope = lingerScope
-                if (scope == null) {
-                    release()
-                } else {
-                    pendingRelease = scope.launch {
-                        delay(LINGER_MS)
-                        release()
-                    }
-                }
+                release()
             }
         }
     }
 
     /** Closes the camera now. */
     fun release() {
-        pendingRelease?.cancel()
-        pendingRelease = null
         boundOwner?.let { camera?.cameraInfo?.zoomState?.removeObservers(it) }
         provider?.unbindAll()
         camera = null
