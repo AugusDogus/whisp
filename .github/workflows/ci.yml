@@ -71,7 +71,7 @@ jobs:
       - name: Release tooling tests
         run: |
           bun test tooling/ci
-          ruby tooling/ci/release/test/release_rules_test.rb
+          for test in tooling/ci/release/test/*_test.rb; do ruby "$test"; done
 
       - name: Verify schema migrations are committed
         working-directory: packages/db

@@ -16,7 +16,7 @@ procedures that older APIs do not have:
 2. **API and website.** The Vercel production deployment of `apps/nextjs`.
    Confirm it is live (`/api/health`, `/api/health/db`, and `mls.capabilities`
    answering with both ciphersuites) before releasing apps.
-3. **Native apps.** Run the release workflow (see "Mobile releases" below).
+3. **Native apps.** Beta releases follow successful deployment and CI.
    Step-by-step instructions, secrets, push credentials, and the post-quantum
    rollback rules are in [Releasing the native apps](native/release.md) and
    [post-quantum MLS](native/pq-mls.md).
@@ -186,15 +186,17 @@ to distinguish a missing database from a failed cleanup request.
 
 ### Mobile releases
 
-Bump `MARKETING_VERSION` in `apps/ios/Config/Version.xcconfig` and `versionName`
-in `apps/android/app/build.gradle.kts` to the same version, merge to `main`
-after the server changes are live, then run `gh workflow run release.yml` (or
-**Actions → Release → Run workflow**; `-f platforms=ios` or `android` for one
-platform). It builds each app once, stores the `.ipa` and `.aab` as run
-artifacts, then uploads those files:
+Native changes merged to `main` automatically release the affected apps to
+current testers after the post-merge checks and Vercel deployment pass.
+Changes to shared Rust code release both apps. The workflow builds each app
+once, stores the signed artifacts and uploads them to the existing listings.
 
-- iOS goes to App Store Connect and shows up in TestFlight after processing.
-- Android is released on the Play beta (open testing) track.
+- iOS goes to TestFlight and the Public Beta group for external review.
+- Android goes to Google Play open testing.
+
+Keep the marketing version in sync across apps. Beta builds can share it.
+For manual recovery and store verification, see
+[the release workflow](native/release.md#the-release-workflow).
 
 The build number is `BUILD_NUMBER_OFFSET` plus the run number, for both stores,
 and each build job first checks it is above every number the store already has
