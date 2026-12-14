@@ -915,9 +915,42 @@ import WhispCore
     #expect(output.width == 2400 && output.height == 1600)
   }
 
+  @Test func uncaptionedVideosKeepOnlyTheReviewedFrameThroughCompression() async throws {
+    let source = try CaptureStore.newFile(extension: "mov")
+    defer { CaptureStore.remove(source) }
+    try await SampleArtwork.writeVideo(to: source, seed: 0, size: CGSize(width: 640, height: 360))
+    let capture = Capture(fileURL: source, media: try await CaptureStore.videoMedia(source))
+    await #expect(throws: CaptionRenderer.Failure.missingFrame) {
+      try await CaptionRenderer.render(capture, captions: [], canvas: .zero)
+    }
+    let unchanged = try await CaptionRenderer.render(capture, captions: [], canvas: capture.displaySize)
+    #expect(unchanged == capture)
+    let rendered = try await CaptionRenderer.render(capture, captions: [], canvas: CGSize(width: 200, height: 400))
+    defer { if rendered.fileURL != source { CaptureStore.remove(rendered.fileURL) } }
+    let compressed = try CaptureStore.newFile(extension: "mp4")
+    defer { CaptureStore.remove(compressed) }
+    try await MediaCompressor.compress(.video, from: rendered.fileURL.path, to: compressed.path)
+    for url in [rendered.fileURL, compressed] {
+      let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+      generator.appliesPreferredTrackTransform = true
+      generator.requestedTimeToleranceAfter = .zero
+      generator.requestedTimeToleranceBefore = .zero
+      // The sun starts near the left edge of the recording, then fills the crop one second in.
+      let first = try await generator.image(at: .zero).image
+      let middle = try await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600)).image
+      #expect(first.width == 180 && first.height == 360)
+      // A squeezed copy of the full recording would still show the sun at 20% width.
+      #expect(try brightness(first, x: first.width / 5, y: first.height / 2) < 0.4)
+      for x in [5, middle.width - 6] {
+        #expect(try brightness(middle, x: x, y: middle.height / 2) > 0.5)
+      }
+    }
+  }
+
   /// Recorded videos carry their rotation in the track transform.
-  @Test func videoCaptionsFollowTheDisplayOrientation() async throws {
+  @Test(arguments: [160, 180]) func videoCaptionsFollowTheDisplayOrientation(width: Int) async throws {
     let source = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
+    defer { CaptureStore.remove(source) }
     // Landscape pixels rotated to portrait, like the camera's movie output.
     try await SampleArtwork.writeVideo(
       to: source, seed: 0, size: CGSize(width: 640, height: 360),
@@ -926,12 +959,13 @@ import WhispCore
     #expect(capture.displaySize == CGSize(width: 360, height: 640))
 
     let rendered = try await CaptionRenderer.render(
-      capture, captions: [Caption(text: "top", y: 0.05)], canvas: CGSize(width: 180, height: 320))
+      capture, captions: [Caption(text: "top", y: 0.05)], canvas: CGSize(width: width, height: 320))
+    defer { CaptureStore.remove(rendered.fileURL) }
 
     let generator = AVAssetImageGenerator(asset: AVURLAsset(url: rendered.fileURL))
     generator.appliesPreferredTrackTransform = true
     let frame = try await generator.image(at: .zero).image
-    #expect(frame.width == 360 && frame.height == 640)
+    #expect(frame.width == 2 * width && frame.height == 640)
     // Bar near the top-left of the displayed frame; the sun is right of center.
     #expect(try brightness(frame, x: 10, y: 45) < 0.6 * brightness(frame, x: 10, y: 600))
   }

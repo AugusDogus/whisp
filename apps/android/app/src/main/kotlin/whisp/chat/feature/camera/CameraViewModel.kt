@@ -47,7 +47,7 @@ import java.io.IOException
 /** A photo or video waiting in [CaptureStore] for review. */
 data class CapturedMedia(val file: File, val kind: MediaKind)
 
-/** Crops photos to the review frame and burns in any captions. */
+/** Crops captures to the review frame and burns in any captions. */
 fun interface CaptionBurner {
     /** Writes [media] with [captions] drawn in to [output]. Throws [IOException] on failure. */
     suspend fun burn(media: CapturedMedia, captions: Captions, output: File)
@@ -239,14 +239,13 @@ class CameraViewModel(
 
     fun finishCaption() = updateCaptions { it.finishEditing() }
 
-    /** The review viewport determines the photo crop and caption placement. */
+    /** The review viewport determines the crop and caption placement. */
     fun setCaptionViewport(aspect: Float) = updateCaptions { it.copy(viewportAspect = aspect) }
 
-    /** Only an uncaptioned video may bypass rendering. Never fall back to an uncropped photo. */
+    /** Never fall back to the uncropped capture, even without captions. */
     private suspend fun <T> withExport(review: CaptureStage.Review, use: suspend (File) -> T): T {
         val media = review.media
         val captions = review.captions.finishEditing()
-        if (media.kind == MediaKind.VIDEO && captions.isEmpty) return use(media.file)
         val copy = captures.newFile(media.kind)
         try {
             captionBurner.burn(media, captions, copy)

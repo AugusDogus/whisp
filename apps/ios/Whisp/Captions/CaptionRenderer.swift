@@ -6,8 +6,7 @@ import UIKit
 /// `react-native-media-compositor` step), with Core Graphics for photos and
 /// an `AVVideoComposition` for videos (audio is kept).
 ///
-/// Photos are cropped to the review canvas before saving or queuing a send.
-/// Video captions are mapped into the visible part of the original frame.
+/// Crop to the review canvas before saving or queuing a send, even without captions.
 enum CaptionRenderer {
   enum Failure: Error, LocalizedError, Equatable {
     case missingFrame
@@ -17,27 +16,37 @@ enum CaptionRenderer {
 
     var errorDescription: String? {
       switch self {
-      case .missingFrame: "The photo frame isn't ready. Wait for the preview and try again."
+      case .missingFrame: "The frame isn't ready. Wait for the preview and try again."
       case .unreadableMedia: "The capture couldn't be read. Your original is unchanged."
-      case .encodingFailed: "The photo couldn't be prepared. Your original is unchanged."
-      case .exportFailed(let reason): "The captioned video couldn't be made (\(reason)). Your capture is unchanged."
+      case .encodingFailed: "The capture couldn't be prepared. Your original is unchanged."
+      case .exportFailed(let reason): "The video couldn't be prepared (\(reason)). Your capture is unchanged."
       }
     }
   }
 
   @concurrent static func render(_ capture: Capture, captions: [Caption], canvas: CGSize) async throws -> Capture {
     let visible = captions.filter { !$0.isEmpty }
+    guard canvas.width.isFinite, canvas.height.isFinite, canvas.width > 0, canvas.height > 0 else {
+      throw Failure.missingFrame
+    }
     switch capture.media {
     case .photo:
-      guard canvas.width.isFinite, canvas.height.isFinite, canvas.width > 0, canvas.height > 0 else {
-        throw Failure.missingFrame
-      }
       return try renderPhoto(capture, captions: visible, canvas: canvas)
-    case .video:
-      guard !visible.isEmpty, canvas.width > 0, canvas.height > 0 else { return capture }
+    case .video(_, let display):
+      guard display.width > 0, display.height > 0 else { throw Failure.unreadableMedia }
+      if visible.isEmpty, display.width * canvas.height == display.height * canvas.width { return capture }
+      let rect = visibleRect(media: display, canvas: canvas)
+      // Video encoders need even dimensions. Round inward on both axes.
+      let size = CGSize(width: floor(rect.width / 2) * 2, height: floor(rect.height / 2) * 2)
+      guard size.width > 0, size.height > 0 else { throw Failure.missingFrame }
       let url = try CaptureStore.newFile(extension: "mov")
-      try await renderVideo(source: capture.fileURL, captions: visible, canvas: canvas, to: url)
-      return Capture(fileURL: url, media: try await CaptureStore.videoMedia(url))
+      do {
+        try await renderVideo(source: capture.fileURL, size: size, captions: visible, canvas: canvas, to: url)
+        return Capture(fileURL: url, media: try await CaptureStore.videoMedia(url))
+      } catch {
+        CaptureStore.remove(url)
+        throw error
+      }
     }
   }
 
@@ -95,31 +104,34 @@ enum CaptionRenderer {
 
   // MARK: Video
 
-  private static func renderVideo(source: URL, captions: [Caption], canvas: CGSize, to url: URL) async throws {
+  private static func renderVideo(
+    source: URL, size: CGSize, captions: [Caption], canvas: CGSize, to url: URL
+  ) async throws {
     let asset = AVURLAsset(url: source)
     let composition: AVVideoComposition
     do {
-      guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw Failure.unreadableMedia }
-      let (natural, transform) = try await track.load(.naturalSize, .preferredTransform)
-      let display = CGRect(origin: .zero, size: natural).applying(transform).size
-      let media = CGSize(width: abs(display.width), height: abs(display.height))
-      let visible = visibleRect(media: media, canvas: canvas)
-      guard let cgOverlay = overlay(captions, canvas: canvas, pixelSize: visible.size).cgImage else {
-        throw Failure.encodingFailed
+      let bands: SendableImage?
+      if captions.isEmpty {
+        bands = nil
+      } else {
+        guard let image = overlay(captions, canvas: canvas, pixelSize: size).cgImage else { throw Failure.encodingFailed }
+        bands = SendableImage(image: CIImage(cgImage: image).transformed(
+          by: CGAffineTransform(scaleX: size.width / CGFloat(image.width), y: size.height / CGFloat(image.height))))
       }
-      // Core Image's origin is bottom-left.
-      let placed = CIImage(cgImage: cgOverlay)
-        .transformed(by: CGAffineTransform(scaleX: visible.width / CGFloat(cgOverlay.width), y: visible.height / CGFloat(cgOverlay.height)))
-        .transformed(by: CGAffineTransform(translationX: visible.minX, y: media.height - visible.maxY))
-      let overlayImage = SendableImage(image: placed)
       // Blend in gamma-encoded sRGB, as UIKit and SwiftUI do, so the bar is as
       // dark as in the editor (Core Image's default linear blend is lighter).
       guard let sRGB = CGColorSpace(name: CGColorSpace.sRGB) else { throw Failure.encodingFailed }
       let context = SendableContext(context: CIContext(options: [.workingColorSpace: sRGB]))
-      composition = try await AVVideoComposition.videoComposition(with: asset) { request in
-        let output = overlayImage.image.composited(over: request.sourceImage)
-        request.finish(with: output.cropped(to: request.sourceImage.extent), context: context.context)
+      // Core Image supplies upright frames. Move the visible center to the output origin.
+      let filtered = try await AVMutableVideoComposition.videoComposition(with: asset) { request in
+        let source = request.sourceImage
+        let offset = CGAffineTransform(
+          translationX: size.width / 2 - source.extent.midX, y: size.height / 2 - source.extent.midY)
+        let frame = source.transformed(by: offset).cropped(to: CGRect(origin: .zero, size: size))
+        request.finish(with: bands?.image.composited(over: frame) ?? frame, context: context.context)
       }
+      filtered.renderSize = size
+      composition = filtered
     } catch let failure as Failure {
       throw failure
     } catch {

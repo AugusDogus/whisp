@@ -167,6 +167,39 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun `uncaptioned videos use the reviewed crop for saving and sending`() = runTest(main.dispatcher) {
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
+        val exports = mutableListOf<String>()
+        core.onEnqueueSend = {
+            exports += File(it.sourcePath).readText()
+            "video"
+        }
+        val vm = CameraViewModel(
+            core = core,
+            captures = captures,
+            sends = { _, _ -> },
+            captionBurner = { _, captions, output ->
+                assertEquals(0.5f, captions.viewportAspect)
+                assertTrue(captions.isEmpty)
+                output.writeText("cropped")
+            },
+            gallery = { file, _ -> exports += file.readText() },
+        )
+        val original = vm.newCaptureFile(MediaKind.VIDEO).apply { writeText("full") }
+        vm.onCaptured(original, MediaKind.VIDEO)
+        vm.setCaptionViewport(0.5f)
+        advanceUntilIdle()
+        vm.save()
+        advanceUntilIdle()
+        assertEquals("full", original.readText())
+        vm.toggle("a")
+        vm.send()
+        advanceUntilIdle()
+        assertEquals(listOf("cropped", "cropped"), exports)
+        assertTrue(captureDir.list().isNullOrEmpty())
+    }
+
+    @Test
     fun `a failed crop never saves or sends the original and removes the partial copy`() = runTest(main.dispatcher) {
         core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
         core.onEnqueueSend = { error("An unframed photo reached the outbox") }
