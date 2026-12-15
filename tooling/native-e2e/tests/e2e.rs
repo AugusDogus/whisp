@@ -21,6 +21,11 @@ async fn open_and_check(device: &Device, delivery_id: &str, expected: &[u8]) {
         plaintext == expected,
         "decrypted bytes differ from the original capture"
     );
+    device
+        .core
+        .confirm_unviewed(delivery_id.to_owned())
+        .await
+        .expect("exclusive view");
     retrying(&format!("{name}: acknowledge_viewed"), || {
         device.core.acknowledge_viewed(delivery_id.to_owned())
     })
@@ -65,6 +70,35 @@ async fn photo_round_trip_between_two_accounts() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn both_direct_recipients_can_open_the_first_and_next_parallel_send() {
+    let Some(stack) = Stack::connect().await else {
+        return;
+    };
+    let users = stack.seed(&["alice", "bob", "carol"]);
+    let (alice_user, bob_user, carol_user) = (&users[0], &users[1], &users[2]);
+    let alice = Device::sign_in(&stack, alice_user, "alice phone").await;
+    let bob = Device::sign_in(&stack, bob_user, "bob phone").await;
+    let carol = Device::sign_in(&stack, carol_user, "carol phone").await;
+    stack.befriend(alice_user, bob_user).await;
+    stack.befriend(alice_user, carol_user).await;
+
+    // Exercise both conversation creation and publishing to the established pair.
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        let photo = photo_bytes();
+        let job = alice.enqueue_photo(&photo, &[bob_user, carol_user]).await;
+        assert_eq!(alice.drive_send(&stack, &job).await, SendStep::Sent);
+        let first = wait_for_whisp(&bob, alice_user, &seen).await;
+        open_and_check(&bob, &first.delivery_id, &photo).await;
+        let second = wait_for_whisp(&carol, alice_user, &seen).await;
+        assert_eq!(first.message_id, second.message_id);
+        assert_ne!(first.delivery_id, second.delivery_id);
+        open_and_check(&carol, &second.delivery_id, &photo).await;
+        seen.push(first.message_id);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn second_device_registered_later_receives_new_whisps() {
     let Some(stack) = Stack::connect().await else {
         return;
@@ -97,6 +131,59 @@ async fn second_device_registered_later_receives_new_whisps() {
     )
     .await;
     open_and_check(&bob_tablet, &second_item.delivery_id, &second).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_prepared_devices_get_exactly_one_display_before_acknowledgment() {
+    let Some(stack) = Stack::connect().await else {
+        return;
+    };
+    let users = stack.seed(&["alice", "bob"]);
+    let (alice_user, bob_user) = (&users[0], &users[1]);
+    let alice = Device::sign_in(&stack, alice_user, "alice phone").await;
+    let phone = Device::sign_in(&stack, bob_user, "bob phone").await;
+    let second = stack.seed_exact(std::slice::from_ref(&bob_user.name));
+    let tablet = Device::sign_in(&stack, &second[0], "bob tablet").await;
+    stack.befriend(alice_user, bob_user).await;
+    let photo = photo_bytes();
+    let job = alice.enqueue_photo(&photo, &[bob_user]).await;
+    assert_eq!(alice.drive_send(&stack, &job).await, SendStep::Sent);
+    let id = wait_for_whisp(&phone, alice_user, &[]).await.delivery_id;
+    assert_eq!(
+        wait_for_whisp(&tablet, alice_user, &[]).await.delivery_id,
+        id
+    );
+    let first = retrying("prepare phone", || phone.core.open_whisp(id.clone())).await;
+    let other = retrying("prepare tablet", || tablet.core.open_whisp(id.clone())).await;
+    let claims = tokio::join!(
+        phone.core.confirm_unviewed(id.clone()),
+        tablet.core.confirm_unviewed(id.clone())
+    );
+    let (winner, shown, denied) = match claims {
+        (
+            Ok(()),
+            Err(CoreError::Server {
+                failure: Some(FailureReason::AlreadyViewed),
+                ..
+            }),
+        ) => (phone, first, other),
+        (
+            Err(CoreError::Server {
+                failure: Some(FailureReason::AlreadyViewed),
+                ..
+            }),
+            Ok(()),
+        ) => (tablet, other, first),
+        result => panic!("expected one winner and one already-viewed failure: {result:?}"),
+    };
+    assert!(!std::path::Path::new(&denied.plaintext_path).exists());
+    assert!(std::fs::read(&shown.plaintext_path).expect("claimed file") == photo);
+    winner
+        .core
+        .acknowledge_viewed(id.clone())
+        .await
+        .expect("acknowledge");
+    winner.core.release_whisp(id).await.expect("cleanup");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -451,6 +538,10 @@ async fn the_next_whisp_opens_while_the_current_one_is_acknowledged() {
     .await;
     assert!(std::fs::read(&opened.plaintext_path).expect("plaintext") == photos[0]);
 
+    bob.core
+        .confirm_unviewed(current.clone())
+        .await
+        .expect("claim first");
     let (acknowledged, ahead, refreshed) = tokio::join!(
         bob.core.acknowledge_viewed(current.clone()),
         bob.core.open_whisp(next.clone()),

@@ -38,6 +38,20 @@ fn path(c: &SendConfig) -> String {
     format!("{}/suite-pins.age", c.root.trim_end_matches('/'))
 }
 
+/// Serializes every read and replacement of the pin file in this process.
+/// Conversations of one send publish in parallel (`publish_all`), so without
+/// it two records could each extend the same old set and drop the other's
+/// devices. Other processes are excluded by the device lease.
+fn exclusive() -> Result<std::sync::MutexGuard<'static, ()>, MlsError> {
+    static PINS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    PINS.lock().map_err(|_| MlsError::Protocol {
+        operation: "post-quantum pin lock".into(),
+        recovery:
+            "An earlier pin update stopped unexpectedly. Nothing was sent; restart whisp and retry."
+                .into(),
+    })
+}
+
 fn load(c: &SendConfig) -> Result<Pins, MlsError> {
     if !std::path::Path::new(&path(c)).exists() {
         return Ok(Pins::new());
@@ -51,6 +65,7 @@ fn load(c: &SendConfig) -> Result<Pins, MlsError> {
 
 /// Remembers that these devices shared a post-quantum group.
 pub(super) fn record(c: &SendConfig, members: &[Member]) -> Result<(), MlsError> {
+    let _pins = exclusive()?;
     let mut pins = load(c)?;
     let before = pins.len();
     pins.extend(members.iter().map(|m| m.device_id.clone()));
@@ -70,7 +85,10 @@ pub(super) fn record(c: &SendConfig, members: &[Member]) -> Result<(), MlsError>
 /// Pinning devices rather than user sets keeps removals (or a new group over
 /// the same devices) from reopening a downgrade.
 pub(super) fn verify_classical(c: &SendConfig, members: &[Member]) -> Result<(), MlsError> {
-    let pinned = load(c)?;
+    let pinned = {
+        let _pins = exclusive()?;
+        load(c)?
+    };
     if members.iter().any(|m| !pinned.contains(&m.device_id)) {
         return Ok(());
     }

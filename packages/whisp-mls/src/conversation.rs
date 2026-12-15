@@ -109,6 +109,13 @@ fn save(c: &SendConfig, id: &str, record: &Record) -> Result<(), MlsError> {
     )
 }
 fn pin(c: &SendConfig, roster: &[Member]) -> Result<(), MlsError> {
+    // Conversations publish in parallel and share pins (the sender's own other
+    // devices are in every conversation). Check-then-write stays atomic, so a
+    // conflicting key can never be pinned by a concurrent conversation.
+    static PINS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _pins = PINS
+        .lock()
+        .map_err(|_| MlsError::protocol("device identity pin lock"))?;
     #[derive(Serialize, Deserialize, PartialEq)]
     #[serde(rename_all = "camelCase")]
     struct Pin {
@@ -243,6 +250,14 @@ fn cached_descriptor(
     message_id: &str,
 ) -> Result<Option<String>, MlsError> {
     uuid::Uuid::parse_str(message_id).map_err(|_| MlsError::protocol("message ID validation"))?;
+    let Some(current) = usable_state(c, id)? else {
+        return Ok(None);
+    };
+    descriptor_text(&current, message_id)
+}
+
+/// The conversation's current state when it may serve cached descriptors.
+fn usable_state(c: &SendConfig, id: &str) -> Result<Option<State>, MlsError> {
     let Some(record) = load(c, id)? else {
         return Ok(None);
     };
@@ -266,6 +281,10 @@ fn cached_descriptor(
             "cached descriptor device membership verification",
         ));
     }
+    Ok(Some(current))
+}
+
+fn descriptor_text(current: &State, message_id: &str) -> Result<Option<String>, MlsError> {
     current
         .descriptors
         .get(message_id)
@@ -277,6 +296,26 @@ fn cached_descriptor(
                 .map_err(|_| MlsError::protocol("cached descriptor encoding"))
         })
         .transpose()
+}
+
+/// `cached_descriptor` for several whisps of one conversation, decrypting its
+/// state once. An invalid message ID or descriptor yields `None` for that
+/// whisp only; state that cannot be read or verified fails the whole call.
+fn cached_descriptors(
+    c: &SendConfig,
+    id: &str,
+    message_ids: &[String],
+) -> Result<Vec<Option<String>>, MlsError> {
+    let current = usable_state(c, id)?;
+    Ok(message_ids
+        .iter()
+        .map(|message_id| {
+            uuid::Uuid::parse_str(message_id).ok()?;
+            descriptor_text(current.as_ref()?, message_id)
+                .ok()
+                .flatten()
+        })
+        .collect())
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -814,6 +853,20 @@ pub async fn read_native_descriptor(
 ) -> Result<Option<String>, MlsError> {
     tokio::task::spawn_blocking(move || {
         cached_descriptor(&SendConfig::parse(&config)?, &conversation_id, &message_id)
+    })
+    .await
+    .map_err(|_| MlsError::protocol("cached descriptor worker"))?
+}
+/// `read_native_descriptor` for several whisps of one conversation, in
+/// `message_ids` order, reading and decrypting its state once. Rust callers
+/// only; the caller holds its device lease.
+pub async fn read_native_descriptors(
+    config: String,
+    conversation_id: String,
+    message_ids: Vec<String>,
+) -> Result<Vec<Option<String>>, MlsError> {
+    tokio::task::spawn_blocking(move || {
+        cached_descriptors(&SendConfig::parse(&config)?, &conversation_id, &message_ids)
     })
     .await
     .map_err(|_| MlsError::protocol("cached descriptor worker"))?

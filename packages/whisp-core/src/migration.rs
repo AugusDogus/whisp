@@ -263,7 +263,7 @@ fn this_launch() -> &'static str {
     LAUNCH.get_or_init(whisp_mls::new_id)
 }
 
-#[uniffi::export(async_runtime = "tokio")]
+#[whisp_core_macros::export]
 impl LegacyImporter {
     #[uniffi::constructor]
     pub fn new(core: Arc<WhispCore>) -> Arc<Self> {
@@ -286,7 +286,7 @@ impl LegacyImporter {
     /// Expo install. Idempotent and safe to interrupt at any point.
     pub async fn run(&self, install: LegacyInstall) -> Result<LegacyImportOutcome, CoreError> {
         // No session may be written or restored meanwhile.
-        let _session = self.core.session_write.lock().await;
+        let _session = self.core.session_write().await;
         let config = self.core.config.clone();
         // Hold every target account's device lease, like any native device
         // operation, so no background worker touches a root being replaced.
@@ -817,6 +817,7 @@ fn legacy_session(items: &SecureItems, now: SystemTime) -> LegacySession {
     }
     let stored = StoredSession {
         version: StoredSession::VERSION,
+        lists_key: Some(whisp_mls::generate_storage_key()),
         cookies: jar,
         account: Account {
             id: cached.user.id,

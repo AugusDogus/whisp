@@ -5,7 +5,12 @@ use crate::{CoreError, superjson};
 use reqwest::{Client, Response, header};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use std::{io::Write, path::Path, sync::OnceLock, time::Duration};
+use std::{
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::OnceLock,
+    time::Duration,
+};
 
 /// Client version marker the server uses to select the current Expo-style
 /// browser handoff (see `packages/auth/src/expo-oauth-proxy.ts`).
@@ -23,6 +28,9 @@ pub(crate) struct Api {
     allow_cleartext: bool,
     client: OnceLock<Client>,
     transfers: OnceLock<Client>,
+    /// Test override for host name resolution, set before the first request.
+    #[cfg(test)]
+    pub(crate) resolver: OnceLock<std::sync::Arc<crate::test_server::Resolver>>,
 }
 
 /// A Better Auth endpoint response: the JSON body and every `Set-Cookie`
@@ -48,6 +56,8 @@ impl Api {
             allow_cleartext,
             client: OnceLock::new(),
             transfers: OnceLock::new(),
+            #[cfg(test)]
+            resolver: OnceLock::new(),
         }
     }
 
@@ -183,10 +193,7 @@ impl Api {
             .map_err(network)
     }
 
-    /// Streams `url` into the new private file `destination` (mode 0600).
-    /// No cookies are sent: media URLs are capability URLs for ciphertext.
-    /// Removes the partial file on any failure.
-    pub(crate) async fn download(&self, url: &str, destination: &Path) -> Result<(), CoreError> {
+    pub(crate) async fn media_response(&self, url: &str) -> Result<Response, CoreError> {
         let parsed = reqwest::Url::parse(url).map_err(|_| CoreError::ProtocolFailure {
             operation: "media download".into(),
             reason: "the media URL is invalid".into(),
@@ -197,7 +204,7 @@ impl Api {
                 reason: "the media URL does not use https".into(),
             });
         }
-        let mut response = send(self.transfers()?.get(parsed)).await?;
+        let response = send(self.transfers()?.get(parsed)).await?;
         let status = response.status().as_u16();
         if status != 200 {
             // Media URLs are capability URLs: a 401 here says nothing about the
@@ -210,27 +217,121 @@ impl Api {
                 failure: None,
             });
         }
-        let mut file = private_file(destination)
-            .map_err(|e| CoreError::storage("media download file creation", e))?;
-        let result: Result<(), CoreError> = async {
+        Ok(response)
+    }
+
+    /// Streams `url` into the new private file `destination` (mode 0600).
+    /// No cookies are sent: media URLs are capability URLs for ciphertext.
+    /// Removes the partial file on any failure, and when the future is dropped
+    /// (after the writer stops, so nothing is written after the removal).
+    ///
+    /// File writes run on a blocking worker, never on the async executor.
+    /// The file is a transfer copy read right away (ciphertext is deleted
+    /// after decryption, plaintext is purged at launch), so it is not flushed
+    /// to stable storage: a crash loses nothing that a new download cannot
+    /// replace, and every open avoids a full device flush.
+    pub(crate) async fn download(&self, url: &str, destination: &Path) -> Result<(), CoreError> {
+        let mut response = self.media_response(url).await?;
+        let path = destination.to_path_buf();
+        let (chunks, mut received) = tokio::sync::mpsc::channel::<hyper::body::Bytes>(8);
+        let mut transfer = Transfer {
+            destination: destination.to_path_buf(),
+            writer: Some(tokio::task::spawn_blocking(move || {
+                let mut file = private_file(&path)
+                    .map_err(|e| CoreError::storage("media download file creation", e))?;
+                while let Some(chunk) = received.blocking_recv() {
+                    file.write_all(&chunk)
+                        .map_err(|e| CoreError::storage("media download write", e))?;
+                }
+                Ok::<(), CoreError>(())
+            })),
+        };
+        let streamed: Result<(), CoreError> = async {
             while let Some(chunk) = response.chunk().await.map_err(network)? {
-                file.write_all(&chunk)
-                    .map_err(|e| CoreError::storage("media download write", e))?;
+                // A closed channel means the writer failed; it reports why.
+                if chunks.send(chunk).await.is_err() {
+                    break;
+                }
             }
-            file.sync_all()
-                .map_err(|e| CoreError::storage("media download flush", e))
+            Ok(())
         }
         .await;
+        drop(chunks);
+        let written = transfer.finish().await;
+        let result = written.and(streamed);
         if result.is_err() {
-            let _ = std::fs::remove_file(destination);
+            let path = destination.to_path_buf();
+            let _ = tokio::task::spawn_blocking(move || std::fs::remove_file(path)).await;
         }
         result
     }
 
+    /// Streams `url` through authenticated decryption into the new private
+    /// file `plaintext`; the ciphertext is never written anywhere. At most
+    /// `STREAMED_CHUNKS` network chunks wait for the decryptor, so memory
+    /// stays bounded whatever the media size. Plaintext is published only
+    /// after the whole stream authenticates (`decrypt_attachment_reader_sync`).
+    ///
+    /// A network error or a dropped future ends the stream unfinished, which
+    /// the decryptor rejects like truncation, removing its partial output. A
+    /// publication that completes after the future is dropped is removed.
+    pub(crate) async fn download_decrypted(
+        &self,
+        url: &str,
+        key: &str,
+        plaintext: &Path,
+    ) -> Result<(), CoreError> {
+        let mut response = self.media_response(url).await?;
+        let (chunks, received) = tokio::sync::mpsc::channel(STREAMED_CHUNKS);
+        let output = plaintext.to_string_lossy().into_owned();
+        let key = key.to_owned();
+        let mut decryption = Decryption {
+            plaintext: plaintext.to_path_buf(),
+            worker: Some(tokio::task::spawn_blocking(move || {
+                whisp_mls::decrypt_attachment_reader_sync(
+                    StreamedChunks {
+                        chunks: received,
+                        current: hyper::body::Bytes::new(),
+                        ended: false,
+                    },
+                    output,
+                    key,
+                )
+            })),
+        };
+        let streamed: Result<(), CoreError> = async {
+            while let Some(chunk) = response.chunk().await.map_err(network)? {
+                // A closed channel means the decryptor stopped; it reports why.
+                if chunks.send(Streamed::Chunk(chunk)).await.is_err() {
+                    return Ok(());
+                }
+            }
+            let _ = chunks.send(Streamed::End).await;
+            Ok(())
+        }
+        .await;
+        drop(chunks);
+        let decrypted = decryption.finish().await;
+        streamed.and(decrypted)
+    }
+
     fn client(&self) -> Result<&Client, CoreError> {
         client(&self.client, |builder| {
-            builder.timeout(Duration::from_secs(30))
+            self.test_overrides(builder.timeout(Duration::from_secs(30)))
         })
+    }
+
+    #[cfg(test)]
+    fn test_overrides(&self, builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+        match self.resolver.get() {
+            Some(resolver) => builder.dns_resolver(std::sync::Arc::clone(resolver)),
+            None => builder,
+        }
+    }
+
+    #[cfg(not(test))]
+    fn test_overrides(&self, builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+        builder
     }
 
     fn transfers(&self) -> Result<&Client, CoreError> {
@@ -263,7 +364,139 @@ fn client(
     Ok(slot.get_or_init(|| client))
 }
 
-fn private_file(path: &Path) -> std::io::Result<std::fs::File> {
+/// Network chunks buffered ahead of the decryptor (each at most a few tens of
+/// KiB), matching `download`.
+const STREAMED_CHUNKS: usize = 8;
+
+enum Streamed {
+    Chunk(hyper::body::Bytes),
+    /// The response body ended normally. A channel closed without it is an
+    /// interrupted download, never a complete one.
+    End,
+}
+
+/// The blocking side of `download_decrypted`: the response body as `Read`.
+struct StreamedChunks {
+    chunks: tokio::sync::mpsc::Receiver<Streamed>,
+    current: hyper::body::Bytes,
+    ended: bool,
+}
+
+impl Read for StreamedChunks {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        while self.current.is_empty() {
+            if self.ended {
+                return Ok(0);
+            }
+            match self.chunks.blocking_recv() {
+                Some(Streamed::Chunk(chunk)) => self.current = chunk,
+                Some(Streamed::End) => self.ended = true,
+                None => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "the media download stopped before it finished",
+                    ));
+                }
+            }
+        }
+        let count = buf.len().min(self.current.len());
+        buf[..count].copy_from_slice(&self.current[..count]);
+        self.current = self.current.slice(count..);
+        Ok(count)
+    }
+}
+
+/// A `download` whose file its caller has not received yet.
+struct Transfer {
+    destination: PathBuf,
+    writer: Option<tokio::task::JoinHandle<Result<(), CoreError>>>,
+}
+
+impl Transfer {
+    async fn finish(&mut self) -> Result<(), CoreError> {
+        let Some(writer) = self.writer.as_mut() else {
+            return Err(CoreError::storage(
+                "media download",
+                "the download was already finished",
+            ));
+        };
+        let result = writer.await;
+        self.writer = None;
+        result.map_err(|e| CoreError::storage("media download worker", e))?
+    }
+}
+
+impl Drop for Transfer {
+    /// The caller was cancelled: once the writer stops (its channel closed
+    /// with the caller), remove the partial file.
+    fn drop(&mut self) {
+        let (Some(writer), Ok(runtime)) =
+            (self.writer.take(), tokio::runtime::Handle::try_current())
+        else {
+            return;
+        };
+        let destination = std::mem::take(&mut self.destination);
+        drop(runtime.spawn(async move {
+            let _ = writer.await;
+            let _ = tokio::task::spawn_blocking(move || std::fs::remove_file(destination)).await;
+        }));
+    }
+}
+
+/// A decryption whose plaintext its caller has not received yet.
+pub(crate) struct Decryption {
+    plaintext: PathBuf,
+    worker: Option<tokio::task::JoinHandle<Result<(), whisp_mls::MlsError>>>,
+}
+
+impl Decryption {
+    /// Decrypts in-memory `ciphertext` into the new file `plaintext` on a
+    /// blocking worker; dropping the result before `finish` removes whatever
+    /// the worker publishes.
+    pub(crate) fn bytes(ciphertext: Vec<u8>, key: String, plaintext: &Path) -> Self {
+        let output = plaintext.to_string_lossy().into_owned();
+        Self {
+            plaintext: plaintext.to_path_buf(),
+            worker: Some(tokio::task::spawn_blocking(move || {
+                whisp_mls::decrypt_attachment_bytes_sync(&ciphertext, output, key)
+            })),
+        }
+    }
+
+    pub(crate) async fn finish(&mut self) -> Result<(), CoreError> {
+        let Some(worker) = self.worker.as_mut() else {
+            return Err(CoreError::storage(
+                "media decryption",
+                "the decryption was already finished",
+            ));
+        };
+        let result = worker.await;
+        self.worker = None;
+        result
+            .map_err(|e| CoreError::storage("media decryption worker", e))?
+            .map_err(CoreError::from)
+    }
+}
+
+impl Drop for Decryption {
+    /// The caller was cancelled: remove whatever the worker still publishes,
+    /// so no plaintext outlives the open that asked for it.
+    fn drop(&mut self) {
+        let (Some(worker), Ok(runtime)) =
+            (self.worker.take(), tokio::runtime::Handle::try_current())
+        else {
+            return;
+        };
+        let plaintext = std::mem::take(&mut self.plaintext);
+        drop(runtime.spawn(async move {
+            if let Ok(Ok(())) = worker.await {
+                let _ = tokio::task::spawn_blocking(move || std::fs::remove_file(plaintext)).await;
+            }
+        }));
+    }
+}
+
+pub(crate) fn private_file(path: &Path) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -544,5 +777,238 @@ mod tests {
             Err(CoreError::Server { operation, status: 401, .. }) if operation == "media download"
         ));
         assert!(!destination.exists());
+    }
+
+    /// Ciphertext of 300 KB of patterned bytes (several age chunks).
+    fn sealed_media(root: &Path) -> (Vec<u8>, Vec<u8>, String) {
+        let plaintext: Vec<u8> = (0..300_000).map(|i| (i % 251) as u8).collect();
+        let (input, output) = (root.join("plain"), root.join("sealed"));
+        std::fs::write(&input, &plaintext).expect("plaintext");
+        let key = whisp_mls::encrypt_attachment_sync(
+            input.to_string_lossy().into_owned(),
+            output.to_string_lossy().into_owned(),
+        )
+        .expect("encrypt");
+        let ciphertext = std::fs::read(&output).expect("ciphertext");
+        std::fs::remove_file(input).expect("cleanup");
+        std::fs::remove_file(output).expect("cleanup");
+        (plaintext, ciphertext, key)
+    }
+
+    fn files(directory: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(directory)
+            .expect("list")
+            .map(|entry| {
+                entry
+                    .expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Sends a response head promising `body` plus one more byte, then the
+    /// body; holds the connection until `release` is dropped, then closes it.
+    fn interrupted_server(body: Vec<u8>) -> (String, std::sync::mpsc::Sender<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let base_url = format!("http://{}", listener.local_addr().expect("address"));
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            let Ok((stream, _)) = listener.accept() else {
+                return;
+            };
+            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+            let mut writer = stream;
+            read_request(&mut reader);
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len() + 1
+            );
+            let _ = writer.write_all(head.as_bytes());
+            let _ = writer.write_all(&body);
+            let _ = writer.flush();
+            let _ = released.recv();
+        });
+        (base_url, release)
+    }
+
+    #[tokio::test]
+    async fn a_streamed_download_decrypts_without_writing_ciphertext() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let (plaintext, ciphertext, key) = sealed_media(root.path());
+        let server = crate::test_server::MockServer::start(move |_| {
+            crate::test_server::Response::bytes(200, &ciphertext)
+        });
+        let api = Api::new(&server.base_url, "native-ios", "whisp", true);
+        let output = root.path().join("opened.jpg");
+        api.download_decrypted(&format!("{}/media", server.base_url), &key, &output)
+            .await
+            .expect("decrypt");
+        assert_eq!(std::fs::read(&output).expect("plaintext"), plaintext);
+        assert_eq!(files(root.path()), ["opened.jpg"]);
+    }
+
+    #[tokio::test]
+    async fn a_damaged_streamed_download_publishes_nothing() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let (_, ciphertext, key) = sealed_media(root.path());
+        let mut tampered = ciphertext.clone();
+        tampered[150_000] ^= 1;
+        let truncated = ciphertext[..ciphertext.len() - 1].to_vec();
+        for (name, body) in [("tampered", tampered), ("truncated", truncated)] {
+            let server = crate::test_server::MockServer::start(move |_| {
+                crate::test_server::Response::bytes(200, &body)
+            });
+            let api = Api::new(&server.base_url, "native-ios", "whisp", true);
+            let output = root.path().join(name);
+            let result = api
+                .download_decrypted(&format!("{}/media", server.base_url), &key, &output)
+                .await;
+            assert!(
+                matches!(result, Err(CoreError::ProtocolFailure { .. })),
+                "{name}: {result:?}"
+            );
+        }
+        assert!(files(root.path()).is_empty(), "{:?}", files(root.path()));
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_streamed_download_fails_as_a_network_error_and_publishes_nothing() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let (_, ciphertext, key) = sealed_media(root.path());
+        // Every ciphertext byte arrives, then the connection drops early.
+        let (base_url, release) = interrupted_server(ciphertext);
+        drop(release);
+        let api = Api::new(&base_url, "native-ios", "whisp", true);
+        let output = root.path().join("opened.jpg");
+        let result = api
+            .download_decrypted(&format!("{base_url}/media"), &key, &output)
+            .await;
+        assert!(
+            matches!(result, Err(CoreError::Network { .. })),
+            "{result:?}"
+        );
+        assert!(files(root.path()).is_empty(), "{:?}", files(root.path()));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_cancelled_streamed_download_publishes_nothing() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let (_, ciphertext, key) = sealed_media(root.path());
+        let (base_url, release) = interrupted_server(ciphertext);
+        let api = Arc::new(Api::new(&base_url, "native-ios", "whisp", true));
+        let output = root.path().join("opened.jpg");
+        let download = {
+            let (api, output) = (Arc::clone(&api), output.clone());
+            tokio::spawn(async move {
+                api.download_decrypted(&format!("{base_url}/media"), &key, &output)
+                    .await
+            })
+        };
+        // Wait until the decryptor is writing, then cancel mid-stream.
+        let partial = root.path().join("opened.jpg.partial");
+        while !partial.exists() {
+            tokio::task::yield_now().await;
+        }
+        download.abort();
+        assert!(download.await.expect_err("cancelled").is_cancelled());
+        while partial.exists() {
+            tokio::task::yield_now().await;
+        }
+        drop(release);
+        assert!(files(root.path()).is_empty(), "{:?}", files(root.path()));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn plaintext_published_after_its_caller_is_cancelled_is_removed() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let plaintext = root.path().join("opened.jpg");
+        let (publish, published) = std::sync::mpsc::channel::<()>();
+        let (wrote, written) = tokio::sync::oneshot::channel();
+        let path = plaintext.clone();
+        let decryption = Decryption {
+            plaintext: plaintext.clone(),
+            worker: Some(tokio::task::spawn_blocking(move || {
+                let _ = published.recv();
+                std::fs::write(path, b"secret").expect("publish");
+                let _ = wrote.send(());
+                Ok(())
+            })),
+        };
+        drop(decryption);
+        publish.send(()).expect("publish");
+        written.await.expect("worker published");
+        // The cleanup waits for the worker, then removes its output.
+        while plaintext.exists() {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_cancelled_legacy_download_leaves_no_partial_file() {
+        let root = tempfile::tempdir().expect("temp dir");
+        // Legacy media is plaintext: a partial file must not outlive the open.
+        let (base_url, release) = interrupted_server(vec![7; 200_000]);
+        let api = Arc::new(Api::new(&base_url, "native-ios", "whisp", true));
+        let destination = root.path().join("legacy.jpg");
+        let download = {
+            let (api, destination) = (Arc::clone(&api), destination.clone());
+            tokio::spawn(async move {
+                api.download(&format!("{base_url}/media"), &destination)
+                    .await
+            })
+        };
+        while !destination.exists() {
+            tokio::task::yield_now().await;
+        }
+        download.abort();
+        assert!(download.await.expect_err("cancelled").is_cancelled());
+        // The cleanup waits for the writer to stop, then removes its file.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while destination.exists() && std::time::Instant::now() < deadline {
+            tokio::task::yield_now().await;
+        }
+        drop(release);
+        assert!(files(root.path()).is_empty(), "{:?}", files(root.path()));
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_legacy_download_fails_as_a_network_error_and_leaves_nothing() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let (base_url, release) = interrupted_server(vec![7; 200_000]);
+        drop(release);
+        let api = Api::new(&base_url, "native-ios", "whisp", true);
+        let destination = root.path().join("legacy.jpg");
+        let result = api
+            .download(&format!("{base_url}/media"), &destination)
+            .await;
+        assert!(
+            matches!(result, Err(CoreError::Network { .. })),
+            "{result:?}"
+        );
+        assert!(files(root.path()).is_empty(), "{:?}", files(root.path()));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_warm_decryption_cancelled_before_it_finishes_publishes_nothing() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let (_, ciphertext, key) = sealed_media(root.path());
+        let plaintext = root.path().join("opened.jpg");
+        drop(Decryption::bytes(ciphertext, key, &plaintext));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < deadline {
+            tokio::task::yield_now().await;
+            if files(root.path()).is_empty() && !plaintext.exists() {
+                // Give a late publish a chance to appear, then check again.
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                if files(root.path()).is_empty() {
+                    return;
+                }
+            }
+        }
+        panic!("left {:?}", files(root.path()));
     }
 }

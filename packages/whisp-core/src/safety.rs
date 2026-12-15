@@ -68,7 +68,7 @@ pub fn content_policy_version() -> String {
     CONTENT_POLICY_VERSION.into()
 }
 
-#[uniffi::export(async_runtime = "tokio")]
+#[whisp_core_macros::export]
 impl WhispCore {
     /// Check before sharing (Expo `useSendWithTerms`) and on the terms screen.
     pub async fn safety_status(&self) -> Result<SafetyStatus, CoreError> {
@@ -129,7 +129,8 @@ impl WhispCore {
         let epoch = self.account_epoch();
         self.safety_mutation("safety.block", json!({"userId": user_id}))
             .await?;
-        self.in_account(epoch, "blocking a user", || self.forget_user(&user_id))
+        self.update_lists(epoch, "blocking a user", || self.forget_user(&user_id))
+            .await
     }
 
     /// Unblocks a user. The friendship is not restored.

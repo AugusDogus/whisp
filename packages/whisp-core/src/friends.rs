@@ -4,7 +4,7 @@
 use crate::{
     CoreError, FriendRequestsListener, FriendsListener, MediaKind, Subscription, WhispCore,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::SystemTime};
 
@@ -75,7 +75,7 @@ pub enum FriendActivity {
 }
 
 /// `friends.list` `lastSentDelivery`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum SentDelivery {
     /// The device that sent it shares its key when whisp next runs there.
@@ -120,7 +120,7 @@ pub enum Relationship {
 }
 
 /// A pending incoming friend request.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct FriendRequest {
     /// Pass to `accept_friend_request` / `decline_friend_request`.
     pub request_id: String,
@@ -129,7 +129,7 @@ pub struct FriendRequest {
 }
 
 /// A `friends.list` row (superjson dates decoded to Unix ms).
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FriendRow {
     pub id: String,
@@ -229,7 +229,7 @@ pub(crate) struct OkResponse {
     pub ok: bool,
 }
 
-#[uniffi::export(async_runtime = "tokio")]
+#[whisp_core_macros::export]
 impl WhispCore {
     /// Fetches `friends.list`, publishes the friend rows to `subscribe_friends`
     /// listeners, and returns them (server order).
@@ -282,6 +282,7 @@ impl WhispCore {
     pub async fn friend_requests(&self) -> Result<Vec<FriendRequest>, CoreError> {
         let epoch = self.account_epoch();
         let mark = self.forget_mark()?;
+        let previous = self.friend_requests.latest();
         let session = self.active_session().await?;
         let rows = self
             .api
@@ -297,7 +298,13 @@ impl WhispCore {
                 from_name: row.from_user.name,
             })
             .collect();
-        self.in_account(epoch, "friend request refresh", || {
+        self.update_lists(epoch, "friend request refresh", || {
+            // A request accepted or declined during this fetch stays gone.
+            if let Some(current) = self.friend_requests.latest()
+                && previous.as_ref() != Some(&current)
+            {
+                return Ok(current);
+            }
             let forgets = self.forgotten_since(mark)?;
             let requests: Vec<FriendRequest> = requests
                 .into_iter()
@@ -307,6 +314,7 @@ impl WhispCore {
             self.publish_counts();
             Ok(requests)
         })
+        .await
     }
 
     /// Delivers the last friend requests immediately (if any), then every change.
@@ -335,7 +343,7 @@ impl WhispCore {
         let epoch = self.account_epoch();
         self.friends_mutation("friends.acceptRequest", json!({"requestId": request_id}))
             .await?;
-        self.forget_request(epoch, &request_id)
+        self.forget_request(epoch, &request_id).await
     }
 
     /// Declines (deletes) a request and removes it from the requests snapshot.
@@ -347,7 +355,7 @@ impl WhispCore {
             .friends_mutation("friends.declineRequest", json!({"requestId": request_id}))
             .await?;
         // Gone either way: drop it from the snapshot before reporting.
-        self.forget_request(epoch, &request_id)?;
+        self.forget_request(epoch, &request_id).await?;
         if result.ok {
             Ok(())
         } else {
@@ -371,7 +379,8 @@ impl WhispCore {
                 "must not be your own user ID",
             ));
         }
-        self.in_account(epoch, "friend removal", || self.forget_friend(&friend_id))
+        self.update_lists(epoch, "friend removal", || self.forget_friend(&friend_id))
+            .await
     }
 }
 
@@ -386,7 +395,7 @@ impl WhispCore {
             .query::<Vec<FriendRow>>(&session.cookie, "friends.list", device)
             .await;
         let rows = self.authorized(&session, rows).await?;
-        self.in_account(epoch, "friends refresh", || {
+        self.update_lists(epoch, "friends refresh", || {
             let forgets = self.forgotten_since(mark)?;
             self.store_friend_rows(
                 rows.into_iter()
@@ -395,6 +404,7 @@ impl WhispCore {
             )?;
             Ok(self.publish_views())
         })
+        .await
     }
 
     async fn friends_mutation(&self, path: &str, input: Value) -> Result<OkResponse, CoreError> {
@@ -406,8 +416,8 @@ impl WhispCore {
         self.authorized(&session, result).await
     }
 
-    fn forget_request(&self, epoch: u64, request_id: &str) -> Result<(), CoreError> {
-        self.in_account(epoch, "friend request update", || {
+    async fn forget_request(&self, epoch: u64, request_id: &str) -> Result<(), CoreError> {
+        self.update_lists(epoch, "friend request update", || {
             if let Some(requests) = self.friend_requests.latest() {
                 self.friend_requests.publish(
                     requests
@@ -419,6 +429,7 @@ impl WhispCore {
             }
             Ok(())
         })
+        .await
     }
 
     /// Drops one friend from the cached rows and republishes.

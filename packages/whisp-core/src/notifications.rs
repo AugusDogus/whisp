@@ -124,7 +124,7 @@ fn target(data: &Value) -> Option<NotificationTarget> {
     }
 }
 
-#[uniffi::export(async_runtime = "tokio")]
+#[whisp_core_macros::export]
 impl WhispCore {
     /// Exchanges the OS push token for an Expo push token and registers it for
     /// this session (`notifications.registerPushToken`). Returns the Expo push

@@ -9,6 +9,8 @@ mod auth;
 mod config;
 mod cookies;
 mod device;
+#[cfg(test)]
+mod foreign_poll;
 mod outbox;
 mod superjson;
 #[cfg(test)]
@@ -36,6 +38,7 @@ pub use groups::{GroupDetails, GroupMember, GroupMemberAvatar, GroupSendRequest,
 mod inbox;
 pub use inbox::{InboxItem, OpenedWhisp};
 mod listeners;
+mod lists_cache;
 mod live;
 mod media;
 mod migration;
@@ -53,6 +56,7 @@ pub use notifications::{
     ApnsEnvironment, NotificationPreferences, NotificationTarget, PushRegistration, PushService,
     parse_notification,
 };
+mod prefetch;
 mod profile;
 mod receipts;
 mod sent_kinds;
@@ -62,6 +66,7 @@ pub use safety::{BlockedUser, ReportReason, ReportRequest, SafetyStatus, content
 mod sent;
 pub use sent::SentWhisp;
 mod views;
+mod wake;
 pub use views::InboxCounts;
 mod secure_store;
 pub use secure_store::SecureStore;

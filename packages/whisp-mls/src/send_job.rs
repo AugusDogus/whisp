@@ -301,6 +301,69 @@ pub fn advance_send_job(config: String, id: String) -> Result<SendStep, MlsError
     }
 }
 
+/// Conversations of one send published at once. Each conversation's state
+/// file, MLS log and server operation are independent, so their round trips
+/// overlap; every conversation still publishes in its own order.
+const PARALLEL_PUBLISHES: usize = 4;
+
+/// Runs `publish` for every conversation, `PARALLEL_PUBLISHES` at a time,
+/// with the calling thread as one of the workers (a single conversation
+/// spawns no thread). Like the former sequential loop, no further
+/// conversation starts after a failure, and the first failure in conversation
+/// order is returned. A retry finds already published conversations and skips
+/// them. A conversation listed twice is refused before anything is published,
+/// since its two publications would race on one state file.
+fn publish_all(
+    ids: &[String],
+    publish: impl Fn(&str) -> Result<(), MlsError> + Sync,
+) -> Result<(), MlsError> {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
+    let mut unique = std::collections::BTreeSet::new();
+    if let Some(duplicate) = ids.iter().find(|id| !unique.insert(id.as_str())) {
+        return Err(MlsError::Protocol {
+            operation: "prepared conversation uniqueness".into(),
+            recovery: format!(
+                "The server listed conversation {duplicate} twice for this send. Nothing was published and the queued whisp is unchanged. Retry; if it persists, report it."
+            ),
+        });
+    }
+    let next = AtomicUsize::new(0);
+    let failed = AtomicBool::new(false);
+    let results: Mutex<Vec<Option<Result<(), MlsError>>>> =
+        Mutex::new((0..ids.len()).map(|_| None).collect());
+    let work = || {
+        while !failed.load(Ordering::SeqCst) {
+            let index = next.fetch_add(1, Ordering::SeqCst);
+            let Some(id) = ids.get(index) else { break };
+            let result = publish(id);
+            if result.is_err() {
+                failed.store(true, Ordering::SeqCst);
+            }
+            if let Ok(mut results) = results.lock()
+                && let Some(slot) = results.get_mut(index)
+            {
+                *slot = Some(result);
+            }
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 1..PARALLEL_PUBLISHES.min(ids.len()) {
+            scope.spawn(work);
+        }
+        work();
+    });
+    let results = results
+        .into_inner()
+        .map_err(|_| MlsError::protocol("parallel publication results"))?;
+    for result in results.into_iter().flatten() {
+        result?;
+    }
+    Ok(())
+}
+
 const EXPIRED: &str = "This queued whisp expired after 24 hours. Capture and send it again.";
 const UNREACHABLE: &str = "Not sent. Ask your friends to update whisp, then send it again.";
 
@@ -382,21 +445,24 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
             let prepared = prepare(c, &api, job)?;
             let partial = prepared.supports_partial_delivery && job.group_id.is_none();
             let mut waiting = Vec::new();
-            let mut sealed = 0;
+            let mut sending = Vec::new();
             for conversation in prepared.conversations {
                 if partial && !conversation.ready {
                     waiting.extend(conversation.recipient_id);
-                    continue;
+                } else {
+                    sending.push(conversation.id);
                 }
+            }
+            let sealed = sending.len();
+            publish_all(&sending, |id| {
                 conversation::send(
                     &api,
-                    &conversation.id,
+                    id,
                     descriptor,
                     prepared.supports_atomic_begin,
                     prepared.supports_application_publish,
-                )?;
-                sealed += 1;
-            }
+                )
+            })?;
             job.undelivered = waiting;
             if sealed > 0 {
                 // Kept until no recipient has it unread, for their newer devices.
@@ -639,4 +705,114 @@ fn now() -> Result<u64, MlsError> {
         .map_err(|_| MlsError::protocol("send clock validation"))?
         .as_millis();
     u64::try_from(millis).map_err(|_| MlsError::protocol("send clock overflow"))
+}
+
+#[cfg(test)]
+mod publish_all_tests {
+    use super::*;
+    use std::{
+        sync::{
+            Condvar, Mutex,
+            atomic::{AtomicUsize, Ordering},
+        },
+        time::{Duration, Instant},
+    };
+
+    fn ids(count: usize) -> Vec<String> {
+        (0..count).map(|i| format!("conversation-{i}")).collect()
+    }
+
+    #[test]
+    fn publishes_every_conversation_once_with_bounded_overlap() {
+        let conversations = ids(10);
+        let active = Mutex::new(0usize);
+        let changed = Condvar::new();
+        let calls = AtomicUsize::new(0);
+        let peak = AtomicUsize::new(0);
+        let published = Mutex::new(Vec::new());
+        let started = Instant::now();
+        publish_all(&conversations, |id| {
+            let mut now = active.lock().unwrap();
+            *now += 1;
+            peak.fetch_max(*now, Ordering::SeqCst);
+            changed.notify_all();
+            // The first wave proceeds only once all of it is in flight, which
+            // a sequential loop never reaches. The timeout only keeps such a
+            // regression from hanging the suite.
+            if calls.fetch_add(1, Ordering::SeqCst) < PARALLEL_PUBLISHES {
+                now = changed
+                    .wait_timeout_while(now, Duration::from_secs(10), |active| {
+                        *active < PARALLEL_PUBLISHES
+                    })
+                    .unwrap()
+                    .0;
+            }
+            drop(now);
+            // Stands in for the sync, begin and append round trips.
+            std::thread::sleep(Duration::from_millis(40));
+            published.lock().unwrap().push(id.to_owned());
+            *active.lock().unwrap() -= 1;
+            Ok(())
+        })
+        .unwrap();
+        let elapsed = started.elapsed();
+        let mut published = published.into_inner().unwrap();
+        published.sort();
+        let mut expected = conversations.clone();
+        expected.sort();
+        assert_eq!(published, expected);
+        assert_eq!(peak.load(Ordering::SeqCst), PARALLEL_PUBLISHES);
+        println!(
+            "BENCH_MLS|fanout_10_conversations_40ms_rtt_ms|{:.1}|sequential_ms=400",
+            elapsed.as_secs_f64() * 1000.0
+        );
+    }
+
+    #[test]
+    fn a_single_conversation_publishes_on_the_calling_thread() {
+        let caller = std::thread::current().id();
+        let mut threads = Mutex::new(Vec::new());
+        publish_all(&ids(1), |_| {
+            threads.lock().unwrap().push(std::thread::current().id());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(*threads.get_mut().unwrap(), vec![caller]);
+    }
+
+    #[test]
+    fn a_conversation_listed_twice_is_refused_before_any_publication() {
+        let mut conversations = ids(3);
+        conversations.push(conversations[1].clone());
+        let attempted = AtomicUsize::new(0);
+        let error = publish_all(&conversations, |_| {
+            attempted.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(
+            error.to_string().contains("conversation-1 twice"),
+            "{error}"
+        );
+        assert_eq!(attempted.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn stops_starting_conversations_after_a_failure_and_reports_the_first_in_order() {
+        let conversations = ids(12);
+        let attempted = AtomicUsize::new(0);
+        let error = publish_all(&conversations, |id| {
+            attempted.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(5));
+            match id {
+                "conversation-1" => Err(MlsError::protocol("first")),
+                "conversation-2" => Err(MlsError::protocol("second")),
+                _ => Ok(()),
+            }
+        })
+        .unwrap_err();
+        assert_eq!(error.to_string(), MlsError::protocol("first").to_string());
+        assert!(attempted.load(Ordering::SeqCst) < conversations.len());
+        assert!(publish_all(&[], |_| Err(MlsError::protocol("never"))).is_ok());
+    }
 }

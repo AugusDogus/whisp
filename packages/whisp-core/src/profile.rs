@@ -149,7 +149,7 @@ pub(crate) fn animated_banner(url: &str) -> String {
     parsed.into()
 }
 
-#[uniffi::export(async_runtime = "tokio")]
+#[whisp_core_macros::export]
 impl WhispCore {
     /// The saved Discord profile of yourself or a friend. `Server(403)` for
     /// anyone else; `Server(404)` when the user no longer exists.

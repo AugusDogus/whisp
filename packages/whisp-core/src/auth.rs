@@ -172,6 +172,7 @@ impl WhispCore {
     ) -> Result<Account, CoreError> {
         let mut stored = StoredSession {
             version: StoredSession::VERSION,
+            lists_key: Some(whisp_mls::generate_storage_key()),
             cookies: jar,
             account: Account {
                 id: String::new(),
@@ -194,17 +195,12 @@ impl WhispCore {
     }
 
     pub(crate) async fn current_account_impl(&self) -> Result<Account, CoreError> {
-        let session = self.active_session().await?;
+        // One (coalesced) read: the write-back below replaces only this record.
+        let mut stored = self.active_stored().await?;
+        let session = stored.active(SystemTime::now());
         let changed = || CoreError::AccountChanged {
             operation: "account refresh".into(),
         };
-        let store = Arc::clone(&self.secure_store);
-        let mut stored = blocking(move || read_stored(&*store))
-            .await?
-            .ok_or(CoreError::NotSignedIn)?;
-        if stored.key() != session.key {
-            return Err(changed());
-        }
         let fetched = self.fetch_account(&mut stored.cookies).await;
         let account = match self.authorized(&session, fetched).await? {
             Some(account) if account.id == session.account.id => account,
@@ -229,10 +225,18 @@ impl WhispCore {
         Ok(account)
     }
 
-    /// Revokes the server session (best effort: sign-out must work offline),
-    /// then clears the stored session and publishes `SignedOut`. A session
-    /// completed while the revocation was in flight is kept.
+    /// Clears the stored session and publishes `SignedOut`, then revokes the
+    /// server session (best effort: sign-out must work offline). Runs to
+    /// completion even if the caller is cancelled, and the device is signed
+    /// out before any network, so a slow or unreachable server never delays it
+    /// and a cancelled caller never leaves a revoked session signed in. A
+    /// session completed meanwhile is kept: it has its own token.
     pub(crate) async fn sign_out_impl(&self) -> Result<(), CoreError> {
+        self.to_completion("sign out", |core| async move { core.sign_out_now().await })
+            .await
+    }
+
+    async fn sign_out_now(&self) -> Result<(), CoreError> {
         let store = Arc::clone(&self.secure_store);
         let stored = blocking(move || match read_stored(&*store) {
             Ok(stored) => Ok(stored),
@@ -242,13 +246,15 @@ impl WhispCore {
         })
         .await?;
         let expected = stored.as_ref().map(StoredSession::key);
+        // A failed local delete keeps the server session too, so the device is
+        // never left signed in with a revoked one; the caller can retry.
+        self.delete_session(expected).await?;
         if let Some(stored) = stored {
             let cookie = stored.active(SystemTime::now()).cookie;
-            // The local sign-out below is what the user asked for; a server that
+            // The local sign-out above is what the user asked for; a server that
             // cannot be reached keeps the session only until it expires.
             let _revoked = self.api.auth_post(&cookie, "sign-out", json!({})).await;
         }
-        self.delete_session(expected).await?;
         Ok(())
     }
 

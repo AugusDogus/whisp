@@ -121,8 +121,9 @@ impl ValidatedConfig {
         self.app_data_dir.join("transfer-receipts")
     }
 
-    /// Ciphertext downloaded for opening. Deleted right after decryption.
-    pub(crate) fn ciphertext_dir(&self) -> PathBuf {
+    /// Ciphertext that builds before streamed decryption downloaded for
+    /// opening, possibly left by a crash. Swept by `purge_plaintext`.
+    pub(crate) fn legacy_ciphertext_dir(&self) -> PathBuf {
         self.cache_dir.join("whisp-ciphertext")
     }
 

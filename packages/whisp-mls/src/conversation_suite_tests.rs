@@ -276,3 +276,27 @@ fn pins_stored_per_user_set_still_protect_their_devices() {
     )
     .unwrap();
 }
+
+#[test]
+fn concurrent_conversations_never_lose_each_others_pins() {
+    let device = Device::new(&bind());
+    let members: Vec<Member> = (0..16).map(|_| Peer::new("bob").member).collect();
+    // Publications of one send record pins at once (`publish_all`).
+    std::thread::scope(|scope| {
+        for member in &members {
+            let (config, own) = (&device.config, device.member.clone());
+            scope.spawn(move || suite::record(config, &[own, member.clone()]).unwrap());
+        }
+    });
+    for member in &members {
+        // Every recorded device stays pinned: classical is refused for it.
+        assert!(
+            suite::verify_classical(&device.config, &[device.member.clone(), member.clone()])
+                .is_err(),
+            "a concurrent record dropped {}",
+            member.device_id
+        );
+    }
+    let unpinned = Peer::new("carol").member;
+    suite::verify_classical(&device.config, &[device.member.clone(), unpinned]).unwrap();
+}

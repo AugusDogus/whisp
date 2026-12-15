@@ -48,7 +48,7 @@ struct DowngradeRow {
     classical_user_ids: Vec<String>,
 }
 
-#[uniffi::export(async_runtime = "tokio")]
+#[whisp_core_macros::export]
 impl WhispCore {
     /// The current protection of a direct or group conversation. A server
     /// without post-quantum support answers `Server(404)`: show nothing.

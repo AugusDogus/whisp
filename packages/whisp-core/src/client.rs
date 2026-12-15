@@ -9,13 +9,14 @@ use crate::{
     friends::FriendRow,
     inbox::{Delivery, OpenedRecord, ViewTarget},
     listeners::{
-        self, CountsChannel, FriendRequestsChannel, FriendsChannel, GroupsChannel, InboxChannel,
-        OutboxChannel, SessionChannel,
+        self, CountsChannel, Deliveries, FriendRequestsChannel, FriendsChannel, GroupsChannel,
+        InboxChannel, OutboxChannel, SessionChannel,
     },
     secure_store::keys,
     send::TransferReceipt,
     session::read_stored,
     views::Forgotten,
+    wake::AsyncMutex,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -37,9 +38,15 @@ pub struct DeviceInfo {
 /// model and background worker. All methods are thread-safe.
 #[derive(uniffi::Object)]
 pub struct WhispCore {
+    /// This core, for work that must outlive a cancelled caller
+    /// (`WhispCore::to_completion`).
+    pub(crate) this: std::sync::Weak<WhispCore>,
     pub(crate) config: ValidatedConfig,
-    pub(crate) api: Api,
+    pub(crate) api: Arc<Api>,
+    pub(crate) prefetch: Mutex<crate::prefetch::Prefetch>,
     pub(crate) secure_store: Arc<dyn SecureStore>,
+    /// Serializes listener callbacks of every channel below (`Deliveries`).
+    pub(crate) notifications: Arc<Deliveries>,
     pub(crate) session: Arc<SessionChannel>,
     pub(crate) outbox: Arc<OutboxChannel>,
     pub(crate) inbox: Arc<InboxChannel>,
@@ -49,6 +56,7 @@ pub struct WhispCore {
     /// Per-group unread whisps for `subscribe_group_inbox`, by group ID.
     pub(crate) group_inboxes: Mutex<HashMap<String, crate::groups::GroupInbox>>,
     pub(crate) counts: Arc<CountsChannel>,
+    pub(crate) lists_cache: AsyncMutex<Option<crate::lists_cache::ListsCache>>,
     /// The last `friends.list` rows; friend rows are derived from them plus
     /// the inbox and outbox snapshots (`views`).
     pub(crate) friend_rows: Mutex<Option<Vec<FriendRow>>>,
@@ -63,7 +71,7 @@ pub struct WhispCore {
     pub(crate) released: Mutex<HashMap<String, ViewTarget>>,
     /// Serializes view receipt delivery (`receipts.rs`), so concurrent
     /// acknowledgments, releases and refreshes never send a step twice.
-    pub(crate) receipt_delivery: tokio::sync::Mutex<()>,
+    pub(crate) receipt_delivery: AsyncMutex<()>,
     /// OAuth state cookies between `begin_sign_in` and `complete_sign_in`.
     pub(crate) pending_sign_in: Mutex<Option<PendingSignIn>>,
     /// `(user ID, device ID)` pairs registered with the server in this process.
@@ -87,20 +95,22 @@ pub struct WhispCore {
     /// never brings the user back.
     pub(crate) forgotten: Mutex<Vec<Forgotten>>,
     /// Serializes `prepare_device` runs.
-    pub(crate) maintenance: tokio::sync::Mutex<()>,
+    pub(crate) maintenance: AsyncMutex<()>,
     /// Incremented by every `reset_account_state`. Operations capture it when
     /// they start and publish or cache results only while it is unchanged
     /// (`in_account`), so a late result never reaches the next account.
     pub(crate) account_epoch: Mutex<u64>,
     /// Serializes every mutation of the stored session (and its publication),
     /// so a late write never resurrects or replaces a newer session.
-    pub(crate) session_write: tokio::sync::Mutex<()>,
+    pub(crate) session_write: AsyncMutex<()>,
+    /// Shares in-flight secure storage reads of the session (`SessionReads`).
+    pub(crate) session_reads: crate::session::SessionReads,
     /// Test override for Expo's push token exchange URL.
     #[cfg(test)]
     pub(crate) expo_push_token_url: std::sync::OnceLock<String>,
 }
 
-#[uniffi::export(async_runtime = "tokio")]
+#[whisp_core_macros::export]
 impl WhispCore {
     /// Validates `config` and wires the native secure store. Performs no file,
     /// network, or secure storage I/O, so it is safe during iOS prewarming and
@@ -117,23 +127,28 @@ impl WhispCore {
             &config.auth_callback_scheme,
             config.allow_cleartext,
         );
-        Ok(Arc::new(Self {
+        let deliveries = Deliveries::new();
+        Ok(Arc::new_cyclic(|this| Self {
+            this: this.clone(),
             config,
-            api,
+            api: Arc::new(api),
+            prefetch: Mutex::default(),
             secure_store: Arc::from(secure_store),
-            session: listeners::session_channel(),
-            outbox: listeners::outbox_channel(),
-            inbox: listeners::inbox_channel(),
-            friends: listeners::friends_channel(),
-            friend_requests: listeners::friend_requests_channel(),
-            groups: listeners::groups_channel(),
+            session: listeners::session_channel(&deliveries),
+            outbox: listeners::outbox_channel(&deliveries),
+            inbox: listeners::inbox_channel(&deliveries),
+            friends: listeners::friends_channel(&deliveries),
+            friend_requests: listeners::friend_requests_channel(&deliveries),
+            groups: listeners::groups_channel(&deliveries),
             group_inboxes: Mutex::new(HashMap::new()),
-            counts: listeners::counts_channel(),
+            counts: listeners::counts_channel(&deliveries),
+            notifications: deliveries,
+            lists_cache: AsyncMutex::default(),
             friend_rows: Mutex::new(None),
             sent_kinds: Mutex::new(crate::sent_kinds::SentKinds::default()),
             opened: Mutex::new(HashMap::new()),
             released: Mutex::new(HashMap::new()),
-            receipt_delivery: tokio::sync::Mutex::new(()),
+            receipt_delivery: AsyncMutex::default(),
             pending_sign_in: Mutex::new(None),
             registered: Mutex::new(HashSet::new()),
             deliveries: Mutex::new(HashMap::new()),
@@ -141,9 +156,10 @@ impl WhispCore {
             unrecorded_views: Mutex::new(HashSet::new()),
             unverified: Mutex::new(HashSet::new()),
             forgotten: Mutex::new(Vec::new()),
-            maintenance: tokio::sync::Mutex::new(()),
+            maintenance: AsyncMutex::default(),
             account_epoch: Mutex::new(0),
-            session_write: tokio::sync::Mutex::new(()),
+            session_write: AsyncMutex::default(),
+            session_reads: crate::session::SessionReads::default(),
             #[cfg(test)]
             expo_push_token_url: std::sync::OnceLock::new(),
         }))
@@ -180,29 +196,10 @@ impl WhispCore {
     /// data becomes available. Fails with `ProtectedDataUnavailable` while locked
     /// (state stays `Unknown`).
     pub async fn restore_session(&self) -> Result<SessionState, CoreError> {
-        let _write = self.session_write.lock().await;
-        let store = Arc::clone(&self.secure_store);
-        let stored = blocking(move || {
-            let Some(session) = read_stored(&*store)? else {
-                return Ok(None);
-            };
-            if session.has_live_session_token(SystemTime::now()) {
-                return Ok(Some(session.account));
-            }
-            // Expired locally: Better Auth would reject it anyway.
-            store.delete(keys::SESSION.into())?;
-            Ok(None)
+        self.to_completion("session restore", |core| async move {
+            core.restore_session_now().await
         })
-        .await?;
-        let state = match stored {
-            Some(account) => SessionState::SignedIn { account },
-            None => {
-                self.reset_account_state();
-                SessionState::SignedOut
-            }
-        };
-        self.session.publish(state.clone());
-        Ok(state)
+        .await
     }
 
     /// Starts OAuth: asks the server for the provider URL and returns the
@@ -237,9 +234,10 @@ impl WhispCore {
         self.current_account_impl().await
     }
 
-    /// Asks the server to revoke the session (best effort, so signing out
-    /// works offline), clears the stored session, and publishes `SignedOut`.
-    /// Queued sends stay on disk and resume after the same account signs in again.
+    /// Clears the stored session and publishes `SignedOut`, then asks the
+    /// server to revoke the session (best effort, so signing out works
+    /// offline). Finishes even if the caller is cancelled. Queued sends stay
+    /// on disk and resume after the same account signs in again.
     pub async fn sign_out(&self) -> Result<(), CoreError> {
         self.sign_out_impl().await
     }
@@ -330,30 +328,23 @@ impl WhispCore {
         self.open_whisp_impl(delivery_id).await
     }
 
-    /// Asks the server again whether `delivery_id`, opened ahead with
-    /// `open_whisp`, is still unviewed on this account. Call right before
-    /// showing a whisp opened ahead: another of the account's devices may
-    /// have viewed it since. On any error it must not be shown, and its
-    /// plaintext is already deleted: `AlreadyViewed` means it was viewed;
-    /// otherwise it could not be checked, and `open_whisp` opens it again.
+    /// Atomically claims the account's only view. Required immediately
+    /// before every display, including the first. Never call for preloading.
+    /// A failed attempt cannot display the file. An interrupted response
+    /// can be retried only inside this call, never by a second viewer.
     pub async fn confirm_unviewed(&self, delivery_id: String) -> Result<(), CoreError> {
         self.confirm_unviewed_impl(delivery_id).await
     }
 
-    /// Records durably that the whisp was shown, retires its key, and marks
-    /// the delivery read. Call once, after the image rendered or the video
-    /// became ready to play, before or after `release_whisp`. From the moment
-    /// it is recorded the whisp is never opened again on this device. A
-    /// `Network` or `Server` error only means the server has not confirmed it
-    /// yet: the core keeps retrying on every `refresh_inbox`, also after a
-    /// relaunch, so callers need not retry. A `Storage` error means the
-    /// receipt could not be saved (a full disk): the whisp still never opens
-    /// again in this process, and the server was asked to mark it read.
+    /// Finishes the claim's durable receipt and retires the key. Call after
+    /// the first frame, even if `release_whisp` ran first. The claim already
+    /// consumed the delivery. Pending receipts retry on `refresh_inbox`,
+    /// including after relaunch.
     pub async fn acknowledge_viewed(&self, delivery_id: String) -> Result<(), CoreError> {
         self.acknowledge_viewed_impl(delivery_id).await
     }
 
-    /// Deletes the plaintext file and, if acknowledged, lets the server clean
+    /// Deletes the plaintext file and, if claimed, lets the server clean
     /// up the message. Idempotent, and never loses an acknowledgment that
     /// comes after it. Call when the viewer closes or the app backgrounds.
     pub async fn release_whisp(&self, delivery_id: String) -> Result<(), CoreError> {
@@ -363,6 +354,8 @@ impl WhispCore {
     /// Deletes plaintext left behind by a crash or force quit, except whisps
     /// currently open in this process. Call once at foreground launch.
     pub fn purge_plaintext(&self) -> Result<(), CoreError> {
+        // Encrypted leftovers only; nothing reads this directory any more.
+        let _ = fs::remove_dir_all(self.config.legacy_ciphertext_dir());
         let directory = self.config.plaintext_dir();
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
@@ -433,10 +426,67 @@ fn remove_path(path: &Path) -> std::io::Result<()> {
 }
 
 impl WhispCore {
+    /// `restore_session`, run to completion (`to_completion`).
+    async fn restore_session_now(&self) -> Result<SessionState, CoreError> {
+        let _write = self.session_write().await;
+        let store = Arc::clone(&self.secure_store);
+        let stored = blocking(move || {
+            let Some(mut session) = read_stored(&*store)? else {
+                return Ok(None);
+            };
+            if session.has_live_session_token(SystemTime::now()) {
+                // Older logins have no cache key. A failed upgrade must not
+                // prevent use of the still-valid login or write plaintext.
+                if session.lists_key.is_none() {
+                    session.lists_key = Some(whisp_mls::generate_storage_key());
+                    if crate::session::write_stored(&*store, &session).is_err() {
+                        session.lists_key = None;
+                    }
+                }
+                return Ok(Some(session));
+            }
+            // Expired locally: Better Auth would reject it anyway.
+            store.delete(keys::SESSION.into())?;
+            Ok(None)
+        })
+        .await?;
+        let state = match stored {
+            Some(session) => {
+                match self.session_state() {
+                    SessionState::Unknown => self.restore_lists(&session).await,
+                    // An account refresh before this restore already published the
+                    // login; it never installs the lists key, so adopt it here.
+                    SessionState::SignedIn { account } if account.id == session.account.id => {
+                        self.adopt_lists_key(session.lists_key).await;
+                    }
+                    _ => {
+                        // Epoch first, as when storing a session: an earlier
+                        // account's in-flight save must not use the new key.
+                        self.reset_account_state();
+                        self.replace_lists_cache(session.lists_key).await;
+                    }
+                }
+                SessionState::SignedIn {
+                    account: session.account,
+                }
+            }
+            None => {
+                self.replace_lists_cache(None).await;
+                self.reset_account_state();
+                SessionState::SignedOut
+            }
+        };
+        self.session.publish(state.clone());
+        Ok(state)
+    }
+
     /// Forgets the previous account's in-memory state, deletes its opened
     /// plaintext, and publishes empty outbox/inbox snapshots, so nothing leaks
     /// across accounts.
     pub(crate) fn reset_account_state(&self) {
+        // The empty snapshots reach listeners once the epoch is unlocked,
+        // after every result published before this reset.
+        let deferred = self.notifications.defer();
         let plaintexts: Vec<PathBuf> = {
             let mut epoch = self.epoch_guard();
             *epoch += 1;
@@ -448,6 +498,9 @@ impl WhispCore {
             }
             if let Ok(mut deliveries) = self.deliveries.lock() {
                 deliveries.clear();
+            }
+            if let Ok(mut prefetch) = self.prefetch.lock() {
+                *prefetch = crate::prefetch::Prefetch::default();
             }
             if let Ok(mut unverified) = self.unverified.lock() {
                 unverified.clear();
@@ -474,6 +527,7 @@ impl WhispCore {
                 .map(|mut opened| opened.drain().map(|(_, record)| record.plaintext).collect())
                 .unwrap_or_default()
         };
+        drop(deferred);
         // Best effort and inline (a few small files, on account changes only):
         // anything left is removed by the next launch's `purge_plaintext`.
         for path in plaintexts {
@@ -488,13 +542,16 @@ impl WhispCore {
 
     /// Runs `apply` (caching or publishing a result) only if no account reset
     /// happened since `epoch`; otherwise fails with `AccountChanged`. The epoch
-    /// stays locked while `apply` runs, so a reset cannot interleave.
+    /// stays locked while `apply` runs, so a reset cannot interleave. What
+    /// `apply` publishes reaches listeners after the epoch is unlocked, in
+    /// order, so a listener may re-enter the core (see `Deliveries`).
     pub(crate) fn in_account<T>(
         &self,
         epoch: u64,
         operation: &str,
         apply: impl FnOnce() -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
+        let deferred = self.notifications.defer();
         let current = self.epoch_guard();
         if *current != epoch {
             return Err(CoreError::AccountChanged {
@@ -503,6 +560,7 @@ impl WhispCore {
         }
         let result = apply();
         drop(current);
+        drop(deferred);
         result
     }
 

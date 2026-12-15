@@ -1,5 +1,7 @@
 use whisp_mls::{
-    MlsClient, ReceivedMessage, decrypt_attachment, encrypt_attachment, generate_storage_key,
+    MlsCiphersuite, MlsClient, OpenedState, ReceivedMessage, decrypt_attachment,
+    decrypt_attachment_bytes, decrypt_attachment_reader_sync, encrypt_attachment,
+    generate_storage_key, write_disposable_private_file, write_private_files,
 };
 
 #[test]
@@ -86,6 +88,119 @@ async fn media_roundtrip_rejects_wrong_keys_tampering_and_truncation_without_pub
     );
     assert!(!std::path::Path::new(&path("rejected")).exists());
     std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[tokio::test]
+async fn in_memory_ciphertext_decrypts_like_a_file_and_rejects_the_same_damage() {
+    let directory = std::env::temp_dir().join(format!("whisp-test-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&directory).unwrap();
+    let path = |name: &str| directory.join(name).to_str().unwrap().to_string();
+    let payload: Vec<u8> = (0..200_000).map(|i| (i % 251) as u8).collect();
+    std::fs::write(path("input"), &payload).unwrap();
+    let key = encrypt_attachment(path("input"), path("encrypted"))
+        .await
+        .unwrap();
+    let bytes = std::fs::read(path("encrypted")).unwrap();
+    decrypt_attachment_bytes(bytes.clone(), path("opened"), key.clone())
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(path("opened")).unwrap(), payload);
+    // The output must be new, like file decryption.
+    assert!(
+        decrypt_attachment_bytes(bytes.clone(), path("opened"), key.clone())
+            .await
+            .is_err()
+    );
+    assert!(
+        decrypt_attachment_bytes(bytes.clone(), path("wrong"), generate_storage_key())
+            .await
+            .is_err()
+    );
+    let mut corrupt = bytes.clone();
+    corrupt[70_000] ^= 1;
+    for (name, input) in [
+        ("truncated", bytes[..bytes.len() - 1].to_vec()),
+        ("chunk-boundary", bytes[..65536].to_vec()),
+        ("tampered", corrupt),
+    ] {
+        assert!(
+            decrypt_attachment_bytes(input, path(name), key.clone())
+                .await
+                .is_err(),
+            "{name} ciphertext must be rejected"
+        );
+        assert!(!std::path::Path::new(&path(name)).exists());
+        assert!(!std::path::Path::new(&format!("{}.partial", path(name))).exists());
+    }
+    assert!(!std::path::Path::new(&path("wrong")).exists());
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn batched_private_files_replace_atomically_and_leave_no_temporaries() {
+    let directory = std::env::temp_dir().join(format!("whisp-test-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&directory).unwrap();
+    let path = |name: &str| directory.join(name).to_str().unwrap().to_string();
+    std::fs::write(path("b"), "old").unwrap();
+    write_private_files(vec![
+        (path("a"), "first".into()),
+        (path("b"), "second".into()),
+    ])
+    .unwrap();
+    assert_eq!(std::fs::read_to_string(path("a")).unwrap(), "first");
+    assert_eq!(std::fs::read_to_string(path("b")).unwrap(), "second");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(path("a")).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    // A failing entry keeps earlier files and removes its own temporary copy.
+    let missing = directory
+        .join("missing")
+        .join("c")
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(write_private_files(vec![(path("d"), "kept".into()), (missing, "x".into())]).is_err());
+    assert_eq!(std::fs::read_to_string(path("d")).unwrap(), "kept");
+    let names: Vec<String> = std::fs::read_dir(&directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        names.iter().all(|name| !name.ends_with(".tmp")),
+        "{names:?}"
+    );
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn clients_restored_from_one_opened_state_are_independent() {
+    let key = generate_storage_key();
+    let device = MlsClient::new("device".into()).unwrap();
+    let sealed = device.export_state(key.clone()).unwrap();
+    let opened = OpenedState::open(&sealed, &key).unwrap();
+    let first = opened.restore().unwrap();
+    let second = opened.restore().unwrap();
+    assert_eq!(
+        first.signature_key().unwrap(),
+        device.signature_key().unwrap()
+    );
+    let first_package = first.key_package_for(MlsCiphersuite::Classical).unwrap();
+    second.key_package_for(MlsCiphersuite::Classical).unwrap();
+    let second_state = second.export_state(key.clone()).unwrap();
+    // Only the client that generated a KeyPackage can join with it.
+    let creator = MlsClient::new("creator".into()).unwrap();
+    creator.create_group(b"group".to_vec()).unwrap();
+    let welcome = creator.add_member(first_package).unwrap().welcome;
+    let other = OpenedState::open(&second_state, &key)
+        .unwrap()
+        .restore()
+        .unwrap();
+    assert!(other.join_group(welcome.clone()).is_err());
+    first.join_group(welcome).unwrap();
+    assert!(OpenedState::open(&sealed, &generate_storage_key()).is_err());
 }
 
 #[test]
@@ -256,4 +371,89 @@ fn self_conversation_rotates_with_one_device_and_can_add_another_after_restart()
             plaintext: b"next self whisp".to_vec(),
         }
     );
+}
+
+/// Yields `bytes` in small reads, then fails with `error` instead of ending,
+/// like a download that drops mid-body.
+struct Dribble {
+    bytes: Vec<u8>,
+    at: usize,
+    error: bool,
+}
+
+impl std::io::Read for Dribble {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.at == self.bytes.len() {
+            return if self.error {
+                Err(std::io::Error::other("connection reset"))
+            } else {
+                Ok(0)
+            };
+        }
+        let n = buf.len().min(1500).min(self.bytes.len() - self.at);
+        buf[..n].copy_from_slice(&self.bytes[self.at..self.at + n]);
+        self.at += n;
+        Ok(n)
+    }
+}
+
+#[tokio::test]
+async fn streamed_ciphertext_decrypts_like_a_file_and_a_failed_stream_publishes_nothing() {
+    let directory = std::env::temp_dir().join(format!("whisp-test-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&directory).unwrap();
+    let path = |name: &str| directory.join(name).to_str().unwrap().to_string();
+    let payload: Vec<u8> = (0..200_000).map(|i| (i % 251) as u8).collect();
+    std::fs::write(path("input"), &payload).unwrap();
+    let key = encrypt_attachment(path("input"), path("encrypted"))
+        .await
+        .unwrap();
+    let bytes = std::fs::read(path("encrypted")).unwrap();
+    let stream = |bytes: Vec<u8>, error| Dribble {
+        bytes,
+        at: 0,
+        error,
+    };
+    decrypt_attachment_reader_sync(stream(bytes.clone(), false), path("opened"), key.clone())
+        .unwrap();
+    assert_eq!(std::fs::read(path("opened")).unwrap(), payload);
+    let mut corrupt = bytes.clone();
+    corrupt[70_000] ^= 1;
+    for (name, input, error) in [
+        ("dropped-after-all-bytes", bytes.clone(), true),
+        ("dropped-mid-chunk", bytes[..100_000].to_vec(), true),
+        ("truncated", bytes[..bytes.len() - 1].to_vec(), false),
+        ("tampered", corrupt, false),
+    ] {
+        assert!(
+            decrypt_attachment_reader_sync(stream(input, error), path(name), key.clone()).is_err(),
+            "{name} stream must be rejected"
+        );
+        assert!(!std::path::Path::new(&path(name)).exists());
+        assert!(!std::path::Path::new(&format!("{}.partial", path(name))).exists());
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn disposable_private_files_replace_atomically_and_privately() {
+    let directory = std::env::temp_dir().join(format!("whisp-test-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&directory).unwrap();
+    let path = directory.join("cache").to_str().unwrap().to_string();
+    std::fs::write(&path, "old").unwrap();
+    write_disposable_private_file(path.clone(), "new".into()).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    assert_eq!(
+        std::fs::read_dir(&directory).unwrap().count(),
+        1,
+        "no temporaries"
+    );
+    let missing = directory.join("missing").join("cache");
+    assert!(write_disposable_private_file(missing.to_str().unwrap().into(), "x".into()).is_err());
+    std::fs::remove_dir_all(directory).unwrap();
 }

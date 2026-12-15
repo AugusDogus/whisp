@@ -132,8 +132,10 @@ The module brings `net.java.dev.jna:jna:5.17.0@aar` and
    3. `restoreSession()` reads the stored session and publishes `SignedIn` /
       `SignedOut`. On `ProtectedDataUnavailable`, wait for protected data
       (`UIApplication.protectedDataDidBecomeAvailableNotification`) and retry.
-   4. If signed in: `prepareDevice()`, then `outbox()` and schedule a worker
-      for every job in `Sending`, then `refreshInbox()` (also loads friend
+   4. If signed in, `restoreSession()` also replays the cached lists when
+      available. Load `outbox()` locally before `prepareDevice()` uses the
+      network. Schedule a worker for every job in `Sending`, then run
+      `refreshInbox()` (also loads friend
       rows), `friendRequests()`, `groups()`, and, when notification permission
       is granted, `registerPushToken`.
 3. **Every foreground activation**: `prepareDevice()` (coalesced; keeps keys
@@ -146,10 +148,11 @@ The module brings `net.java.dev.jna:jna:5.17.0@aar` and
 4. **Background workers** use the same instance and call only the worker entry
    points below. They need no prior `restoreSession()`: worker calls load the
    session themselves and fail with `ProtectedDataUnavailable` while locked.
-5. **Sign out**: `signOut()`. Rust asks the server to revoke the session
-   (`POST /api/auth/sign-out`, best effort so it works offline), deletes the
-   stored session, publishes `SignedOut`, and publishes empty outbox/inbox
-   snapshots. Queued jobs stay on disk and resume if the same account signs in again.
+5. **Sign out** with `signOut()`. Rust deletes the stored session, clears the
+   inbox and outbox snapshots and publishes `SignedOut` before attempting
+   `POST /api/auth/sign-out`. The local sign-out works offline. The call waits
+   for the best-effort revocation, so update the UI from the session listener.
+   Queued jobs stay on disk and resume if the same account signs in again.
 
 There is no `close()` requirement for the core itself; it lives for the process.
 
@@ -167,9 +170,18 @@ There is no `close()` requirement for the core itself; it lives for the process.
   serializes and what the apps may rely on.
 - Cancelling a Swift `Task` or Kotlin coroutine drops the Rust future at its next
   await point. Every send step is checkpointed before it returns, so cancellation
-  never corrupts the journal; the job resumes on the next `advanceSend`.
-- Listener callbacks arrive on Rust-owned threads, never the main thread. Hop to
-  `@MainActor` / `Dispatchers.Main` (or into a `StateFlow`) before touching UI.
+  never corrupts the journal; the job resumes on the next `advanceSend`. Session
+  changes (`restoreSession`, sign-in, sign-out, a rejected session) always run to
+  completion once started, so storage, the published session and account state
+  never disagree; a cancelled caller just stops waiting.
+- Rust never wakes an async call on the caller's thread: every wake is forwarded
+  from its runtime, so a `Dispatchers.Main.immediate` coroutine is never resumed
+  inside another core call there.
+- Listener callbacks run on whichever thread drains the core's queue, which
+  can be the main thread. They are delivered one at a time in
+  publication order and never while Rust holds a lock, so a listener may call
+  back into the core. Hop to `@MainActor` / `Dispatchers.Main` (or into a
+  `StateFlow`) before touching UI.
 - `SecureStore` methods are called synchronously from Rust's blocking pool.
 
 ## Concurrency contract
@@ -183,7 +195,7 @@ What Rust serializes:
 | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Device lease: an OS file lock on `<account dir>.lock`, shared with background workers and processes | Opening the device, KeyPackage generation (not publication), the descriptor lookup and conversation sync in `openWhisp`, key retirement in `acknowledgeViewed`, media-kind checks in `refreshInbox`, send preparation and commit | They wait, never fail. A holder may be waiting on the network (conversation sync, commit), so waits can last that long.     |
 | Send job lease, per job                                                                             | `advanceSend` of that job                                                                                                                                                                                                        | One step of a job runs at a time; other jobs proceed.                                                                       |
-| View state, per opened whisp                                                                        | `acknowledgeViewed` while it writes the view receipt                                                                                                                                                                             | `releaseWhisp` of the same whisp waits for it, then decides whether to request cleanup.                                     |
+| View state, per opened whisp                                                                        | `confirmUnviewed` during the claim and receipt write, or a concurrent acknowledgment                                                                                                                                             | `releaseWhisp` of the same whisp waits for it, then decides whether to request cleanup.                                     |
 | View receipt delivery                                                                               | `acknowledgeViewed`, `releaseWhisp` and `refreshInbox` while they send a receipt's next step (`markRead`, cleanup)                                                                                                               | One delivery at a time, so no step is sent twice. A release may wait for an acknowledgment's `markRead` round trip.         |
 | Maintenance                                                                                         | `prepareDevice`                                                                                                                                                                                                                  | A concurrent `prepareDevice` waits, then finds the inventory topped up.                                                     |
 | In-memory snapshots (inbox, deliveries, acknowledgments)                                            | Short, synchronous sections; never across a network request                                                                                                                                                                      | None in practice. A refresh fetched before an acknowledgment never republishes the acknowledged whisp (sequence numbering). |
@@ -436,14 +448,14 @@ anything else. Rust maps them to `ProtectedDataUnavailable` and `Storage`.
 
 ## Observation
 
-`subscribeSession` delivers the current state synchronously before it returns,
-then every distinct change. `subscribeOutbox` / `subscribeInbox` replay the last
+`subscribeSession` delivers the current state before it returns (right after
+a delivery already in progress, if any), then every distinct change. `subscribeOutbox` / `subscribeInbox` replay the last
 snapshot if Rust has one, then deliver full snapshots whenever contents change;
 `outbox()` and `refreshInbox()` load and publish snapshots. Every send call
 (`enqueueSend`, `advanceSend`, `reportSendInterruption`, `retrySend`,
 `dismissSend`) publishes a fresh outbox snapshot (oldest first) and
 recomputes friend rows;
-`acknowledgeViewed` removes the item from the inbox snapshot, and a
+`confirmUnviewed` removes the item from the inbox snapshot, and a
 `refreshInbox` that fetched before the acknowledgment (or a server that still
 lists it) never republishes it, also after a relaunch while its view receipt
 is pending (if the account changed while it was recorded, the new account's
@@ -826,6 +838,7 @@ setting for it. Design: `docs/native/pq-mls.md`.
 ```swift
 let items = try await core.refreshInbox()            // also published to subscribers
 let opened = try await core.openWhisp(deliveryId: item.deliveryId)
+try await core.confirmUnviewed(deliveryId: opened.deliveryId)
 // display URL(fileURLWithPath: opened.plaintextPath)
 try await core.acknowledgeViewed(deliveryId: opened.deliveryId) // after first frame / ready to play
 try await core.releaseWhisp(deliveryId: opened.deliveryId)      // on close or background
@@ -833,25 +846,26 @@ try await core.releaseWhisp(deliveryId: opened.deliveryId)      // on close or b
 
 ```kotlin
 val opened = core.openWhisp(item.deliveryId)
+core.confirmUnviewed(opened.deliveryId)
 // display File(opened.plaintextPath) with Coil / ExoPlayer
 core.acknowledgeViewed(opened.deliveryId)
 core.releaseWhisp(opened.deliveryId)
 ```
 
-`openWhisp` reauthorizes the delivery with the server, downloads and decrypts the
-ciphertext into `cache_dir/whisp-plaintext`, and does not mark anything read.
-`acknowledgeViewed` marks it read and retires its key; call it once, only after
-successful display, before or after `releaseWhisp`. `releaseWhisp` deletes the
-plaintext and lets the server clean up; it is idempotent and must run when the
-viewer closes or the app backgrounds. `purgePlaintext` at launch removes
-anything a crash left behind.
+An inbox refresh can prefetch the oldest unread attachment from each of the
+most recent conversations. It keeps at most two encrypted files in memory,
+each limited to 6 MiB and eight seconds. It skips legacy plaintext. No cookies
+are sent. A missing or oversized file falls back to the normal download.
 
-A whisp opened ahead (while the one before it shows) is shown only after
-`confirmUnviewed` succeeds right before it appears: another of the account's
-devices may have viewed it since it was opened, and view once holds across the
-account. On any error it is not shown and its plaintext is already deleted:
-`AlreadyViewed` shows "already opened", anything else a retry, which opens it
-again.
+`openWhisp` reauthorizes the delivery online and prepares a private file under
+`cache_dir/whisp-plaintext`. The viewer can prepare one item ahead. Call
+`confirmUnviewed` immediately before **every** reveal, including the first item.
+Only a successful claim permits display. A losing viewer drops the prepared
+copy and shows "Already opened". A failed request never permits display.
+
+Call `acknowledgeViewed` after the first frame. Always call `releaseWhisp` when
+leaving the item or backgrounding, including for unseen prepared items.
+`purgePlaintext` removes leftover files on launch.
 
 ### Resharing keys
 
@@ -906,68 +920,63 @@ conversation (new-device recovery in `mls.prepare`).
 
 ### View once
 
-A whisp the viewer showed is consumed on this device from the moment
-`acknowledgeViewed` is called, whatever happens to the network or the app
-afterwards:
+An updated viewer needs one online claim per delivery. The server records a
+read at the claim, just before display. This works across the recipient's
+devices even if two have already decrypted the same whisp. Each recipient
+of a group whisp has a separate delivery.
 
-1. `acknowledgeViewed` first writes a **view receipt** to
-   `app_data_dir/accounts/<account>/receipts/` (fsynced, atomic rename). Then it
-   removes the whisp from the inbox snapshot and group counts, retires the
-   media key, and sends `messages.markRead`. A key that cannot be retired
-   never holds back `markRead` or cleanup; its retirement is retried with the
-   receipt.
-2. While the receipt exists, `openWhisp` refuses the delivery locally with
-   `Server(412, AlreadyViewed)` (no request is made) and `refreshInbox` /
-   `groupInbox` never list it, also after a relaunch. An `openWhisp` already in
-   flight when the whisp is acknowledged fails the same way.
-3. The receipt is deleted only after the server confirmed `markRead`, once no
-   viewer holds the whisp `messages.cleanupIfAllRead` (403 or 404 there means
-   nothing is left to clean up), and the media key is retired. Each step is
-   saved, so a retry resumes where the last attempt stopped.
-4. Every `refreshInbox` (launch, foreground, pull to refresh, and the 5 second
-   live poll) first delivers pending receipts. A receipt that fails waits for
-   the next refresh without holding back the others; a failure that affects
-   them all (offline, signed out, locked) ends the round.
-   A receipt belongs to its account: it waits through sign-out and resumes
-   when that account signs in again; deleting the account deletes it.
+1. `mls.delivery` authorizes preparation without consuming the delivery.
+   `mls.claimView` checks the recipient, device and conversation again and
+   atomically sets `readAt` and `viewClaim` only on an unread delivery.
+2. A lost response can be retried once with the same device and random
+   attempt ID. This ID exists only for the duration of `confirmUnviewed`.
+   A different attempt receives `AlreadyViewed`. There is no offline fallback.
+3. After the grant the core writes an account-scoped receipt under
+   `app_data_dir/accounts/<account>/receipts/`, hides the row and updates counts
+   before returning to the viewer. A crash or lost connection after the
+   server commits can consume a whisp before its first frame. Playback errors
+   can retry the same file while the viewer still holds it.
+   If writing the receipt fails after a successful claim, the core remembers
+   the view in memory, attempts `messages.markRead` for that account and still
+   permits the granted view. Cleanup cannot rely on a persisted retry in this case.
+4. `acknowledgeViewed` retires the key and sends `messages.markRead`, which
+   clears the retry token and preserves the first read time. `releaseWhisp`
+   deletes the plaintext and can finish the receipt if the display callback
+   arrives late. Releasing a prepared item without claiming it leaves it unread.
+5. Receipt processing retries on every `refreshInbox`, including after a restart.
+   Once the viewer releases the file, `messages.cleanupIfAllRead` can remove
+   remote media after the last recipient has read it. The receipt persists
+   until key retirement, acknowledgment and cleanup have completed. Sign-out
+   pauses retries until the same account signs in again.
 
-So a `Network` or `Server` error from `acknowledgeViewed` (or from the
-`releaseWhisp` after it) means only that the server has not confirmed yet. Do
-not retry; the core does. The server's `markRead` is write-once, so a retried
-receipt keeps the first read time.
+Closing the viewer during the local checks releases its prepared file without
+claiming the delivery. Once the claim starts, cancelling the caller leaves the
+claim running. If the server grants it, the core finishes recording and hiding
+the view and releases the file even if the viewer never receives the result.
 
-What the receipt cannot do: until the server has confirmed `markRead`, the
-delivery is still unread **on the server**. Another device of the same account
-that was a member of the conversation when the whisp was sent holds its own
-copy of the media key and can still authorize, download, and decrypt it. Once
-`markRead` lands, `mls.delivery` refuses every device with `AlreadyViewed`, the
-inbox stops listing it, and `cleanupIfAllRead` deletes the file once every
-recipient read it. Keeping that window short is why receipts are retried on
-every refresh.
-
-Before view receipts (the bug this replaced): `acknowledgeViewed` looked up
-the opened whisp in memory and failed with `NotFound` when `releaseWhisp` had
-run first (the Android viewer launched both at once on a tap or close during
-the reveal). Nothing was recorded, so `markRead` was never sent and the key was
-never retired: the delivery stayed unread on the server (the group kept
-showing "1 new whisp"), `mls.delivery` still authorized it, the file was not
-cleaned up, and the descriptor stayed in the device's conversation state
-(conversation sync retains descriptors of unread deliveries). The same device,
-after the next refresh or a relaunch, and every other original recipient
-device of the account could open and decrypt the whisp again. Only a device
-added to the conversation after the whisp was sent could not (it has no key
-for earlier epochs), and the 90 day retention eventually deleted it.
+Older builds can still reveal an item they prepared before another device
+claimed it. Full cross-device enforcement requires every viewer to update.
 
 ## Observable state
 
 Every channel replays its last value to a new subscriber (if one exists), then
-delivers full snapshots on change. Load the first value with the matching call.
+delivers full snapshots on change. On a cold start, `restoreSession()` can seed
+the direct inbox, friend rows, friend requests, groups and counts before the
+first network call. The calls below refresh them in place.
+
+The optional `cache_dir/inbox-v1.age` snapshot uses a random key kept with
+this login in secure storage. The core checks the account and API origin,
+ignores snapshots over 4 MiB or older than seven days and filters pending
+view receipts from the direct inbox. The cache contains list metadata only.
+Opening still requires a live server check. Sign-out removes the cache and
+its key while preserving the separate send journal. A cache miss or failed
+write never prevents sign-in, sending or the next refresh.
 
 | Subscribe                 | Listener callback                    | Loaded by                                         | Also updated by                                          |
 | ------------------------- | ------------------------------------ | ------------------------------------------------- | -------------------------------------------------------- |
 | `subscribeSession`        | `onSessionChanged(state:)`           | `restoreSession`                                  | sign-in/out, 401s, `refreshDiscordProfile` (own)         |
 | `subscribeOutbox`         | `onOutboxChanged(items:)`            | `outbox`                                          | every send call                                          |
-| `subscribeInbox`          | `onInboxChanged(items:)`             | `refreshInbox`                                    | `acknowledgeViewed`, `blockUser`                         |
+| `subscribeInbox`          | `onInboxChanged(items:)`             | `refreshInbox`                                    | `confirmUnviewed`, `blockUser`                           |
 | `subscribeFriends`        | `onFriendsChanged(friends:)`         | `friends`, `refreshInbox`                         | inbox and outbox changes, `removeFriend`, `blockUser`    |
 | `subscribeFriendRequests` | `onFriendRequestsChanged(requests:)` | `friendRequests`                                  | accept/decline, `blockUser`                              |
 | `subscribeGroups`         | `onGroupsChanged(groups:)`           | `groups`                                          | `renameGroup`, `leaveGroup`, acknowledging a group whisp |
@@ -1086,7 +1095,7 @@ Group whisps use the same journal and viewer as direct whisps:
 the native worker loop is unchanged and the `OutboxItem` has `groupId` set and
 empty `recipientIds`. `groupInbox(groupId)` lists unread group whisps (newest
 first, `groupId` set, `senderName` from the member list) and caches them for
-`openWhisp`; `acknowledgeViewed` on a group whisp also decrements that group's
+`openWhisp`; `confirmUnviewed` on a group whisp also decrements that group's
 `unreadCount`. Group items never appear in the direct inbox snapshot.
 
 `subscribeGroupInbox(groupId, listener)` keeps a group screen current without
@@ -1355,7 +1364,8 @@ All methods are implemented and covered by `cargo test` against a local mock
 HTTP server (`src/test_server.rs`). Summary of behavior native code can rely on:
 
 - **Session** (`whisp.core.session.v1`, JSON v1): the Better Auth cookie jar
-  (name to `{value, expiresAtMs}`) plus the cached `Account`. Every request
+  (name to `{value, expiresAtMs}`), the cached `Account` and an optional
+  `listsKey` for the offline snapshot. Every request
   builds its `Cookie` header from the jar of the account it runs for; nothing is
   shared between accounts. A tRPC/auth 401 (or `get-session` returning `null` in
   `currentAccount`) deletes the record if it still holds the same session token,
@@ -1434,18 +1444,12 @@ HTTP server (`src/test_server.rs`). Summary of behavior native code can rely on:
   belongs to its account: sign-out or an account switch deletes it, and a whisp
   opened by another account is never returned. Legacy (pre-MLS) plaintext
   whisps are downloaded directly; an encrypted whisp authorized as legacy is
-  refused. `acknowledgeViewed` (idempotent) records a view receipt, then
-  retires the descriptor and calls `messages.markRead` (`receipts.rs`, see
-  "View once"). `releaseWhisp` (idempotent) deletes the plaintext, waits for an
-  acknowledgment still recording, and, only if acknowledged, finishes the
-  receipt (`markRead` if still pending, then `messages.cleanupIfAllRead`). A
-  delivery that was never acknowledged stays unread on the server and can be
-  opened again.
+  refused. The viewer must claim the prepared file before displaying it
+  (see "View once").
 
-Not covered by automated tests: a full two-device MLS round trip through these
-APIs (descriptor publication via a real conversation sync). The `whisp_mls`
-test suite covers that protocol; whisp-core tests seed the authenticated
-descriptor record directly.
+`tooling/native-e2e` exercises real MLS publication and conversation sync.
+The two-device race prepares both files, then checks that exactly one claim
+succeeds before acknowledgment and the losing device deletes its plaintext.
 
 ## Changing the contract
 

@@ -1,7 +1,11 @@
 //! Account session: Better Auth cookie handoff mirrored from `@better-auth/expo`.
 use crate::{CoreError, SecureStore, WhispCore, client::blocking, secure_store::keys};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, sync::Arc, time::SystemTime};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+    time::SystemTime,
+};
 
 /// The signed-in whisp user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
@@ -49,6 +53,10 @@ pub struct SignInRequest {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct StoredSession {
     pub version: u32,
+    /// Random, device-only key for the optional list snapshot. Lives and
+    /// dies with this login, independently of MLS keys and queued sends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lists_key: Option<String>,
     /// Better Auth cookies by name, merged from every `Set-Cookie` the
     /// server sends (same semantics as the Expo client's `getSetCookie`).
     pub cookies: BTreeMap<String, StoredCookie>,
@@ -180,32 +188,210 @@ pub(crate) fn write_stored(
     Ok(store.set(keys::SESSION.into(), bytes)?)
 }
 
+/// Coalesces concurrent secure storage reads of the session: callers that
+/// arrive while a read is in flight share its result instead of queueing
+/// their own Keychain or Keystore call (several start at every launch). Only
+/// in-flight reads are shared. The entry is dropped as soon as the read
+/// completes, so no decrypted session outlives the operations that asked for
+/// it, and every later operation reads protected storage again.
+///
+/// Every session mutation runs under `SessionWriteGuard`, which advances the
+/// generation when it starts and ends. A caller joins a read only from the
+/// current generation, so no caller arriving after a write began, or ended,
+/// receives a result read before it.
+///
+/// The read runs on a blocking worker that publishes the result itself, so it
+/// finishes even if every caller is cancelled, and waiters are woken from
+/// that worker, never inline from another caller's poll (see `wake`).
+#[derive(Default)]
+pub(crate) struct SessionReads {
+    state: Arc<Mutex<SessionReadState>>,
+}
+
+type ReadResult = Result<Option<StoredSession>, CoreError>;
+
+#[derive(Default)]
+struct SessionReadState {
+    generation: u64,
+    started: u64,
+    inflight: Option<InflightRead>,
+}
+
+struct InflightRead {
+    id: u64,
+    generation: u64,
+    result: tokio::sync::watch::Receiver<Option<ReadResult>>,
+}
+
+impl SessionReads {
+    pub(crate) async fn read(&self, store: &Arc<dyn SecureStore>) -> ReadResult {
+        let mut result = self.join_or_start(store)?;
+        let read = result
+            .wait_for(Option::is_some)
+            .await
+            .map(|shared| shared.clone())
+            .ok()
+            .flatten();
+        read.unwrap_or_else(|| {
+            Err(CoreError::storage(
+                "stored session read",
+                "the secure storage worker stopped without a result; retry the operation",
+            ))
+        })
+    }
+
+    fn join_or_start(
+        &self,
+        store: &Arc<dyn SecureStore>,
+    ) -> Result<tokio::sync::watch::Receiver<Option<ReadResult>>, CoreError> {
+        let mut state = self.state.lock().map_err(|_| poisoned())?;
+        // A closed channel without a result means the worker panicked.
+        if let Some(read) = &state.inflight
+            && read.generation == state.generation
+            && read.result.has_changed().is_ok()
+        {
+            return Ok(read.result.clone());
+        }
+        state.started += 1;
+        let id = state.started;
+        let (publish, result) = tokio::sync::watch::channel(None);
+        state.inflight = Some(InflightRead {
+            id,
+            generation: state.generation,
+            result: result.clone(),
+        });
+        drop(state);
+        let registry = Arc::clone(&self.state);
+        let store = Arc::clone(store);
+        drop(tokio::task::spawn_blocking(move || {
+            let read = read_stored(&*store);
+            // Unregister first: a caller arriving now starts a fresh read.
+            if let Ok(mut state) = registry.lock()
+                && state.inflight.as_ref().is_some_and(|read| read.id == id)
+            {
+                state.inflight = None;
+            }
+            publish.send_replace(Some(read));
+        }));
+        Ok(result)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_inflight(&self) -> bool {
+        self.state
+            .lock()
+            .is_ok_and(|state| state.inflight.is_some())
+    }
+
+    /// Ends sharing of reads that started before now.
+    fn advance(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.generation += 1;
+            state.inflight = None;
+        }
+    }
+}
+
+fn poisoned() -> CoreError {
+    CoreError::storage(
+        "stored session read",
+        "the session read registry is poisoned",
+    )
+}
+
+/// Held by every mutation of the stored session (`session_write`). Advances
+/// the read generation on acquisition and release.
+pub(crate) struct SessionWriteGuard<'a> {
+    _write: tokio::sync::MutexGuard<'a, ()>,
+    reads: &'a SessionReads,
+}
+
+impl Drop for SessionWriteGuard<'_> {
+    fn drop(&mut self) {
+        self.reads.advance();
+    }
+}
+
 impl WhispCore {
+    /// Serializes a session mutation; see `SessionReads`.
+    pub(crate) async fn session_write(&self) -> SessionWriteGuard<'_> {
+        let write = self.session_write.lock().await;
+        self.session_reads.advance();
+        SessionWriteGuard {
+            _write: write,
+            reads: &self.session_reads,
+        }
+    }
+
     /// Loads the stored session for one operation. `NotSignedIn` when absent;
     /// an expired session is deleted and `SignedOut` published.
     pub(crate) async fn active_session(&self) -> Result<ActiveSession, CoreError> {
-        let store = Arc::clone(&self.secure_store);
-        let stored = blocking(move || read_stored(&*store))
+        Ok(self.active_stored().await?.active(SystemTime::now()))
+    }
+
+    /// `active_session`'s record itself, for an operation that writes it back.
+    pub(crate) async fn active_stored(&self) -> Result<StoredSession, CoreError> {
+        let stored = self
+            .session_reads
+            .read(&self.secure_store)
             .await?
             .ok_or(CoreError::NotSignedIn)?;
-        let now = SystemTime::now();
-        if stored.has_live_session_token(now) {
-            return Ok(stored.active(now));
+        if stored.has_live_session_token(SystemTime::now()) {
+            return Ok(stored);
         }
         self.delete_session(Some(stored.key())).await?;
         Err(CoreError::NotSignedIn)
     }
 
+    /// Runs a session transition on the runtime and waits for it. The
+    /// transition finishes even if the caller is cancelled, so secure storage
+    /// never changes without the matching account reset, plaintext cleanup,
+    /// lists cache key and session publication (a cancelled caller could
+    /// otherwise stop between a blocking storage write and those steps).
+    pub(crate) async fn to_completion<T, F>(
+        &self,
+        operation: &'static str,
+        transition: impl FnOnce(Arc<Self>) -> F,
+    ) -> Result<T, CoreError>
+    where
+        T: Send + 'static,
+        F: std::future::Future<Output = Result<T, CoreError>> + Send + 'static,
+    {
+        let core = self.this.upgrade().ok_or_else(|| {
+            CoreError::storage(
+                operation,
+                "whisp core was released during the session change",
+            )
+        })?;
+        tokio::spawn(transition(core))
+            .await
+            .map_err(|e| CoreError::storage(operation, e))?
+    }
+
     /// Persists `stored` if `replace` allows it and publishes `SignedIn`.
     /// Switching accounts first clears the previous account's in-memory state.
     /// Returns `false` (and changes nothing) when the stored record changed.
+    /// Completes even if the caller is cancelled (`to_completion`).
     pub(crate) async fn store_session(
         &self,
         stored: StoredSession,
         replace: Replace,
     ) -> Result<bool, CoreError> {
-        let _write = self.session_write.lock().await;
+        self.to_completion("stored session update", |core| async move {
+            core.store_session_now(stored, replace).await
+        })
+        .await
+    }
+
+    async fn store_session_now(
+        &self,
+        stored: StoredSession,
+        replace: Replace,
+    ) -> Result<bool, CoreError> {
+        let _write = self.session_write().await;
         let account = stored.account.clone();
+        let lists_key = stored.lists_key.clone();
+        let fresh_login = matches!(replace, Replace::Any);
         let store = Arc::clone(&self.secure_store);
         let written = blocking(move || {
             if let Replace::Session(expected) = replace
@@ -222,6 +408,9 @@ impl WhispCore {
             {
                 self.reset_account_state();
             }
+            if fresh_login {
+                self.replace_lists_cache(lists_key).await;
+            }
             self.session.publish(SessionState::SignedIn { account });
         }
         Ok(written)
@@ -231,11 +420,19 @@ impl WhispCore {
     /// storage still holds `expected` (`None`: nothing readable). A record that
     /// is already gone, or unreadable, counts as cleared. Returns `false` (and
     /// changes nothing) when a different session was stored meanwhile.
+    /// Completes even if the caller is cancelled (`to_completion`).
     pub(crate) async fn delete_session(
         &self,
         expected: Option<SessionKey>,
     ) -> Result<bool, CoreError> {
-        let _write = self.session_write.lock().await;
+        self.to_completion("stored session removal", |core| async move {
+            core.delete_session_now(expected).await
+        })
+        .await
+    }
+
+    async fn delete_session_now(&self, expected: Option<SessionKey>) -> Result<bool, CoreError> {
+        let _write = self.session_write().await;
         let store = Arc::clone(&self.secure_store);
         let cleared = blocking(move || {
             match (Current::read(&*store)?, expected) {
@@ -249,6 +446,7 @@ impl WhispCore {
         })
         .await?;
         if cleared {
+            self.replace_lists_cache(None).await;
             self.signed_out();
         }
         Ok(cleared)
@@ -319,6 +517,7 @@ pub(crate) mod tests {
     pub(crate) fn session(cookie_name: &str, expires_at_ms: Option<u64>) -> StoredSession {
         StoredSession {
             version: StoredSession::VERSION,
+            lists_key: None,
             cookies: BTreeMap::from([(
                 cookie_name.to_owned(),
                 StoredCookie {
