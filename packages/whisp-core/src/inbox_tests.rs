@@ -545,9 +545,8 @@ fn abandon(core: &WhispCore, delivery_id: &str) -> (Arc<View>, PathBuf) {
     (view, plaintext)
 }
 
-/// Reopening after a failed claim is cancelled at every point it can be: it
-/// never leaves a fresh preparation registered (or its plaintext on disk)
-/// for a viewer that never received it.
+/// Cancel after unregistering the abandoned preparation, before its file
+/// is removed. Neither preparation should survive the cancelled reopen.
 #[tokio::test]
 async fn a_reopen_cancelled_after_a_failed_claim_leaves_no_unseen_plaintext() {
     let server = server();
@@ -562,8 +561,6 @@ async fn a_reopen_cancelled_after_a_failed_claim_leaves_no_unseen_plaintext() {
         if let std::task::Poll::Ready(result) = polled {
             panic!("the reopen finished without a cancellation point: {result:?}");
         }
-        // Cancelled at the first await after the abandoned record left the
-        // registry: removing the abandoned plaintext.
         if registered(&core, "d-legacy").is_none_or(|(view, _)| !Arc::ptr_eq(&view, &old)) {
             assert!(
                 registered(&core, "d-legacy").is_none(),
@@ -801,18 +798,29 @@ async fn a_claim_whose_viewer_left_is_still_recorded_and_its_plaintext_deleted()
         }
         // The viewer closes while the server holds the committed claim.
     }
+    // Hold delivery so the first reopen sees the pending receipt even when
+    // the server responds faster than the test can observe the cleanup.
+    let pending = core.receipt_delivery.lock().await;
     release.send(()).expect("release");
     let plaintext = std::path::PathBuf::from(&opened.plaintext_path);
     eventually("cleanup", || {
         !plaintext.exists() && !listed(&core, "d-legacy")
     })
     .await;
+    assert!(already_viewed(core.open_whisp("d-legacy".into()).await));
+    drop(pending);
     eventually("marking it read", || {
         paths(&server.server, "/api/trpc/messages.markRead") == [json!({"deliveryId": "d-legacy"})]
     })
     .await;
+    // The server logs the request before the client removes its receipt.
+    // Wait for delivery to finish and verify the whisp is still unavailable.
+    drop(core.receipt_delivery.lock().await);
     assert_eq!(paths(&server.server, "/api/trpc/mls.claimView").len(), 1);
-    assert!(already_viewed(core.open_whisp("d-legacy".into()).await));
+    assert!(matches!(
+        core.open_whisp("d-legacy".into()).await,
+        Err(CoreError::NotFound { .. })
+    ));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
