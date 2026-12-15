@@ -16,8 +16,8 @@ use std::{
     time::{Duration, SystemTime},
 };
 use whisp_mls::{
-    DeviceLease, MlsCiphersuite, MlsClient, decode_base64, encode_base64, generate_storage_key,
-    new_id, write_private_file,
+    DeviceLease, MlsCiphersuite, MlsClient, OpenedState, decode_base64, encode_base64,
+    generate_storage_key, new_id, write_private_file, write_private_files,
 };
 
 /// The `uploadthing` package version the server runs (bun.lock); sent as
@@ -123,12 +123,14 @@ impl Device {
     }
 
     fn restore_identity(&self) -> Result<MlsClient, CoreError> {
+        Ok(self.open_identity()?.restore()?)
+    }
+
+    /// The decrypted identity, for restoring several clients in one operation.
+    fn open_identity(&self) -> Result<OpenedState, CoreError> {
         let text = fs::read_to_string(self.root.join("identity.age"))
             .map_err(|e| CoreError::storage("encryption identity read", e))?;
-        Ok(MlsClient::restore_state(
-            decode_base64(text)?,
-            self.storage_key.clone(),
-        )?)
+        Ok(OpenedState::open(&decode_base64(text)?, &self.storage_key)?)
     }
 }
 
@@ -319,27 +321,32 @@ fn maintain_packages(
             }
         }
     }
-    suites
+    // Decrypt the identity once: each KeyPackage gets a fresh client restored
+    // from it, so every private file holds the identity plus only its own key,
+    // as before. Files are flushed one by one and their directory once.
+    let identity = device.open_identity()?;
+    let mut files = Vec::new();
+    let batches = suites
         .iter()
         .map(|inventory| {
             let one_time = inventory.one_time_wanted();
             (0..one_time + usize::from(inventory.renew_last_resort))
                 .map(|index| {
                     let last_resort = index == one_time;
-                    let participant = device.restore_identity()?;
+                    let participant = identity.restore()?;
                     let id = new_id();
                     let data = encode_base64(if last_resort {
                         participant.last_resort_key_package_for(inventory.suite)?
                     } else {
                         participant.key_package_for(inventory.suite)?
                     });
-                    write_private_file(
+                    files.push((
                         packages
                             .join(format!("{id}.age"))
                             .to_string_lossy()
                             .into_owned(),
                         encode_base64(participant.export_state(device.storage_key.clone())?),
-                    )?;
+                    ));
                     Ok(PackageUpload {
                         id,
                         data,
@@ -350,7 +357,10 @@ fn maintain_packages(
                 .collect::<Result<Vec<_>, CoreError>>()
         })
         .filter(|batch| batch.as_ref().map_or(true, |batch| !batch.is_empty()))
-        .collect()
+        .collect::<Result<Vec<_>, CoreError>>()?;
+    // Private halves are durable before anything is published.
+    write_private_files(files)?;
+    Ok(batches)
 }
 
 pub(crate) async fn lease(root: &Path) -> Result<Arc<DeviceLease>, CoreError> {

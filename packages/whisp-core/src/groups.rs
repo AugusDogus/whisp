@@ -10,12 +10,12 @@ use crate::{
     inbox::Delivery,
     listeners::{self, GroupInboxChannel},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc, time::SystemTime};
 
 /// A row of the groups list.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct GroupSummary {
     pub id: String,
     pub name: String,
@@ -30,7 +30,7 @@ pub struct GroupSummary {
     pub unread_count: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct GroupMemberAvatar {
     pub user_id: String,
     pub image_url: Option<String>,
@@ -76,9 +76,9 @@ pub(crate) struct GroupInbox {
 }
 
 impl GroupInbox {
-    fn new() -> Self {
+    fn new(deliveries: &Arc<listeners::Deliveries>) -> Self {
         Self {
-            channel: listeners::group_inbox_channel(),
+            channel: listeners::group_inbox_channel(deliveries),
             names: HashMap::new(),
         }
     }
@@ -149,11 +149,12 @@ impl From<DetailsRow> for GroupDetails {
     }
 }
 
-#[uniffi::export(async_runtime = "tokio")]
+#[whisp_core_macros::export]
 impl WhispCore {
     /// Fetches your groups and publishes them to `subscribe_groups` listeners.
     pub async fn groups(&self) -> Result<Vec<GroupSummary>, CoreError> {
         let epoch = self.account_epoch();
+        let previous = self.groups.latest();
         let session = self.active_session().await?;
         let device = self.device_input(&session).await;
         let rows = self
@@ -191,12 +192,19 @@ impl WhispCore {
                 unread_count: row.unread_count,
             })
             .collect();
-        self.in_account(epoch, "groups refresh", || {
+        self.update_lists(epoch, "groups refresh", || {
+            // A newer refresh, rename, leave or local view already changed
+            // this list. Never write older unread counts back to disk.
+            if let Some(current) = self.groups.latest()
+                && previous.as_ref() != Some(&current)
+            {
+                return Ok(current);
+            }
             self.groups.publish(groups.clone());
             self.publish_counts();
-            Ok(())
-        })?;
-        Ok(groups)
+            Ok(groups)
+        })
+        .await
     }
 
     /// Delivers the last groups list immediately (if any), then every change.
@@ -220,7 +228,7 @@ impl WhispCore {
                 .lock()
                 .map_err(|_| poisoned())?
                 .entry(group_id)
-                .or_insert_with(GroupInbox::new)
+                .or_insert_with(|| GroupInbox::new(&self.notifications))
                 .channel,
         );
         Ok(channel.subscribe(Arc::from(listener)))
@@ -300,7 +308,7 @@ impl WhispCore {
         let epoch = self.account_epoch();
         self.group_mutation("groups.leave", json!({"groupId": group_id}))
             .await?;
-        self.in_account(epoch, "leaving a group", || {
+        self.update_lists(epoch, "leaving a group", || {
             self.update_group_inbox(&group_id, |_| false)?;
             if let Some(groups) = self.groups.latest() {
                 self.groups
@@ -309,6 +317,7 @@ impl WhispCore {
             }
             Ok(())
         })
+        .await
     }
 
     /// Renames a group (trimmed, 1 to 64 characters) and updates the groups
@@ -320,7 +329,7 @@ impl WhispCore {
         let epoch = self.account_epoch();
         self.group_mutation("groups.rename", json!({"groupId": group_id, "name": name}))
             .await?;
-        self.in_account(epoch, "renaming a group", || {
+        self.update_lists(epoch, "renaming a group", || {
             if let Some(groups) = self.groups.latest() {
                 self.groups.publish(
                     groups
@@ -336,6 +345,7 @@ impl WhispCore {
             }
             Ok(())
         })
+        .await
     }
 
     /// Unread whisps in one group (newest first), with sender names from the
@@ -379,7 +389,7 @@ impl WhispCore {
             let items: Vec<InboxItem> = deliveries
                 .into_iter()
                 .filter(|d| {
-                    !acknowledged.contains(&d.delivery_id) && !forgets.hides_sender(&d.sender_id)
+                    !acknowledged.viewed(&d.delivery_id) && !forgets.hides_sender(&d.sender_id)
                 })
                 .map(|d| {
                     let item = d.item(names.get(&d.sender_id).cloned(), None);
@@ -390,7 +400,9 @@ impl WhispCore {
             drop(cache);
             let channel = {
                 let mut inboxes = self.group_inboxes.lock().map_err(|_| poisoned())?;
-                let inbox = inboxes.entry(group_id).or_insert_with(GroupInbox::new);
+                let inbox = inboxes
+                    .entry(group_id)
+                    .or_insert_with(|| GroupInbox::new(&self.notifications));
                 inbox.names = names;
                 Arc::clone(&inbox.channel)
             };

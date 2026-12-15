@@ -42,7 +42,7 @@ struct DeviceRow {
     created_at: i64,
 }
 
-#[uniffi::export(async_runtime = "tokio")]
+#[whisp_core_macros::export]
 impl WhispCore {
     /// Active (not revoked) encryption devices of this account, oldest first.
     /// Does not create this install's identity; call `prepare_device` first

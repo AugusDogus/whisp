@@ -1,5 +1,5 @@
-//! View receipts: the durable record that a whisp was shown. `acknowledge_viewed`
-//! writes one (fsynced) before anything else, and it stays on disk until the
+//! View receipts: the durable record of a consumed whisp. `confirm_unviewed`
+//! writes one after the server grants the claim. It stays on disk until the
 //! server confirmed `messages.markRead` and, once no viewer holds the whisp,
 //! `messages.cleanupIfAllRead`. While it exists the whisp is consumed on this
 //! device: `open_whisp` refuses it without asking the server and inbox

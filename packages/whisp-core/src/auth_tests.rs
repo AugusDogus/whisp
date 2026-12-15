@@ -554,3 +554,125 @@ async fn dev_session_sign_in_is_refused_outside_local_development() {
     assert!(server.requests().is_empty());
     assert!(store.values.lock().expect("values").is_empty());
 }
+
+/// A `sign-out` request the server holds until the test releases it.
+fn held_sign_out_server() -> (
+    MockServer,
+    tokio::sync::mpsc::UnboundedReceiver<()>,
+    std::sync::mpsc::Sender<()>,
+) {
+    let (reached, reached_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (release, release_rx) = std::sync::mpsc::channel::<()>();
+    let release_rx = std::sync::Mutex::new(release_rx);
+    let server = MockServer::start_concurrent(move |request| {
+        if request.path == "/api/auth/sign-out" {
+            let _ = reached.send(());
+            let _ = release_rx
+                .lock()
+                .expect("release")
+                .recv_timeout(std::time::Duration::from_secs(10));
+        }
+        Response::json(200, &json!({"success": true}))
+    });
+    (server, reached_rx, release)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sign_out_clears_the_device_before_revoking_and_finishes_when_cancelled() {
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let (server, mut reached, release) = held_sign_out_server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = core_at(&server, root.path(), &store);
+    core.restore_session().await.expect("restore");
+    {
+        let sign_out = core.sign_out();
+        tokio::pin!(sign_out);
+        tokio::select! {
+            result = &mut sign_out => panic!("sign-out finished before the revocation: {result:?}"),
+            _ = reached.recv() => {}
+        }
+        // The caller gives up (a dismissed screen) while the server holds the revocation.
+    }
+    // Signed out locally before the network: an unreachable or slow server, or a
+    // cancelled caller, never leaves this device signed in with a revoked session.
+    assert!(store.values.lock().expect("values").is_empty());
+    assert_eq!(core.session_state(), SessionState::SignedOut);
+    release.send(()).expect("release");
+    // The mock records a request once it answers.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while server.requests().is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the revocation never finished"
+        );
+        tokio::task::yield_now().await;
+    }
+    let [request] = server.requests().try_into().expect("one request");
+    assert_eq!(request.header("cookie"), Some(SESSION_COOKIE));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sign_in_during_the_revocation_wins() {
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let (server, mut reached, release) = held_sign_out_server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = core_at(&server, root.path(), &store);
+    core.restore_session().await.expect("restore");
+    let sign_out = {
+        let core = Arc::clone(&core);
+        tokio::spawn(async move { core.sign_out().await })
+    };
+    reached.recv().await.expect("revocation started");
+    replace_token(&store, "newer.session");
+    release.send(()).expect("release");
+    sign_out.await.expect("joined").expect("sign out");
+    assert_eq!(stored_token(&store).as_deref(), Some("newer.session"));
+}
+
+/// Stores a session `auth_server` accepts, with a lists key.
+fn accepted_session(store: &MemoryStore) {
+    let mut stored = crate::session::tests::session("better-auth.session_token", None);
+    stored
+        .cookies
+        .get_mut("better-auth.session_token")
+        .expect("token")
+        .value = "tok.sig/=".into();
+    stored.lists_key = Some(whisp_mls::generate_storage_key());
+    store.values.lock().expect("values").insert(
+        keys::SESSION.into(),
+        serde_json::to_vec(&stored).expect("encode"),
+    );
+}
+
+#[tokio::test]
+async fn an_account_refresh_before_restore_keeps_the_lists_cache() {
+    let server = auth_server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    accepted_session(&store);
+    let core = core_at(&server, root.path(), &store);
+    // Native may validate the account before `restore_session` has run.
+    core.current_account().await.expect("account");
+    core.restore_session().await.expect("restore");
+    assert!(
+        core.lists_cache.lock().await.is_some(),
+        "this login's lists key is in use"
+    );
+}
+
+#[tokio::test]
+async fn current_account_reads_secure_storage_once() {
+    let server = auth_server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    accepted_session(&store);
+    let core = core_at(&server, root.path(), &store);
+    core.restore_session().await.expect("restore");
+    let reads = store.reads();
+    let account = core.current_account().await.expect("account");
+    assert_eq!(account.id, "user-1");
+    // One coalesced read; the write-back checks the record it replaces once more.
+    assert_eq!(store.reads() - reads, 2);
+}

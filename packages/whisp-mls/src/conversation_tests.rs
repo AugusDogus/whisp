@@ -98,6 +98,96 @@ fn descriptor_cache_requires_authenticated_settled_device_state() {
 }
 
 #[test]
+fn batched_descriptor_reads_match_single_reads_with_the_same_gates() {
+    let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    fs::create_dir_all(root.join("conversations")).unwrap();
+    let config = SendConfig {
+        root: root.to_string_lossy().into_owned(),
+        user_id: "alice".into(),
+        device_id: uuid::Uuid::new_v4().to_string(),
+        storage_key: crate::generate_storage_key(),
+        cookie: "session=test".into(),
+        base_url: "https://unused.invalid".into(),
+        uploadthing_version: String::new(),
+        allow_insecure_http: false,
+    };
+    let conversation = uuid::Uuid::new_v4().to_string();
+    let known: Vec<String> = (0..3).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+    let descriptors = known
+        .iter()
+        .map(|id| {
+            (
+                id.clone(),
+                Descriptor {
+                    version: 1,
+                    message_id: id.clone(),
+                    sender_id: "bob".into(),
+                    group_id: None,
+                    key: crate::generate_storage_key(),
+                    mime_type: "video/mp4".into(),
+                    thumbhash: None,
+                },
+            )
+        })
+        .collect();
+    let state = State {
+        snapshot: String::new(),
+        cursor: 2,
+        members: vec![Member {
+            device_id: config.device_id.clone(),
+            user_id: config.user_id.clone(),
+            signature_key: "pinned-key".into(),
+        }],
+        descriptors,
+        welcome_key_package_id: None,
+        last_key_update: None,
+        sent_since_key_update: 0,
+        outgoing: BTreeMap::new(),
+    };
+    let unknown = uuid::Uuid::new_v4().to_string();
+    let asked = vec![
+        known[2].clone(),
+        unknown,
+        "not-a-uuid".into(),
+        known[0].clone(),
+    ];
+    // Nothing stored yet: every whisp is unknown.
+    assert_eq!(
+        cached_descriptors(&config, &conversation, &asked).unwrap(),
+        vec![None; 4]
+    );
+    let mut record = Record {
+        current: Some(state.clone()),
+        pending: None,
+    };
+    save(&config, &conversation, &record).unwrap();
+    let batch = cached_descriptors(&config, &conversation, &asked).unwrap();
+    let single: Vec<Option<String>> = asked
+        .iter()
+        .map(|id| cached_descriptor(&config, &conversation, id).ok().flatten())
+        .collect();
+    assert_eq!(batch, single);
+    assert!(batch[0].is_some() && batch[3].is_some());
+    assert!(batch[1].is_none() && batch[2].is_none());
+
+    // An unsettled send hides every cached descriptor, as for single reads.
+    record.pending = Some(Pending::Commit {
+        operation_id: uuid::Uuid::new_v4().to_string(),
+        next: state,
+    });
+    save(&config, &conversation, &record).unwrap();
+    assert_eq!(
+        cached_descriptors(&config, &conversation, &asked).unwrap(),
+        vec![None; 4]
+    );
+    // State that cannot be authenticated fails the whole batch.
+    let mut stranger = config.clone();
+    stranger.storage_key = crate::generate_storage_key();
+    assert!(cached_descriptors(&stranger, &conversation, &asked).is_err());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn warm_send_uses_atomic_begin_and_prunes_retired_descriptors() {
     use std::{
         io::{BufRead, BufReader, Read, Write},

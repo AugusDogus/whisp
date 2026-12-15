@@ -45,9 +45,15 @@ pub(crate) mod tests {
     pub(crate) struct MemoryStore {
         pub values: Arc<Mutex<HashMap<String, Vec<u8>>>>,
         pub locked: Arc<Mutex<bool>>,
+        gets: Arc<std::sync::atomic::AtomicUsize>,
     }
 
     impl MemoryStore {
+        /// `get` calls so far, to count protected storage reads.
+        pub(crate) fn reads(&self) -> usize {
+            self.gets.load(std::sync::atomic::Ordering::SeqCst)
+        }
+
         fn check(&self) -> Result<(), SecureStoreError> {
             if *self.locked.lock().expect("lock flag") {
                 Err(SecureStoreError::Locked)
@@ -59,6 +65,7 @@ pub(crate) mod tests {
 
     impl SecureStore for MemoryStore {
         fn get(&self, key: String) -> Result<Option<Vec<u8>>, SecureStoreError> {
+            self.gets.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             self.check()?;
             Ok(self.values.lock().expect("values").get(&key).cloned())
         }

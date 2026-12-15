@@ -81,8 +81,11 @@ fn server(arrived: Arc<AtomicBool>) -> MockServer {
             "/api/trpc/messages.inbox"
             | "/api/trpc/friends.incomingRequests"
             | "/api/trpc/groups.list" => Response::trpc(json!([]), None),
+            "/api/trpc/safety.block"
+            | "/api/trpc/groups.leave"
+            | "/api/trpc/friends.declineRequest" => Response::trpc(json!({"ok": true}), None),
             "/api/trpc/friends.list" => Response::trpc(
-                json!([{"id": "u2", "name": "bea", "image": null, "streak": 0, "shouldShowStreak": false}]),
+                json!([{"id": "u2", "name": "bea", "image": "https://cdn.example/bea", "streak": 7, "shouldShowStreak": true}]),
                 None,
             ),
             _ => Response::json(404, &Value::Null),
@@ -243,4 +246,139 @@ async fn polls_sync_a_whisp_this_device_cannot_verify_once_but_pull_to_refresh_r
     assert_eq!(syncs(&server), 2, "pull to refresh retries it");
     core.poll().await;
     assert_eq!(syncs(&server), 2);
+}
+
+#[tokio::test]
+async fn restores_offline_rows_and_counts_before_network_and_replaces_them_on_refresh() {
+    let arrived = Arc::new(AtomicBool::new(true));
+    let server = server(Arc::clone(&arrived));
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let core = core_at(&server, root.path(), &store);
+    core.restore_session().await.expect("restore");
+    core.poll().await;
+    assert_eq!(core.inbox_counts().direct_unread, 1);
+    let requests = server.routes();
+    let restored = core_at(&server, root.path(), &store);
+    restored.restore_session().await.expect("restore from disk");
+    assert_eq!(server.routes(), requests);
+    assert_eq!(restored.inbox_counts(), core.inbox_counts());
+    assert_eq!(restored.friends.latest(), core.friends.latest());
+    let friends = restored.friends.latest().expect("restored friend");
+    assert_eq!(friends[0].streak, 7);
+    assert_eq!(friends[0].unread_count, 1);
+    assert_eq!(
+        friends[0].image_url.as_deref(),
+        Some("https://cdn.example/bea")
+    );
+    assert_eq!(restored.groups.latest(), core.groups.latest());
+    assert_eq!(
+        restored.friend_requests.latest(),
+        core.friend_requests.latest()
+    );
+    assert_eq!(restored.inbox.latest(), core.inbox.latest());
+    // A cold cache is only for display. Even for a known delivery, opening
+    // needs the current delivery metadata and authorization from the server.
+    assert!(restored.deliveries.lock().expect("deliveries").is_empty());
+
+    arrived.store(false, Ordering::SeqCst);
+    restored.poll().await;
+    let latest = core_at(&server, root.path(), &store);
+    latest.restore_session().await.expect("restore empty list");
+    assert_eq!(latest.inbox.latest(), Some(Vec::new()));
+    assert_eq!(latest.inbox_counts(), crate::InboxCounts::default());
+}
+
+#[tokio::test]
+async fn offline_snapshot_keeps_local_removals_and_filters_undelivered_receipts() {
+    let server = server(Arc::new(AtomicBool::new(true)));
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let core = core_at(&server, root.path(), &store);
+    core.restore_session().await.expect("restore");
+    core.poll().await;
+    // Simulate termination after the receipt was persisted but before a
+    // local read could be reflected in the list cache.
+    core.record_receipt(
+        "user-1",
+        crate::receipts::Receipt::new("d1", "m1", "phone", None),
+    )
+    .await
+    .expect("view receipt");
+    let restored = core_at(&server, root.path(), &store);
+    restored.restore_session().await.expect("restore");
+    assert_eq!(restored.inbox_counts().direct_unread, 0);
+    assert_eq!(
+        restored.friends.latest().expect("cached friend")[0].unread_count,
+        0
+    );
+    restored.leave_group("g1".into()).await.expect("leave");
+    restored
+        .decline_friend_request("r1".into())
+        .await
+        .expect("decline");
+    restored.block_user("u2".into()).await.expect("block");
+
+    let latest = core_at(&server, root.path(), &store);
+    latest.restore_session().await.expect("restart");
+    assert_eq!(latest.inbox_counts(), crate::InboxCounts::default());
+    assert_eq!(latest.groups.latest(), Some(vec![]));
+    assert_eq!(latest.friends.latest(), Some(vec![]));
+    assert_eq!(latest.friend_requests.latest(), Some(vec![]));
+}
+
+#[tokio::test]
+async fn offline_snapshot_is_encrypted_and_bound_to_this_origin_and_login() {
+    let origin = server(Arc::new(AtomicBool::new(true)));
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let core = core_at(&origin, root.path(), &store);
+    core.restore_session().await.expect("restore");
+    core.poll().await;
+    let path = core.config.cache_dir.join("inbox-v1.age");
+    let encrypted = std::fs::read_to_string(&path).expect("sealed snapshot");
+    let key = crate::session::read_stored(&store)
+        .expect("session")
+        .expect("signed in")
+        .lists_key
+        .expect("login key");
+    let bytes = whisp_mls::decode_base64(encrypted.clone()).expect("base64");
+    assert!(whisp_mls::open_local(bytes.clone(), whisp_mls::generate_storage_key()).is_err());
+    let snapshot = whisp_mls::open_local(bytes, key).expect("decrypt");
+    assert!(snapshot.contains("climbers"));
+    assert!(!snapshot.contains("/media/"));
+    assert!(!snapshot.contains("token.signature"));
+    core.poll().await;
+    assert_eq!(
+        std::fs::read_to_string(&path).expect("same file"),
+        encrypted,
+        "no rewrite on unchanged polls"
+    );
+
+    let other = server(Arc::new(AtomicBool::new(false)));
+    let other_core = core_at(&other, root.path(), &store);
+    other_core.restore_session().await.expect("changed origin");
+    assert_eq!(other_core.friends.latest(), None);
+
+    core.sign_out().await.expect("logout");
+    assert!(!path.exists());
+    // Even a stale copy cannot be used on a fresh login to the same account.
+    std::fs::write(&path, encrypted).expect("reintroduce stale file");
+    sign_in(&store);
+    let fresh = core_at(&origin, root.path(), &store);
+    fresh.restore_session().await.expect("fresh login");
+    assert_eq!(fresh.friends.latest(), None);
+
+    std::fs::write(&path, "not valid").expect("corrupt cache");
+    let damaged = core_at(&origin, root.path(), &store);
+    assert!(matches!(
+        damaged.restore_session().await,
+        Ok(SessionState::SignedIn { .. })
+    ));
+    assert_eq!(damaged.inbox.latest(), None);
+    damaged.poll().await;
+    assert_eq!(damaged.inbox_counts().direct_unread, 1);
 }

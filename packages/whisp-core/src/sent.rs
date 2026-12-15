@@ -29,7 +29,7 @@ struct MessageRow {
     deleted_at: Option<i64>,
 }
 
-#[uniffi::export(async_runtime = "tokio")]
+#[whisp_core_macros::export]
 impl WhispCore {
     /// Your sent whisps, newest first.
     pub async fn sent_whisps(&self) -> Result<Vec<SentWhisp>, CoreError> {

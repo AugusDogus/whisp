@@ -103,7 +103,7 @@ pub(crate) struct MockServer {
 
 impl MockServer {
     pub(crate) fn start(handler: impl Fn(&Request) -> Response + Send + Sync + 'static) -> Self {
-        Self::spawn(handler, false)
+        Self::spawn(handler, Connections::Sequential)
     }
 
     /// Like `start`, but each connection runs on its own thread, so a handler
@@ -111,12 +111,20 @@ impl MockServer {
     pub(crate) fn start_concurrent(
         handler: impl Fn(&Request) -> Response + Send + Sync + 'static,
     ) -> Self {
-        Self::spawn(handler, true)
+        Self::spawn(handler, Connections::Concurrent)
+    }
+
+    /// Like `start_concurrent`, but answers every request on a connection
+    /// until the client closes it, so the client pools and reuses connections.
+    pub(crate) fn start_keep_alive(
+        handler: impl Fn(&Request) -> Response + Send + Sync + 'static,
+    ) -> Self {
+        Self::spawn(handler, Connections::KeepAlive)
     }
 
     fn spawn(
         handler: impl Fn(&Request) -> Response + Send + Sync + 'static,
-        concurrent: bool,
+        connections: Connections,
     ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock server");
         listener.set_nonblocking(true).expect("nonblocking");
@@ -135,10 +143,14 @@ impl MockServer {
                     };
                     let handler = Arc::clone(&handler);
                     let requests = Arc::clone(&requests);
-                    if concurrent {
-                        thread::spawn(move || serve(socket, &*handler, &requests));
-                    } else {
-                        serve(socket, &*handler, &requests);
+                    match connections {
+                        Connections::Sequential => serve(socket, &*handler, &requests, false),
+                        Connections::Concurrent => {
+                            thread::spawn(move || serve(socket, &*handler, &requests, false));
+                        }
+                        Connections::KeepAlive => {
+                            thread::spawn(move || serve(socket, &*handler, &requests, true));
+                        }
                     }
                 }
             })
@@ -173,34 +185,56 @@ impl Drop for MockServer {
     }
 }
 
-/// Answers one request on `socket` and records it.
-fn serve(socket: std::net::TcpStream, handler: &Handler, requests: &Mutex<Vec<Request>>) {
+#[derive(Clone, Copy)]
+enum Connections {
+    /// One connection at a time, one request each.
+    Sequential,
+    /// A thread per connection, one request each.
+    Concurrent,
+    /// A thread per connection, every request until the client closes it.
+    KeepAlive,
+}
+
+/// Answers one request on `socket` (every request with `keep_alive`) and
+/// records it.
+fn serve(
+    socket: std::net::TcpStream,
+    handler: &Handler,
+    requests: &Mutex<Vec<Request>>,
+    keep_alive: bool,
+) {
     socket.set_nonblocking(false).expect("blocking socket");
     socket
         .set_read_timeout(Some(Duration::from_secs(5)))
         .expect("timeout");
-    let Some(request) = read_request(&socket) else {
+    let Ok(reading) = socket.try_clone() else {
         return;
     };
-    let response = handler(&request);
-    requests.lock().expect("requests").push(request);
+    let mut reader = BufReader::new(reading);
     let mut socket = socket;
-    let mut head = format!(
-        "HTTP/1.1 {} Mock\r\nContent-Length: {}\r\nConnection: close\r\n",
-        response.status,
-        response.body.len()
-    );
-    for (name, value) in &response.headers {
-        head.push_str(&format!("{name}: {value}\r\n"));
+    while let Some(request) = read_request(&mut reader) {
+        let response = handler(&request);
+        requests.lock().expect("requests").push(request);
+        let mut head = format!(
+            "HTTP/1.1 {} Mock\r\nContent-Length: {}\r\nConnection: {}\r\n",
+            response.status,
+            response.body.len(),
+            if keep_alive { "keep-alive" } else { "close" },
+        );
+        for (name, value) in &response.headers {
+            head.push_str(&format!("{name}: {value}\r\n"));
+        }
+        head.push_str("\r\n");
+        let _ = socket.write_all(head.as_bytes());
+        let _ = socket.write_all(&response.body);
+        let _ = socket.flush();
+        if !keep_alive {
+            return;
+        }
     }
-    head.push_str("\r\n");
-    let _ = socket.write_all(head.as_bytes());
-    let _ = socket.write_all(&response.body);
-    let _ = socket.flush();
 }
 
-fn read_request(socket: &std::net::TcpStream) -> Option<Request> {
-    let mut reader = BufReader::new(socket.try_clone().ok()?);
+fn read_request(reader: &mut BufReader<std::net::TcpStream>) -> Option<Request> {
     let mut line = String::new();
     reader.read_line(&mut line).ok()?;
     let mut parts = line.split_whitespace();
@@ -231,6 +265,41 @@ fn read_request(socket: &std::net::TcpStream) -> Option<Request> {
         headers,
         body,
     })
+}
+
+/// Resolves every host to one address: the first lookup at once, each later
+/// one after `later`. A slow lookup holds a new connection open while calls
+/// queue for pooled ones, so a finished call hands its connection to a
+/// waiting call (hyper's pool wakes the waiter from the finishing poll).
+pub(crate) struct Resolver {
+    address: std::net::SocketAddr,
+    later: Duration,
+    lookups: std::sync::atomic::AtomicUsize,
+}
+
+impl Resolver {
+    pub(crate) fn new(address: std::net::SocketAddr, later: Duration) -> Arc<Self> {
+        Arc::new(Self {
+            address,
+            later,
+            lookups: std::sync::atomic::AtomicUsize::new(0),
+        })
+    }
+}
+
+impl reqwest::dns::Resolve for Resolver {
+    fn resolve(&self, _name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let address = self.address;
+        let delay = match self.lookups.fetch_add(1, Ordering::SeqCst) {
+            0 => Duration::ZERO,
+            _ => self.later,
+        };
+        Box::pin(async move {
+            tokio::time::sleep(delay).await;
+            let addresses: reqwest::dns::Addrs = Box::new(std::iter::once(address));
+            Ok(addresses)
+        })
+    }
 }
 
 /// A core pointed at `server`, with data under `root`.

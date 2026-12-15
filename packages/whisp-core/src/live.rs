@@ -16,7 +16,7 @@ use tokio::{
 /// verified, well under the server's 60 requests per 10 seconds per user.
 const LIVE_INTERVAL: Duration = Duration::from_secs(5);
 
-#[uniffi::export(async_runtime = "tokio")]
+#[whisp_core_macros::export]
 impl WhispCore {
     /// Keeps the inbox (direct and group whisps, with friend rows), friend
     /// requests, and groups current while the returned `Subscription` is

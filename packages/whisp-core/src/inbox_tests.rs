@@ -23,9 +23,36 @@ struct Server {
     server: MockServer,
     media: Arc<Mutex<Vec<u8>>>,
     authorization: Arc<Mutex<Value>>,
+    /// Holds the next claim (already committed on the server) until released.
+    held: Arc<Mutex<Option<HeldClaim>>>,
+}
+
+struct HeldClaim {
+    reached: tokio::sync::mpsc::UnboundedSender<()>,
+    release: std::sync::mpsc::Receiver<()>,
+}
+
+impl Server {
+    /// The next claim commits, then waits: `reached` fires, and the response
+    /// leaves once the returned sender sends or drops.
+    fn hold_claim(
+        &self,
+    ) -> (
+        tokio::sync::mpsc::UnboundedReceiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (reached, reached_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (release, release_rx) = std::sync::mpsc::channel();
+        *self.held.lock().expect("held") = Some(HeldClaim {
+            reached,
+            release: release_rx,
+        });
+        (reached_rx, release)
+    }
 }
 
 fn server() -> Server {
+    let held: Arc<Mutex<Option<HeldClaim>>> = Arc::new(Mutex::new(None));
     let media = Arc::new(Mutex::new(Vec::new()));
     let authorization = Arc::new(Mutex::new(json!({
         "kind": "mls", "messageId": MESSAGE, "conversationId": CONVERSATION, "groupId": null
@@ -33,6 +60,7 @@ fn server() -> Server {
     let server = {
         let media = Arc::clone(&media);
         let authorization = Arc::clone(&authorization);
+        let held = Arc::clone(&held);
         MockServer::start(move |request| match request.path.as_str() {
             "/api/trpc/messages.inbox" => Response::trpc(
                 json!([
@@ -60,6 +88,30 @@ fn server() -> Server {
             "/api/trpc/mls.register"
             | "/api/trpc/messages.markRead"
             | "/api/trpc/messages.cleanupIfAllRead" => Response::trpc(json!({"ok": true}), None),
+            "/api/trpc/mls.claimView" => {
+                let hold = held.lock().expect("held").take();
+                if let Some(hold) = hold {
+                    let _ = hold.reached.send(());
+                    let _ = hold
+                        .release
+                        .recv_timeout(std::time::Duration::from_secs(10));
+                }
+                let mut mode = authorization.lock().expect("authorization");
+                match mode.as_str() {
+                    Some("viewed") => Response::json(
+                        412,
+                        &json!({"error": {"json": {"message": "Viewed elsewhere",
+                            "data": {"httpStatus": 412, "reason": "already_viewed"}}}}),
+                    ),
+                    Some("lost") => {
+                        *mode = json!("retry");
+                        Response::trpc_error(503, "upstream failed after commit")
+                    }
+                    Some("down") => Response::trpc_error(503, "upstream unavailable"),
+                    Some("invalid") => Response::trpc(json!({"claimed": false}), None),
+                    _ => Response::trpc(json!({"claimed": true}), None),
+                }
+            }
             "/api/trpc/mls.delivery" => {
                 if request.input()["deliveryId"] == "d-legacy" {
                     Response::trpc(json!({"kind": "legacy"}), None)
@@ -83,6 +135,7 @@ fn server() -> Server {
         server,
         media,
         authorization,
+        held,
     }
 }
 
@@ -250,9 +303,7 @@ async fn a_whisp_opened_ahead_is_confirmed_unviewed_before_it_shows() {
     store_descriptor(&core, &key, "u2").await;
     let opened = core.open_whisp("d-mls".into()).await.expect("open");
 
-    core.confirm_unviewed("d-mls".into())
-        .await
-        .expect("still unviewed");
+    assert!(paths(&server.server, "/api/trpc/mls.claimView").is_empty());
 
     // Another device of the account views it before this one shows it.
     *server.authorization.lock().expect("authorization") = json!("viewed");
@@ -267,6 +318,597 @@ async fn a_whisp_opened_ahead_is_confirmed_unviewed_before_it_shows() {
         !std::path::Path::new(&opened.plaintext_path).exists(),
         "a whisp viewed elsewhere is deleted, never shown"
     );
+    assert!(!listed(&core, "d-mls"));
+}
+
+#[tokio::test]
+async fn only_the_same_claim_can_retry_a_lost_response() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    let opened = core.open_whisp("d-legacy".into()).await.expect("prepare");
+    *server.authorization.lock().expect("authorization") = json!("lost");
+    core.confirm_unviewed("d-legacy".into())
+        .await
+        .expect("retry");
+    assert!(
+        !listed(&core, "d-legacy"),
+        "a missing display callback cannot restore the inbox row"
+    );
+    let claims = paths(&server.server, "/api/trpc/mls.claimView");
+    assert_eq!(claims.len(), 2);
+    assert_eq!(claims[0], claims[1]);
+    assert!(claims[0]["attemptId"].is_string());
+    assert!(core.confirm_unviewed("d-legacy".into()).await.is_err());
+    assert!(
+        std::path::Path::new(&opened.plaintext_path).exists(),
+        "winner still owns the file"
+    );
+    core.release_whisp("d-legacy".into())
+        .await
+        .expect("close during claim");
+    assert!(!std::path::Path::new(&opened.plaintext_path).exists());
+    assert_eq!(
+        paths(&server.server, "/api/trpc/messages.cleanupIfAllRead").len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn closing_during_preflight_does_not_claim_or_release_a_reopened_file() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    core.open_whisp("d-legacy".into()).await.expect("prepare");
+    let confirm = core.confirm_unviewed("d-legacy".into());
+    tokio::pin!(confirm);
+    // Poll through the view lock to the asynchronous session check. Do not
+    // resume the old viewer until close has removed its file from the registry.
+    tokio::select! {
+        biased;
+        result = &mut confirm => panic!("claim finished before preflight: {result:?}"),
+        () = std::future::ready(()) => {}
+    }
+    let close = core.release_whisp("d-legacy".into());
+    tokio::pin!(close);
+    tokio::select! {
+        biased;
+        result = &mut close => panic!("close finished while claiming: {result:?}"),
+        () = std::future::ready(()) => {}
+    }
+    let next = core.open_whisp("d-legacy".into()).await.expect("reopen");
+    assert!(confirm.await.is_err());
+    close.await.expect("close");
+    assert!(paths(&server.server, "/api/trpc/mls.claimView").is_empty());
+    assert!(std::path::Path::new(&next.plaintext_path).exists());
+    assert!(listed(&core, "d-legacy"));
+}
+
+/// A close of an abandoned claim finishes after the whisp was reopened, shown
+/// and closed before its acknowledgment: the late acknowledgment still marks
+/// the reopened whisp read.
+#[tokio::test]
+async fn a_stale_close_never_forgets_a_later_release_awaiting_acknowledgment() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    core.open_whisp("d-legacy".into()).await.expect("prepare");
+    let mut confirm = Box::pin(core.confirm_unviewed("d-legacy".into()));
+    tokio::select! {
+        biased;
+        result = &mut confirm => panic!("claim finished before preflight: {result:?}"),
+        () = std::future::ready(()) => {}
+    }
+    let mut close = Box::pin(core.release_whisp("d-legacy".into()));
+    tokio::select! {
+        biased;
+        result = &mut close => panic!("close finished while claiming: {result:?}"),
+        () = std::future::ready(()) => {}
+    }
+    assert!(confirm.await.is_err(), "the closed preparation never shows");
+    // Reopened and shown without a claim, then closed before acknowledging.
+    core.open_whisp("d-legacy".into()).await.expect("reopen");
+    core.release_whisp("d-legacy".into())
+        .await
+        .expect("close the reopened whisp");
+    close.await.expect("stale close");
+    core.acknowledge_viewed("d-legacy".into())
+        .await
+        .expect("acknowledge after close");
+    assert_eq!(
+        paths(&server.server, "/api/trpc/messages.markRead"),
+        [json!({"deliveryId": "d-legacy"})]
+    );
+    assert!(paths(&server.server, "/api/trpc/mls.claimView").is_empty());
+}
+
+/// Two viewers claim one prepared whisp. The first claim fails, and its
+/// release runs only after the second viewer could take the view lock: the
+/// second must never claim the view whose plaintext that release deletes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_viewer_waiting_on_a_failed_claim_never_claims_its_released_file() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    let opened = core.open_whisp("d-legacy".into()).await.expect("prepare");
+    let (mut reached, release) = server.hold_claim();
+    let first = core.confirm_unviewed("d-legacy".into());
+    tokio::pin!(first);
+    tokio::select! {
+        result = &mut first => panic!("the claim finished while held: {result:?}"),
+        _ = reached.recv() => {}
+    }
+    let second = core.confirm_unviewed("d-legacy".into());
+    tokio::pin!(second);
+    tokio::select! {
+        biased;
+        result = &mut second => panic!("a second claim passed the first: {result:?}"),
+        () = std::future::ready(()) => {}
+    }
+    // The first claim fails after its request (and retry) went out.
+    *server.authorization.lock().expect("authorization") = json!("down");
+    release.send(()).expect("release");
+    eventually("the first claim failing", || {
+        paths(&server.server, "/api/trpc/mls.claimView").len() == 2
+    })
+    .await;
+    // Any later claim would succeed. `first` is not polled: its release waits.
+    *server.authorization.lock().expect("authorization") = Value::Null;
+    let (mut reached, release) = server.hold_claim();
+    let second = tokio::select! {
+        result = &mut second => result,
+        _ = reached.recv() => {
+            panic!("a second claim started on a view the first viewer is releasing")
+        }
+    };
+    assert!(
+        matches!(second, Err(CoreError::InvalidInput { .. })),
+        "{second:?}"
+    );
+    drop(release);
+    assert!(matches!(
+        first.await,
+        Err(CoreError::Server { status: 503, .. })
+    ));
+    assert!(!std::path::Path::new(&opened.plaintext_path).exists());
+    assert!(paths(&server.server, "/api/trpc/messages.markRead").is_empty());
+    assert!(listed(&core, "d-legacy"), "never shown, so still unread");
+    // Retrying the released view claims nothing; a fresh preparation can.
+    assert!(core.confirm_unviewed("d-legacy".into()).await.is_err());
+    assert_eq!(paths(&server.server, "/api/trpc/mls.claimView").len(), 2);
+    let next = core.open_whisp("d-legacy".into()).await.expect("reopen");
+    core.confirm_unviewed("d-legacy".into())
+        .await
+        .expect("claim the fresh preparation");
+    assert!(std::path::Path::new(&next.plaintext_path).exists());
+    assert_eq!(paths(&server.server, "/api/trpc/mls.claimView").len(), 3);
+}
+
+/// A claim failed, and its viewer has not resumed to release the file yet. A
+/// fresh open prepares the whisp again instead of handing out the abandoned
+/// preparation (or discarding the fresh file for it), and the late release
+/// never deletes the fresh file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_open_after_a_failed_claim_never_returns_the_abandoned_preparation() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    let opened = core.open_whisp("d-legacy".into()).await.expect("prepare");
+    let (mut reached, release) = server.hold_claim();
+    let first = core.confirm_unviewed("d-legacy".into());
+    tokio::pin!(first);
+    tokio::select! {
+        result = &mut first => panic!("the claim finished while held: {result:?}"),
+        _ = reached.recv() => {}
+    }
+    *server.authorization.lock().expect("authorization") = json!("down");
+    release.send(()).expect("release");
+    // The claim fails in its own task; `first` is not polled, so its release waits.
+    eventually("the failed claim abandoning its view", || {
+        core.opened
+            .lock()
+            .expect("opened")
+            .get("d-legacy")
+            .is_some_and(|record| record.target.view.abandoned())
+    })
+    .await;
+    *server.authorization.lock().expect("authorization") = Value::Null;
+    let next = core.open_whisp("d-legacy".into()).await.expect("reopen");
+    assert_ne!(next.plaintext_path, opened.plaintext_path);
+    assert!(!std::path::Path::new(&opened.plaintext_path).exists());
+    assert!(matches!(
+        first.await,
+        Err(CoreError::Server { status: 503, .. })
+    ));
+    assert!(std::path::Path::new(&next.plaintext_path).exists());
+    core.confirm_unviewed("d-legacy".into())
+        .await
+        .expect("claim the fresh preparation");
+    assert!(std::path::Path::new(&next.plaintext_path).exists());
+    assert_eq!(paths(&server.server, "/api/trpc/mls.claimView").len(), 3);
+}
+
+/// The preparation `delivery_id` registered right now, if any.
+fn registered(core: &WhispCore, delivery_id: &str) -> Option<(Arc<View>, PathBuf)> {
+    core.opened
+        .lock()
+        .expect("opened")
+        .get(delivery_id)
+        .map(|record| (Arc::clone(&record.target.view), record.plaintext.clone()))
+}
+
+/// Marks the registered preparation abandoned, as a failed claim leaves it
+/// until its viewer resumes to release it.
+fn abandon(core: &WhispCore, delivery_id: &str) -> (Arc<View>, PathBuf) {
+    let (view, plaintext) = registered(core, delivery_id).expect("prepared");
+    view.set(ViewState::Abandoned);
+    (view, plaintext)
+}
+
+/// Reopening after a failed claim is cancelled at every point it can be: it
+/// never leaves a fresh preparation registered (or its plaintext on disk)
+/// for a viewer that never received it.
+#[tokio::test]
+async fn a_reopen_cancelled_after_a_failed_claim_leaves_no_unseen_plaintext() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    core.open_whisp("d-legacy".into()).await.expect("prepare");
+    let (old, old_plaintext) = abandon(&core, "d-legacy");
+    let mut retry = Box::pin(core.open_whisp_impl("d-legacy".into()));
+    loop {
+        let polled =
+            std::future::poll_fn(|cx| std::task::Poll::Ready(retry.as_mut().poll(cx))).await;
+        if let std::task::Poll::Ready(result) = polled {
+            panic!("the reopen finished without a cancellation point: {result:?}");
+        }
+        // Cancelled at the first await after the abandoned record left the
+        // registry: removing the abandoned plaintext.
+        if registered(&core, "d-legacy").is_none_or(|(view, _)| !Arc::ptr_eq(&view, &old)) {
+            assert!(
+                registered(&core, "d-legacy").is_none(),
+                "a fresh preparation was registered before the reopen returned"
+            );
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    drop(retry);
+    // The abandoned claim's late release finds nothing of its own.
+    core.release_view("d-legacy".into(), Some(&old))
+        .await
+        .expect("late release");
+    eventually("unseen plaintext being removed", || {
+        plaintext_files(root.path()) == 0
+    })
+    .await;
+    assert!(!old_plaintext.exists());
+    assert!(registered(&core, "d-legacy").is_none());
+    let next = core.open_whisp("d-legacy".into()).await.expect("reopen");
+    assert!(std::path::Path::new(&next.plaintext_path).exists());
+}
+
+/// A reopen after a failed claim returns as soon as its preparation is
+/// registered, and the failed claim's late release never deletes it.
+#[tokio::test]
+async fn a_reopen_after_a_failed_claim_keeps_its_file_through_the_late_release() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    core.open_whisp("d-legacy".into()).await.expect("prepare");
+    let (old, old_plaintext) = abandon(&core, "d-legacy");
+    let mut retry = Box::pin(core.open_whisp_impl("d-legacy".into()));
+    let next = loop {
+        let polled =
+            std::future::poll_fn(|cx| std::task::Poll::Ready(retry.as_mut().poll(cx))).await;
+        match polled {
+            std::task::Poll::Ready(result) => break result.expect("reopen"),
+            std::task::Poll::Pending => assert!(
+                registered(&core, "d-legacy").is_none_or(|(view, _)| Arc::ptr_eq(&view, &old)),
+                "a fresh preparation was registered while the reopen could still be cancelled"
+            ),
+        }
+        tokio::task::yield_now().await;
+    };
+    let (view, plaintext) = registered(&core, "d-legacy").expect("registered");
+    assert!(!Arc::ptr_eq(&view, &old));
+    assert_eq!(plaintext.to_string_lossy(), next.plaintext_path);
+    core.release_view("d-legacy".into(), Some(&old))
+        .await
+        .expect("late release");
+    assert!(!old_plaintext.exists());
+    assert!(plaintext.exists(), "the late release kept the fresh file");
+    assert_eq!(plaintext_files(root.path()), 1);
+    core.confirm_unviewed("d-legacy".into())
+        .await
+        .expect("claim the fresh preparation");
+}
+
+/// The abandoned plaintext cannot be removed: the reopen fails without
+/// registering (or keeping) its fresh plaintext, and the next reopen works.
+#[tokio::test]
+async fn a_reopen_that_cannot_remove_the_abandoned_file_keeps_no_fresh_file() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    core.open_whisp("d-legacy".into()).await.expect("prepare");
+    let (old, old_plaintext) = abandon(&core, "d-legacy");
+    fs::remove_file(&old_plaintext).expect("remove abandoned file");
+    fs::create_dir_all(old_plaintext.join("busy")).expect("undeletable stand-in");
+    assert!(matches!(
+        core.open_whisp("d-legacy".into()).await,
+        Err(CoreError::Storage { .. })
+    ));
+    assert!(registered(&core, "d-legacy").is_none());
+    eventually("the fresh plaintext being removed", || {
+        plaintext_files(root.path()) == 1
+    })
+    .await;
+    core.release_view("d-legacy".into(), Some(&old))
+        .await
+        .expect("late release");
+    let next = core.open_whisp("d-legacy".into()).await.expect("reopen");
+    assert!(std::path::Path::new(&next.plaintext_path).exists());
+    assert!(registered(&core, "d-legacy").is_some());
+}
+
+/// The first claim fails while a second viewer is queued on its view and not
+/// polled yet, so the view passes straight to that waiter. A reopen still
+/// sees the abandoned preparation and prepares the whisp again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reopen_sees_a_failed_claim_even_while_another_viewer_is_queued_on_it() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    let opened = core.open_whisp("d-legacy".into()).await.expect("prepare");
+    let (mut reached, release) = server.hold_claim();
+    let mut first = Box::pin(core.confirm_unviewed("d-legacy".into()));
+    tokio::select! {
+        result = &mut first => panic!("the claim finished while held: {result:?}"),
+        _ = reached.recv() => {}
+    }
+    let mut second = Box::pin(core.confirm_unviewed("d-legacy".into()));
+    tokio::select! {
+        biased;
+        result = &mut second => panic!("a second claim passed the first: {result:?}"),
+        () = std::future::ready(()) => {}
+    }
+    *server.authorization.lock().expect("authorization") = json!("down");
+    release.send(()).expect("release");
+    // Neither viewer is polled: the first's release waits, and the second
+    // holds the view without having looked at it.
+    eventually("the failed claim abandoning its view", || {
+        registered(&core, "d-legacy").is_some_and(|(view, _)| view.state() == ViewState::Abandoned)
+    })
+    .await;
+    *server.authorization.lock().expect("authorization") = Value::Null;
+    let next = core.open_whisp("d-legacy".into()).await.expect("reopen");
+    assert_ne!(next.plaintext_path, opened.plaintext_path);
+    assert!(!std::path::Path::new(&opened.plaintext_path).exists());
+    assert!(matches!(second.await, Err(CoreError::InvalidInput { .. })));
+    assert!(matches!(
+        first.await,
+        Err(CoreError::Server { status: 503, .. })
+    ));
+    assert!(std::path::Path::new(&next.plaintext_path).exists());
+    core.confirm_unviewed("d-legacy".into())
+        .await
+        .expect("claim the fresh preparation");
+    assert_eq!(paths(&server.server, "/api/trpc/mls.claimView").len(), 3);
+}
+
+/// The first viewer leaves during its preflight while a second waits on the
+/// view: the second never claims the plaintext the first viewer's release
+/// deletes, and the whisp stays unread for a fresh preparation.
+#[tokio::test]
+async fn a_viewer_waiting_on_a_cancelled_claim_never_claims_its_released_file() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    let opened = core.open_whisp("d-legacy".into()).await.expect("prepare");
+    let mut first = Box::pin(core.confirm_unviewed("d-legacy".into()));
+    tokio::select! {
+        biased;
+        result = &mut first => panic!("claim finished before preflight: {result:?}"),
+        () = std::future::ready(()) => {}
+    }
+    let mut second = Box::pin(core.confirm_unviewed("d-legacy".into()));
+    tokio::select! {
+        biased;
+        result = &mut second => panic!("a second claim passed the first: {result:?}"),
+        () = std::future::ready(()) => {}
+    }
+    // The first viewer leaves while the second waits on the view. Its release
+    // has not run yet: the second gives up before any preflight of its own.
+    drop(first);
+    let second = tokio::select! {
+        biased;
+        result = &mut second => result,
+        () = std::future::ready(()) => panic!("the second viewer started its own preflight"),
+    };
+    assert!(
+        matches!(second, Err(CoreError::InvalidInput { .. })),
+        "{second:?}"
+    );
+    let plaintext = std::path::PathBuf::from(&opened.plaintext_path);
+    eventually("releasing the abandoned preparation", || {
+        !plaintext.exists()
+    })
+    .await;
+    assert!(paths(&server.server, "/api/trpc/mls.claimView").is_empty());
+    assert!(listed(&core, "d-legacy"));
+    let next = core.open_whisp("d-legacy".into()).await.expect("reopen");
+    core.confirm_unviewed("d-legacy".into())
+        .await
+        .expect("claim the fresh preparation");
+    assert!(std::path::Path::new(&next.plaintext_path).exists());
+    assert_eq!(paths(&server.server, "/api/trpc/mls.claimView").len(), 1);
+}
+
+#[tokio::test]
+async fn a_failed_session_check_releases_the_prepared_file_without_claiming() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, store) = signed_in_core(&server, root.path()).await;
+    let opened = core.open_whisp("d-legacy".into()).await.expect("prepare");
+    *store.locked.lock().expect("lock flag") = true;
+    assert!(matches!(
+        core.confirm_unviewed("d-legacy".into()).await,
+        Err(CoreError::ProtectedDataUnavailable)
+    ));
+    assert!(paths(&server.server, "/api/trpc/mls.claimView").is_empty());
+    assert!(!std::path::Path::new(&opened.plaintext_path).exists());
+    assert!(listed(&core, "d-legacy"));
+}
+
+#[tokio::test]
+async fn no_positive_claim_means_no_display() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    let opened = core.open_whisp("d-legacy".into()).await.expect("prepare");
+    *server.authorization.lock().expect("authorization") = json!("invalid");
+    assert!(core.confirm_unviewed("d-legacy".into()).await.is_err());
+    assert!(!std::path::Path::new(&opened.plaintext_path).exists());
+    assert!(paths(&server.server, "/api/trpc/messages.markRead").is_empty());
+}
+
+/// Polls `done` for up to five seconds.
+async fn eventually(what: &str, done: impl Fn() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !done() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{what} never happened"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_claim_whose_viewer_left_is_still_recorded_and_its_plaintext_deleted() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    let opened = core.open_whisp("d-legacy".into()).await.expect("prepare");
+    let (mut reached, release) = server.hold_claim();
+    {
+        let confirm = core.confirm_unviewed("d-legacy".into());
+        tokio::pin!(confirm);
+        tokio::select! {
+            result = &mut confirm => panic!("the claim finished while held: {result:?}"),
+            _ = reached.recv() => {}
+        }
+        // The viewer closes while the server holds the committed claim.
+    }
+    release.send(()).expect("release");
+    let plaintext = std::path::PathBuf::from(&opened.plaintext_path);
+    eventually("cleanup", || {
+        !plaintext.exists() && !listed(&core, "d-legacy")
+    })
+    .await;
+    eventually("marking it read", || {
+        paths(&server.server, "/api/trpc/messages.markRead") == [json!({"deliveryId": "d-legacy"})]
+    })
+    .await;
+    assert_eq!(paths(&server.server, "/api/trpc/mls.claimView").len(), 1);
+    assert!(already_viewed(core.open_whisp("d-legacy".into()).await));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_claim_interrupted_by_sign_out_never_shows_or_marks_for_another_session() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    let opened = core.open_whisp("d-legacy".into()).await.expect("prepare");
+    let (mut reached, release) = server.hold_claim();
+    let confirm = {
+        let core = Arc::clone(&core);
+        tokio::spawn(async move { core.confirm_unviewed("d-legacy".into()).await })
+    };
+    reached.recv().await.expect("claim sent");
+    let sign_out = {
+        let core = Arc::clone(&core);
+        tokio::spawn(async move { core.sign_out().await })
+    };
+    eventually("signing out", || {
+        core.session_state() == crate::SessionState::SignedOut
+    })
+    .await;
+    release.send(()).expect("release");
+    assert!(
+        confirm.await.expect("joined").is_err(),
+        "nothing shows after sign-out"
+    );
+    sign_out.await.expect("joined").expect("sign out");
+    assert!(!std::path::Path::new(&opened.plaintext_path).exists());
+    assert!(paths(&server.server, "/api/trpc/messages.markRead").is_empty());
+}
+
+#[tokio::test]
+async fn a_claimed_whisp_whose_receipt_cannot_be_saved_shows_once() {
+    use std::os::unix::fs::PermissionsExt;
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let (core, _store) = signed_in_core(&server, root.path()).await;
+    let opened = core.open_whisp("d-legacy".into()).await.expect("prepare");
+
+    let receipts = crate::device::AccountPaths::new(&core.config.app_data_dir, "user-1").receipts;
+    let parent = receipts.parent().expect("account dir").to_path_buf();
+    fs::create_dir_all(&parent).expect("account dir");
+    let _ = fs::remove_dir_all(&receipts);
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o555)).expect("read-only");
+    let confirmed = core.confirm_unviewed("d-legacy".into()).await;
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o755)).expect("writable");
+    // The server consumed its only view: show it rather than lose it.
+    confirmed.expect("the claimed whisp shows");
+    assert!(std::path::Path::new(&opened.plaintext_path).exists());
+    assert!(!listed(&core, "d-legacy"));
+    assert_eq!(
+        paths(&server.server, "/api/trpc/messages.markRead"),
+        [json!({"deliveryId": "d-legacy"})],
+        "the server learns it was viewed without waiting for a receipt"
+    );
+    core.acknowledge_viewed("d-legacy".into())
+        .await
+        .expect("acknowledge");
+    core.release_whisp("d-legacy".into())
+        .await
+        .expect("release");
+    assert!(!std::path::Path::new(&opened.plaintext_path).exists());
+    assert!(already_viewed(core.open_whisp("d-legacy".into()).await));
+    assert_eq!(paths(&server.server, "/api/trpc/mls.claimView").len(), 1);
+}
+
+#[tokio::test]
+async fn inbox_prefetch_reuses_ciphertext_only_after_fresh_authorization() {
+    let server = read_server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = signed_in_store();
+    let core = core_at(&server.server, root.path(), &store);
+    server.seed_mls(&core, root.path()).await;
+    core.refresh_inbox().await.expect("load");
+    core.refresh_inbox().await.expect("poll again");
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while paths(&server.server, "/media/mls").is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("encrypted prefetch");
+    assert!(paths(&server.server, "/media/legacy").is_empty());
+    assert!(paths(&server.server, "/api/trpc/mls.delivery").is_empty());
+    assert!(paths(&server.server, "/api/trpc/mls.claimView").is_empty());
+    assert_eq!(plaintext_files(root.path()), 0);
+    let opened = core.open_whisp("d-mls".into()).await.expect("prepare");
+    assert_eq!(paths(&server.server, "/api/trpc/mls.delivery").len(), 1);
+    assert_eq!(paths(&server.server, "/media/mls").len(), 1);
+    assert_eq!(
+        fs::read(&opened.plaintext_path).expect("photo"),
+        b"secret jpeg"
+    );
+    core.release_whisp("d-mls".into()).await.expect("close");
+    assert!(paths(&server.server, "/api/trpc/messages.markRead").is_empty());
 }
 
 #[tokio::test]
@@ -296,12 +938,9 @@ async fn an_encrypted_whisp_decrypts_and_is_read_only_after_acknowledgment() {
         [json!({"deviceId": device.device_id, "deliveryId": "d-mls"})]
     );
     assert!(paths(&server.server, "/api/trpc/messages.markRead").is_empty());
-    assert_eq!(
-        fs::read_dir(root.path().join("cache/whisp-ciphertext"))
-            .expect("list")
-            .count(),
-        0,
-        "ciphertext removed after decryption"
+    assert!(
+        !root.path().join("cache/whisp-ciphertext").exists(),
+        "ciphertext streams through decryption, never to disk"
     );
     // A crash sweep must not delete what the viewer shows.
     core.purge_plaintext().expect("purge");

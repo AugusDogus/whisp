@@ -158,34 +158,7 @@ impl MlsClient {
 
     #[uniffi::constructor]
     pub fn restore_state(snapshot: Vec<u8>, storage_key: String) -> Result<Self, MlsError> {
-        if snapshot.len() > 4 * MAX_WIRE_BYTES {
-            return Err(MlsError::input("snapshot", "Maximum size is 4 MiB."));
-        }
-        let bytes = zeroize::Zeroizing::new(crate::attachment::open(&snapshot, &storage_key)?);
-        let saved: SavedIdentity =
-            serde_json::from_slice(&bytes).map_err(|_| MlsError::protocol("identity decoding"))?;
-        let provider = OpenMlsRustCrypto::default();
-        *provider
-            .storage()
-            .values
-            .write()
-            .map_err(|_| MlsError::SessionUnavailable)? = saved.storage.into_iter().collect();
-        let group = match saved.group_id {
-            Some(id) => Some(
-                MlsGroup::load(provider.storage(), &GroupId::from_slice(&id))
-                    .map_err(|_| MlsError::protocol("group state loading"))?
-                    .ok_or_else(|| MlsError::protocol("missing group state"))?,
-            ),
-            None => None,
-        };
-        Ok(Self {
-            state: Mutex::new(State {
-                provider,
-                signer: saved.signer,
-                credential: saved.credential,
-                group,
-            }),
-        })
+        OpenedState::open(&snapshot, &storage_key)?.restore()
     }
 
     pub fn members(&self) -> Result<Vec<DeviceCredential>, MlsError> {
@@ -388,7 +361,32 @@ impl MlsClient {
         state.group = Some(
             StagedWelcome::new_from_welcome(&state.provider, &join_config(), welcome, None)
                 .map_err(|error| match error {
+                    // Report the failed step, never the Welcome or the provider's error text.
                     WelcomeError::MissingRatchetTree => MlsError::protocol("missing Welcome tree"),
+                    WelcomeError::NoMatchingKeyPackage => MlsError::protocol("Welcome key package"),
+                    WelcomeError::PrivateInitKeyNotFound
+                    | WelcomeError::NoMatchingEncryptionKey
+                    | WelcomeError::JoinerSecretNotFound => {
+                        MlsError::protocol("Welcome key lookup")
+                    }
+                    WelcomeError::UnableToDecrypt | WelcomeError::GroupSecrets(_) => {
+                        MlsError::protocol("Welcome decryption")
+                    }
+                    WelcomeError::ConfirmationTagMismatch
+                    | WelcomeError::InvalidGroupInfoSignature => {
+                        MlsError::protocol("Welcome authentication")
+                    }
+                    WelcomeError::CiphersuiteMismatch
+                    | WelcomeError::UnsupportedCiphersuite(_)
+                    | WelcomeError::UnsupportedMlsVersion
+                    | WelcomeError::UnsupportedCapability
+                    | WelcomeError::UnsupportedExtensions => {
+                        MlsError::protocol("Welcome compatibility")
+                    }
+                    WelcomeError::StorageError(_) => MlsError::protocol("Welcome storage"),
+                    WelcomeError::GroupAlreadyExists => {
+                        MlsError::protocol("Welcome existing group")
+                    }
                     _ => MlsError::protocol("Welcome validation"),
                 })?
                 .into_group(&state.provider)
@@ -624,6 +622,54 @@ fn decode(bytes: &[u8]) -> Result<MlsMessageIn, MlsError> {
     })
 }
 
+/// A decrypted state snapshot, kept only for the operation that opened it
+/// (zeroized on drop). Restoring several clients from one snapshot, as
+/// KeyPackage generation does, decrypts the sealed file once instead of once
+/// per client.
+pub struct OpenedState {
+    bytes: zeroize::Zeroizing<Vec<u8>>,
+}
+
+impl OpenedState {
+    pub fn open(snapshot: &[u8], storage_key: &str) -> Result<Self, MlsError> {
+        if snapshot.len() > 4 * MAX_WIRE_BYTES {
+            return Err(MlsError::input("snapshot", "Maximum size is 4 MiB."));
+        }
+        Ok(Self {
+            bytes: zeroize::Zeroizing::new(crate::attachment::open(snapshot, storage_key)?),
+        })
+    }
+
+    /// A fresh client with the snapshot's state, independent of every other
+    /// client restored from it.
+    pub fn restore(&self) -> Result<MlsClient, MlsError> {
+        let saved: SavedIdentity = serde_json::from_slice(&self.bytes)
+            .map_err(|_| MlsError::protocol("identity decoding"))?;
+        let provider = OpenMlsRustCrypto::default();
+        *provider
+            .storage()
+            .values
+            .write()
+            .map_err(|_| MlsError::SessionUnavailable)? = saved.storage.into_iter().collect();
+        let group = match saved.group_id {
+            Some(id) => Some(
+                MlsGroup::load(provider.storage(), &GroupId::from_slice(&id))
+                    .map_err(|_| MlsError::protocol("group state loading"))?
+                    .ok_or_else(|| MlsError::protocol("missing group state"))?,
+            ),
+            None => None,
+        };
+        Ok(MlsClient {
+            state: Mutex::new(State {
+                provider,
+                signer: saved.signer,
+                credential: saved.credential,
+                group,
+            }),
+        })
+    }
+}
+
 #[derive(serde::Serialize)]
 struct IdentitySnapshot<'a> {
     group_id: Option<Vec<u8>>,
@@ -662,6 +708,21 @@ mod tests {
         let stored: Option<KeyPackageBundle> =
             state.provider.storage().key_package(&reference).unwrap();
         stored.is_some()
+    }
+
+    #[test]
+    fn invitation_for_another_device_reports_the_missing_key_package() {
+        let inviter = MlsClient::new(crate::new_id()).unwrap();
+        let recipient = MlsClient::new(crate::new_id()).unwrap();
+        let other_device = MlsClient::new(crate::new_id()).unwrap();
+        inviter.create_group(crate::new_id().into_bytes()).unwrap();
+        let invitation = inviter
+            .add_member(recipient.key_package().unwrap())
+            .unwrap();
+        assert!(matches!(
+            other_device.join_group(invitation.welcome),
+            Err(MlsError::Protocol { operation, .. }) if operation == "Welcome key package"
+        ));
     }
 
     #[test]
