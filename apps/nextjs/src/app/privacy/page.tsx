@@ -13,7 +13,7 @@ export default function PrivacyPage() {
           <h1 className="mb-8 text-4xl font-bold">Privacy Policy</h1>
           <div className="space-y-6 font-mono text-sm leading-relaxed">
             <p className="text-muted-foreground">
-              Last Updated: September 24, 2026
+              Last Updated: December 15, 2026
             </p>
 
             <section>
@@ -257,9 +257,24 @@ export default function PrivacyPage() {
                 whisp uses Discord for authentication. When you sign in with
                 Discord, you are subject to Discord&apos;s Privacy Policy and
                 Terms of Service. We encourage you to review Discord&apos;s
-                privacy practices. We do not share your information with any
-                other third parties except as necessary to provide the service
-                or as required by law.
+                privacy practices.
+              </p>
+              <p className="mb-3">
+                whisp loads popular emotes from 7TV after the first launch and
+                sends your search terms to 7TV while you use the emote picker.
+                Like other internet services, 7TV receives your IP address.
+                whisp does not send 7TV your account details, photos, videos or
+                captions. whisp caches public emotes and the popular catalog on
+                your device. It keeps search terms in memory only. See{" "}
+                <a href="https://7tv.app/privacy" className="underline">
+                  7TV&apos;s privacy policy
+                </a>{" "}
+                for how 7TV handles requests.
+              </p>
+              <p>
+                We do not share your information with any other third parties
+                except as necessary to provide the service or as required by
+                law.
               </p>
             </section>
 

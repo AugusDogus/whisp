@@ -528,14 +528,14 @@
       print(String(format: "BENCH_IOS|anim_burn_60f_5layers_old_ms|%.2f|sink=%.1f", burnOldMs, burnOldSink))
       print(String(format: "BENCH_IOS|anim_burn_60f_5layers_new_ms|%.2f|sink=%.1f", burnNewMs, burnNewSink))
 
-      // 3) StampLayer at 30Hz for 150 frames: static text run draws once, only animated sticker ticks at 30Hz
+      // 3) StampLayer at 30Hz for 150 frames: static text run draws once, only animated emote ticks at 30Hz
       let webpData = try syntheticAnimatedWebP(width: 64, height: 64, frames: 64)
       let emote = try Emote.decode(webpData)
       let stamps: [Stamp] = [
         Stamp(content: .text("hello world whisp", .bold, .white), center: CGPoint(x: 0.5, y: 0.3)),
         Stamp(content: .text("another floating line", .italic, .yellow), center: CGPoint(x: 0.5, y: 0.5)),
         Stamp(content: .text("monospaced tag 123", .mono, .blue), center: CGPoint(x: 0.5, y: 0.7)),
-        Stamp(content: .sticker(emote), center: CGPoint(x: 0.3, y: 0.4)),
+        Stamp(content: .emote(emote), center: CGPoint(x: 0.3, y: 0.4)),
       ]
       let runs = StampRun.split(stamps)
       let stampStart = clock.now
@@ -545,10 +545,10 @@
         }
       }
       let animatedRuns = runs.filter(\.animated)
-      let stickerRenderer = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 120), format: format)
+      let emoteRenderer = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 120), format: format)
       for frame in 0..<150 {
         let t = Double(frame) / 30.0
-        _ = stickerRenderer.image { _ in
+        _ = emoteRenderer.image { _ in
           for run in animatedRuns {
             for stamp in run.stamps { stamp.draw(in: CGSize(width: 120, height: 120), at: t) }
           }
@@ -620,12 +620,12 @@
       let coldSearchStart = clock.now
       let page = try await client.search("", page: 1)
       let coldSearchMs = Self.ms(clock.now - coldSearchStart)
-      let sample = Array(page.stickers.prefix(16))
+      let sample = Array(page.emotes.prefix(16))
 
       let coldPreviewStart = clock.now
       let previewOk = await withTaskGroup(of: Bool.self) { group in
-        for sticker in sample {
-          group.addTask { (try? await client.preview(sticker)) != nil }
+        for emote in sample {
+          group.addTask { (try? await client.preview(emote)) != nil }
         }
         var ok = 0
         for await success in group where success { ok += 1 }
@@ -641,8 +641,8 @@
       let warmDiskStart = clock.now
       let diskPage = try await client.search("", page: 1)
       let diskOk = await withTaskGroup(of: Bool.self) { group in
-        for sticker in diskPage.stickers.prefix(16) {
-          group.addTask { (try? await client.preview(sticker)) != nil }
+        for emote in diskPage.emotes.prefix(16) {
+          group.addTask { (try? await client.preview(emote)) != nil }
         }
         var ok = 0
         for await success in group where success { ok += 1 }
@@ -654,8 +654,8 @@
       let warmMemStart = clock.now
       let memPage = try await client.search("", page: 1)
       let memOk = await withTaskGroup(of: Bool.self) { group in
-        for sticker in memPage.stickers.prefix(16) {
-          group.addTask { (try? await client.preview(sticker)) != nil }
+        for emote in memPage.emotes.prefix(16) {
+          group.addTask { (try? await client.preview(emote)) != nil }
         }
         var ok = 0
         for await success in group where success { ok += 1 }
@@ -667,8 +667,8 @@
       client.clearAllCaches()
       let coldFullStart = clock.now
       let fullOk = await withTaskGroup(of: Bool.self) { group in
-        for sticker in sample {
-          group.addTask { (try? await client.image(sticker)) != nil }
+        for emote in sample {
+          group.addTask { (try? await client.image(emote)) != nil }
         }
         var ok = 0
         for await success in group where success { ok += 1 }
@@ -680,7 +680,7 @@
       #expect(memOk == 16)
       #expect(fullOk == 16)
 
-      print(String(format: "BENCH_IOS|seventv_cold_search_ms|%.2f|count=%d", coldSearchMs, page.stickers.count))
+      print(String(format: "BENCH_IOS|seventv_cold_search_ms|%.2f|count=%d", coldSearchMs, page.emotes.count))
       print(String(format: "BENCH_IOS|seventv_cold_16_previews_ms|%.2f|ok=%d/16", coldPreviewMs, previewOk))
       print(String(format: "BENCH_IOS|seventv_cold_16_full_images_ms|%.2f|ok=%d/16", coldFullMs, fullOk))
       print(String(format: "BENCH_IOS|seventv_cold_picker_total_ms|%.2f", coldSearchMs + coldPreviewMs))

@@ -159,13 +159,11 @@ enum CaptionRenderer {
     let x = ceil(visible.minX), y = ceil(visible.minY)
     let crop = CGSize(width: pixelSize.width - 2 * x, height: pixelSize.height - 2 * y)
     guard crop.width > 0, crop.height > 0 else { throw Failure.missingFrame }
-    #if DEBUG
-      if markup.contains(where: { if case .stamp(let stamp) = $0 { return stamp.duration > 0 }; return false }) {
-        return try await MotionOverlay.movie(
-          photo: image, visible: CGRect(origin: CGPoint(x: x, y: y), size: crop),
-          captions: captions, canvas: canvas, markup: markup, target: target)
-      }
-    #endif
+    if markup.contains(where: { if case .stamp(let stamp) = $0 { return stamp.duration > 0 }; return false }) {
+      return try await MotionOverlay.movie(
+        photo: image, visible: CGRect(origin: CGPoint(x: x, y: y), size: crop),
+        captions: captions, canvas: canvas, markup: markup, target: target)
+    }
     // A send never exceeds `maxPhotoPixelSize`, even when the reduced decode
     // rounds up or is unavailable: it is registered as final and sent as is.
     let limit = target == .send ? CGFloat(MediaCompressor.maxPhotoPixelSize) / max(crop.width, crop.height) : 1
@@ -227,20 +225,7 @@ enum CaptionRenderer {
     let asset = AVURLAsset(url: source)
     let composition: AVVideoComposition
     do {
-      #if DEBUG
-        let overlay = try MotionOverlay(captions: captions, canvas: canvas, size: size, markup: markup)
-      #else
-        let bands: SendableImage?
-        if captions.isEmpty && markup.isEmpty {
-          bands = nil
-        } else {
-          guard let image = overlay(captions, canvas: canvas, pixelSize: size, markup: markup).cgImage else {
-            throw Failure.encodingFailed
-          }
-          bands = SendableImage(image: CIImage(cgImage: image).transformed(
-            by: CGAffineTransform(scaleX: size.width / CGFloat(image.width), y: size.height / CGFloat(image.height))))
-        }
-      #endif
+      let overlay = try MotionOverlay(captions: captions, canvas: canvas, size: size, markup: markup)
       guard let context = SendableContext.sRGB else { throw Failure.encodingFailed }
       // Core Image supplies upright frames. Scale the visible part to `size`
       // and move its center to the output's. Edge pixels repeat outward, so
@@ -254,11 +239,7 @@ enum CaptionRenderer {
         let transform = CGAffineTransform(scaleX: scale, y: scale).concatenating(
           CGAffineTransform(translationX: size.width / 2 - scaled.midX, y: size.height / 2 - scaled.midY))
         let frame = source.clampedToExtent().transformed(by: transform).cropped(to: CGRect(origin: .zero, size: size))
-        #if DEBUG
-          let result = overlay.composite(over: frame, at: request.compositionTime.seconds)
-        #else
-          let result = bands?.image.composited(over: frame) ?? frame
-        #endif
+        let result = overlay.composite(over: frame, at: request.compositionTime.seconds)
         request.finish(with: result, context: context.context)
       }
       filtered.renderSize = size
@@ -283,11 +264,6 @@ enum CaptionRenderer {
       throw Failure.exportFailed(error.localizedDescription)
     }
   }
-}
-
-/// `CIImage` is immutable; this lets the composition handler capture it.
-private struct SendableImage: @unchecked Sendable {
-  let image: CIImage
 }
 
 /// `CIContext` is thread-safe; it just isn't marked `Sendable`.

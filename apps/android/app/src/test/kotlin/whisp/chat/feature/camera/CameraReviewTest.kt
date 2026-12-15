@@ -193,22 +193,22 @@ class CameraReviewTest {
         assertTrue(upper.left > bounds("Send to").center.x)
         assertTrue(upper.top < discard.bottom)
         assertTrue(upper.bottom <= bounds("Draw").top)
-        assertTrue(bounds("Draw").bottom <= bounds("Stickers").top)
-        assertTrue(bounds("Stickers").bottom <= bounds("Save to your photos").top)
+        assertTrue(bounds("Draw").bottom <= bounds("Emotes").top)
+        assertTrue(bounds("Emotes").bottom <= bounds("Save to your photos").top)
         layout = ReviewLayout.Rail
         assertTrue(bounds("Add caption").top > bounds("Send to").top / 2)
         assertTrue(bounds("Add caption").left > bounds("Send to").center.x)
         assertTrue(bounds("Save to your photos").bottom <= bounds("Send to").top)
         layout = ReviewLayout.Split
         assertTrue(bounds("Draw").right <= bounds("Send to").left)
-        assertTrue(bounds("Stickers").left >= bounds("Send to").right)
-        assertTrue(bounds("Stickers").center.y in bounds("Send to").top..bounds("Send to").bottom)
+        assertTrue(bounds("Emotes").left >= bounds("Send to").right)
+        assertTrue(bounds("Emotes").center.y in bounds("Send to").top..bounds("Send to").bottom)
         layout = ReviewLayout.Arc
         val toggle = bounds("Collapse tools")
         val send = bounds("Send to")
         assertEquals(toggle.width, toggle.height, 1f)
         assertEquals(send.width, send.height, 1f)
-        val tools = listOf("Add caption", "Draw", "Collapse tools", "Stickers", "Save to your photos").map { bounds(it) }
+        val tools = listOf("Add caption", "Draw", "Collapse tools", "Emotes", "Save to your photos").map { bounds(it) }
         with(compose.density) {
             assertEquals(82.dp.toPx(), send.center.y - toggle.center.y, 1.5f)
             assertEquals(216.dp.toPx(), tools.last().center.x - tools.first().center.x, 1.5f)
@@ -283,11 +283,11 @@ class CameraReviewTest {
         var drawing by mutableStateOf(Markup())
         review(MediaKind.PHOTO, markup = { drawing }, onMarkup = { drawing = it })
         val send = compose.onNodeWithContentDescription("Send to").fetchSemanticsNode().boundsInRoot.center
-        val slots = listOf("Add caption", "Draw", "Collapse tools", "Stickers", "Save to your photos").map {
+        val slots = listOf("Add caption", "Draw", "Collapse tools", "Emotes", "Save to your photos").map {
             compose.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot.center
         }
         compose.onNodeWithContentDescription("Draw").performClick()
-        compose.onNodeWithContentDescription("Stickers").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Emotes").assertDoesNotExist()
         compose.onNodeWithContentDescription("Add caption").assertDoesNotExist()
         compose.onNodeWithContentDescription("Save to your photos").assertDoesNotExist()
         fun brush() = compose.onNodeWithContentDescription("Drawing tool", substring = true)

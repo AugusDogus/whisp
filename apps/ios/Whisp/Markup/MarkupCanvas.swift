@@ -16,16 +16,10 @@ import SwiftUI
   }
   var ink = Markup.Ink.white
   var weight = Markup.Weight.medium
-  #if DEBUG
-    var stamps: [Stamp] = []
-  #endif
+  var stamps: [Stamp] = []
 
   var export: [Markup] {
-    #if DEBUG
-      history.items + stamps.map(Markup.stamp)
-    #else
-      history.items
-    #endif
+    history.items + stamps.map(Markup.stamp)
   }
 
   var history = MarkupHistory()
@@ -469,12 +463,10 @@ private final class EraseTarget {
       width = stroke.width(in: canvas) + 2 * Self.radius
       self.path = path
       bounds = path.boundingBox.insetBy(dx: -width, dy: -width)
-    #if DEBUG
-      case .stamp:
-        width = 0
-        path = nil
-        bounds = .null
-    #endif
+    case .stamp:
+      width = 0
+      path = nil
+      bounds = .null
     }
   }
 

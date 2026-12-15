@@ -1,4 +1,4 @@
-package whisp.chat.dev
+package whisp.chat.feature.camera.editor
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -45,11 +45,11 @@ private sealed interface Layer {
             actions.captions.onStyle(id, style.copy(anchor = next))
     }
 
-    data class Sticker(val index: Int, val sticker: BitmapSticker) : Layer {
-        override val anchor get() = sticker.anchor
+    data class Emote(val index: Int, val emote: BitmapEmote) : Layer {
+        override val anchor get() = emote.anchor
 
         private fun changed(review: CaptureStage.Review, next: Anchor) =
-            review.markup.marks.toMutableList().apply { set(index, sticker.copy(anchor = next)) }
+            review.markup.marks.toMutableList().apply { set(index, emote.copy(anchor = next)) }
 
         override fun preview(review: CaptureStage.Review, next: Anchor) =
             review.copy(markup = review.markup.copy(marks = changed(review, next)))
@@ -65,8 +65,8 @@ private fun CaptureStage.Review.hit(position: Offset, size: Size): Layer? {
         if (style.prepare(caption.text.trim(), size).touches(position)) return Layer.Words(caption.id, style)
     }
     for (i in markup.marks.indices.reversed()) {
-        val sticker = markup.marks[i] as? BitmapSticker ?: continue
-        if (sticker.prepare(size).touches(position)) return Layer.Sticker(i, sticker)
+        val emote = markup.marks[i] as? BitmapEmote ?: continue
+        if (emote.prepare(size).touches(position)) return Layer.Emote(i, emote)
     }
     return null
 }
@@ -82,13 +82,13 @@ internal fun BoxScope.ReviewDecorations(
     var preview by remember { mutableStateOf<CaptureStage.Review?>(null) }
     var remove by remember { mutableStateOf<Int?>(null) }
     val latest by rememberUpdatedState(actions)
-    val delete = stringResource(R.string.markup_delete_sticker)
-    val stickers = review.markup.marks.indices.filter { review.markup.marks[it] is BitmapSticker }
-    val accessibility = if (!enabled) emptyList() else stickers.mapIndexed { n, index ->
-        val label = stringResource(R.string.markup_sticker_actions, n + 1)
+    val delete = stringResource(R.string.markup_delete_emote)
+    val emotes = review.markup.marks.indices.filter { review.markup.marks[it] is BitmapEmote }
+    val accessibility = if (!enabled) emptyList() else emotes.mapIndexed { n, index ->
+        val label = stringResource(R.string.markup_emote_actions, n + 1)
         CustomAccessibilityAction("$delete ($label)") { remove = index; true }
     }
-    val interactive = enabled && (stickers.isNotEmpty() || review.captions.items.any { it.style != null })
+    val interactive = enabled && (emotes.isNotEmpty() || review.captions.items.any { it.style != null })
     Box(
         Modifier.fillMaxSize()
             .semantics { if (accessibility.isNotEmpty()) customActions = accessibility }
@@ -136,7 +136,7 @@ internal fun BoxScope.ReviewDecorations(
                         if (next != null) target.commit(latest, review, next)
                         else when (target) {
                             is Layer.Words -> latest.captions.onEdit(target.id)
-                            is Layer.Sticker -> remove = target.index
+                            is Layer.Emote -> remove = target.index
                         }
                     } finally {
                         preview = null
@@ -149,7 +149,7 @@ internal fun BoxScope.ReviewDecorations(
     remove?.let { index ->
         AlertDialog(
             onDismissRequest = { remove = null },
-            title = { Text(stringResource(R.string.markup_delete_sticker_title)) },
+            title = { Text(stringResource(R.string.markup_delete_emote_title)) },
             confirmButton = {
                 TextButton(onClick = {
                     val marks = review.markup.marks.filterIndexed { i, _ -> i != index }

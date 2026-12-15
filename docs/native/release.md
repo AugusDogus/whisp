@@ -359,8 +359,10 @@ recorded frames only. They cannot recover a missing watchdog stack.
   are off, so no performance data), and PostHog product interaction, other usage data (screens,
   and masked session replay when a build turns it on), the coarse location
   PostHog derives from the IP address, and the per-install anonymous IDs both
-  SDKs send. `PrivacyManifestTests` checks the file against the Sentry and
-  PostHog configuration. Photos, videos and captions are end-to-end encrypted and are not
+  SDKs send. The emote picker sends search terms directly to 7TV without a
+  whisp account identifier. Declare in-app searches as unlinked, for app
+  functionality. `PrivacyManifestTests` checks the search disclosure and the
+  Sentry and PostHog configuration. Photos, videos and captions are end-to-end encrypted and are not
   collected. Sentry and PostHog ship their own manifests for the APIs they
   call. Keep the App Store Connect privacy answers and the Play data safety
   form in line with this file; update all three when an SDK or a data flow

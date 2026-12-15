@@ -30,24 +30,20 @@ struct CaptionEditor: View {
 
   @ViewBuilder
   private func background(canvas: CGSize) -> some View {
-    #if DEBUG
-      if let markup, !markup.stamps.isEmpty {
-        StampLayer(editor: markup, canvas: canvas, editing: editing) { stamp in
-          guard case .text(let text, let style, let ink) = stamp.content else { return }
-          var caption = Caption(id: stamp.id, text: text, y: stamp.center.y)
-          caption.style = style
-          caption.ink = ink
-          captions.append(caption)
-          editing = caption.id
-        } tapEmpty: { point in
-          tapEmpty(at: point, canvas: canvas)
-        }
-      } else {
-        emptySpace(canvas: canvas)
+    if let markup, !markup.stamps.isEmpty {
+      StampLayer(editor: markup, canvas: canvas, editing: editing) { stamp in
+        guard case .text(let text, let style, let ink) = stamp.content else { return }
+        var caption = Caption(id: stamp.id, text: text, y: stamp.center.y)
+        caption.style = style
+        caption.ink = ink
+        captions.append(caption)
+        editing = caption.id
+      } tapEmpty: { point in
+        tapEmpty(at: point, canvas: canvas)
       }
-    #else
+    } else {
       emptySpace(canvas: canvas)
-    #endif
+    }
   }
 
   private func emptySpace(canvas: CGSize) -> some View {
@@ -97,13 +93,8 @@ struct CaptionEditor: View {
           .accessibilityAction(named: "Delete") { remove(value.id) }
       }
     }
-    #if DEBUG
-      .font(value.style.map { Font($0.font(size: 30)) } ?? .system(size: CaptionStyle.fontSize))
-      .foregroundStyle(value.style == nil ? Color.white : Color(uiColor: value.ink.color))
-    #else
-      .font(.system(size: CaptionStyle.fontSize))
-      .foregroundStyle(.white)
-    #endif
+    .font(value.style.map { Font($0.font(size: 30)) } ?? .system(size: CaptionStyle.fontSize))
+    .foregroundStyle(value.style == nil ? Color.white : Color(uiColor: value.ink.color))
     .dynamicTypeSize(.large)
     .tint(.white)
     .multilineTextAlignment(.center)
@@ -156,12 +147,10 @@ struct CaptionEditor: View {
   }
 
   static func finishEditing(captions: inout [Caption], editing: inout Caption.ID?, markup: MarkupEditor?) {
-    #if DEBUG
-      if let editing, let caption = captions.first(where: { $0.id == editing }), let markup {
-        markup.finishText(caption)
-        if caption.style != nil { captions.removeAll { $0.id == editing } }
-      }
-    #endif
+    if let editing, let caption = captions.first(where: { $0.id == editing }), let markup {
+      markup.finishText(caption)
+      if caption.style != nil { captions.removeAll { $0.id == editing } }
+    }
     captions.removeAll(where: \.isEmpty)
     editing = nil
   }

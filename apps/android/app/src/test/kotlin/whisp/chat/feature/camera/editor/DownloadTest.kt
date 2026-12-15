@@ -1,4 +1,4 @@
-package whisp.chat.dev
+package whisp.chat.feature.camera.editor
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope

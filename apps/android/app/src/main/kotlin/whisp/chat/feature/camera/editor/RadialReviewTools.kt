@@ -1,4 +1,4 @@
-package whisp.chat.dev
+package whisp.chat.feature.camera.editor
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
@@ -132,7 +132,7 @@ internal fun arcKeyboardMotion(): ArcKeyboardMotion {
 private enum class Tool(val icon: ImageVector, val label: Int, val title: Int = label) {
     Text(Icons.Rounded.TextFields, R.string.caption_add, R.string.wheel_text),
     Draw(Icons.Rounded.Draw, R.string.markup_open),
-    Sticker(Icons.Rounded.AddReaction, R.string.markup_stickers),
+    Emote(Icons.Rounded.AddReaction, R.string.markup_emotes),
     Save(Icons.Rounded.Download, R.string.review_save, R.string.wheel_save),
 }
 
@@ -145,7 +145,7 @@ internal fun RadialReviewTools(
     gallerySave: GallerySave,
     onText: () -> Unit,
     onDraw: () -> Unit,
-    onSticker: (Mark) -> Unit,
+    onEmote: (Mark) -> Unit,
     onSave: () -> Unit,
     target: SendTarget?,
     onChoose: () -> Unit,
@@ -153,12 +153,12 @@ internal fun RadialReviewTools(
     sendButton: @Composable () -> Unit,
 ) {
     val saved = gallerySave == GallerySave.Saved
-    val openPicker = rememberStickerPicker { onSticker(BitmapSticker(it)) }
+    val openPicker = rememberEmotePicker { onEmote(BitmapEmote(it)) }
     val select: (Tool) -> Unit = {
         when (it) {
             Tool.Text -> onText()
             Tool.Draw -> onDraw()
-            Tool.Sticker -> openPicker()
+            Tool.Emote -> openPicker()
             Tool.Save -> if (!saved) onSave()
         }
     }
@@ -384,7 +384,7 @@ private fun wheelChoice(delta: Offset, radius: Float): Tool? {
     return if (abs(x) > abs(y)) {
         if (x > 0) Tool.Draw else Tool.Save
     } else {
-        if (y > 0) Tool.Sticker else Tool.Text
+        if (y > 0) Tool.Emote else Tool.Text
     }
 }
 

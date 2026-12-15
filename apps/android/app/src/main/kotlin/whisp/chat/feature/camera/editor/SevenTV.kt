@@ -1,4 +1,4 @@
-package whisp.chat.dev
+package whisp.chat.feature.camera.editor
 
 import whisp.chat.observability.Observability
 import whisp.chat.observability.TelemetryRecord
@@ -93,12 +93,12 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-internal fun prefetchStickersOnLaunch(context: Context) {
+internal fun prefetchEmotesOnLaunch(context: Context) {
     val app = context.appContainer
     app.applicationScope.launch(Dispatchers.IO) {
         app.bootstrapper.startup.first { it is StartupState.Ready }
         val prefs = context.getSharedPreferences("whisp.stickers", Context.MODE_PRIVATE)
-        if (!claimStickerPrefetch(prefs)) return@launch
+        if (!claimEmotePrefetch(prefs)) return@launch
         SevenTV.installCache(context)
         SevenTV.prefetchPopularPreviews()
     }
@@ -107,7 +107,7 @@ internal fun prefetchStickersOnLaunch(context: Context) {
 // One attempt per install, including across activity recreation. If offline,
 // the picker will load on demand as usual.
 @Synchronized
-internal fun claimStickerPrefetch(prefs: SharedPreferences): Boolean {
+internal fun claimEmotePrefetch(prefs: SharedPreferences): Boolean {
     val key = "prefetchAttempted"
     if (prefs.getBoolean(key, false)) return false
     prefs.edit { putBoolean(key, true) }
@@ -124,10 +124,10 @@ internal object SevenTV {
 
     suspend fun prefetchPopularPreviews() {
         val page = search("", 1) ?: return
-        prefetchPreviews(page.stickers.take(PREVIEW_COUNT))
+        prefetchPreviews(page.emotes.take(PREVIEW_COUNT))
     }
 
-    data class Sticker(
+    data class CatalogEmote(
         val id: String,
         val name: String,
         val animated: Boolean,
@@ -135,7 +135,7 @@ internal object SevenTV {
         val previewRenditions: List<String> = defaultPreviewRenditions(id, animated),
     )
 
-    data class Page(val stickers: List<Sticker>, val pageCount: Int)
+    data class Page(val emotes: List<CatalogEmote>, val pageCount: Int)
 
     private data class SearchKey(val query: String, val page: Int)
     private data class CachedPage(val page: Page, val storedAtMs: Long)
@@ -196,7 +196,7 @@ internal object SevenTV {
     }
 
     private val document = """
-        query Stickers(${'$'}query: String, ${'$'}page: Int!) {
+        query Emotes(${'$'}query: String, ${'$'}page: Int!) {
           emotes {
             search(query: ${'$'}query, page: ${'$'}page, perPage: 32, sort: {sortBy: TOP_ALL_TIME, order: DESCENDING}, filters: {nsfw: false}) {
               pageCount
@@ -221,7 +221,7 @@ internal object SevenTV {
     fun decode(response: String): Page {
         val search = JSONObject(response).getJSONObject("data").getJSONObject("emotes").getJSONObject("search")
         val items = search.getJSONArray("items")
-        val stickers = buildList(items.length()) {
+        val emotes = buildList(items.length()) {
             for (index in 0 until items.length()) {
                 val item = items.getJSONObject(index)
                 val flags = item.getJSONObject("flags")
@@ -236,10 +236,10 @@ internal object SevenTV {
                 } else {
                     defaultRenditions(id, animated) to defaultPreviewRenditions(id, animated)
                 }
-                add(Sticker(id, item.getString("defaultName"), animated, renditions, previews))
+                add(CatalogEmote(id, item.getString("defaultName"), animated, renditions, previews))
             }
         }
-        return Page(stickers.distinctBy { it.id }, search.getInt("pageCount"))
+        return Page(emotes.distinctBy { it.id }, search.getInt("pageCount"))
     }
 
     private fun selectRenditions(id: String, animated: Boolean, array: org.json.JSONArray): Pair<List<String>, List<String>> {
@@ -286,11 +286,11 @@ internal object SevenTV {
         return if (System.currentTimeMillis() - hit.storedAtMs < SEARCH_MEMORY_TTL_MS) hit.page else null
     }
 
-    fun cachedImage(sticker: Sticker): Emote? = images[sticker.id]
+    fun cachedImage(emote: CatalogEmote): Emote? = images[emote.id]
 
-    fun cachedPreview(sticker: Sticker): Emote? {
-        images[sticker.id]?.let { return it }
-        for (url in sticker.previewRenditions) {
+    fun cachedPreview(emote: CatalogEmote): Emote? {
+        images[emote.id]?.let { return it }
+        for (url in emote.previewRenditions) {
             images[url]?.let { return it }
         }
         return null
@@ -356,19 +356,19 @@ internal object SevenTV {
     }
 
     /** Full-resolution emote for canvas placement and export. */
-    suspend fun image(sticker: Sticker): Emote? =
-        load(cacheKey = sticker.id, renditions = sticker.renditions, animated = sticker.animated, id = sticker.id)
+    suspend fun image(emote: CatalogEmote): Emote? =
+        load(cacheKey = emote.id, renditions = emote.renditions, animated = emote.animated, id = emote.id)
 
     /**
      * Lighter rendition for 64dp picker grid tiles; reuses full-res cache if already loaded.
      * [onFirstFrame] receives an animated preview's first frame as soon as it decodes,
      * before the remaining frames.
      */
-    suspend fun preview(sticker: Sticker, onFirstFrame: ((Emote) -> Unit)? = null): Emote? {
-        images[sticker.id]?.let { return it }
-        val key = sticker.previewRenditions.firstOrNull() ?: sticker.id
+    suspend fun preview(emote: CatalogEmote, onFirstFrame: ((Emote) -> Unit)? = null): Emote? {
+        images[emote.id]?.let { return it }
+        val key = emote.previewRenditions.firstOrNull() ?: emote.id
         return load(
-            cacheKey = key, renditions = sticker.previewRenditions, animated = sticker.animated, id = sticker.id,
+            cacheKey = key, renditions = emote.previewRenditions, animated = emote.animated, id = emote.id,
             onFirstFrame = onFirstFrame,
         )
     }
@@ -426,9 +426,9 @@ internal object SevenTV {
         return null
     }
 
-    suspend fun prefetchPreviews(stickers: List<Sticker>) = coroutineScope {
-        stickers.filter { cachedPreview(it) == null }
-            .map { sticker -> async(Dispatchers.IO) { preview(sticker) } }
+    suspend fun prefetchPreviews(emotes: List<CatalogEmote>) = coroutineScope {
+        emotes.filter { cachedPreview(it) == null }
+            .map { emote -> async(Dispatchers.IO) { preview(emote) } }
             .awaitAll()
     }
 
@@ -550,7 +550,7 @@ internal object SevenTV {
  * until the picker closes or its popular results leave; their previews prefetch in [Results].
  */
 @Composable
-internal fun rememberStickerPicker(onPick: (Emote) -> Unit): () -> Unit {
+internal fun rememberEmotePicker(onPick: (Emote) -> Unit): () -> Unit {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var opening by remember { mutableStateOf<Deferred<SevenTV.Page?>?>(null) }
@@ -631,10 +631,10 @@ private fun Results(query: String, popular: Deferred<SevenTV.Page?>, onPick: (Em
             },
         )
     }
-    var stickers by remember { mutableStateOf(initial?.stickers ?: emptyList()) }
+    var emotes by remember { mutableStateOf(initial?.emotes ?: emptyList()) }
     // One shared 30Hz clock read ONLY in draw phase drives every animated tile with zero recompositions.
     var clockMs by remember { mutableLongStateOf(0L) }
-    val hasAnimated = remember(stickers) { stickers.any { it.animated } }
+    val hasAnimated = remember(emotes) { emotes.any { it.animated } }
     if (hasAnimated) {
         LaunchedEffect(Unit) {
             val start = withFrameMillis { it } - clockMs
@@ -658,11 +658,11 @@ private fun Results(query: String, popular: Deferred<SevenTV.Page?>, onPick: (Em
             Observability.record(TelemetryRecord.mediaFailure("search emotes"))
             phase = Phase.Failed
         } else {
-            val combined = (stickers + result.stickers).distinctBy { it.id }
-            stickers = combined
+            val combined = (emotes + result.emotes).distinctBy { it.id }
+            emotes = combined
             phase = if (page < result.pageCount) Phase.More else Phase.End
             // Cancelled with these results; tiles still waiting keep their shared loads.
-            launch(Dispatchers.IO) { SevenTV.prefetchPreviews(result.stickers.take(SevenTV.PREVIEW_COUNT)) }
+            launch(Dispatchers.IO) { SevenTV.prefetchPreviews(result.emotes.take(SevenTV.PREVIEW_COUNT)) }
         }
     }
     LazyVerticalGrid(
@@ -670,7 +670,7 @@ private fun Results(query: String, popular: Deferred<SevenTV.Page?>, onPick: (Em
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(stickers, key = { it.id }) { Tile(it, clock = { clockMs }, onPick = onPick) }
+        items(emotes, key = { it.id }) { Tile(it, clock = { clockMs }, onPick = onPick) }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 when (phase) {
@@ -680,7 +680,7 @@ private fun Results(query: String, popular: Deferred<SevenTV.Page?>, onPick: (Em
                         TextButton(onClick = { retry++ }) { Text(stringResource(R.string.seven_tv_retry)) }
                     }
                     Phase.More -> TextButton(onClick = { page++ }) { Text(stringResource(R.string.seven_tv_more)) }
-                    Phase.End -> if (stickers.isEmpty()) Text(stringResource(R.string.seven_tv_empty))
+                    Phase.End -> if (emotes.isEmpty()) Text(stringResource(R.string.seven_tv_empty))
                 }
             }
         }
@@ -692,10 +692,10 @@ internal sealed interface TileImage {
     data object Loading : TileImage
     data object Failed : TileImage
 
-    /** An animated sticker's first frame while the rest loads: shown, never placed. */
+    /** An animated emote's first frame while the rest loads: shown, never placed. */
     data class FirstFrame(val still: Emote) : TileImage
 
-    /** A complete preview: animated stickers keep every frame. */
+    /** A complete preview: animated emotes keep every frame. */
     data class Ready(val preview: Emote) : TileImage
 
     val shown: Emote?
@@ -710,17 +710,17 @@ internal sealed interface TileImage {
 }
 
 @Composable
-private fun Tile(sticker: SevenTV.Sticker, clock: () -> Long, onPick: (Emote) -> Unit) {
-    var image by remember(sticker.id) {
-        mutableStateOf<TileImage>(SevenTV.cachedPreview(sticker)?.let(TileImage::Ready) ?: TileImage.Loading)
+private fun Tile(emote: SevenTV.CatalogEmote, clock: () -> Long, onPick: (Emote) -> Unit) {
+    var image by remember(emote.id) {
+        mutableStateOf<TileImage>(SevenTV.cachedPreview(emote)?.let(TileImage::Ready) ?: TileImage.Loading)
     }
-    var retry by remember(sticker.id) { mutableIntStateOf(0) }
-    var picking by remember(sticker.id) { mutableStateOf(false) }
+    var retry by remember(emote.id) { mutableIntStateOf(0) }
+    var picking by remember(emote.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(sticker.id, retry) {
+    LaunchedEffect(emote.id, retry) {
         if (image is TileImage.Ready) return@LaunchedEffect
         if (image is TileImage.Failed) image = TileImage.Loading
-        val loaded = SevenTV.preview(sticker) { still ->
+        val loaded = SevenTV.preview(emote) { still ->
             if (image == TileImage.Loading) image = TileImage.FirstFrame(still)
         }
         // A first frame already shown stays visible if the rest fails, but stays a still.
@@ -734,14 +734,14 @@ private fun Tile(sticker: SevenTV.Sticker, clock: () -> Long, onPick: (Emote) ->
                 retry++
                 return@clickable
             }
-            val cached = SevenTV.cachedImage(sticker)
+            val cached = SevenTV.cachedImage(emote)
             if (cached != null) {
                 onPick(cached)
                 return@clickable
             }
             picking = true
             scope.launch {
-                val full = SevenTV.image(sticker)
+                val full = SevenTV.image(emote)
                 // The preview may have finished while the full image loaded.
                 val placed = image.placement(full)
                 picking = false
@@ -777,6 +777,6 @@ private fun Tile(sticker: SevenTV.Sticker, clock: () -> Long, onPick: (Emote) ->
                 Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(placeholderColor))
             }
         }
-        Text(sticker.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+        Text(emote.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
     }
 }

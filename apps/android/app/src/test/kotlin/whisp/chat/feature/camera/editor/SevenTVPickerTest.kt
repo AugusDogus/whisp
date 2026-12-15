@@ -1,4 +1,4 @@
-package whisp.chat.dev
+package whisp.chat.feature.camera.editor
 
 import android.app.Application
 import androidx.compose.runtime.LaunchedEffect
@@ -106,7 +106,7 @@ class SevenTVPickerTest {
 
     private fun openPicker() {
         compose.setContent {
-            val open = rememberStickerPicker(onPick = {})
+            val open = rememberEmotePicker(onPick = {})
             LaunchedEffect(Unit) { open() }
         }
         compose.waitUntil(10_000) { "search:" in transfers.started }
@@ -149,10 +149,10 @@ class SevenTVPickerTest {
         val file = java.io.File(dir, "catalog_top_p1.json")
         file.writeBytes(catalog())
         file.setLastModified(System.currentTimeMillis() - 60 * 60 * 1000L)
-        assertEquals(ids.size, SevenTV.search("", 1)?.stickers?.size)
+        assertEquals(ids.size, SevenTV.search("", 1)?.emotes?.size)
         // A second stale read (memory evicted) while the first revalidation still runs.
         SevenTV.clearMemoryCache()
-        assertEquals(ids.size, SevenTV.search("", 1)?.stickers?.size)
+        assertEquals(ids.size, SevenTV.search("", 1)?.emotes?.size)
         withTimeout(10_000) { while ("search:" !in transfers.started) yield() }
         Thread.sleep(100)
         assertEquals("concurrent stale reads share one revalidation", listOf("search:"), transfers.started.toList())
@@ -164,27 +164,27 @@ class SevenTVPickerTest {
 
     @Test
     fun aTileStillWaitingKeepsThePreviewAnAbandonedPrefetchShared() = runBlocking {
-        val sticker = SevenTV.Sticker(ids.first(), "Cat", animated = true)
+        val emote = SevenTV.CatalogEmote(ids.first(), "Cat", animated = true)
         val prefetch = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
-            SevenTV.prefetchPreviews(listOf(sticker))
+            SevenTV.prefetchPreviews(listOf(emote))
         }
-        val tile = async(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { SevenTV.preview(sticker) }
-        while (animatedPreview(sticker.id) !in transfers.started) yield()
+        val tile = async(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { SevenTV.preview(emote) }
+        while (animatedPreview(emote.id) !in transfers.started) yield()
         prefetch.cancelAndJoin()
-        transfers.answer(animatedPreview(sticker.id), syntheticGif(width = 32, height = 32, frames = 4))
+        transfers.answer(animatedPreview(emote.id), syntheticGif(width = 32, height = 32, frames = 4))
         assertNotNull(withTimeout(10_000) { tile.await() })
-        assertEquals(listOf(animatedPreview(sticker.id)), transfers.started.toList())
+        assertEquals(listOf(animatedPreview(emote.id)), transfers.started.toList())
         assertTrue(transfers.cancelled.isEmpty())
     }
 
     @Test
     fun anAbandonedPrefetchWithNoOtherWaiterCancelsItsTransfer() = runBlocking {
-        val sticker = SevenTV.Sticker(ids.first(), "Cat", animated = true)
+        val emote = SevenTV.CatalogEmote(ids.first(), "Cat", animated = true)
         val prefetch = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
-            SevenTV.prefetchPreviews(listOf(sticker))
+            SevenTV.prefetchPreviews(listOf(emote))
         }
-        while (animatedPreview(sticker.id) !in transfers.started) yield()
+        while (animatedPreview(emote.id) !in transfers.started) yield()
         prefetch.cancelAndJoin()
-        withTimeout(10_000) { while (animatedPreview(sticker.id) !in transfers.cancelled) yield() }
+        withTimeout(10_000) { while (animatedPreview(emote.id) !in transfers.cancelled) yield() }
     }
 }

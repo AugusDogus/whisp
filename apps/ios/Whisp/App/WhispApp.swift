@@ -4,9 +4,7 @@ import UIKit
 @main
 struct WhispApp: App {
   @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-  #if DEBUG
-    @Environment(\.scenePhase) private var scenePhase
-  #endif
+  @Environment(\.scenePhase) private var scenePhase
 
   var body: some Scene {
     WindowGroup {
@@ -17,12 +15,10 @@ struct WhispApp: App {
           .environment(runtime.model)
           .environment(runtime.model.router)
           .environment(\.push, runtime.push)
-          #if DEBUG
-            .onChange(of: scenePhase == .active && runtime.model.session != .unknown, initial: true) { _, ready in
-              guard ready, SevenTV.claimFirstLaunch(in: .standard) else { return }
-              Task.detached(priority: .utility) { await SevenTV.shared.prefetchPopularPreviews() }
-            }
-          #endif
+          .onChange(of: scenePhase == .active && runtime.model.session != .unknown, initial: true) { _, ready in
+            guard ready, SevenTV.claimFirstLaunch(in: .standard) else { return }
+            Task.detached(priority: .utility) { await SevenTV.shared.prefetchPopularPreviews() }
+          }
       case .failed(let failure):
         LaunchFailureView(problem: failure.problem)
       case .testing:

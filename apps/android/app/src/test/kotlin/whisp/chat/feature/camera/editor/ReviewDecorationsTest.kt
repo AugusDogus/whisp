@@ -1,4 +1,4 @@
-package whisp.chat.dev
+package whisp.chat.feature.camera.editor
 
 import android.app.Application
 import android.graphics.Bitmap
@@ -105,7 +105,7 @@ class ReviewDecorationsTest {
         )
         fun centerOf(label: String) = compose.onNodeWithContentDescription(label).fetchSemanticsNode().boundsInRoot.center
         val send = centerOf("Send to")
-        val slots = listOf("Add caption", "Draw", "Collapse tools", "Stickers", "Save to your photos").map(::centerOf)
+        val slots = listOf("Add caption", "Draw", "Collapse tools", "Emotes", "Save to your photos").map(::centerOf)
         compose.onNodeWithContentDescription("Add caption").performClick()
         listOf("Caption", "Bold", "Serif", "Mono", "Text color").forEachIndexed { index, label ->
             assertTrue((centerOf(label) - slots[index]).getDistance() < 2f)
@@ -137,15 +137,15 @@ class ReviewDecorationsTest {
     }
 
     @Test
-    fun pinchTargetsTextAtMidpointEvenWhenFirstFingerLandsOnSticker() {
+    fun pinchTargetsTextAtMidpointEvenWhenFirstFingerLandsOnEmote() {
         val image = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888)
-        val sticker = BitmapSticker(Emote(image), Anchor(Offset(0.25f, 0.5f)))
-        val artwork = Markup(listOf(sticker))
+        val emote = BitmapEmote(Emote(image), Anchor(Offset(0.25f, 0.5f)))
+        val artwork = Markup(listOf(emote))
         var text by mutableStateOf(Captions(items = listOf(Caption(1, "Mint", 0.5f, LetterStyle()))))
         review(
             MediaKind.PHOTO,
             markup = { artwork },
-            onMarkup = { error("The pinch should leave the sticker alone") },
+            onMarkup = { error("The pinch should leave the emote alone") },
             captions = { text },
             captionActions = CaptionActions(onStyle = { id, style -> text = text.style(id, style) }),
         )
@@ -160,20 +160,20 @@ class ReviewDecorationsTest {
     fun pickedBitmapCanBePinchedAndRemovedFromReview() {
         val image = Bitmap.createBitmap(40, 20, Bitmap.Config.ARGB_8888)
         image.eraseColor(android.graphics.Color.BLUE)
-        var artwork by mutableStateOf(Markup(listOf(BitmapSticker(Emote(image)))))
+        var artwork by mutableStateOf(Markup(listOf(BitmapEmote(Emote(image)))))
         review(MediaKind.VIDEO, markup = { artwork }, onMarkup = { artwork = it })
-        // The sticker sits between the two fingers. Neither has to start on it.
+        // The emote sits between the two fingers. Neither has to start on it.
         pinchCenter(radius = 80f)
         compose.runOnIdle {
-            assertTrue(artwork.marks.filterIsInstance<BitmapSticker>().single().anchor.scale > 1.5f)
+            assertTrue(artwork.marks.filterIsInstance<BitmapEmote>().single().anchor.scale > 1.5f)
         }
         compose.onRoot().performTouchInput { click(center) }
-        compose.onNodeWithText("Remove sticker").performClick()
+        compose.onNodeWithText("Remove emote").performClick()
         compose.runOnIdle { assertTrue(artwork.marks.isEmpty()) }
     }
 
     @Test
-    fun draggingAndPinchingAStickerClampItsOwnScaleAndPosition() {
+    fun draggingAndPinchingAEmoteClampItsOwnScaleAndPosition() {
         val moved = Anchor().transformed(Offset(-0.1f, 0.2f), 2f)
         assertEquals(Offset(0.4f, 0.7f), moved.center)
         assertEquals(2f, moved.scale)
@@ -191,8 +191,8 @@ class ReviewDecorationsTest {
         assertEquals(600L, emote.durationMs)
         assertEquals(150L, emote.remainingMs(50))
         assertEquals(400L, emote.remainingMs(800))
-        val sticker = BitmapSticker(emote, Anchor(Offset(0.5f, 0.25f)))
-        val overlay = ReviewOverlay(Captions(), listOf(sticker))
+        val mark = BitmapEmote(emote, Anchor(Offset(0.5f, 0.25f)))
+        val overlay = ReviewOverlay(Captions(), listOf(mark))
         val bitmap = requireNotNull(overlay.videoFrame(VideoSize(100, 200)))
         val paint = overlay.animator(bitmap)
         for (time in listOf(0L, 199L, 200L, 599L, 600L, 1200L, 350L)) {
@@ -205,17 +205,17 @@ class ReviewDecorationsTest {
     }
 
     @Test
-    fun stillMarksBetweenAnimatedStickersHoldOnlyTheirOwnPixels() {
+    fun stillMarksBetweenAnimatedEmotesHoldOnlyTheirOwnPixels() {
         val bytes = java.util.Base64.getDecoder().decode(
             "R0lGODlhAQABAIAAAAAAAP///yH5BAAUAAAALAAAAAABAAEAAAICRAEAIfkEACgAAAAsAAAAAAEAAQAAAgJMAQA7",
         )
         val emote = requireNotNull(Emote.decode(bytes, animated = true))
         val highlighter = InkBrush(InkTool.Highlighter, Color.Red)
-        // Six animated stickers, each followed by a short stroke that overlaps it.
+        // Six animated emotes, each followed by a short stroke that overlaps it.
         val marks = (0 until 6).flatMap { index ->
             val y = 0.1f + index * 0.15f
             listOf(
-                BitmapSticker(emote, Anchor(Offset(0.5f, y), scale = 0.5f)),
+                BitmapEmote(emote, Anchor(Offset(0.5f, y), scale = 0.5f)),
                 Ink(highlighter, listOf(Offset(0.4f, y), Offset(0.6f, y))),
             )
         }
@@ -248,13 +248,13 @@ class ReviewDecorationsTest {
     }
 
     @Test
-    fun photoAndVideoOverlaysUseTheSameStickerAndTextPlacement() {
-        val sticker = Bitmap.createBitmap(48, 24, Bitmap.Config.ARGB_8888)
-        sticker.eraseColor(android.graphics.Color.RED)
+    fun photoAndVideoOverlaysUseTheSameEmoteAndTextPlacement() {
+        val emote = Bitmap.createBitmap(48, 24, Bitmap.Config.ARGB_8888)
+        emote.eraseColor(android.graphics.Color.RED)
         val style = LetterStyle(anchor = Anchor(Offset(0.5f, 0.25f)))
         val overlay = ReviewOverlay(
             Captions(items = listOf(Caption(1, "Hello", 0.1f, style))),
-            listOf(BitmapSticker(Emote(sticker), Anchor(Offset(0.25f, 0.75f), scale = 2f))),
+            listOf(BitmapEmote(Emote(emote), Anchor(Offset(0.25f, 0.75f), scale = 2f))),
         )
         val photo = Bitmap.createBitmap(400, 800, Bitmap.Config.ARGB_8888)
         overlay.drawOn(photo)

@@ -541,6 +541,7 @@ private final class RejectingTransferCore: StubCore, @unchecked Sendable {
   @Test func declaresWhatWhispAndObservabilitySend() throws {
     let (tracking, collected) = try declarations()
     #expect(!tracking)
+    let searchHistory = "NSPrivacyCollectedDataTypeSearchHistory"
     let both: Set = [Self.functionality, Self.analytics]
     let expected: [String: Set<String>] = [
       // Profile name: friends see it; PostHog gets it as a person property.
@@ -551,6 +552,7 @@ private final class RejectingTransferCore: StubCore, @unchecked Sendable {
       // Push installation id; Sentry's installation id while signed out; PostHog's anonymous id.
       "NSPrivacyCollectedDataTypeDeviceID": both,
       "NSPrivacyCollectedDataTypeOtherUserContent": [Self.functionality],
+      searchHistory: [Self.functionality],
       // PostHog: taps and screens; session replay when a build enables it; GeoIP.
       "NSPrivacyCollectedDataTypeProductInteraction": [Self.analytics],
       "NSPrivacyCollectedDataTypeOtherUsageData": [Self.analytics],
@@ -561,7 +563,7 @@ private final class RejectingTransferCore: StubCore, @unchecked Sendable {
     ]
     #expect(Set(collected.keys) == Set(expected.keys))
     for (type, purposes) in expected {
-      #expect(collected[type] == Declaration(linked: true, tracking: false, purposes: purposes), "\(type)")
+      #expect(collected[type] == Declaration(linked: type != searchHistory, tracking: false, purposes: purposes), "\(type)")
     }
   }
 

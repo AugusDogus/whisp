@@ -10,10 +10,8 @@ struct Caption: Identifiable, Hashable, Sendable {
   var text: String
   /// Top edge as a fraction of the canvas height (0 = top).
   var y: CGFloat
-  #if DEBUG
-    var style: Stamp.Style?
-    var ink: Markup.Ink = .white
-  #endif
+  var style: Stamp.Style?
+  var ink: Markup.Ink = .white
 
   init(id: UUID = UUID(), text: String = "", y: CGFloat) {
     self.id = id

@@ -92,7 +92,7 @@ fun CaptionOverlay(captions: Captions, actions: CaptionActions, modifier: Modifi
                     val editLabel = stringResource(R.string.caption_edit)
                     val text = caption.text.trim()
                     // Lay the text out again only when it or its style changes, not when
-                    // another caption or a sticker is dragged.
+                    // another caption or an emote is dragged.
                     val drawing = remember(custom, text) {
                         Modifier.drawWithCache {
                             val mark = custom.prepare(text, size)

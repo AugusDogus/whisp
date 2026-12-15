@@ -1,9 +1,14 @@
 #if DEBUG
-  import CoreGraphics
+  import SwiftUI
   import Testing
   @testable import Whisp
 
   @Suite struct ReviewWheelTests {
+    @Test func reviewOpensWithTheEmoteArc() {
+      #expect(EnvironmentValues().reviewLayout == .arc)
+      #expect(ReviewTool.allCases.map(\.title) == ["Text", "Draw", "Emotes", "Save"])
+    }
+
     @Test func arcFollowsTheToolsThroughTheFold() {
       let folded = ToolArc(flat: false, progress: 0)
       let middle = ToolArc(flat: false, progress: 0.5)
@@ -43,7 +48,7 @@
       }
       #expect(tool(0, -80) == .text)
       #expect(tool(80, 0) == .draw)
-      #expect(tool(0, 80) == .sticker)
+      #expect(tool(0, 80) == .emote)
       #expect(tool(-80, 0) == .save)
       #expect(tool(0, 0) == nil)
       #expect(tool(55, -55) == nil)

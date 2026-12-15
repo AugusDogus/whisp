@@ -115,7 +115,7 @@ android {
         // libjnidispatch for x86, armeabi and mips; a device picking one of those
         // would install without the core and crash at launch.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
-        versionName = "0.4.4"
+        versionName = "0.4.5"
 
         // Must be a scheme the server trusts (packages/auth trustedOrigins).
         val authScheme = "whisp"
@@ -337,7 +337,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.coil.gif)
-    debugImplementation(libs.gifdecoder)
+    implementation(libs.gifdecoder)
     implementation(libs.backdrop)
     implementation(libs.kyant.shapes)
     implementation(libs.material.color.utilities)

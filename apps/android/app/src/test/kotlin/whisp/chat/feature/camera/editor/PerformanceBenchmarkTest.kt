@@ -1,4 +1,4 @@
-package whisp.chat.dev
+package whisp.chat.feature.camera.editor
 
 import android.app.Application
 import android.graphics.Bitmap
@@ -423,10 +423,10 @@ class PerformanceBenchmarkTest {
             val page = SevenTV.search("", 1)
             val coldSearchMs = (System.nanoTime() - coldSearchStart) / 1_000_000.0
             checkNotNull(page) { "Could not load the live 7TV catalog" }
-            val sample = page.stickers.take(16)
+            val sample = page.emotes.take(16)
             val coldPreviewStart = System.nanoTime()
             val previews = withContext(Dispatchers.IO) {
-                sample.map { sticker -> async { SevenTV.preview(sticker) } }.awaitAll()
+                sample.map { emote -> async { SevenTV.preview(emote) } }.awaitAll()
             }
             val coldPreviewMs = (System.nanoTime() - coldPreviewStart) / 1_000_000.0
 
@@ -438,7 +438,7 @@ class PerformanceBenchmarkTest {
             val warmDiskStart = System.nanoTime()
             val diskPage = SevenTV.search("", 1)
             val diskPreviews = withContext(Dispatchers.IO) {
-                (diskPage?.stickers ?: sample).take(16).map { sticker -> async { SevenTV.preview(sticker) } }.awaitAll()
+                (diskPage?.emotes ?: sample).take(16).map { emote -> async { SevenTV.preview(emote) } }.awaitAll()
             }
             val warmDiskMs = (System.nanoTime() - warmDiskStart) / 1_000_000.0
 
@@ -446,7 +446,7 @@ class PerformanceBenchmarkTest {
             val warmMemStart = System.nanoTime()
             val memPage = SevenTV.search("", 1)
             val memPreviews = withContext(Dispatchers.IO) {
-                (memPage?.stickers ?: sample).take(16).map { sticker -> async { SevenTV.preview(sticker) } }.awaitAll()
+                (memPage?.emotes ?: sample).take(16).map { emote -> async { SevenTV.preview(emote) } }.awaitAll()
             }
             val warmMemMs = (System.nanoTime() - warmMemStart) / 1_000_000.0
 
@@ -454,14 +454,14 @@ class PerformanceBenchmarkTest {
             SevenTV.clearAllCaches()
             val coldFullStart = System.nanoTime()
             val fullLoaded = withContext(Dispatchers.IO) {
-                sample.map { sticker -> async { SevenTV.image(sticker) } }.awaitAll()
+                sample.map { emote -> async { SevenTV.image(emote) } }.awaitAll()
             }
             val coldFullMs = (System.nanoTime() - coldFullStart) / 1_000_000.0
 
             for (batch in listOf(previews, diskPreviews, memPreviews, fullLoaded)) {
                 check(batch.count { it != null } == 16) { "Incomplete 7TV benchmark batch" }
             }
-            println("BENCH_ANDROID|seventv_cold_search_ms|%.2f|count=${page.stickers.size}".format(coldSearchMs))
+            println("BENCH_ANDROID|seventv_cold_search_ms|%.2f|count=${page.emotes.size}".format(coldSearchMs))
             println("BENCH_ANDROID|seventv_cold_16_previews_ms|%.2f|ok=${previews.count { it != null }}/16".format(coldPreviewMs))
             println("BENCH_ANDROID|seventv_cold_16_full_images_ms|%.2f|ok=${fullLoaded.count { it != null }}/16".format(coldFullMs))
             println("BENCH_ANDROID|seventv_cold_picker_total_ms|%.2f".format(coldSearchMs + coldPreviewMs))

@@ -53,13 +53,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import whisp.chat.ui.theme.LocalReduceMotion
 import whisp.chat.dev.DemoMode
-import whisp.chat.dev.ReviewDecorations
-import whisp.chat.dev.RadialReviewTools
-import whisp.chat.dev.ReviewRecipient
-import whisp.chat.BuildConfig
-import whisp.chat.dev.StickerButton
-import whisp.chat.dev.DeleteText
-import whisp.chat.dev.TextStyles
+import whisp.chat.feature.camera.editor.ReviewDecorations
+import whisp.chat.feature.camera.editor.RadialReviewTools
+import whisp.chat.feature.camera.editor.ReviewRecipient
+import whisp.chat.feature.camera.editor.EmoteButton
+import whisp.chat.feature.camera.editor.DeleteText
+import whisp.chat.feature.camera.editor.TextStyles
 import whisp.chat.ui.theme.WhispDarkScope
 import whisp.chat.ui.theme.WhispTheme
 import androidx.compose.animation.AnimatedVisibility
@@ -789,7 +788,7 @@ fun CameraScreen(
                                 },
                                 onText = { actions.captions.onAdd(null) },
                                 onDraw = { drawing = true },
-                                onSticker = { actions.onMarkup(shown.media, shown.markup.edit(shown.markup.marks + it)) },
+                                onEmote = { actions.onMarkup(shown.media, shown.markup.edit(shown.markup.marks + it)) },
                                 onSave = actions.onSave,
                                 gallerySave = shown.gallerySave,
                                 arcExpanded = arcExpanded,
@@ -1155,7 +1154,7 @@ internal enum class ReviewLayout(val discardAtTop: Boolean) {
 }
 
 internal val LocalReviewLayout = staticCompositionLocalOf {
-    if (BuildConfig.DEBUG) ReviewLayout.Arc else ReviewLayout.Inline
+    ReviewLayout.Arc
 }
 
 @Composable
@@ -1205,7 +1204,7 @@ private fun BoxScope.ReviewControls(
     discard: @Composable () -> Unit,
     onText: () -> Unit,
     onDraw: () -> Unit,
-    onSticker: (Mark) -> Unit,
+    onEmote: (Mark) -> Unit,
     onSave: () -> Unit,
     gallerySave: GallerySave,
     arcExpanded: Boolean,
@@ -1229,13 +1228,13 @@ private fun BoxScope.ReviewControls(
             Icon(Icons.Rounded.Draw, stringResource(R.string.markup_open))
         }
     }
-    val stickerAndSave: @Composable () -> Unit = {
-        StickerButton(onSticker)
+    val emoteAndSave: @Composable () -> Unit = {
+        EmoteButton(onEmote)
         SaveButton(gallerySave == GallerySave.Saved, onSave)
     }
     val tools: @Composable () -> Unit = {
         textAndDraw()
-        stickerAndSave()
+        emoteAndSave()
     }
     val bottomTools: @Composable () -> Unit = {
         if (showTools) {
@@ -1317,7 +1316,7 @@ private fun BoxScope.ReviewControls(
             }
             if (radial) {
                 RadialReviewTools(
-                    arc, arcExpanded, onToggleArc, showTools, gallerySave, onText, onDraw, onSticker, onSave,
+                    arc, arcExpanded, onToggleArc, showTools, gallerySave, onText, onDraw, onEmote, onSave,
                     target, onChoose, onClearTarget,
                 ) {
                     SendFab(target, send, onSend, fabModifier, compact = true, autoCollapse = false, arc = arc)
@@ -1331,7 +1330,7 @@ private fun BoxScope.ReviewControls(
                 ) {
                     ToolPill(textAndDraw)
                     if (centerSend) SendFab(target, send, onSend, fabModifier, compact = true)
-                    ToolPill(stickerAndSave)
+                    ToolPill(emoteAndSave)
                 }
             }
             if (inline) {
