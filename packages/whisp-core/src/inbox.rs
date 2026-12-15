@@ -658,6 +658,10 @@ impl WhispCore {
                 // plaintext is removed here, also if this open is cancelled.
                 Inserted::Unregistered(stale) => {
                     let pending = Unclaimed(Some(stale.clone()));
+                    // Exercise cancellation even if the filesystem worker
+                    // finishes before its first poll on a fast runner.
+                    #[cfg(test)]
+                    tokio::task::yield_now().await;
                     remove_plaintext(&stale).await?;
                     pending.claimed();
                 }
