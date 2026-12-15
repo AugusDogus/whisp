@@ -9,6 +9,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.junit.After
@@ -21,6 +23,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.time.Duration.Companion.seconds
@@ -33,7 +36,13 @@ import kotlin.time.TimeSource
  */
 class DownloadTest {
     private val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
-    private val client = OkHttpClient.Builder().readTimeout(60, TimeUnit.SECONDS).build()
+    private val bodyReads = Semaphore(0)
+    private val client = OkHttpClient.Builder()
+        .readTimeout(60, TimeUnit.SECONDS)
+        .eventListener(object : EventListener() {
+            override fun responseBodyStart(call: Call) = bodyReads.release()
+        })
+        .build()
     private val url = "http://127.0.0.1:${server.localPort}/emote"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -78,14 +87,16 @@ class DownloadTest {
     @Test
     fun abandoningADownloadMidBodyClosesTheConnectionPromptly() = runBlocking {
         val server = Stalled(server, length = 1_000_000, prefix = ByteArray(10), rest = null)
+        val idle = CountDownLatch(1)
+        client.dispatcher.idleCallback = Runnable { idle.countDown() }
         val download = scope.async { client.download(Request.Builder().url(url).build(), limit = 4_000_000) }
-        assertTrue(server.sent.await(10, TimeUnit.SECONDS))
-        // Let the client reach the blocking body read.
-        Thread.sleep(200)
+        assertTrue("the body read never started", bodyReads.tryAcquire(10, TimeUnit.SECONDS))
         val cancelled = TimeSource.Monotonic.markNow()
         download.cancel()
         withTimeout(5.seconds) { download.join() }
         assertTrue("the connection stayed open", server.closedByClient.await(5, TimeUnit.SECONDS))
+        // OkHttp releases the dispatcher slot after the callback returns, which can follow socket EOF.
+        assertTrue("the dispatcher stayed busy", idle.await(5, TimeUnit.SECONDS))
         assertTrue("took ${cancelled.elapsedNow()}", cancelled.elapsedNow() < 5.seconds)
         assertEquals(0, client.dispatcher.runningCallsCount())
     }
@@ -95,13 +106,13 @@ class DownloadTest {
         val loads = SharedLoads<String, ByteArray>(scope)
         val body = ByteArray(64 * 1024) { it.toByte() }
         val rest = CompletableDeferred<ByteArray>()
-        val server = Stalled(server, length = body.size, prefix = body.copyOf(10), rest = rest)
+        Stalled(server, length = body.size, prefix = body.copyOf(10), rest = rest)
         val work: suspend ((ByteArray) -> Unit) -> ByteArray? = {
             client.download(Request.Builder().url(url).build(), limit = 4_000_000)
         }
         val leaving = async(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { loads.load("k", work = work) }
         val staying = async(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { loads.load("k", work = work) }
-        assertTrue(server.sent.await(10, TimeUnit.SECONDS))
+        assertTrue("the shared body read never started", bodyReads.tryAcquire(10, TimeUnit.SECONDS))
         leaving.cancel()
         leaving.join()
         rest.complete(body.copyOfRange(10, body.size))
@@ -109,10 +120,9 @@ class DownloadTest {
         assertEquals(0, loads.running)
 
         // Now the only waiter of a stalled download leaves: the transfer itself stops.
-        val stalled = Stalled(this@DownloadTest.server, length = 1_000_000, prefix = ByteArray(10), rest = null)
+        val stalled = Stalled(server, length = 1_000_000, prefix = ByteArray(10), rest = null)
         val abandoned = async(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { loads.load("k", work = work) }
-        assertTrue(stalled.sent.await(10, TimeUnit.SECONDS))
-        Thread.sleep(200)
+        assertTrue("the second body read never started", bodyReads.tryAcquire(10, TimeUnit.SECONDS))
         abandoned.cancel()
         assertTrue("the abandoned transfer kept its connection", stalled.closedByClient.await(5, TimeUnit.SECONDS))
         withTimeout(5.seconds) { while (loads.running > 0) kotlinx.coroutines.yield() }
