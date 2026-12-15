@@ -64,6 +64,11 @@ class AppPreferences(context: Context) {
         get() = prefs.getString(KEY_PERSONAL_COLOR, null)?.let(DerivedPersonalColor::decode)
         set(value) = prefs.edit { if (value == null) remove(KEY_PERSONAL_COLOR) else putString(KEY_PERSONAL_COLOR, value.encode()) }
 
+    /** Once Expo migration reached `Finished` and onboarding was applied, skip FFI/disk checks on later launches. */
+    var legacyMigrationDone: Boolean
+        get() = prefs.getBoolean(KEY_LEGACY_MIGRATION_DONE, false)
+        set(value) = prefs.edit { putBoolean(KEY_LEGACY_MIGRATION_DONE, value) }
+
     private companion object {
         const val KEY_SIGNAL = "signal.source"
         const val KEY_PERSONAL_COLOR = "signal.personal-color"
@@ -71,6 +76,7 @@ class AppPreferences(context: Context) {
         const val KEY_INSTALLATION = "push.installation-id"
         const val KEY_EXPO_TOKEN = "push.expo-token"
         const val KEY_LENS = "camera.lens"
+        const val KEY_LEGACY_MIGRATION_DONE = "migration.legacy-done"
         const val LENS_FRONT = "front"
         const val LENS_BACK = "back"
     }

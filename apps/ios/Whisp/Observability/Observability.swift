@@ -89,9 +89,16 @@ enum Observability {
   /// Receives records instead of Sentry, for tests.
   static var sink: (@MainActor (TelemetryRecord) -> Void)?
 
+  /// Fixed lifecycle markers give crash and watchdog reports context without tracing.
+  static func breadcrumb(_ action: StaticString) {
+    record(TelemetryRecord(
+      delivery: .breadcrumb, level: .info, category: "app", message: "\(action)", data: [:], fingerprint: []))
+  }
+
   /// Records a caught failure as a breadcrumb or event (see `TelemetryRecord`).
   /// `action` is a literal naming what failed, such as "open whisp".
   static func record(_ error: any Error, during action: StaticString? = nil) {
+    guard !(error is CancellationError), (error as? URLError)?.code != .cancelled else { return }
     record(.error(error, during: action))
   }
 

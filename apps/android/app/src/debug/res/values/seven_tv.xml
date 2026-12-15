@@ -1,0 +1,9 @@
+<resources>
+    <string name="seven_tv_title">7TV stickers</string>
+    <string name="seven_tv_search">Search 7TV</string>
+    <string name="seven_tv_privacy">Searches go to 7TV. Your photo or video stays in whisp.</string>
+    <string name="seven_tv_failure">Couldn’t reach 7TV. Your edits are still here.</string>
+    <string name="seven_tv_retry">Try again</string>
+    <string name="seven_tv_more">Show more</string>
+    <string name="seven_tv_empty">No stickers found. Try another name.</string>
+</resources>

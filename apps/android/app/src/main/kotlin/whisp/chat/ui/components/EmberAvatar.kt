@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import whisp.chat.core.MediaKind
+import whisp.chat.ui.app.pageAmbientMotion
 import whisp.chat.ui.theme.WhispContrast
 import whisp.chat.ui.theme.WhispTheme
 
@@ -105,7 +106,7 @@ fun EmberAvatar(
 ) {
     val brand = WhispTheme.brand
     val scheme = MaterialTheme.colorScheme
-    val ambient = WhispTheme.ambientMotion
+    val ambient = pageAmbientMotion
     val unread = ring as? AvatarRing.Unread
     val darkSurface = scheme.surface.luminance() < 0.5f
     // Photo and video share the accent; the play glyph in the status line tells them apart.
@@ -138,8 +139,7 @@ fun EmberAvatar(
     } else {
         null
     }
-    val toUnread = remember(restShape, unreadShape) { Morph(restShape, unreadShape) }
-    val toBurst = remember(restShape) { Morph(restShape, MaterialShapes.SoftBurst) }
+    val restOutline = restShape.toShape()
     val unreadOutline = unreadShape.toShape()
     val total = size + EmberAvatarInset * 2
     // Increased contrast thickens rings into the gap; the outer edge stays put (spec 9.6).
@@ -150,62 +150,68 @@ fun EmberAvatar(
         modifier = modifier
             .size(total)
             .clearAndSetSemantics {}
-            .drawBehind {
+            .drawWithCache {
                 val inset = EmberAvatarInset.toPx()
                 when (ring) {
                     is AvatarRing.Unread -> {
                         val weight = UnreadWeight.of(ring.count, darkSurface, contrast)
                         val radius = this.size.minDimension / 2 * 1.35f
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                0f to accent.copy(alpha = weight.halo),
-                                0.7f to accent.copy(alpha = weight.halo / 2),
-                                1f to Color.Transparent,
-                                center = center,
-                                radius = radius,
-                            ),
+                        val centerOffset = androidx.compose.ui.geometry.Offset(this.size.width / 2f, this.size.height / 2f)
+                        val haloBrush = Brush.radialGradient(
+                            0f to accent.copy(alpha = weight.halo),
+                            0.7f to accent.copy(alpha = weight.halo / 2),
+                            1f to Color.Transparent,
+                            center = centerOffset,
                             radius = radius,
                         )
-                        // The cookie's outline, a ring's width outside the face.
-                        val outlineScale = (this.size.minDimension - weight.stroke.toPx()) / (this.size.minDimension - inset * 2)
-                        rotate(rotation?.value ?: 0f) {
-                            scale(outlineScale) {
-                                val faceSize = androidx.compose.ui.geometry.Size(this.size.width - inset * 2, this.size.height - inset * 2)
-                                val outline = unreadOutline.createOutline(faceSize, layoutDirection, this)
-                                translate(inset, inset) {
-                                    drawOutline(
-                                        outline,
-                                        brush = Brush.sweepGradient(listOf(accent, sheen, accent), center = androidx.compose.ui.geometry.Offset(faceSize.width / 2, faceSize.height / 2)),
-                                        style = Stroke(weight.stroke.toPx() / outlineScale),
-                                    )
+                        val strokePx = weight.stroke.toPx()
+                        val outlineScale = (this.size.minDimension - strokePx) / (this.size.minDimension - inset * 2)
+                        val faceSize = androidx.compose.ui.geometry.Size(this.size.width - inset * 2, this.size.height - inset * 2)
+                        val outline = unreadOutline.createOutline(faceSize, layoutDirection, this)
+                        val sweepBrush = Brush.sweepGradient(
+                            listOf(accent, sheen, accent),
+                            center = androidx.compose.ui.geometry.Offset(faceSize.width / 2, faceSize.height / 2),
+                        )
+                        val outlineStroke = Stroke(strokePx / outlineScale)
+                        onDrawBehind {
+                            drawCircle(brush = haloBrush, radius = radius)
+                            rotate(rotation?.value ?: 0f) {
+                                scale(outlineScale) {
+                                    translate(inset, inset) {
+                                        drawOutline(outline, brush = sweepBrush, style = outlineStroke)
+                                    }
                                 }
                             }
                         }
                     }
-                    AvatarRing.Paused -> drawCircle(
-                        color = scheme.onSurfaceVariant.copy(alpha = 0.45f),
-                        radius = this.size.minDimension / 2 - stroke.toPx() / 2,
-                        style = Stroke(2.dp.toPx()),
-                    )
-                    AvatarRing.Failed -> drawCircle(
-                        color = scheme.error,
-                        radius = this.size.minDimension / 2 - stroke.toPx() / 2,
-                        style = Stroke(stroke.toPx()),
-                    )
-                    AvatarRing.Sent -> drawCircle(
-                        color = scheme.primary,
-                        radius = this.size.minDimension / 2 - stroke.toPx() / 2,
-                        style = Stroke(1.5.dp.toPx()),
-                    )
+                    AvatarRing.Paused -> {
+                        val color = scheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        val r = this.size.minDimension / 2 - stroke.toPx() / 2
+                        val s = Stroke(2.dp.toPx())
+                        onDrawBehind { drawCircle(color = color, radius = r, style = s) }
+                    }
+                    AvatarRing.Failed -> {
+                        val color = scheme.error
+                        val r = this.size.minDimension / 2 - stroke.toPx() / 2
+                        val s = Stroke(stroke.toPx())
+                        onDrawBehind { drawCircle(color = color, radius = r, style = s) }
+                    }
+                    AvatarRing.Sent -> {
+                        val color = scheme.primary
+                        val r = this.size.minDimension / 2 - stroke.toPx() / 2
+                        val s = Stroke(1.5.dp.toPx())
+                        onDrawBehind { drawCircle(color = color, radius = r, style = s) }
+                    }
                     // On dark cards a faded gray face needs an edge to stay anchored (3:1).
                     AvatarRing.NeedsUpdate -> if (darkSurface) {
-                        drawCircle(
-                            color = scheme.outlineVariant,
-                            radius = (this.size.minDimension - inset * 2) / 2 + 1.dp.toPx(),
-                            style = Stroke(1.dp.toPx()),
-                        )
+                        val color = scheme.outlineVariant
+                        val r = (this.size.minDimension - inset * 2) / 2 + 1.dp.toPx()
+                        val s = Stroke(1.dp.toPx())
+                        onDrawBehind { drawCircle(color = color, radius = r, style = s) }
+                    } else {
+                        onDrawBehind {}
                     }
-                    else -> Unit
+                    else -> onDrawBehind {}
                 }
             },
         contentAlignment = Alignment.Center,
@@ -227,8 +233,16 @@ fun EmberAvatar(
                     val turn = rotation?.value ?: 0f
                     rotationZ = turn
                     val morphProgress = (if (unread != null) 1f - settle else pulse.value).coerceIn(0f, 1f)
-                    val morph = if (unread != null) toUnread else toBurst
-                    shape = MorphShape(morph, morphProgress)
+                    // Reuse cached static shapes when not mid-morph so rotation never re-tessellates polygons,
+                    // and fetch cached Morph instances lazily only during active morph transitions.
+                    shape = when {
+                        morphProgress <= 0f -> restOutline
+                        unread != null && morphProgress >= 1f -> unreadOutline
+                        else -> MorphShape(
+                            if (unread != null) CachedShapes.morph(restShape, unreadShape) else CachedShapes.morph(restShape, MaterialShapes.SoftBurst),
+                            morphProgress,
+                        )
+                    }
                     clip = true
                 }
                 .then(if (desaturate) Modifier.desaturated(alpha = if (darkSurface) 0.75f else 0.55f) else Modifier),

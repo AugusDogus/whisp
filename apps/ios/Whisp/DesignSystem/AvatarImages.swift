@@ -69,7 +69,14 @@ import UIKit
     generation += 1
     memory.removeAllObjects()
     loading.removeAll()
-    try? FileManager.default.removeItem(at: directory)
+    let fm = FileManager.default
+    let dir = directory
+    let trash = dir.deletingLastPathComponent().appending(path: ".trash-\(UUID().uuidString)", directoryHint: .isDirectory)
+    if (try? fm.moveItem(at: dir, to: trash)) != nil {
+      Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: trash) }
+    } else {
+      try? fm.removeItem(at: dir)
+    }
   }
 
   /// Deletes disk copies not refreshed for `retention`.
@@ -110,13 +117,24 @@ import UIKit
   }
 
   /// Downloads a photo and keeps it on disk unless `removeAll` ran since
-  /// `generation`.
+  /// `generation`. Disk writes run off the main actor.
   private func fetch(_ url: URL, to file: URL, session: URLSession, generation: Int) async -> UIImage? {
     guard let (data, image) = await Self.download(url, session: session) else { return nil }
-    if generation == self.generation {
-      try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try? data.write(to: file, options: .atomic)
-    }
+    guard generation == self.generation else { return nil }
+    let temporary = file.deletingLastPathComponent().appending(path: UUID().uuidString)
+    let written = await Task.detached(priority: .utility) {
+      do {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: temporary)
+        return true
+      } catch {
+        return false
+      }
+    }.value
+    defer { try? FileManager.default.removeItem(at: temporary) }
+    guard generation == self.generation else { return nil }
+    // Publish on the same actor as sign-out, after the slow write has finished.
+    if written { _ = rename(temporary.path, file.path) }
     return image
   }
 

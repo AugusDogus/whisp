@@ -1,0 +1,7 @@
+<resources>
+    <string name="review_arc_saving">Saving to your photos</string>
+    <string name="wheel_expand">Expand tools</string>
+    <string name="wheel_collapse">Collapse tools</string>
+    <string name="wheel_text">Text</string>
+    <string name="wheel_save">Save</string>
+</resources>

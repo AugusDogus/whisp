@@ -1,5 +1,6 @@
 package whisp.chat.feature.profile
 
+import whisp.chat.observability.Observability
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.channels.Channel
@@ -88,7 +89,7 @@ class ProfileViewModel(
 
     fun load() {
         viewModelScope.launch {
-            when (val outcome = CoreOutcome.of { core.discordProfile(userId) }) {
+            when (val outcome = CoreOutcome.of("discordProfile") { core.discordProfile(userId) }) {
                 is CoreOutcome.Success -> {
                     _state.update { it.copy(profile = Load.Loaded(outcome.value)) }
                     onProfile(outcome.value)
@@ -110,7 +111,7 @@ class ProfileViewModel(
         if (_state.value.refreshing) return
         _state.update { it.copy(refreshing = true) }
         viewModelScope.launch {
-            val outcome = CoreOutcome.of { core.refreshDiscordProfile(userId, mode) }
+            val outcome = CoreOutcome.action("refreshDiscordProfile") { core.refreshDiscordProfile(userId, mode) }
             _state.update { current ->
                 when (outcome) {
                     is CoreOutcome.Success -> current.copy(profile = Load.Loaded(outcome.value), refreshing = false)
@@ -124,7 +125,7 @@ class ProfileViewModel(
 
     fun loadSafety() {
         viewModelScope.launch {
-            val outcome = CoreOutcome.of { core.safetyStatus() }
+            val outcome = CoreOutcome.of("safetyStatus") { core.safetyStatus() }
             if (outcome is CoreOutcome.Success) _state.update { it.copy(safety = outcome.value) }
         }
     }
@@ -133,7 +134,7 @@ class ProfileViewModel(
         if (_state.value.acceptingTerms) return
         _state.update { it.copy(acceptingTerms = true, termsError = null) }
         viewModelScope.launch {
-            when (val outcome = CoreOutcome.of { core.acceptContentPolicy() }) {
+            when (val outcome = CoreOutcome.action("acceptContentPolicy") { core.acceptContentPolicy() }) {
                 is CoreOutcome.Success -> {
                     _state.update { it.copy(acceptingTerms = false) }
                     loadSafety()
@@ -148,7 +149,7 @@ class ProfileViewModel(
         if (_state.value.signingOut) return
         _state.update { it.copy(signingOut = true) }
         viewModelScope.launch {
-            val outcome = CoreOutcome.of { core.signOut() }
+            val outcome = CoreOutcome.action("signOut") { core.signOut() }
             if (outcome is CoreOutcome.Failure) {
                 _state.update { it.copy(signingOut = false) }
                 _messages.send(ProfileMessage.Failed(outcome.error))
@@ -184,7 +185,7 @@ class AccountViewModel(
         _delete.value = DeleteState.Deleting
         viewModelScope.launch {
             beforeDelete()
-            when (val outcome = CoreOutcome.of { core.deleteAccount() }) {
+            when (val outcome = CoreOutcome.action("deleteAccount") { core.deleteAccount() }) {
                 is CoreOutcome.Success -> Unit // SignedOut replaces the graph.
                 is CoreOutcome.Failure -> _delete.value = DeleteState.Failed(outcome.error)
             }
@@ -223,7 +224,7 @@ class DevicesViewModel(private val core: WhispCoreInterface) : ViewModel() {
 
     fun load() {
         viewModelScope.launch {
-            val outcome = CoreOutcome.of {
+            val outcome = CoreOutcome.of("devices") {
                 core.prepareDevice()
                 core.devices()
             }
@@ -240,7 +241,7 @@ class DevicesViewModel(private val core: WhispCoreInterface) : ViewModel() {
         if (device.isCurrent || _state.value.removing != null) return
         _state.update { it.copy(removing = device.id) }
         viewModelScope.launch {
-            val outcome = CoreOutcome.of { core.revokeDevice(device.id) }
+            val outcome = CoreOutcome.action("revokeDevice") { core.revokeDevice(device.id) }
             _state.update { current ->
                 val list = (current.devices as? Load.Loaded)?.value
                 current.copy(
@@ -295,7 +296,7 @@ class EncryptionRecoveryViewModel(private val core: WhispCoreInterface) : ViewMo
         if (_state.value == EncryptionResetState.Previewing || _state.value == EncryptionResetState.Resetting) return
         _state.value = EncryptionResetState.Previewing
         viewModelScope.launch {
-            _state.value = when (val outcome = CoreOutcome.of { core.encryptionResetPreview() }) {
+            _state.value = when (val outcome = CoreOutcome.of("encryptionResetPreview") { core.encryptionResetPreview() }) {
                 is CoreOutcome.Success -> EncryptionResetState.Confirm(outcome.value.deviceId, outcome.value.unsentWhisps.toInt())
                 is CoreOutcome.Failure -> EncryptionResetState.Failed(outcome.error)
             }
@@ -312,6 +313,7 @@ class EncryptionRecoveryViewModel(private val core: WhispCoreInterface) : ViewMo
             } catch (e: CoreException.AccountChanged) {
                 EncryptionResetState.Changed
             } catch (e: CoreException) {
+                Observability.actionFailed(e, "reset encryption")
                 EncryptionResetState.Failed(UiError.from(e))
             }
         }
@@ -349,7 +351,7 @@ class BlockedAccountsViewModel(private val core: WhispCoreInterface) : ViewModel
 
     fun load() {
         viewModelScope.launch {
-            val outcome = CoreOutcome.of { core.blockedUsers() }
+            val outcome = CoreOutcome.of("blockedUsers") { core.blockedUsers() }
             _state.update {
                 when (outcome) {
                     is CoreOutcome.Success -> it.copy(users = Load.Loaded(outcome.value))
@@ -363,7 +365,7 @@ class BlockedAccountsViewModel(private val core: WhispCoreInterface) : ViewModel
         if (_state.value.unblocking != null) return
         _state.update { it.copy(unblocking = user.id) }
         viewModelScope.launch {
-            val outcome = CoreOutcome.of { core.unblockUser(user.id) }
+            val outcome = CoreOutcome.action("unblockUser") { core.unblockUser(user.id) }
             _state.update { current ->
                 val list = (current.users as? Load.Loaded)?.value
                 current.copy(
@@ -383,7 +385,7 @@ class BlockedAccountsViewModel(private val core: WhispCoreInterface) : ViewModel
     /** "Undo" right after unblocking: blocks them again and puts them back in the list. */
     fun undoUnblock(user: BlockedUser) {
         viewModelScope.launch {
-            when (val outcome = CoreOutcome.of { core.blockUser(user.id) }) {
+            when (val outcome = CoreOutcome.action("blockUser") { core.blockUser(user.id) }) {
                 is CoreOutcome.Success -> _state.update { current ->
                     val list = (current.users as? Load.Loaded)?.value
                     if (list == null || user in list) current else current.copy(users = Load.Loaded(list + user))
@@ -398,7 +400,7 @@ class BlockedAccountsViewModel(private val core: WhispCoreInterface) : ViewModel
         if (_state.value.refreshing) return
         _state.update { it.copy(refreshing = true) }
         viewModelScope.launch {
-            val outcome = CoreOutcome.of { core.blockedUsers() }
+            val outcome = CoreOutcome.of("blockedUsers") { core.blockedUsers() }
             _state.update {
                 when (outcome) {
                     is CoreOutcome.Success -> it.copy(users = Load.Loaded(outcome.value), refreshing = false)
@@ -432,7 +434,7 @@ class NotificationSettingsViewModel(private val core: WhispCoreInterface) : View
 
     fun load() {
         viewModelScope.launch {
-            val outcome = CoreOutcome.of { core.notificationPreferences() }
+            val outcome = CoreOutcome.of("notificationPreferences") { core.notificationPreferences() }
             _state.update {
                 when (outcome) {
                     is CoreOutcome.Success -> it.copy(preferences = Load.Loaded(outcome.value), error = null)
@@ -452,7 +454,7 @@ class NotificationSettingsViewModel(private val core: WhispCoreInterface) : View
         val next = transform(current)
         _state.update { it.copy(preferences = Load.Loaded(next), saving = true, error = null) }
         viewModelScope.launch {
-            val outcome = CoreOutcome.of { core.setNotificationPreferences(next) }
+            val outcome = CoreOutcome.action("setNotificationPreferences") { core.setNotificationPreferences(next) }
             _state.update {
                 when (outcome) {
                     is CoreOutcome.Success -> it.copy(saving = false)

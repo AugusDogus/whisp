@@ -154,7 +154,7 @@ final class PersonalSignal {
       // tries again.
       if self.account == account { self.account = nil }
       Logger.app.notice(
-        "Loading your profile for your signal color failed: \(error.localizedDescription, privacy: .public)")
+        "Loading your profile for your signal color failed: \(error.localizedDescription, privacy: .private)")
       return nil
     }
   }

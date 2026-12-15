@@ -28,7 +28,7 @@ final class BlockedAccountsModel {
   }
 
   func unblock(_ user: BlockedUser) async throws(Problem) {
-    do { try await core.unblockUser(userId: user.id) } catch { throw Problem(error) }
+    do { try await core.unblockUser(userId: user.id) } catch { throw Problem(error, during: "unblock user") }
     undo = Undo(user: user)
     await load()
   }
@@ -37,7 +37,7 @@ final class BlockedAccountsModel {
   func undoUnblock() async throws(Problem) {
     guard let undo else { return }
     self.undo = nil
-    do { try await core.blockUser(userId: undo.user.id) } catch { throw Problem(error) }
+    do { try await core.blockUser(userId: undo.user.id) } catch { throw Problem(error, during: "block user") }
     await load()
   }
 

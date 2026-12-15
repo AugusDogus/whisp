@@ -46,10 +46,11 @@ fun WhispTheme(
 ) {
     val hue = rememberSignalHue(signal, dynamicColor, accent)
     val colorScheme = remember(darkTheme, contrast, hue) { whispColorScheme(darkTheme, contrast).inSignalHue(hue) }
+    val motionScheme = remember { MotionScheme.expressive() }
     ProvideWhispLocals(reduceMotion, contrast, hue) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
-            motionScheme = MotionScheme.expressive(),
+            motionScheme = motionScheme,
             content = content,
         )
     }

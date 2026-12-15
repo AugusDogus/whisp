@@ -58,7 +58,8 @@ final class PushCoordinator: NSObject {
       if granted { UIApplication.shared.registerForRemoteNotifications() }
       return granted
     } catch {
-      Logger.push.error("Requesting notification permission failed: \(error.localizedDescription, privacy: .public)")
+      Observability.recordLater(error, during: "notification permission")
+      Logger.push.error("Requesting notification permission failed: \(error.localizedDescription, privacy: .private)")
       return false
     }
   }
@@ -88,14 +89,15 @@ final class PushCoordinator: NSObject {
         expoToken = try await core.registerPushToken(registration: registration)
       } catch {
         // Notifications stay off for this session; the next activation retries.
-        Logger.push.error("Registering the push token failed: \(error.localizedDescription, privacy: .public)")
+        Logger.push.error("Registering the push token failed: \(error.localizedDescription, privacy: .private)")
         Observability.recordLater(error, during: "register push token")
       }
     }
   }
 
   func didFailToRegister(_ error: any Error) {
-    Logger.push.error("APNs registration failed: \(error.localizedDescription, privacy: .public)")
+    Observability.recordLater(error, during: "register APNs")
+    Logger.push.error("APNs registration failed: \(error.localizedDescription, privacy: .private)")
   }
 
   /// Mirrors unread whisps on the app icon.
@@ -106,7 +108,8 @@ final class PushCoordinator: NSObject {
       do {
         try await UNUserNotificationCenter.current().setBadgeCount(count)
       } catch {
-        Logger.push.notice("Updating the badge failed: \(error.localizedDescription, privacy: .public)")
+        Observability.recordLater(error, during: "update badge")
+        Logger.push.notice("Updating the badge failed: \(error.localizedDescription, privacy: .private)")
       }
     }
   }
@@ -119,7 +122,7 @@ final class PushCoordinator: NSObject {
     } else {
       // In the foreground the lists update instead of a banner (as in Expo).
       do { try await core.refreshForNotification(target: target) } catch {
-        Logger.push.notice("Refreshing for a notification failed: \(error.localizedDescription, privacy: .public)")
+        Logger.push.notice("Refreshing for a notification failed: \(error.localizedDescription, privacy: .private)")
         Observability.recordLater(error, during: "refresh for notification")
       }
     }

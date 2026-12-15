@@ -56,22 +56,24 @@ struct StalledSend: Identifiable, Equatable {
 }
 
 extension AppModel {
-  /// Paused and failed sends, in outbox order (newest first).
+  /// Paused and failed sends, in outbox order (newest first). Cached per outbox/friends/groups snapshot.
   var needsAttention: [StalledSend] {
-    outbox.compactMap { item in
-      let names = item.recipientIds.compactMap(knownName(for:))
-      let allNames = names.count == item.recipientIds.count ? names : []
-      let recipients = self.recipients(of: item)
-      switch item.status {
-      case .blocked(_, let failure):
-        return StalledSend(
-          item: item, recipients: recipients, message: FailureCopy.send(failure, paused: true, names: allNames), action: .retry)
-      case .failed(_, let failure):
-        return StalledSend(
-          item: item, recipients: recipients, message: FailureCopy.send(failure, paused: false, names: allNames),
-          action: failure == .recipientUpdateRequired ? .gotIt : .dismiss)
-      case .sending, .sent:
-        return nil
+    cachedStalledSends {
+      outbox.compactMap { item in
+        let names = item.recipientIds.compactMap(knownName(for:))
+        let allNames = names.count == item.recipientIds.count ? names : []
+        let recipients = self.recipients(of: item)
+        switch item.status {
+        case .blocked(_, let failure):
+          return StalledSend(
+            item: item, recipients: recipients, message: FailureCopy.send(failure, paused: true, names: allNames), action: .retry)
+        case .failed(_, let failure):
+          return StalledSend(
+            item: item, recipients: recipients, message: FailureCopy.send(failure, paused: false, names: allNames),
+            action: failure == .recipientUpdateRequired ? .gotIt : .dismiss)
+        case .sending, .sent:
+          return nil
+        }
       }
     }
   }
@@ -82,7 +84,7 @@ extension AppModel {
     var retried: [String] = []
     defer { if !retried.isEmpty { sends.runNow(jobIds: retried) } }
     for item in outbox where item.isPaused {
-      do { try await core.retrySend(jobId: item.jobId) } catch { throw Problem(error) }
+      do { try await core.retrySend(jobId: item.jobId) } catch { throw Problem(error, during: "retry send") }
       retried.append(item.jobId)
     }
   }

@@ -504,7 +504,7 @@ struct GroupSettingsScreen: View {
       toast = Toast(text: "Group renamed", systemImage: "checkmark.circle.fill")
       await load()
     } catch {
-      problem = Problem(error)
+      problem = Problem(error, during: "rename group")
     }
   }
 
@@ -513,7 +513,7 @@ struct GroupSettingsScreen: View {
       try await model.core.leaveGroup(groupId: groupId)
       router.friendsPath.removeAll()
     } catch {
-      problem = Problem(error)
+      problem = Problem(error, during: "leave group")
     }
   }
 }
@@ -617,7 +617,7 @@ struct AddMembersScreen: View {
       added += 1
       _ = router.friendsPath.popLast()
     } catch {
-      problem = Problem(error)
+      problem = Problem(error, during: "add group members")
     }
   }
 }
@@ -789,7 +789,7 @@ struct NameGroupStep: View {
       made += 1
       created(id)
     } catch {
-      problem = Problem(error)
+      problem = Problem(error, during: "create group")
     }
   }
 }

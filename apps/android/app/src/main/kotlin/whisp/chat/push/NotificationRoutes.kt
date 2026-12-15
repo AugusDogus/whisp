@@ -14,12 +14,12 @@ import whisp.chat.ui.app.Route
  * bypass a block or reopen a viewed whisp.
  */
 suspend fun routesFor(core: WhispCoreInterface, target: NotificationTarget): List<Route> {
-    CoreOutcome.of { core.refreshForNotification(target) }
+    CoreOutcome.of("refreshForNotification") { core.refreshForNotification(target) }
     return when (target) {
         is NotificationTarget.Whisp -> {
-            val inbox = (CoreOutcome.of { core.refreshInbox() } as? CoreOutcome.Success)?.value.orEmpty()
+            val inbox = (CoreOutcome.of("refreshInbox") { core.refreshInbox() } as? CoreOutcome.Success)?.value.orEmpty()
             // Reply goes to the sender only when they are a friend you can send to.
-            val friend = (CoreOutcome.of { core.friends() } as? CoreOutcome.Success)?.value.orEmpty()
+            val friend = (CoreOutcome.of("friends") { core.friends() } as? CoreOutcome.Success)?.value.orEmpty()
                 .firstOrNull { it.id == target.senderId }
             val items = inbox.filter { it.senderId == target.senderId }
                 .sortedBy { it.receivedAt }
@@ -36,7 +36,7 @@ suspend fun routesFor(core: WhispCoreInterface, target: NotificationTarget): Lis
             if (items.isEmpty()) listOf(Route.Friends) else listOf(Route.Friends, Route.Viewer(items))
         }
         is NotificationTarget.GroupWhisp -> {
-            val groups = (CoreOutcome.of { core.groups() } as? CoreOutcome.Success)?.value.orEmpty()
+            val groups = (CoreOutcome.of("groups") { core.groups() } as? CoreOutcome.Success)?.value.orEmpty()
             val group = groups.firstOrNull { it.id == target.groupId }
             if (group == null) listOf(Route.Friends) else listOf(Route.Friends, Route.Group(group.id, group.name))
         }

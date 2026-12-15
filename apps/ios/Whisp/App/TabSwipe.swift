@@ -32,6 +32,22 @@ struct PageDrag {
     let distance = left ? -translation : translation
     return distance >= 24 && (speed > 500 || (distance >= width / 3 && speed > -500))
   }
+
+  static let duration: TimeInterval = 0.32
+
+  /// A cubic with evenly spaced x coordinates starts at 3 * y1 and
+  /// ends at rest. Match the pan's speed toward the chosen edge. For
+  /// fast flicks, use constant deceleration over the remaining distance.
+  func settling(progress: CGFloat, velocity: CGFloat, commit: Bool) -> (speed: CGFloat, firstPoint: CGPoint) {
+    let remaining = commit ? 1 - progress : progress
+    guard remaining > 0 else { return (1, .zero) }
+    let distance = width * remaining
+    let towardEdge = max(0, left == commit ? -velocity : velocity)
+    let glide = Self.duration * sqrt(remaining)
+    let duration = towardEdge > 0 ? min(glide, 2 * distance / towardEdge) : glide
+    let slope = towardEdge * duration / distance
+    return (remaining * Self.duration / duration, CGPoint(x: 1 / 3, y: slope / 3))
+  }
 }
 
 private struct PagePan: UIGestureRecognizerRepresentable {
@@ -63,8 +79,8 @@ private struct PagePan: UIGestureRecognizerRepresentable {
       let left = velocity < 0
       let forward = direction == .leftToRight ? left : !left
       guard let destination = router.swipeDestination(from: page, forward: forward),
-        let view = pan.view, let root = view.window?.rootViewController,
-        let tabs = UITabBarController.all(under: root).first(where: { view.isDescendant(of: $0.view) }),
+        let view = pan.view,
+        let tabs = coordinator.tabBarController(containing: view),
         tabs.transitionCoordinator == nil, tabs.view.bounds.width > 0
       else { return }
       let drag = PageDrag(width: tabs.view.bounds.width, left: left)
@@ -83,7 +99,7 @@ private struct PagePan: UIGestureRecognizerRepresentable {
       let commit = pan.state == .ended && slide.drag.commits(translation: x, velocity: velocity)
         && router.tab == page && router.viewer == nil
       if slide.started {
-        slide.track(commit ? .finish : .cancel)
+        slide.track(.end(progress: slide.drag.progress(x), velocity: velocity, commit: commit))
       } else if commit {
         router.tab = slide.destination
       }
@@ -93,6 +109,19 @@ private struct PagePan: UIGestureRecognizerRepresentable {
 
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
     var slide: TabSlide?
+    private weak var cachedTabs: UITabBarController?
+
+    @MainActor
+    func tabBarController(containing view: UIView) -> UITabBarController? {
+      if let cachedTabs, cachedTabs.view.window === view.window, view.isDescendant(of: cachedTabs.view) {
+        return cachedTabs
+      }
+      guard let root = view.window?.rootViewController,
+        let found = UITabBarController.all(under: root).first(where: { view.isDescendant(of: $0.view) })
+      else { return nil }
+      cachedTabs = found
+      return found
+    }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
       guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
@@ -123,11 +152,12 @@ private struct PagePan: UIGestureRecognizerRepresentable {
 /// SwiftUI owns the delegate again as soon as UIKit has requested the transition.
 @MainActor
 final class TabSlide: UIPercentDrivenInteractiveTransition, UITabBarControllerDelegate, UIViewControllerAnimatedTransitioning {
-  enum Input { case drag(CGFloat), finish, cancel }
+  enum Input { case drag(CGFloat), end(progress: CGFloat, velocity: CGFloat, commit: Bool) }
 
   let drag: PageDrag
   let destination: AppTab
   private(set) var started = false
+  private var animator: UIViewPropertyAnimator?
   private var completed: ((Bool) -> Void)?
   // UIKit may ask for the interaction controller a frame before it starts
   // the animation. Keep the latest input, even if the finger already lifted.
@@ -140,8 +170,13 @@ final class TabSlide: UIPercentDrivenInteractiveTransition, UITabBarControllerDe
     }
     switch input {
     case .drag(let progress): update(progress)
-    case .finish: finish()
-    case .cancel: cancel()
+    case .end(let progress, let velocity, let commit):
+      // A quick flick can end before UIKit starts the transition.
+      update(progress)
+      let settling = drag.settling(progress: progress, velocity: velocity, commit: commit)
+      completionSpeed = settling.speed
+      timingCurve = UICubicTimingParameters(controlPoint1: settling.firstPoint, controlPoint2: CGPoint(x: 2 / 3, y: 1))
+      if commit { finish() } else { cancel() }
     }
   }
 
@@ -149,7 +184,6 @@ final class TabSlide: UIPercentDrivenInteractiveTransition, UITabBarControllerDe
     self.drag = drag
     self.destination = destination
     super.init()
-    completionCurve = .easeOut
   }
 
   func begin(in controller: UITabBarController, forward: Bool, router: Router, source: AppTab) {
@@ -189,32 +223,48 @@ final class TabSlide: UIPercentDrivenInteractiveTransition, UITabBarControllerDe
     return self
   }
 
-  func transitionDuration(using transitionContext: (any UIViewControllerContextTransitioning)?) -> TimeInterval { 0.32 }
+  func transitionDuration(using transitionContext: (any UIViewControllerContextTransitioning)?) -> TimeInterval {
+    PageDrag.duration
+  }
 
   func animateTransition(using context: any UIViewControllerContextTransitioning) {
-    guard let from = context.view(forKey: .from), let to = context.view(forKey: .to) else {
-      context.completeTransition(false)
-      completed?(false)
-      return
-    }
-    let shift = CGAffineTransform(translationX: drag.left ? drag.width : -drag.width, y: 0)
-    to.frame = from.frame
-    to.transform = shift
-    context.containerView.addSubview(to)
-    UIView.animate(withDuration: transitionDuration(using: context), delay: 0, options: .curveLinear) {
-      from.transform = shift.inverted()
-      to.transform = .identity
-    } completion: { _ in
-      let finished = !context.transitionWasCancelled
-      context.completeTransition(finished)
-      from.transform = .identity
-      to.transform = .identity
-      self.completed?(finished)
-    }
+    interruptibleAnimator(using: context).startAnimation()
+  }
+
+  // UIKit honors a custom completion timing curve only for an interruptible animator.
+  func interruptibleAnimator(using context: any UIViewControllerContextTransitioning) -> any UIViewImplicitlyAnimating {
+    if let animator { return animator }
+    let animator = UIViewPropertyAnimator(duration: PageDrag.duration, curve: .linear)
+    self.animator = animator
     Task { @MainActor in
       guard let input = pending else { return }
       pending = nil
       track(input)
     }
+    guard let from = context.view(forKey: .from), let to = context.view(forKey: .to) else {
+      animator.addCompletion { _ in
+        context.completeTransition(false)
+        self.completed?(false)
+        self.animator = nil
+      }
+      return animator
+    }
+    let shift = CGAffineTransform(translationX: drag.left ? drag.width : -drag.width, y: 0)
+    to.frame = from.frame
+    to.transform = shift
+    context.containerView.addSubview(to)
+    animator.addAnimations {
+      from.transform = shift.inverted()
+      to.transform = .identity
+    }
+    animator.addCompletion { _ in
+      let finished = !context.transitionWasCancelled
+      context.completeTransition(finished)
+      from.transform = .identity
+      to.transform = .identity
+      self.completed?(finished)
+      self.animator = nil
+    }
+    return animator
   }
 }

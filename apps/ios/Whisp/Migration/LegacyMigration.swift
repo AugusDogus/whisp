@@ -23,7 +23,8 @@ final class LegacyMigration {
   @discardableResult
   func run() async -> LegacyImportOutcome? {
     do {
-      if case .finished(let report) = try importer.status() {
+      let importer = self.importer
+      if case .finished(let report) = try await Task.detached(priority: .userInitiated, operation: { try importer.status() }).value {
         outcome = .finished(report: report)
         return outcome
       }
@@ -43,7 +44,7 @@ final class LegacyMigration {
     } catch {
       Observability.record(error, during: "import previous app")
       Logger.migration.error(
-        "Importing the previous whisp app's data failed: \(error.localizedDescription, privacy: .public) Its data was kept; the import runs again on the next launch.")
+        "Importing the previous whisp app's data failed: \(error.localizedDescription, privacy: .private) Its data was kept; the import runs again on the next launch.")
       return nil
     }
   }
@@ -64,7 +65,7 @@ final class LegacyMigration {
       Logger.migration.notice(
         "Imported \(report.accounts.count, privacy: .public) account(s) from the previous whisp app; session: \(String(describing: report.session), privacy: .private).")
     case .failed(let reason):
-      Logger.migration.error("The import from the previous whisp app failed: \(String(describing: reason), privacy: .public)")
+      Logger.migration.error("The import from the previous whisp app failed: \(String(describing: reason), privacy: .private)")
       Observability.record(.legacyImport(reason))
     case .locked:
       Logger.migration.notice("The previous whisp app's data is locked; the import runs on the next launch.")

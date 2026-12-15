@@ -194,6 +194,8 @@ import WhispCore
       return
     }
     #expect(problem.message == "Close it and try again. It stays unread.")
+    let lostClaim = FailureCopy.open(CoreError.Server(operation: "mls.claimView", status: 500, reason: "timeout", failure: nil), claiming: true)
+    #expect(lostClaim.message == "Refresh your inbox and try again.")
   }
 
   @Test func anIncompleteInvitationCannotBeRetried() async throws {

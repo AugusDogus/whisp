@@ -5,14 +5,15 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import whisp.chat.core.CoreException
 import whisp.chat.core.OutboxStatus
 import whisp.chat.core.SessionState
@@ -46,6 +47,8 @@ class SessionBootstrapper(
     private val registerPush: suspend () -> Unit = {},
     /** Runs before the first restore: the Expo data import. Must not throw. */
     private val beforeRestore: suspend () -> Unit = {},
+    /** Shared with the Friends page, which refreshes the same lists when it opens. */
+    private val refreshes: ListRefreshes = ListRefreshes(core),
 ) {
     private val mutex = Mutex()
     private val _startup = MutableStateFlow<StartupState>(StartupState.Starting)
@@ -93,38 +96,57 @@ class SessionBootstrapper(
 
     private suspend fun run() {
         if (_startup.value !is StartupState.Ready) {
-            beforeRestore()
-            try {
-                withContext(Dispatchers.IO) { core.purgePlaintext() }
-            } catch (e: CoreException) {
-                // A leftover that cannot be removed must not block startup; the next
-                // launch tries again. The viewer still deletes what it opens.
-                Log.w(TAG, "Purging leftover plaintext failed: ${e.message}")
-                Observability.record(e, "purge plaintext")
-            }
-            _startup.value = try {
-                core.restoreSession()
-                StartupState.Ready
-            } catch (e: CoreException) {
-                // Locked: the next foreground (after unlock) tries again.
-                StartupState.Failed(UiError.from(e))
+            // Sweep crash leftovers during migration, before a restored session can open new media.
+            _startup.value = coroutineScope {
+                val purge = async(Dispatchers.IO) {
+                    try {
+                        core.purgePlaintext()
+                    } catch (e: CoreException) {
+                        // A leftover that cannot be removed must not block startup; the next
+                        // launch tries again. The viewer still deletes what it opens.
+                        Log.w(TAG, "Purging leftover plaintext failed: ${e.javaClass.simpleName}")
+                        Observability.record(e, "purge plaintext")
+                    }
+                }
+                beforeRestore()
+                purge.await()
+                try {
+                    core.restoreSession()
+                    StartupState.Ready
+                } catch (e: CoreException) {
+                    // Locked: the next foreground (after unlock) tries again.
+                    Observability.actionFailed(e, "restore session")
+                    StartupState.Failed(UiError.from(e))
+                }
             }
         }
         val session = core.sessionState() as? SessionState.SignedIn ?: return
         preparedAccountId = session.account.id
-        // Each step is independent; a stub or an offline server must not block the rest.
-        ignoring("prepare device") { core.prepareDevice() }
-        // Recipients' new phones get the keys of whisps they haven't opened.
-        ignoring("reshare sent keys") { core.reshareSentKeys() }
-        ignoring("resume sends") {
-            core.outbox()
-                .filter { it.status is OutboxStatus.Sending }
-                .forEach { sends.enqueue(it.jobId, SendStart.Resume) }
+        // Reapply the local send journal before prepareDevice uses the network, while
+        // independent inbox/requests/groups refreshes and push registration start immediately.
+        coroutineScope {
+            val deviceMaintenance = async {
+                var pending = emptyList<String>()
+                ignoring("resume sends") {
+                    pending = refreshes.outbox().filter { it.status is OutboxStatus.Sending }.map { it.jobId }
+                }
+                ignoring("prepare device") { core.prepareDevice() }
+                // Recipients' new phones get the keys of whisps they haven't opened.
+                ignoring("reshare sent keys") { core.reshareSentKeys() }
+                if ((core.sessionState() as? SessionState.SignedIn)?.account?.id == session.account.id) {
+                    pending.forEach { sends.enqueue(it, SendStart.Resume) }
+                }
+            }
+            val inbox = async { ignoring("refresh inbox") { refreshes.refreshInbox() } }
+            val requests = async { ignoring("refresh friend requests") { refreshes.friendRequests() } }
+            val groups = async { ignoring("refresh groups") { refreshes.groups() } }
+            val push = async { registerPush() }
+            deviceMaintenance.await()
+            inbox.await()
+            requests.await()
+            groups.await()
+            push.await()
         }
-        ignoring("refresh inbox") { core.refreshInbox() }
-        ignoring("refresh friend requests") { core.friendRequests() }
-        ignoring("refresh groups") { core.groups() }
-        registerPush()
     }
 
     /** [action] names the step in logs and crash reporting. */
@@ -133,7 +155,7 @@ class SessionBootstrapper(
             block()
         } catch (e: CoreException) {
             // Best effort: screens load and surface their own errors. Logged for diagnosis.
-            Log.w(TAG, "Foreground step '$action' failed: ${e.message}")
+            Log.w(TAG, "Foreground step '$action' failed: ${e.javaClass.simpleName}")
             Observability.record(e, action)
         }
     }

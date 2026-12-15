@@ -21,13 +21,69 @@ struct TelemetryRecord: Equatable, Sendable {
 
   var delivery: Delivery
   var level: Level
-  /// `core`, `send`, or `app`.
+  /// `core`, `viewer`, `send`, or `app`.
   var category: String
   /// Fixed text, for example `CoreError.Server`.
   var message: String
   var data: [String: String]
   /// Groups events by kind and operation rather than by message text.
   var fingerprint: [String]
+
+  enum ViewerStage: String {
+    case open, authorize, keys, download, decrypt, claim
+    case photo = "photo_decode"
+    case video = "video_playback"
+  }
+
+  /// User-visible actions, unlike background refreshes, warrant a report when offline.
+  static func actionFailure(_ error: any Error, during action: StaticString) -> TelemetryRecord {
+    var record = Self.error(error, during: action)
+    switch error {
+    case CoreError.Network: record.delivery = .event
+    case CoreError.Server(_, let status, _, let failure) where status >= 500 || failure == .unknown:
+      record.delivery = .event
+    default: break
+    }
+    record.fingerprint.append("\(action)")
+    return record
+  }
+
+  /// Only report failures which reach the visible viewer, never a speculative preload.
+  static func viewerFailure(_ error: any Error, claiming: Bool = false) -> TelemetryRecord {
+    var record = Self.error(error, during: claiming ? "confirm whisp unviewed" : "open whisp")
+    let operation = record.data["operation"] ?? ""
+    let stage: ViewerStage
+    if claiming {
+      stage = .claim
+    } else {
+      switch operation {
+      case "mls.delivery": stage = .authorize
+      case "mls.sync", "missing Welcome tree": stage = .keys
+      case _ where operation.hasPrefix("Welcome "): stage = .keys
+      case _ where operation.hasPrefix("media download"): stage = .download
+      case _ where operation.hasPrefix("attachment ") || operation.hasPrefix("media decryption"): stage = .decrypt
+      default: stage = .open
+      }
+    }
+    switch error {
+    case CoreError.Server(_, _, _, .alreadyViewed?), CoreError.ProtocolFailure(operation: CoreError.pendingImportOperation, _):
+      record.delivery = .breadcrumb
+    default:
+      if record.level != .info { record.delivery = .event }
+    }
+    record.category = "viewer"
+    record.data["stage"] = stage.rawValue
+    record.fingerprint = ["viewer", stage.rawValue, record.message, operation]
+    return record
+  }
+
+  static func viewerMedia(_ stage: ViewerStage, slow: Bool = false) -> TelemetryRecord {
+    let kind = slow ? "slow" : "failed"
+    return TelemetryRecord(
+      delivery: .event, level: slow ? .warning : .error, category: "viewer",
+      message: "Viewer \(kind): \(stage.rawValue)", data: ["stage": stage.rawValue],
+      fingerprint: ["viewer", stage.rawValue, kind])
+  }
 
   /// A failed core call. `action` names what the app was doing (a literal at the call site).
   static func coreError(_ error: CoreError, during action: StaticString? = nil) -> TelemetryRecord {
@@ -83,11 +139,12 @@ struct TelemetryRecord: Equatable, Sendable {
   static func error(_ error: any Error, during action: StaticString? = nil) -> TelemetryRecord {
     if let core = error as? CoreError { return coreError(core, during: action) }
     let nsError = error as NSError
-    var data = ["error": String(reflecting: type(of: error)), "domain": nsError.domain, "code": String(nsError.code)]
+    let domain = operationName(nsError.domain)
+    var data = ["error": String(reflecting: type(of: error)), "domain": domain, "code": String(nsError.code)]
     if let action { data["action"] = "\(action)" }
     return TelemetryRecord(
-      delivery: .event, level: .error, category: "app", message: "Error.\(nsError.domain)", data: data,
-      fingerprint: ["app-error", nsError.domain, String(nsError.code)])
+      delivery: .event, level: .error, category: "app", message: "Error.\(domain)", data: data,
+      fingerprint: ["app-error", domain, String(nsError.code)])
   }
 
   /// The Expo import stopped (docs/native/migration.md). Only the kind and the
@@ -182,7 +239,7 @@ struct OutboxTelemetry: Sendable {
     case .failed(let failure):
       data["failure"] = failure.code
       // Device-side failures (or no stable reason) point at a bug worth a report.
-      let unexpected = [FailureReason.unknown, .storage, .compression].contains(failure)
+      let unexpected = [FailureReason.unknown, .storage, .compression, .notDelivered, .serverUnavailable].contains(failure)
       return TelemetryRecord(
         delivery: unexpected ? .event : .breadcrumb, level: .error, category: "send", message: "Send failed",
         data: data, fingerprint: ["send-failed", failure.code])

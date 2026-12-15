@@ -1,5 +1,7 @@
 package whisp.chat.feature.camera
 
+import whisp.chat.observability.Observability
+import whisp.chat.observability.TelemetryRecord
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -29,6 +31,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import kotlin.coroutines.resume
@@ -60,6 +63,12 @@ sealed interface CameraAvailability {
 
     /** This device has no camera at all. */
     data object None : CameraAvailability
+
+    /**
+     * What a closed camera reports: it starts again on the next bind, and nothing
+     * may use it before then. Only [None], a fact of the device, outlives it.
+     */
+    fun released(): CameraAvailability = if (this == None) None else Starting
 }
 
 /** The bound lens's zoom: the current ratio and what it offers (capped at [MAX_ZOOM]). */
@@ -165,6 +174,7 @@ class CameraController(private val context: Context) {
         boundOwner = null
         _zoom.value = null
         _surfaceRequest.value = null
+        _availability.update { it.released() }
     }
 
     private suspend fun open(owner: LifecycleOwner, lens: Lens) {
@@ -176,6 +186,7 @@ class CameraController(private val context: Context) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            Observability.actionFailed(e, "initialize camera")
             _availability.value = CameraAvailability.Failed
             return
         }
@@ -211,6 +222,7 @@ class CameraController(private val context: Context) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            Observability.actionFailed(e, "bind camera")
             _availability.value = CameraAvailability.Failed
         }
     }
@@ -275,7 +287,10 @@ class CameraController(private val context: Context) {
                 }
 
                 override fun onError(exception: ImageCaptureException) {
-                    if (continuation.isActive) continuation.resume(false)
+                    if (continuation.isActive) {
+                        Observability.actionFailed(exception, "capture photo")
+                        continuation.resume(false)
+                    }
                 }
             },
         )
@@ -302,9 +317,13 @@ class CameraController(private val context: Context) {
                 recording = null
                 val saved = event.error == VideoRecordEvent.Finalize.ERROR_NONE ||
                     event.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED
-                if (continuation.isActive) continuation.resume(if (saved) RecordingResult.Saved else RecordingResult.Failed)
+                if (continuation.isActive) {
+                    if (!saved) Observability.record(TelemetryRecord.mediaFailure("record video", event.error))
+                    continuation.resume(if (saved) RecordingResult.Saved else RecordingResult.Failed)
+                }
             }
         } catch (e: IllegalStateException) {
+            Observability.actionFailed(e, "start recording")
             // Video capture is not bound (camera cannot stream it) or already recording.
             if (torch) camera?.cameraControl?.enableTorch(false)
             continuation.resume(RecordingResult.Failed)

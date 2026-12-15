@@ -32,7 +32,7 @@ struct MainTabView: View {
   private var noticeBottomClearance: CGFloat {
     // iPad's tab bar is at the top.
     guard sizeClass == .compact else { return 16 }
-    let accessory = model.activeSends > 0 || model.outbox.contains(where: \.isPaused)
+    let accessory = model.activeSends > 0 || model.hasPausedSends
     return 70 + (accessory ? 56 : 0)
   }
 
@@ -107,15 +107,58 @@ struct MainTabView: View {
 
 extension MainTabView {
   /// Your own face as the Profile tab's icon, ringed while Profile is open.
-  /// Tab bar items draw images, so the face is rendered to one.
+  /// Tab bar items draw images, so the face is rendered once and cached per visual key.
   @MainActor fileprivate var profileIcon: Image {
     guard let account = model.account else { return Image(systemName: "person.crop.circle.fill") }
+    let person = model.person(for: account.id)
+    let photo = person.imageURL.flatMap { AvatarImages.shared.cached($0) }
+    let selected = router.tab == .profile
+    return ProfileIconCache.shared.image(person: person, photo: photo, selected: selected, colorScheme: colorScheme)
+  }
+}
+
+/// Caches the rendered 3x Profile tab bar icon so tab switches, badge updates and swipes
+/// never re-run `ImageRenderer` synchronously on the main thread.
+@MainActor final class ProfileIconCache {
+  static let shared = ProfileIconCache()
+
+  private struct Key: Equatable {
+    let id: String
+    let name: String
+    let imageURL: URL?
+    let photoIdentity: ObjectIdentifier?
+    let selected: Bool
+    let colorScheme: ColorScheme
+  }
+
+  private var entries: [(key: Key, image: Image)] = []
+  private var lastEntry: (key: Key, image: Image)?
+
+  func image(person: Person, photo: UIImage?, selected: Bool, colorScheme: ColorScheme) -> Image {
+    let key = Key(
+      id: person.id, name: person.name, imageURL: person.imageURL,
+      photoIdentity: photo.map(ObjectIdentifier.init), selected: selected, colorScheme: colorScheme)
+    if let last = lastEntry, last.key == key { return last.image }
+    if let hit = entries.first(where: { $0.key == key }) {
+      lastEntry = hit
+      return hit.image
+    }
     let renderer = ImageRenderer(
-      content: ProfileTabFace(person: model.person(for: account.id), selected: router.tab == .profile)
+      content: ProfileTabFace(person: person, selected: selected)
         .environment(\.colorScheme, colorScheme))
     renderer.scale = 3
-    guard let image = renderer.uiImage else { return Image(systemName: "person.crop.circle.fill") }
-    return Image(uiImage: image.withRenderingMode(.alwaysOriginal))
+    guard let rendered = renderer.uiImage else { return Image(systemName: "person.crop.circle.fill") }
+    let image = Image(uiImage: rendered.withRenderingMode(.alwaysOriginal))
+    let entry = (key, image)
+    if entries.count >= 8 { entries.removeFirst() }
+    entries.append(entry)
+    lastEntry = entry
+    return image
+  }
+
+  func clear() {
+    entries.removeAll()
+    lastEntry = nil
   }
 }
 
@@ -142,6 +185,8 @@ private struct EmberTabBadges: UIViewRepresentable {
 
   final class Coordinator {
     var pending: Task<Void, Never>?
+    var lastKey: (tab: AppTab, hidden: Bool, count: Int, signal: UIColor)?
+    weak var cachedTabController: UITabBarController?
   }
 
   func makeCoordinator() -> Coordinator { Coordinator() }
@@ -154,19 +199,35 @@ private struct EmberTabBadges: UIViewRepresentable {
   }
 
   func updateUIView(_ view: UIView, context: Context) {
+    if let last = context.coordinator.lastKey,
+      last.tab == tab, last.hidden == hidden, last.count == count, last.signal == signal
+    {
+      return
+    }
+    context.coordinator.lastKey = (tab, hidden, count, signal)
     context.coordinator.pending?.cancel()
     guard count > 0, !hidden else { return }
+    let coordinator = context.coordinator
     context.coordinator.pending = Task { @MainActor [weak view] in
       guard !Task.isCancelled else { return }
-      tintBadges(in: view?.window)
+      tintBadges(in: view?.window, coordinator: coordinator)
       do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
-      tintBadges(in: view?.window)
+      tintBadges(in: view?.window, coordinator: coordinator)
     }
   }
 
-  private func tintBadges(in window: UIWindow?) {
-    guard let root = window?.rootViewController else { return }
-    for controller in UITabBarController.all(under: root) {
+  private func tintBadges(in window: UIWindow?, coordinator: Coordinator) {
+    let controllers: [UITabBarController]
+    if let cached = coordinator.cachedTabController, cached.view.window === window {
+      controllers = [cached]
+    } else if let root = window?.rootViewController {
+      let found = UITabBarController.all(under: root)
+      if found.count == 1 { coordinator.cachedTabController = found[0] }
+      controllers = found
+    } else {
+      return
+    }
+    for controller in controllers {
       let bar = controller.tabBar
       if let tinted = tinted(bar.standardAppearance) { bar.standardAppearance = tinted }
       if let tinted = tinted(bar.scrollEdgeAppearance) { bar.scrollEdgeAppearance = tinted }
@@ -229,6 +290,7 @@ private struct TabSidebarHidden: UIViewRepresentable {
   }
 
   func updateUIView(_ view: UIView, context: Context) {
+    guard UIDevice.current.userInterfaceIdiom == .pad else { return }
     let coordinator = context.coordinator
     let isHidden = isHidden
     // After this update, once SwiftUI has applied the placement for the
@@ -255,7 +317,7 @@ private struct OutboxAccessory: ViewModifier {
   @Environment(Router.self) private var router
   @State private var showsDone = false
 
-  private var hasPaused: Bool { model.outbox.contains(where: \.isPaused) }
+  private var hasPaused: Bool { model.hasPausedSends }
 
   func body(content: Content) -> some View {
     if #available(iOS 26.1, *) {
@@ -284,7 +346,7 @@ private struct OutboxAccessoryView: View {
   @Environment(\.tabViewBottomAccessoryPlacement) private var placement
 
   /// The newest send in flight, or a paused one waiting on a retry.
-  private var paused: Bool { model.activeSends == 0 && model.outbox.contains(where: \.isPaused) }
+  private var paused: Bool { model.activeSends == 0 && model.hasPausedSends }
 
   /// Who the sends in flight (or paused) go to, with a short name each: a
   /// person's first name, a group's whole name.

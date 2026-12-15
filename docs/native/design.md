@@ -42,7 +42,7 @@ From **Afterglow**:
 
 From **Ember Loop**:
 
-1. **Send lives where the shutter was.** On iOS the review CTA is centered on the shutter's center, so the thumb does not move between snap and send.
+1. **Keep Send within thumb reach.** Both platforms group editing and sending at the bottom of the capture review.
 2. The **state ring table**: one ring vocabulary per avatar (unread, sending, paused, sent, failed, needs update), with a single corner-badge priority so dense rows stay readable.
 3. The **Recent** row in the send sheet (streaks at risk first, then streaks, then recent activity).
 4. **No dead ends**: the send sheet's empty state has an Add friends action, the viewer's already-opened and failed states have Next or Close and Reply, and a few-friends footer fills the empty half of Friends.
@@ -77,11 +77,11 @@ The ember palette above was replaced. The user's decisions, which this spec foll
 
 1. **A whisp waits, then burns.** It carries the accent while it waits, it opens with a deliberate reveal, and it burns out once seen (ash). Every ring, glyph, badge and transition follows that grammar, and nothing else in the UI takes the accent.
 2. **Each platform shows off its own language.** iOS is light and glass: rings that shimmer, symbols that animate, content that zooms out of the face that sent it. Android is shape and spring: cookies that turn, shapes that morph, a bloom out of a shape. The two apps share a grammar, not a look.
-3. **The loop is short and thumb-sized.** Snap, send, open and reply each take one tap in the bottom third of the screen. Send sits where the shutter was.
+3. **The loop is short and thumb-sized.** Snap, send, open and reply each take one tap in the bottom third of the screen.
 4. **Every state is designed.** Loading, empty, failed, paused, needs update, partial delivery, already opened: each has a hero, a sentence and at most one action. Nothing is a dead end.
 5. **Motion explains, haptics confirm.** Every animation shows cause and effect (where something came from or went). Every haptic pairs with a visible change. Nothing animates on scroll and nothing buzzes on passive updates the user is not watching.
 6. **Accessible by construction.** Color is never the only signal. All text meets 4.5:1. Reduce Motion, Dynamic Type through AX5 / font scale 2.0, VoiceOver and TalkBack are part of each screen's acceptance criteria, not an afterthought.
-7. **View-once semantics never wait on design.** Reveal and burn animations are purely cosmetic. `didDisplay` / acknowledge timing and plaintext deletion in `ViewerModel` / `ViewerViewModel` are unchanged.
+7. **View-once semantics never wait on design.** The viewer claims each prepared whisp online just before reveal. Animations never grant access. Acknowledgment follows the first frame and release deletes the plaintext.
 
 ---
 
@@ -537,18 +537,43 @@ AC:
 
 ### 5.5 Capture review
 
-iOS:
+In release builds, Text, Draw and Save share a bottom toolbar. Discard sits to its left and a compact Send button sits to its right. On narrow screens or with a recipient selected, Send gets a separate row below the tools so the label and Choose fit. Tapping empty space and tapping Text open the same editor. Drawing never changes the framing of a photo or video.
+
+Draw replaces the review controls with Undo, Redo, the current tool, the current color and Done. Tap the tool for brushes, shapes and line widths. In the horizontal toolbar, this menu also includes the stroke eraser. Tap the swatch for colors. Only one panel opens at a time, and choosing an option closes it.
+
+In development builds, Discard sits at the top left. The paper plane opens the recipient picker. With recipients selected, the plane sends directly. Tap the name to change recipients or the × beside it to clear them.
+
+On phones, the tools form a shallow arc centered above the round Send button. Tap the chevron between Draw and Stickers to fold the tools away. The arc shrinks around the chevron as the tools slide inward. The chevron turns up and settles 10 points lower. Tap the same spot to reopen the tools. Send stays in place throughout. The recipient sits at the top right, opposite Discard. Wide windows fit all the controls in one horizontal row with a sliders button to fold and reopen the tools. Save shows progress in its own slot, then a checkmark until the artwork changes.
+
+On phones in development builds, Draw and Text replace the tools in the arc. A round Done button takes the place of Send. The eraser sits at the right end of the drawing arc. Tap it again to return to the last brush. Brush and color choices open above the arc.
+
+As the keyboard rises, the text controls flatten into a row above it and the keyboard takes over Done. When the keyboard closes, the row curves back into place and the round button returns beneath it. Finishing a caption restores the review tools. Hiding the keyboard while still editing keeps the text tools and Done.
+
+Development builds add style choices to the text editor and a separate Stickers button between Draw and Save. Drag styled text and stickers to move them. Pinch an item to resize it. The standard caption remains a full-width band. Edits appear in the send preview and are flattened into the saved or sent media.
+
+On the first foreground launch of a development build with stickers, whisp loads the public 7TV catalog and up to 16 popular previews in the background after startup. It attempts this once per install. Taking a photo or video never triggers it. If the phone was offline or cached files were evicted, opening Stickers loads missing previews on demand.
+
+The picker sends typed searches to 7TV only while open. It filters out private, unlisted, deleted and NSFW-flagged entries and caches decoded frames in memory. The device cache holds public emote files and the default popular page for up to seven days since last use. Typed queries stay out of disk storage. It sends no whisp credentials or captured media to 7TV. Check catalog usage rights and moderation requirements before enabling this in release builds.
+
+Animated emotes loop in the picker and editor. The sender renders the animation into the video before encryption. A photo with an animated sticker becomes a silent video of 3 to 8 seconds on save or send. Removing the last animated sticker restores still photo export. The recipient picker shows the first frame. Recipients need no 7TV connection.
+
+Development review with a recipient selected
 
 ```
- (x)                                              (Aa)
-                                                  (↓)
-              [ your photo / looping video ]
-  [ captions as today ]
-          [ (maya)(theo) To maya and theo  x ]     target chip (when set)
- [ ( paperplane.fill   Send to maya and theo ) ]   glass tinted `mediaAction` (near-white) with an ink label, width = screen - 32, 56pt
+Phone
+(×)                 [ avatar  Maya  ⌄  |  × ]
+
+                Draw  ⌄  Sticker
+             Aa                  ↓
+                    (Send)
+
+Wide window
+(Sliders)  [ Aa   Draw   Sticker   ↓ ]  [ avatar  Maya  ⌄  |  × ]  (Send)
 ```
 
-- The send capsule is **centered on the shutter's center point**, so the thumb does not move. It morphs out of the shutter through today's `glassEffectID("primary")`. Label: "Send to" (no target), "Send to maya", "Send to maya and theo", "Send to maya and 2 others", "Send to climbing crew". `paperplane.fill` bounces once on appear.
+iOS
+
+- The compact Send button uses a paper plane. In a separate row the glass capsule reads “Send to” or names the recipients. A direct send also shows Choose.
 - While editing a caption, Send hides. Tap the keyboard’s Done key or tap outside the caption to finish.
 - Save: `square.and.arrow.down` magic-replaces to `checkmark` with `.success` and the toast (exists).
 - Discard: `.impact(weight: .light)`. Photos burn (3.7, at 60% duration 0.36 s) while the viewfinder fades back in beneath; video uses the fallback (scale 0.96, opacity 0, `.smooth(duration: 0.3)`).
@@ -556,8 +581,8 @@ iOS:
 
 Android:
 
-- `HorizontalFloatingToolbar` in the dark scope with `FloatingToolbarDefaults.standardFloatingToolbarColors()` (surfaceContainer): Discard, Save, Caption (`IconToggleButton` with shapes). Nothing on the toolbar takes the accent.
-- The toolbar's FAB slot is the send CTA: `FloatingToolbarDefaults.VibrantFloatingActionButton` in the dark scope's `primary` (near-white) with an ink `Send` icon, plus an `ExtendedFloatingActionButton`-style label "Send to" / "Send to maya" that collapses to the icon after 2 s. Addressed, the button takes the rest of the row beside the toolbar and keeps its label; a name too long for one line ("Send to climbing crew") goes on a second line rather than being cut after "Send to".
+- The bottom tools share a dark `HorizontalFloatingToolbar` with `FloatingToolbarDefaults.standardFloatingToolbarColors()`.
+- In a separate row, the Send label collapses to the icon after 2 s unless a recipient is selected or ambient motion is disabled.
 - Shutter to FAB: `SharedTransitionLayout` shared bounds between the shutter (88dp circle) and the FAB container, shape morphing Circle to the FAB's rounded square (`defaultSpatialSpec`). Nav bar hidden.
 - Caption bands stay.
 
@@ -565,7 +590,7 @@ States: photo, video (looping), caption editing, saving, saved, save failed (toa
 
 AC:
 
-- S: iOS review has one primary capsule, full width minus 32, whose vertical center matches the shutter's center in the camera screenshot (within 4pt); its label names the recipients.
+- S: the bottom controls fit above the system gesture area. When a target is set, the Send label names the recipients and Choose stays accessible.
 - S: Android review toolbar is neutral dark with a near-white send FAB; no accent anywhere on a photo review unless a recipient is armed.
 - R: iOS shutter visibly morphs into the capsule; Android shutter visibly moves into the FAB.
 - R: discard burns a photo upward with an ember edge (iOS 26 / Android 13+); video discards with a fade.
@@ -647,7 +672,7 @@ Android:
 - **Reveal (bloom)**: when the first frame draws, the media is clipped by `MorphShape(Morph(Cookie9Sided, Circle), p)` whose scale grows from avatar size to the screen diagonal (`slowSpatialSpec`, about 550 ms), `Confirm`. The decrypt hero stays beneath until the bloom has covered it, so the photo opens out of the face rather than as a dark disk beside it. Animations off: instant.
 - **Progress**: fuse segments; video's active segment is `LinearWavyProgressIndicator`.
 - **Header**: shared avatar, `titleMediumEmphasized` name, relative time, overlay `FilledTonalIconButton` close. Footer: `AssistChip(eye, "Opens once")` and a `FilledTonalButton("Reply")`. Today's header line "Opens once. Tap anywhere to close." moves into the footer chip.
-- **Advance**: tap; photos burn on API 33+ (fallback below), `SegmentTick`. The outgoing photo's decoded bitmap is kept while it is on screen (its plaintext is already released), so the burn always has something to burn. The next whisp is decrypted ahead once the current one is acknowledged; a tap before that opens it normally, and a failure opening ahead is retried by the tap's normal open, which shows Try again if it fails too. The tapped whisp is on screen before the next-ahead slot clears, so its decoded photo is never dropped in between.
+- **Advance**: tap; photos burn on API 33+ (fallback below), `SegmentTick`. The outgoing photo's decoded bitmap is kept while it is on screen (its plaintext is already released), so the burn always has something to burn. The next whisp is decrypted ahead once the current one is acknowledged; a tap before that opens it normally, and a failure opening ahead is retried by the tap's normal open, which shows Try again if it fails too. Keep the prepared photo available while the online claim runs. Only the winning viewer reveals the photo.
 - **Exit**: tapping past a last whisp that is a photo pops the viewer at once and burns the photo over the screen beneath (the viewer drops its backdrop so the burnt holes show Friends or Camera), then the viewer fades. X, back and Reply leave with a fade and a 0.88 scale. A last whisp that is a video, failed or still opening leaves on the viewer's own backdrop, never a frame of the bare window.
 - **Predictive back**: media scales to 0.88 and rounds to 32dp following the gesture; on commit it shrinks into the shared avatar.
 - **Failed / already viewed** (`viewer_failed`, `viewer_already_viewed`): `StatusPane` with a plain `Circle` hero (a spent whisp), Next or Close, and Reply.
@@ -859,7 +884,7 @@ What shipped in `apps/ios` for the key flows, and where it departs from the text
 - **Groups** open with a zoom out of the row's faces, a hero of the group's faces (ringed when something waits) with member names over the hearth, a glass "No new whisps" card when nothing waits, and Send a whisp pinned at the bottom.
 - **Viewer**: the fuse row keeps its height when hidden; the header face fades in after decrypting; the footer hint is quiet regular glass (never tinted, never a button) and Reply the only prominent control; failure cards make Reply the prominent button. Spark stops on failed items.
 - **Zoom sources** (`viewerSource(_:cornerRadius:)`) must clip to at most half the view's height, or the source draws nothing; a source inside a `glassEffect` also hides its content, so the camera hearth pill registers outside its glass.
-- **Send on the shutter line**: the camera records where its controls end while the tab bar shows and keeps that line when review hides the bar, so the send capsule's center matches the shutter's.
+- **Recording** keeps the shutter in place as the tab bar hides. Review uses the bottom safe area for the tools and Send.
 - **Rail counts** only direct inbox items (what a tap can open). The rail is held while the viewer is up, until its cover has finished dismissing (`Router.isViewerUp`), so the zoom returns into the same face, then the viewed face scales out.
 - **Demo media**: Debug builds read real photos and videos from `WHISP_DEMO_MEDIA` or `-WhispDemoMedia <dir>` for renders. Nothing is bundled.
 - At accessibility sizes the New rail becomes full-width rows with a leading "Send whisp" swipe and a matching accessibility action, and its counts say "video" when the newest is a video.
@@ -871,7 +896,7 @@ What shipped in `apps/ios` for the key flows, and where it departs from the text
 - **Review Send under the sheet**: hidden without animation the moment the sheet is asked for and faded back only in the sheet's `onDismiss`. The earlier fade ran while the sheet slid in, so the tinted glass showed through as a tinted band for the length of the slide; renders only ever caught the settled state, which is why it was missed. Check sheet transitions frame by frame from a device recording.
 - **Rail and rows**: the New rail is for what is new, so every face (a person's or a group's) opens its whisps in the viewer, zooming out of that face. Rows are places: a friend row keeps the key-flow rule (unread opens, otherwise compose), and a group row always opens the group screen, where its whisps are listed.
 - **Tab badges** use the personal accent with white digits on iPhone. Apply the color directly to the badged item. The iPad floating tab bar and sidebar use system colors.
-- **Tab changes** keep the same Liquid Glass bar. The camera controls use dark appearance locally. Leaving Camera stops its session and preserves the zoom for the next visit. Flipping cameras starts at 1×. Profile keeps the signed-in account's loaded details and images across visits, with pull to refresh available.
+- **Tab changes** keep the same Liquid Glass bar. Dragging tracks the finger linearly. On release, the page glides toward the chosen edge using the pan velocity and remaining distance. Reduce Motion skips the slide. The camera controls use dark appearance locally. Leaving Camera stops its session and preserves the zoom for the next visit. Flipping cameras starts at 1×. Profile keeps the signed-in account's loaded details and images across visits, with pull to refresh available.
 - **iPad** supports every orientation and no longer sets `UIRequiresFullScreen` (multitasking requires all four orientations). iPhone stays portrait. Profile and Search keep a 640 pt column with the large title moved into it (`ColumnTitle`) so it lines up with the cards; Friends is a split view (13.2). In portrait the review's Send is capped at 440 pt; in landscape it sits at the trailing edge (13.2). The viewfinder and captures rotate with the interface orientation (`CameraRotation`, the `AVCaptureVideoOrientation` mapping).
 - **Group faces** inside a ring draw at 86 percent so the cluster's corners stay inside the ring; with five or more members three faces and a "+N" bubble fill the 2 x 2 grid.
 - **Avatars** show the photo wherever the core provides a URL (friends, group members, the account, Discord profiles, search results, blocked accounts) and the lit monogram otherwise. `FriendRequest` and `InboxItem` carry no image, so requests and strangers always show the monogram.
@@ -883,16 +908,16 @@ What shipped in `apps/ios` for the key flows, and where it departs from the text
 What `apps/ios` does today where the sections above are silent or say otherwise.
 
 - **Burn front**: a path, not a luminance threshold (13). `BurnFront` is a height per x, so the burn is always one front climbing from the bottom; its profile shifts as it climbs because the noise is sampled at the front's height.
-- **Open ahead**: `ViewerModel` opens the next whisp as soon as the current one is on screen, so a tap shows it at once while the old one burns. Opening ahead acknowledges nothing, keeps at most one plaintext ahead, and releases it on close or when the viewer moves past it. Acknowledgement still happens exactly once, from `didDisplay`.
+- **Open ahead**: `ViewerModel` opens the next whisp as soon as the current one is on screen, so a tap can claim it while the old one burns. Opening ahead consumes nothing. Keep at most one plaintext ahead and release it on close or when the viewer moves past it. Acknowledge once from `didDisplay`.
 - **Camera pill counts**: the pill shows the same number as the Friends badge (direct and group whisps) and a tap opens all of them, oldest first, zooming from the pill. Its faces and its VoiceOver label come from `AppModel.waitingPeople`: direct senders newest first, then groups; people by first name, groups by their whole name ("maya, priya and climbing crew", or "maya, theo and 3 others").
-- **Send notices on the camera**: a notice takes the hearth pill's place at the top leading corner and morphs back into it; in review, where that corner is Discard, it drops in from the top center. Never at the bottom, where the shutter and Send are.
+- **Send notices on the camera**: a notice takes the hearth pill's place at the top leading corner and morphs back into it; in review it drops in from the top center. Never at the bottom, where the shutter and Send are.
 - **Notice clock**: a notice's timer, announcement and haptic start only once the send sheet is gone (`toastLifecycle(isVisible:)`), so a notice raised while the sheet dismisses gets its full time on screen.
 - **Viewer hint**: "Viewing once · tap for next" (or "tap to close" on the last) is a footnote label on quiet regular glass, hidden from VoiceOver; Reply is the only prominent control.
 - **Rail held**: the New rail freezes its order from the moment the viewer is asked for until the cover has finished dismissing (`Router.isViewerUp`, cleared in the cover's `onDismiss`), with live counts, so the zoom lands in the face it left; then viewed faces scale out and the rest close the gap.
 - **Rail header and entrance**: "New" is drawn inside the rail's row (`NewRail.Header`, set and spaced like a list section header), not as a section header, which UIKit updates on its own and showed over an empty rail. The entrance (y 12 to 0, opacity 0 to 1, `.bouncy(duration: 0.4)`, 40 ms stagger, six deep) runs on a clock started when the rail's cell is first committed in a window (`NewRail.elapsed`, `OnScreenSince`), not when SwiftUI builds the rail and not from `task` / `onAppear`, which a list cell on iPad can get late. The rail's cell is laid out in the same pass as the rows; on the simulator that first pass takes about a second (a Time Profiler trace puts about 40% of it in the Swift runtime's first protocol conformance lookups for each view type), and a clock started at creation had played the stagger before the cell was drawn. The header always comes in with the first face. Reduce Motion and snapshots show it in place.
 - **Profile photos**: `AvatarImages` is one cache for every face: decoded images in memory (`NSCache`, 300) and the downloaded bytes on disk (`Caches/avatars`, one file per URL). A face already loaded anywhere draws its photo on its first frame (the send sheet after Friends never flashes monograms); friends' and group members' photos are fetched as soon as the lists arrive. A disk copy older than a day is shown and fetched again behind it. A photo that fails to load leaves the monogram and is tried again next time. Profile banners (the blurred photo and the Discord banner) and Discord cosmetics (avatar decoration, nameplate, server tag badge) load through the same cache (`CachedImage`), never `AsyncImage`, so reopening a profile draws them on its first frame.
 - **iPad Friends**: a `NavigationSplitView`: the list column (360 to 420 pt, ideal 400) beside a detail. The detail opens groups (with the list as the way back, no back button). With nothing open it is a designed home under the same hearth as the list, never "Pick a group": with whisps waiting, the waiting faces (64 pt, ringed by kind), "N new whisps", "From maya, theo and 2 others. Each can be viewed once.", **View whisps** (opens everything oldest first, zooming from the faces) and **Open Camera**; with nothing waiting, the mark over a breathing halo, "All caught up" and **Open Camera**. In landscape the tab sidebar, list and detail read as three deliberate columns with the hearth running across the list and detail.
-- **iPad landscape camera**: the shutter sits at the trailing edge, vertically centered, with flash and flip (and in review Aa and Save) centered above it in the same column, as in the system Camera. The review's Send takes the shutter's place through the same `glassEffectID("primary")` morph, its trailing edge on the shutter's and its width its label's; the target chip and zoom stops sit beside it. Portrait iPad and iPhone keep the bottom-center shutter and the full-width Send on the shutter's line. The recorded shutter line is dropped on rotation, so a review rotated to portrait keeps Send at the bottom. Review and recording are full bleed on iPad as on iPhone: the camera hides the tab bar (`toolbarVisibility`), and `MainTabView` hides the landscape tab sidebar too (`TabSidebarHidden`, through the `UITabBarController`), since the sidebar ignores `toolbarVisibility`. It comes back with the idle camera, unless the person had closed it.
+- **iPad landscape camera**: the shutter sits at the trailing edge, vertically centered, with flash and flip centered above it in the same column, as in the system Camera. After capture, the editing tools and Send move to the bottom center in both orientations. Review and recording are full bleed on iPad as on iPhone: the camera hides the tab bar (`toolbarVisibility`), and `MainTabView` hides the landscape tab sidebar too (`TabSidebarHidden`, through the `UITabBarController`), since the sidebar ignores `toolbarVisibility`. It comes back with the idle camera, unless the person had closed it.
 
 ## Device feedback, 2026-12-09 (Pixel 8 Pro)
 
@@ -904,7 +929,7 @@ These decisions supersede the matching details above.
 - **Encryption**: every whisp is end-to-end encrypted, so no screen says so. Only a post-quantum downgrade shows a line.
 - **Few-friends footer**: only with no friends.
 - **Discard**: your own capture just goes, no burn or fade, on both platforms.
-- **Captions** (Android): the Expo look iOS already had, regular 18dp text with 6dp padding on 60% black. The text button edits the caption you wrote (tapping the media adds another); editing starts with the cursor at the end; a Done button sits at the top while typing.
+- **Captions** (Android): the Expo look iOS already had, regular 18dp text with 6dp padding on 60% black. Tap a caption to edit it or tap the text button to add another. Done sits at the top while typing.
 - **Sign-in in progress** (Android): the button folds to a circle of progress, as on iOS, with "Finish signing in with your browser" and Cancel beneath.
 - **Banners**: animated Discord banners play (animated WebP from the core, Coil's animated decoder on Android, ImageIO frame by frame on iOS; still under Reduce Motion) and load at sign-in.
 - **Blocked accounts**: no loading placeholder.

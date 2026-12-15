@@ -1,12 +1,21 @@
 package whisp.chat.feature.camera
 
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.TextStyle
 import kotlin.math.abs
+
+/** Optional custom lettering. Plain bands stay available on every build. */
+interface CaptionStyle {
+    val position: Float
+    val editorStyle: TextStyle
+    fun prepare(text: String, size: Size): PreparedMark
+}
 
 /**
  * One caption band. [position] is its vertical center as a fraction of the visible
  * height (0 top, 1 bottom).
  */
-data class Caption(val id: Int, val text: String, val position: Float)
+data class Caption(val id: Int, val text: String, val position: Float, val style: CaptionStyle? = null)
 
 /**
  * The review's captions, like Expo's caption editor: any number of full-width
@@ -44,6 +53,10 @@ data class Captions(
     }
 
     fun setText(id: Int, text: String): Captions = update(id) { it.copy(text = text.take(MAX_LENGTH)) }
+
+    fun style(id: Int, style: CaptionStyle?) = update(id) {
+        it.copy(style = style, position = style?.position ?: it.position)
+    }
 
     fun move(id: Int, position: Float): Captions = update(id) { it.copy(position = position.coerceIn(0f, 1f)) }
 

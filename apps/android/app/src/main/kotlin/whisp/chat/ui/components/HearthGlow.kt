@@ -6,7 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -30,16 +30,17 @@ fun Modifier.hearthGlow(unread: Int): Modifier {
         label = "hearth",
     )
     val light = if (dark) Color.White else MaterialTheme.colorScheme.surfaceContainerLowest
-    return drawBehind {
+    return drawWithCache {
         val radius = size.width * 1.2f
-        drawRect(
-            brush = Brush.radialGradient(
-                0f to light.copy(alpha = alpha),
-                0.45f to light.copy(alpha = alpha * 0.4f),
-                1f to Color.Transparent,
-                center = Offset(size.width / 2, -size.width * 0.35f),
-                radius = radius,
-            ),
+        val brush = Brush.radialGradient(
+            0f to light,
+            0.45f to light.copy(alpha = 0.4f),
+            1f to Color.Transparent,
+            center = Offset(size.width / 2, -size.width * 0.35f),
+            radius = radius,
         )
+        onDrawBehind {
+            drawRect(brush = brush, alpha = alpha)
+        }
     }
 }

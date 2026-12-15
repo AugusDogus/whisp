@@ -28,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
@@ -55,6 +57,7 @@ data class CaptionActions(
     val onAdd: (Float?) -> Unit = {},
     val onEdit: (Int) -> Unit = {},
     val onText: (Int, String) -> Unit = { _, _ -> },
+    val onStyle: (Int, CaptionStyle?) -> Unit = { _, _ -> },
     val onMove: (Int, Float) -> Unit = { _, _ -> },
     val onDone: () -> Unit = {},
 )
@@ -83,7 +86,28 @@ fun CaptionOverlay(captions: Captions, actions: CaptionActions, modifier: Modifi
         )
         captions.items.forEach { caption ->
             key(caption.id) {
-                CaptionBandEditor(
+                val custom = caption.style
+                if (custom != null && caption.id != captions.editingId) {
+                    val description = stringResource(R.string.caption_description, caption.text)
+                    val editLabel = stringResource(R.string.caption_edit)
+                    val text = caption.text.trim()
+                    // Lay the text out again only when it or its style changes, not when
+                    // another caption or a sticker is dragged.
+                    val drawing = remember(custom, text) {
+                        Modifier.drawWithCache {
+                            val mark = custom.prepare(text, size)
+                            onDrawBehind { mark.draw(drawContext.canvas.nativeCanvas) }
+                        }
+                    }
+                    Box(
+                        Modifier.fillMaxSize()
+                            .then(drawing)
+                            .semantics {
+                                contentDescription = description
+                                onClick(editLabel) { actions.onEdit(caption.id); true }
+                            },
+                    )
+                } else CaptionBandEditor(
                     caption = caption,
                     editing = caption.id == captions.editingId,
                     othersEditing = captions.editingId != null && caption.id != captions.editingId,
@@ -144,7 +168,7 @@ private fun CaptionBandEditor(
             .padding(horizontal = inset, vertical = padding),
         contentAlignment = Alignment.Center,
     ) {
-        val style = TextStyle(
+        val style = caption.style?.editorStyle ?: TextStyle(
             color = Color.White,
             fontSize = textSize,
             fontWeight = FontWeight.Normal,

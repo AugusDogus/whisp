@@ -170,21 +170,73 @@ import WhispCore
     }
   }
 
-  /// The camera first, then a capture: the review keeps the shutter's line.
+  /// The release review keeps editing tools and Send together at the bottom.
   @Test func cameraReview() async throws {
     let model = PreviewEnvironment.signedIn.makeModel()
-    try await renderReview("camera-review", model)
+    try await renderReview("camera-review", model, layout: .inline)
   }
 
-  /// Renders the camera, presents a capture once the camera has settled (so
-  /// the shutter's line is recorded however slow the host), and captures the
-  /// review when it stops moving.
-  private func renderReview(_ name: String, _ model: AppModel, friendCode: String? = nil) async throws {
+  @Test func cameraReviewTopRight() async throws {
+    try await renderLayout(.topRight, named: "camera-review-top-right")
+  }
+
+  @Test func cameraReviewRadial() async throws {
+    try await renderReview("camera-review-arc", PreviewEnvironment.signedIn.makeModel())
+    try await renderLayout(.arc, named: "camera-review-arc-target", target: .friends(["u-maya", "u-theo"]))
+    try await renderLayout(.wheel, named: "camera-review-wheel")
+  }
+
+  @Test func cameraArcStates() async throws {
+    try await render("camera-arc-states") {
+      ZStack {
+        SampleArtwork.Scene(seed: 2).ignoresSafeArea()
+        GlassEffectContainer(spacing: 8) {
+          VStack(spacing: 36) {
+            ForEach(0..<3) { index in
+              ReviewArc(
+                opened: .constant(index != 2), availableWidth: 370, recipient: nil as EmptyView?,
+                saved: index == 1, saving: index == 0, select: { _ in }
+              ) {
+                Image(systemName: "paperplane.fill")
+                  .font(.headline.bold())
+                  .foregroundStyle(Theme.onMediaAction)
+                  .frame(width: 64, height: 64)
+                  .glassEffect(.regular.tint(Theme.mediaAction), in: .capsule)
+              }
+            }
+          }
+        }
+      }
+      .environment(\.colorScheme, .dark)
+    }
+  }
+
+  @Test func cameraReviewAlternatives() async throws {
+    try await renderLayout(.vertical, named: "camera-review-vertical")
+    try await renderLayout(.rail, named: "camera-review-rail")
+    try await renderLayout(.split, named: "camera-review-split")
+  }
+
+  private func renderLayout(_ layout: CameraScreen.ReviewLayout, named name: String, target: SendTarget? = nil) async throws {
+    let model = PreviewEnvironment.signedIn.makeModel()
+    model.router.target = target
+    try await renderReview(name, model, layout: layout)
+  }
+
+  /// Present a capture after the camera settles, then wait for the review transition.
+  private func renderReview(
+    _ name: String, _ model: AppModel, friendCode: String? = nil, layout: CameraScreen.ReviewLayout? = nil
+  ) async throws {
     try await render(
       name, settle: .seconds(1.5), capturing: .whenStill,
       interact: { _ in model.camera.present(PreviewData.capture, friendCode: friendCode) }
     ) {
-      MainTabView().environment(model).environment(model.router)
+      let tabs = MainTabView().environment(model).environment(model.router)
+      if let layout {
+        tabs.environment(\.reviewLayout, layout)
+      } else {
+        tabs
+      }
     }
   }
 
@@ -235,7 +287,7 @@ import WhispCore
   @Test func reviewTarget() async throws {
     let model = PreviewEnvironment.signedIn.makeModel()
     model.router.target = .friends(["u-maya", "u-theo"])
-    try await renderReview("review-target", model)
+    try await renderReview("review-target", model, layout: .inline)
   }
 
   /// A photo of someone's whisp code: Add them, above Send.
@@ -430,7 +482,7 @@ import WhispCore
   }
 
   @Test func addFriends() async throws {
-    try await render("add-friends", settle: .seconds(1.5)) {
+    try await render("add-friends", settle: .seconds(1.5), capturing: .whenStill) {
       Color(.systemBackground)
         .sheet(isPresented: .constant(true)) { AddFriendsSheet() }
         .previewEnvironment(.signedIn)
@@ -663,7 +715,7 @@ import WhispCore
   }
 
   @Test func report() async throws {
-    try await render("report", settle: .seconds(1.5)) {
+    try await render("report", settle: .seconds(1.5), capturing: .whenStill) {
       Color(.systemBackground)
         .sheet(isPresented: .constant(true)) { ReportSheet(subject: SafetySubject(id: "u-sam", name: "Sam Okafor")) }
         .previewEnvironment(.signedIn)
@@ -737,7 +789,7 @@ import WhispCore
   /// The search tab, before and while typing.
   @Test func search() async throws {
     for (name, style) in [("search", UIUserInterfaceStyle.light), ("search-dark", .dark)] {
-      try await render(name, style: style, settle: .seconds(1.5)) {
+      try await render(name, style: style, settle: .seconds(1.5), capturing: .whenStill) {
         let model = PreviewEnvironment.signedIn.makeModel()
         model.router.tab = .search
         return MainTabView().environment(model).environment(model.router)
@@ -849,7 +901,7 @@ import WhispCore
         }
         .previewEnvironment(.signedIn)
     }
-    try await render("report-dark", style: .dark, settle: .seconds(1.5)) {
+    try await render("report-dark", style: .dark, settle: .seconds(1.5), capturing: .whenStill) {
       Color(.systemBackground)
         .sheet(isPresented: .constant(true)) { ReportSheet(subject: SafetySubject(id: "u-sam", name: "Sam Okafor")) }
         .previewEnvironment(.signedIn)
@@ -1017,11 +1069,7 @@ import WhispCore
     ) { MainTabView().previewEnvironment(.signedIn) }
   }
 
-  /// iPad, landscape review: full bleed, as on iPhone (no tab sidebar over
-  /// the photo), with Send in the shutter's place at the trailing edge. The
-  /// capture is there from the first frame (landscape keeps no shutter line to
-  /// record first), so no timer decides when the review starts, and the render
-  /// waits for the sidebar, chips and glass to finish moving.
+  /// Landscape review hides the sidebar and centers the controls at the bottom.
   @Test func cameraReviewLandscape() async throws {
     guard UIDevice.current.userInterfaceIdiom == .pad else { return }
     try await render(

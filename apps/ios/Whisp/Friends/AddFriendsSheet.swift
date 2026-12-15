@@ -274,7 +274,7 @@ struct AddFriendsSheet: View {
       search = .loaded(results)
     } catch {
       guard !Task.isCancelled else { return }
-      search = .failed(Problem(error))
+      search = .failed(Problem(error, during: "search users"))
     }
   }
 
@@ -290,8 +290,8 @@ struct AddFriendsSheet: View {
         withAnimation(.glass(reduceMotion: reduceMotion)) { search = .loaded(results) }
       }
     } catch {
-      problem = Problem(
-        kind: Problem(error).kind, title: "Couldn't send your request", message: Problem(error).message)
+      let cause = Problem(error, during: "send friend request")
+      problem = Problem(kind: cause.kind, title: "Couldn't send your request", message: cause.message)
     }
   }
 
@@ -309,7 +309,7 @@ struct AddFriendsSheet: View {
       // Already handled elsewhere; the core dropped it from the list.
       return
     } catch {
-      problem = Problem(error)
+      problem = Problem(error, during: "update friend request")
     }
   }
 }

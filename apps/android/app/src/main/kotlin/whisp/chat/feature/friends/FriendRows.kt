@@ -88,6 +88,7 @@ import whisp.chat.core.OutboxItem
 import whisp.chat.core.OutboxStatus
 import whisp.chat.core.PendingSendState
 import whisp.chat.data.FailureCopy
+import whisp.chat.ui.app.LocalPageInView
 import whisp.chat.ui.app.sharedAvatar
 import whisp.chat.ui.components.AvatarRing
 import whisp.chat.ui.components.CountBadge
@@ -124,13 +125,17 @@ fun NewRail(items: List<RailItem>, actions: FriendsActions, modifier: Modifier =
 
 @Composable
 private fun RailFace(item: RailItem, index: Int, actions: FriendsActions, modifier: Modifier = Modifier) {
+    // The user's motion setting, not `pageAmbientMotion`: the pager composes Friends
+    // beside the camera before it is seen, and the entry must still play on the
+    // first visit. It waits until the page comes into view.
     val ambient = WhispTheme.ambientMotion
+    val inView = LocalPageInView.current
     // Stagger in on first appearance (rail entry), not again when Friends comes back
     // (from the viewer, say): the face is already there, so it stays.
     var entered by rememberSaveable { mutableStateOf(!ambient) }
     val entry = remember { Animatable(if (entered) 1f else 0f) }
-    LaunchedEffect(Unit) {
-        if (entry.value < 1f) {
+    LaunchedEffect(inView) {
+        if (inView && entry.value < 1f) {
             entered = true
             delay(RAIL_STAGGER_MS * index.coerceAtMost(RAIL_MAX_STAGGERED))
             entry.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 400f))

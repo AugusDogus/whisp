@@ -1,5 +1,6 @@
 package whisp.chat.push
 
+import whisp.chat.observability.Observability
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -29,6 +30,7 @@ class FirebasePushEnvironment(private val context: Context, private val prefs: A
     override suspend fun fcmToken(): String? = suspendCancellableCoroutine { continuation ->
         FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
             val token = if (task.isSuccessful) task.result else null
+            if (continuation.isActive && token == null) task.exception?.let { Observability.record(it, "get FCM token") }
             if (token == null) Log.w("WhispPush", "FCM token unavailable: ${task.exception?.javaClass?.simpleName}")
             if (continuation.isActive) continuation.resume(token)
         }

@@ -6,6 +6,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -104,6 +105,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
@@ -215,6 +217,9 @@ fun ViewerRoute(
         if (state == ViewerUiState.Closed) {
             ViewerExit.current = if (burnsAway) ViewerExit.BurnsAway else ViewerExit.Plain
             onClosed()
+        } else if (state is ViewerUiState.Opening || state is ViewerUiState.Showing) {
+            delay(15_000)
+            viewModel.reportSlowViewer()
         }
     }
     val unknown = stringResource(R.string.inbox_unknown_sender)
@@ -480,7 +485,9 @@ fun ViewerScreen(
         if (position != null) {
             Fuse(
                 position = position,
-                videoProgress = if (state is ViewerUiState.Showing && state.whisp.mediaKind == MediaKind.VIDEO) videoProgress else null,
+                video = state is ViewerUiState.Showing && state.whisp.mediaKind == MediaKind.VIDEO,
+                // Read only where it is drawn, so the 20 Hz updates never recompose the viewer.
+                videoProgress = { videoProgress },
                 // No timer runs on what isn't on screen: decrypting or failed, the segment waits unlit.
                 lit = state is ViewerUiState.Showing,
                 modifier = Modifier
@@ -666,8 +673,14 @@ private fun Footer(reply: (() -> Unit)?, replyTo: SendTarget?, isLast: Boolean, 
  * plays. A single photo has no bar.
  */
 @Composable
-private fun Fuse(position: ViewerPosition, videoProgress: Float?, lit: Boolean, modifier: Modifier = Modifier) {
-    if (position.count <= 1 && videoProgress == null) return
+private fun Fuse(
+    position: ViewerPosition,
+    video: Boolean,
+    videoProgress: () -> Float,
+    lit: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    if (position.count <= 1 && !video) return
     val description = stringResource(R.string.viewer_position, position.index + 1, position.count)
     val ambient = WhispTheme.ambientMotion
     val flicker = if (ambient) {
@@ -692,8 +705,8 @@ private fun Fuse(position: ViewerPosition, videoProgress: Float?, lit: Boolean, 
             val active = index == position.index
             val segment = Modifier.weight(1f)
             when {
-                active && videoProgress != null -> LinearWavyProgressIndicator(
-                    progress = { videoProgress },
+                active && video -> LinearWavyProgressIndicator(
+                    progress = videoProgress,
                     color = Color.White,
                     trackColor = Color.White.copy(alpha = 0.25f),
                     modifier = segment.height(10.dp),
@@ -714,11 +727,13 @@ private fun Fuse(position: ViewerPosition, videoProgress: Float?, lit: Boolean, 
         BoxWithConstraints(modifier.fillMaxWidth().height(12.dp)) {
             val gaps = 4.dp * (position.count - 1)
             val segmentWidth = (maxWidth - gaps) / position.count
-            val fraction = videoProgress ?: 1f
-            val x = (segmentWidth + 4.dp) * position.index + segmentWidth * fraction
             Box(
                 Modifier
-                    .padding(start = (x - 6.dp).coerceAtLeast(0.dp))
+                    .offset {
+                        val fraction = if (video) videoProgress() else 1f
+                        val x = (segmentWidth + 4.dp) * position.index + segmentWidth * fraction
+                        IntOffset((x - 6.dp).coerceAtLeast(0.dp).roundToPx(), 0)
+                    }
                     .align(Alignment.CenterStart)
                     .size(12.dp)
                     .graphicsLayer { alpha = flicker?.value ?: 1f }
@@ -797,7 +812,7 @@ private fun LoadedImage(file: File, description: String, onDisplayed: () -> Unit
             modifier = modifier,
         )
     }
-    // Never acknowledged, so it stays unread; the viewer offers it again.
+    // Retry uses this same claimed file while the viewer still holds it.
     val onUnreadable = LocalMediaUnreadable.current
     if (unreadable) LaunchedEffect(Unit) { onUnreadable() }
     if (loaded) {

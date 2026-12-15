@@ -59,8 +59,8 @@ class SessionBootstrapperTest {
     fun `a signed-in foreground refreshes requests and groups and registers push`() = runTest {
         var registered = 0
         core.session = whisp.chat.core.SessionState.SignedIn(whisp.chat.core.Account("me", "Augie", null, null))
-        core.onPrepareDevice = { whisp.chat.core.DeviceInfo("dev") }
-        core.onOutbox = { emptyList() }
+        core.onPrepareDevice = { core.calls += "prepareDevice"; whisp.chat.core.DeviceInfo("dev") }
+        core.onOutbox = { core.calls += "outbox"; emptyList() }
         core.onRefreshInbox = { emptyList() }
         core.onFriendRequests = { core.calls += "friendRequests"; emptyList() }
         core.onGroups = { core.calls += "groups"; emptyList() }
@@ -70,6 +70,8 @@ class SessionBootstrapperTest {
         bootstrapper.startup.first { it is StartupState.Ready }
         kotlinx.coroutines.yield()
 
+        assertTrue("outbox" in core.calls)
+        assertTrue(core.calls.indexOf("outbox") < core.calls.indexOf("prepareDevice"))
         assertTrue("friendRequests" in core.calls)
         assertTrue("groups" in core.calls)
         assertTrue(registered >= 1)

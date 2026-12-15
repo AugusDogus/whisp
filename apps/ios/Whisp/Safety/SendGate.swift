@@ -54,7 +54,7 @@ final class SendGate {
       try await core.acceptContentPolicy()
     } catch {
       guard pending != nil else { return }
-      prompt = .terms(saving: false, error: "Couldn't save your acceptance. Nothing was sent. \(Problem(error).message)")
+      prompt = .terms(saving: false, error: "Couldn't save your acceptance. Nothing was sent. \(Problem(error, during: "accept content policy").message)")
       return
     }
     await check()
@@ -80,7 +80,7 @@ final class SendGate {
     } catch {
       guard pending != nil else { return }
       prompt = .unavailable(
-        title: "Couldn't check sharing", message: "Nothing was sent. \(Problem(error).message)", recovery: .retry)
+        title: "Couldn't check sharing", message: "Nothing was sent. \(Problem(error, during: "check sharing").message)", recovery: .retry)
       return
     }
     guard pending != nil else { return }

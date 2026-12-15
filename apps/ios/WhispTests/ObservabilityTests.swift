@@ -59,6 +59,44 @@ import WhispCore
 }
 
 @Suite struct TelemetryRecordTests {
+  @Test func actionOutagesAreReportedOncePerBurst() {
+    let offline = CoreError.Network(reason: "private")
+    let failure = TelemetryRecord.actionFailure(offline, during: "sign in")
+    #expect(failure.delivery == .event)
+    #expect(TelemetryRecord.coreError(offline).delivery == .breadcrumb)
+    let welcome = TelemetryRecord.viewerFailure(CoreError.ProtocolFailure(operation: "Welcome validation", reason: "private"))
+    #expect(welcome.data["stage"] == "keys")
+    let now = ContinuousClock.now
+    var recent = RecentReports()
+    let accepted = [
+      recent.accept(failure, now: now),
+      recent.accept(failure, now: now.advanced(by: .seconds(16))),
+      recent.accept(welcome, now: now.advanced(by: .seconds(16))),
+      recent.accept(failure, now: now.advanced(by: .seconds(30))),
+    ]
+    #expect(accepted == [true, false, true, true])
+    for key in ["body", "messageId", "delivery_id", "jobId", "filePath", "search"] {
+      #expect(TelemetryScrubber.isSensitive(key: key))
+    }
+  }
+
+  @Test func viewerStagesReachSentryWithoutDiagnostics() {
+    let url = "https://example.org/private?signature=test"
+    let download = TelemetryRecord.viewerFailure(CoreError.Server(operation: "media download", status: 503, reason: url, failure: nil))
+    #expect(download.delivery == .event)
+    let event = CrashReporting.scrub(CrashReporting.event(download))
+    #expect(event.tags?["stage"] == "download")
+    #expect(event.tags?["status"] == "503")
+    #expect(!String(describing: download).contains("example.org"))
+    let decrypt = TelemetryRecord.viewerFailure(CoreError.ProtocolFailure(operation: "attachment authentication", reason: url))
+    #expect(decrypt.data["stage"] == "decrypt")
+    #expect(decrypt.fingerprint != download.fingerprint)
+    let viewed = TelemetryRecord.viewerFailure(
+      CoreError.Server(operation: "mls.claimView", status: 412, reason: "", failure: .alreadyViewed), claiming: true)
+    #expect(viewed.delivery == .breadcrumb)
+    #expect(viewed.data["stage"] == "claim")
+  }
+
   @Test func serverErrorsKeepOperationStatusAndFailureButNotTheReason() {
     let record = TelemetryRecord.coreError(
       .Server(
@@ -364,6 +402,40 @@ import WhispCore
     let record = try #require(recorded.first(operation: "observability test"))
     #expect(record.message == "CoreError.Storage")
     #expect(!record.data.values.contains { $0.contains("disk full") || $0.contains("u-me") })
+  }
+
+  @Test func viewerReportsVisibleNetworkAndFirstFrameFailures() async throws {
+    let recorded = recording()
+    defer { Observability.sink = nil }
+    let core = GatedOpenCore()
+    let sender = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let viewer = ViewerModel(request: ViewerRequest(ViewerEntry(item: PreviewData.inbox()[0], sender: sender), []), core: core)
+    let opening = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    viewer.reportSlowViewer()
+    #expect(recorded.records.last?.message == "Viewer slow: open")
+    #expect(viewer.phase == .opening)
+    core.fail("d-1")
+    await opening.value
+    let network = try #require(recorded.records.last { $0.category == "viewer" && $0.data["error"] == "Network" })
+    #expect(network.delivery == .event)
+    #expect(network.data["stage"] == "open")
+    #expect(!network.data.values.contains("offline"))
+
+    let retry = Task { await viewer.retry() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await retry.value
+    let before = recorded.records.count
+    viewer.videoFailed("stale")
+    viewer.videoFailed("d-1")
+    viewer.videoFailed("d-1")
+    #expect(recorded.records.count == before + 1)
+    #expect(recorded.records.last?.data["stage"] == "video_playback")
+    await viewer.close()
+    let count = recorded.records.count
+    viewer.reportSlowViewer()
+    #expect(recorded.records.count == count)
   }
 
   @Test func coreErrorsCaughtDuringStartupAreRecorded() async throws {

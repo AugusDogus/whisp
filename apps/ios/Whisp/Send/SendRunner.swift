@@ -94,7 +94,7 @@ actor SendRunner {
         }
       } catch {
         outcome.merge(Self.disposition(of: error))
-        Logger.send.notice("Listing the outbox failed: \(error.localizedDescription, privacy: .public)")
+        Logger.send.notice("Listing the outbox failed: \(error.localizedDescription, privacy: .private)")
         report(error, "list outbox")
         return outcome
       }
@@ -122,7 +122,7 @@ actor SendRunner {
           } catch is CancellationError {
             return .cancelled
           } catch {
-            Logger.send.error("Compression failed for \(jobId, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            Logger.send.error("Compression failed for \(jobId, privacy: .private): \(error.localizedDescription, privacy: .private)")
             report(error, "compress whisp")
             step = try await core.reportSendInterruption(jobId: jobId, reason: .compression)
             continue
@@ -134,7 +134,7 @@ actor SendRunner {
           } catch is CancellationError {
             return .cancelled
           } catch {
-            Logger.send.error("Starting the transfer failed for \(jobId, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            Logger.send.error("Starting the transfer failed for \(jobId, privacy: .private): \(error.localizedDescription, privacy: .private)")
             report(error, "start transfer")
             step = try await core.reportSendInterruption(jobId: jobId, reason: .transfer)
             continue
@@ -147,7 +147,7 @@ actor SendRunner {
         case .continue:
           break
         case .retryLater(let reason):
-          Logger.send.notice("Job \(jobId, privacy: .public) will retry: \(reason, privacy: .public)")
+          Logger.send.notice("Job \(jobId, privacy: .private) will retry: \(reason, privacy: .private)")
           return .retryLater
         case .blocked, .sent, .failed:
           return .settled
@@ -162,11 +162,11 @@ actor SendRunner {
       guard disposition == .settled else { return disposition }
       // Unexpected failure: park the job with a storage interruption so the
       // outbox shows it, instead of retrying blindly.
-      Logger.send.error("Send job \(jobId, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+      Logger.send.error("Send job \(jobId, privacy: .private) failed: \(error.localizedDescription, privacy: .private)")
       do {
         _ = try await core.reportSendInterruption(jobId: jobId, reason: .storage)
       } catch {
-        Logger.send.error("Recording the interruption for \(jobId, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+        Logger.send.error("Recording the interruption for \(jobId, privacy: .private) failed: \(error.localizedDescription, privacy: .private)")
         report(error, "report send interruption")
       }
       return .settled

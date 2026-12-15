@@ -18,6 +18,36 @@ import whisp.chat.observability.TelemetryRecord.Delivery.EVENT
 
 class TelemetryRecordTest {
     @Test
+    fun `direct action outages are reported once per burst`() {
+        val offline = CoreException.Network("private")
+        val failure = TelemetryRecord.actionFailure(offline, "sign in")
+        assertEquals(EVENT, failure.delivery)
+        assertEquals(BREADCRUMB, TelemetryRecord.coreError(offline).delivery)
+        val welcome = TelemetryRecord.viewerFailure(CoreException.ProtocolFailure("Welcome validation", "private"))
+        assertEquals("keys", welcome.data["stage"])
+        val recent = RecentReports()
+        assertTrue(recent.accept(failure, 0L))
+        assertFalse(recent.accept(failure, 16_000_000_000L))
+        assertTrue(recent.accept(welcome, 16_000_000_000L))
+        assertTrue(recent.accept(failure, 30_000_000_000L))
+        listOf("body", "messageId", "delivery_id", "jobId", "filePath", "search").forEach {
+            assertTrue(TelemetryScrubber.isSensitive(it))
+        }
+    }
+
+    @Test
+    fun `viewer decryption and delivery failures stay distinct after Sentry scrubbing`() {
+        val diagnostic = "https://example.org/private?signature=test"
+        val decrypt = TelemetryRecord.viewerFailure(CoreException.ProtocolFailure("attachment authentication", diagnostic))
+        val authorize = TelemetryRecord.viewerFailure(CoreException.Server("mls.delivery", 503u, diagnostic, null))
+        assertEquals(EVENT, decrypt.delivery)
+        assertEquals("decrypt", CrashReporting.scrub(CrashReporting.event(decrypt)).getTag("stage"))
+        assertEquals("authorize", authorize.data["stage"])
+        assertFalse(decrypt.fingerprint == authorize.fingerprint)
+        assertFalse(decrypt.toString().contains("example.org"))
+    }
+
+    @Test
     fun `server errors keep operation, status and failure but never the reason text`() {
         val record = TelemetryRecord.coreError(
             CoreException.Server(

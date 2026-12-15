@@ -8,6 +8,7 @@ import WhispCore
 /// selection becomes glass chips that split off the send button.
 struct SendSheet: View {
   let capture: Capture
+  let edits: CaptureEdits?
   /// Queues the capture; false means the user backed out (terms prompt).
   let send: (SendTarget) async throws(Problem) -> Bool
 
@@ -39,9 +40,11 @@ struct SendSheet: View {
   nonisolated static let recentLimit = 8
 
   init(
-    capture: Capture, initialTarget: SendTarget?, send: @escaping (SendTarget) async throws(Problem) -> Bool
+    capture: Capture, edits: CaptureEdits? = nil, initialTarget: SendTarget?,
+    send: @escaping (SendTarget) async throws(Problem) -> Bool
   ) {
     self.capture = capture
+    self.edits = edits
     self.send = send
     switch initialTarget {
     case .friends(let ids)?:
@@ -111,7 +114,7 @@ struct SendSheet: View {
             Button(role: .close) { dismiss() }
           }
           ToolbarItem(placement: .topBarTrailing) {
-            CaptureThumbnail(capture: capture)
+            CaptureThumbnail(capture: capture, edits: edits)
           }
           .sharedBackgroundVisibility(.hidden)
         }
@@ -582,20 +585,28 @@ extension SelectableRow where Accessory == EmptyView {
 /// The capture being sent, small, in the sheet's corner (a video's first frame).
 private struct CaptureThumbnail: View {
   let capture: Capture
+  let edits: CaptureEdits?
   @State private var frame: UIImage?
 
   var body: some View {
-    Group {
-      switch capture.media {
-      case .photo(let image):
-        Image(uiImage: image).resizable().scaledToFill()
-      case .video:
-        ZStack {
-          if let frame { Image(uiImage: frame).resizable().scaledToFill() } else { Color(.tertiarySystemFill) }
-          Image(systemName: "play.fill").font(.caption2).foregroundStyle(.white).shadow(radius: 2)
-        }
-        .task { frame = await Self.firstFrame(of: capture.fileURL) }
+    ZStack {
+      if let frame {
+        Image(uiImage: frame).resizable().scaledToFill()
+      } else {
+        Color(.tertiarySystemFill)
       }
+      if capture.kind == .video {
+        Image(systemName: "play.fill").font(.caption2).foregroundStyle(.white).shadow(radius: 2)
+      }
+    }
+    .task(id: capture.id) {
+      let image: UIImage?
+      switch capture.media {
+      case .photo(let photo): image = photo
+      case .video: image = await Self.firstFrame(of: capture.fileURL)
+      }
+      guard let image else { return }
+      if let edits { frame = await edits.thumbnail(image) } else { frame = image }
     }
     .frame(width: 40, height: 56)
     .clipShape(.rect(cornerRadius: 12))

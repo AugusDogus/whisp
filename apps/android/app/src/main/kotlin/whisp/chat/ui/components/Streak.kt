@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import whisp.chat.R
+import whisp.chat.ui.app.pageAmbientMotion
 import whisp.chat.ui.theme.WhispTheme
 
 /**
@@ -75,7 +76,7 @@ fun StreakBadge(days: UInt, hoursLeft: Long?, modifier: Modifier = Modifier) {
 @Composable
 private fun AtRiskFlame() {
     val wiggle = remember { Animatable(0f) }
-    if (WhispTheme.ambientMotion) {
+    if (pageAmbientMotion) {
         LaunchedEffect(Unit) {
             while (true) {
                 delay(8_000)

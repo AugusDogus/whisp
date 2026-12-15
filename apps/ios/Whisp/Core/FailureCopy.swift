@@ -51,10 +51,10 @@ enum FailureCopy {
   static let alreadyOpened = Problem(
     kind: .failure, title: "Already opened", message: "You already saw this whisp. Each whisp can be viewed once.")
 
-  /// A decrypted video that won't play. Never shown, so it stays unread.
+  /// Retry the claimed video in place before leaving the viewer.
   static let unplayable = Problem(
     kind: .failure, title: "Couldn't show this whisp",
-    message: "The video couldn't be played. It stays unread so you can try again.")
+    message: "The video couldn't be played. Try again before leaving this screen.")
 
   /// Opening a whisp whose key hasn't reached this device yet (the inbox
   /// normally hides these). It arrives when the sender's whisp next runs.
@@ -64,10 +64,9 @@ enum FailureCopy {
     kind: .failure, title: "Couldn't open this whisp",
     message: "This device can't decrypt this whisp. It stays unread. Try another device or ask the sender to send it again.")
 
-  /// A received whisp that could not be opened. It stays unread unless it was
-  /// already opened.
-  static func open(_ error: any Error) -> Problem {
-    Logger.viewer.notice("A whisp could not be opened: \(error.localizedDescription, privacy: .public)")
+  /// A claim can reach the server even when the response never reaches us.
+  static func open(_ error: any Error, claiming: Bool = false) -> Problem {
+    Logger.viewer.notice("A whisp could not be opened: \(error.localizedDescription, privacy: .private)")
     if case CoreError.Server(_, _, _, .alreadyViewed?) = error {
       return alreadyOpened
     }
@@ -77,7 +76,7 @@ enum FailureCopy {
     if case CoreError.ProtocolFailure(operation: "missing Welcome tree", _) = error {
       return incompleteInvitation
     }
-    let problem = Problem(error)
+    let problem = Problem(describing: error, report: false)
     switch problem.kind {
     case .offline:
       // Names what failed, then the cause; queued sends don't apply here.
@@ -86,12 +85,13 @@ enum FailureCopy {
       return problem
     case .failure, .unavailable:
       return Problem(
-        kind: .failure, title: "Couldn't open this whisp", message: "Close it and try again. It stays unread.")
+        kind: .failure, title: "Couldn't open this whisp",
+        message: claiming ? "Refresh your inbox and try again." : "Close it and try again. It stays unread.")
     }
   }
 
   /// Logs a send job's diagnostic text, which never reaches the screen.
   static func log(jobId: String, _ detail: String) {
-    Logger.send.notice("Send \(jobId, privacy: .public): \(detail, privacy: .public)")
+    Logger.send.notice("Send \(jobId, privacy: .private): \(detail, privacy: .private)")
   }
 }

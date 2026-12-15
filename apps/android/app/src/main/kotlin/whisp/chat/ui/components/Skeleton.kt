@@ -30,7 +30,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import whisp.chat.ui.theme.WhispTheme
+import whisp.chat.ui.app.pageAmbientMotion
 
 /**
  * Placeholder list rows while something loads (spec 3.8: never a lone spinner):
@@ -87,7 +87,7 @@ fun SkeletonBar(width: Dp, color: Color, modifier: Modifier = Modifier, height: 
 /** The shared placeholder breathing: 900 ms down to 55% and back, off when motion is. */
 @Composable
 fun Modifier.skeletonPulse(): Modifier {
-    if (!WhispTheme.ambientMotion) return this
+    if (!pageAmbientMotion) return this
     val pulse = rememberInfiniteTransition(label = "skeleton").animateFloat(
         initialValue = 1f,
         targetValue = 0.55f,

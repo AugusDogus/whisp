@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -76,6 +77,12 @@ import whisp.chat.feature.camera.CameraNotice
 import whisp.chat.feature.camera.CameraScreen
 import whisp.chat.feature.camera.Caption
 import whisp.chat.feature.camera.Captions
+import whisp.chat.feature.camera.Ink
+import whisp.chat.feature.camera.InkBrush
+import whisp.chat.feature.camera.InkTool
+import whisp.chat.feature.camera.Markup
+import whisp.chat.feature.camera.MarkupCanvas
+import whisp.chat.feature.camera.GallerySave
 import whisp.chat.feature.camera.CaptureStage
 import whisp.chat.feature.camera.CapturedMedia
 import whisp.chat.feature.camera.FakeViewfinder
@@ -83,6 +90,8 @@ import whisp.chat.feature.camera.FlashMode
 import whisp.chat.feature.camera.Hearth
 import whisp.chat.feature.camera.HearthFace
 import whisp.chat.feature.camera.Lens
+import whisp.chat.feature.camera.LocalReviewLayout
+import whisp.chat.feature.camera.ReviewLayout
 import whisp.chat.feature.camera.ShutterState
 import whisp.chat.feature.camera.ZoomState
 import whisp.chat.feature.friends.AddFriendsActions
@@ -328,7 +337,79 @@ class ScreenshotTest {
     }
 
     @Test
-    fun cameraReview() = review("camera_review", Captions())
+    fun markupEditor() = capture("markup_editor") {
+        WhispDarkScope {
+            Box(Modifier.fillMaxSize()) {
+                MarkupCanvas(
+                    markup = Markup().edit(
+                        listOf(
+                            Ink(InkBrush(InkTool.Ellipse), listOf(Offset(0.52f, 0.34f), Offset(0.78f, 0.46f))),
+                            Ink(InkBrush(InkTool.Arrow), listOf(Offset(0.26f, 0.58f), Offset(0.52f, 0.47f))),
+                        ),
+                    ),
+                    editing = true,
+                    onChange = {},
+                    onDone = {},
+                    media = { FakeViewfinder() },
+                    captions = {},
+                )
+            }
+        }
+    }
+
+    @Test
+    fun cameraReview() = review("camera_review", layout = ReviewLayout.Inline)
+
+    @Test
+    fun cameraReviewArc() {
+        review("camera_review_arc")
+        compose.onNodeWithContentDescription("Collapse tools").performClick()
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("src/test/screenshots/camera_review_arc_closed.png", ScreenshotOptions.compare)
+    }
+
+    @Test
+    fun cameraReviewArcTarget() {
+        review(
+            "camera_review_arc_target",
+            target = SendTarget.Friend("u-maya", "Maya Chen"), save = GallerySave.Saved,
+        )
+        compose.onNodeWithContentDescription("Collapse tools").performClick()
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("src/test/screenshots/camera_review_arc_target_closed.png", ScreenshotOptions.compare)
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h600dp-land-xhdpi")
+    fun cameraReviewArcWide() = review(
+        "camera_review_arc_wide", target = SendTarget.Friend("u-maya", "Maya Chen"),
+    )
+
+    @Test
+    fun cameraReviewArcSaving() = review("camera_review_arc_saving", save = GallerySave.Saving)
+
+    @Test
+    fun cameraReviewArcSaved() {
+        cameraNotice(
+            "camera_review_arc_saved",
+            CaptureStage.Review(PreviewMedia, gallerySave = GallerySave.Saved),
+            CameraNotice(string(R.string.review_saved), CameraNotice.Tone.Done),
+        )
+    }
+
+    @Test
+    fun cameraReviewArcSending() = review(
+        "camera_review_arc_sending",
+        target = SendTarget.Friend("u-maya", "Maya Chen"), send = SendStatus.Enqueueing,
+    )
+
+    @Test
+    fun cameraReviewWheel() {
+        review("camera_review_wheel", layout = ReviewLayout.Wheel)
+        compose.onNodeWithContentDescription("Expand tools").performClick()
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("src/test/screenshots/camera_review_wheel_open.png", ScreenshotOptions.compare)
+    }
 
     /** The review with the shared fixture's captions, as iOS's caption editor shows them. */
     @Test
@@ -337,21 +418,33 @@ class ScreenshotTest {
         Captions(Fixture.cameraCaptions.mapIndexed { i, (text, y) -> Caption(i + 1, text, y) }, nextId = Fixture.cameraCaptions.size + 1),
     )
 
-    private fun review(name: String, captions: Captions) = capture(name) {
-        CameraScreen(
-            stage = CaptureStage.Review(PreviewMedia, captions, RecipientPicker(FriendsState.Loaded(Friends, Groups))),
-            account = Account,
-            target = null,
-            hearth = Hearth(),
-            lens = Lens.Back,
-            flash = FlashMode.Off,
-            availability = CameraAvailability.Ready,
-            shutter = ShutterState.Idle,
-            snackbarHostState = SnackbarHostState(),
-            actions = CameraActions(),
-            viewfinder = { FakeViewfinder() },
-            reviewMedia = { FakeViewfinder() },
-        )
+    private fun review(
+        name: String,
+        captions: Captions = Captions(),
+        layout: ReviewLayout? = null,
+        target: SendTarget? = null,
+        save: GallerySave = GallerySave.Ready,
+        send: SendStatus = SendStatus.Idle,
+    ) = capture(name) {
+        CompositionLocalProvider(LocalReviewLayout provides (layout ?: LocalReviewLayout.current)) {
+            CameraScreen(
+                stage = CaptureStage.Review(
+                    PreviewMedia, captions, RecipientPicker(FriendsState.Loaded(Friends, Groups), send = send),
+                    gallerySave = save,
+                ),
+                account = Account,
+                target = target,
+                hearth = Hearth(),
+                lens = Lens.Back,
+                flash = FlashMode.Off,
+                availability = CameraAvailability.Ready,
+                shutter = ShutterState.Idle,
+                snackbarHostState = SnackbarHostState(),
+                actions = CameraActions(),
+                viewfinder = { FakeViewfinder() },
+                reviewMedia = { FakeViewfinder() },
+            )
+        }
     }
 
     /** Replying to a group: the camera aimed at it. */
@@ -423,7 +516,7 @@ class ScreenshotTest {
     @Test
     fun reviewTarget() = capture("review_target") {
         CameraScreen(
-            stage = CaptureStage.Review(PreviewMedia, Captions(), RecipientPicker(FriendsState.Loaded(Friends, Groups))),
+            stage = CaptureStage.Review(PreviewMedia, Captions(), RecipientPicker(FriendsState.Loaded(Friends, Groups)), gallerySave = GallerySave.Saved),
             account = Account,
             target = SendTarget.Friend("u-maya", "Maya Chen"),
             hearth = Hearth(),
@@ -435,7 +528,6 @@ class ScreenshotTest {
             actions = CameraActions(),
             viewfinder = { FakeViewfinder() },
             reviewMedia = { FakeViewfinder() },
-            saved = true,
         )
     }
 
@@ -999,14 +1091,14 @@ class ScreenshotTest {
     @Test
     fun viewerNotAvailable() = viewerFailure("viewer_not_available", UiError.NotAvailableYet, ViewerPosition(0, 1))
 
-    /** Decrypted, but the video won't play: it stays unread with Try again. */
+    /** Decrypted, but the video won't play: Try again reuses this file. */
     @Test
     fun viewerUnplayableVideo() = viewerState(
         "viewer_unplayable_video",
         ViewerUiState.Unreadable(MediaKind.VIDEO, ViewerPosition(0, 2)),
     )
 
-    /** Decrypted, but the photo won't decode: it stays unread with Try again. */
+    /** Decrypted, but the photo won't decode: Try again reuses this file. */
     @Test
     fun viewerUnreadablePhoto() = viewerState(
         "viewer_unreadable_photo",

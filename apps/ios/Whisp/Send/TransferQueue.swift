@@ -93,7 +93,7 @@ final class TransferQueue: Sendable {
       try core.recordTransferResult(transferTag: tag, outcome: outcome)
     } catch {
       // The job stays in its upload checkpoint; the next run re-checks delivery.
-      Logger.send.error("Recording a transfer result failed: \(error.localizedDescription, privacy: .public)")
+      Logger.send.error("Recording a transfer result failed: \(error.localizedDescription, privacy: .private)")
       report(error, "record transfer result")
     }
   }

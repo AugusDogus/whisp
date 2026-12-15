@@ -10,6 +10,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption
 import java.security.GeneralSecurityException
 import java.security.KeyStore
@@ -46,6 +47,11 @@ interface ValueCipher {
     fun open(sealed: ByteArray, associatedData: ByteArray): ByteArray
 }
 
+/** Optional zero-copy decryption from a slice of an existing buffer. */
+internal interface SliceValueCipher : ValueCipher {
+    fun openSlice(buffer: ByteArray, offset: Int, length: Int, associatedData: ByteArray): ByteArray
+}
+
 /**
  * One file per key, named by the key's SHA-256 so key names never touch the file
  * system. The key name is bound as associated data, so swapping files between keys
@@ -62,22 +68,27 @@ class EncryptedFileStore(
     private val currentFormat: Byte = CURRENT_FORMAT,
 ) : SecureStore {
     private val lock = Any()
+    private val files = HashMap<String, File>(8)
+    private val aads = HashMap<String, ByteArray>(8)
+    private var directoryReady = false
 
     override fun get(key: String): ByteArray? = synchronized(lock) {
         val file = fileFor(key)
         val bytes = try {
-            if (!file.exists()) return null
-            file.readBytes()
+            // Only absence means signed out. An inaccessible session must surface a storage error.
+            Files.readAllBytes(file.toPath())
+        } catch (_: NoSuchFileException) {
+            return null
         } catch (e: IOException) {
             throw failure("read", key, e)
         }
         val format = bytes.firstOrNull()
-        val sealed = bytes.copyOfRange(1, bytes.size)
-        if (format == currentFormat) return cipher.open(sealed, associatedData(key))
+        val aad = associatedData(key)
+        if (format == currentFormat) return openBuffer(cipher, bytes, aad)
         val legacy = legacyCiphers[format] ?: throw SecureStoreException.Failure(
             "Secure item has an unknown format (version $format). It was left in place.",
         )
-        val value = legacy.open(sealed, associatedData(key))
+        val value = openBuffer(legacy, bytes, aad)
         // Best effort: a failed rewrite leaves the legacy file, readable next time.
         try {
             write(key, value)
@@ -86,19 +97,31 @@ class EncryptedFileStore(
         value
     }
 
+    private fun openBuffer(active: ValueCipher, bytes: ByteArray, aad: ByteArray): ByteArray =
+        if (active is SliceValueCipher) {
+            active.openSlice(bytes, 1, bytes.size - 1, aad)
+        } else {
+            active.open(bytes.copyOfRange(1, bytes.size), aad)
+        }
+
     override fun set(key: String, value: ByteArray): Unit = synchronized(lock) { write(key, value) }
 
     private fun write(key: String, value: ByteArray) {
         val sealed = cipher.seal(value, associatedData(key))
         val target = fileFor(key)
         val temporary = File(directory, "${target.name}.tmp")
+        val raw = ByteArray(1 + sealed.size)
+        raw[0] = currentFormat
+        System.arraycopy(sealed, 0, raw, 1, sealed.size)
         try {
-            if (!directory.isDirectory && !directory.mkdirs()) {
-                throw IOException("Could not create ${directory.name}")
+            if (!directoryReady) {
+                if (!directory.isDirectory && !directory.mkdirs()) {
+                    throw IOException("Could not create ${directory.name}")
+                }
+                directoryReady = true
             }
             FileOutputStream(temporary).use { output ->
-                output.write(byteArrayOf(currentFormat))
-                output.write(sealed)
+                output.write(raw)
                 output.fd.sync()
             }
             Files.move(
@@ -121,7 +144,10 @@ class EncryptedFileStore(
         }
     }
 
-    private fun fileFor(key: String): File = File(directory, "${sha256Hex(key)}.bin")
+    private fun fileFor(key: String): File = files.getOrPut(key) { File(directory, "${sha256Hex(key)}.bin") }
+
+    private fun associatedData(key: String): ByteArray =
+        aads.getOrPut(key) { "whisp.secure-store.v1:$key".toByteArray() }
 
     private fun failure(operation: String, key: String, cause: Exception) = SecureStoreException.Failure(
         "Could not $operation secure item ${sha256Hex(key).take(8)}: ${cause.javaClass.simpleName}. " +
@@ -131,8 +157,6 @@ class EncryptedFileStore(
     private companion object {
         /** Format 1: sealed by the first builds' unlock-required key. */
         const val CURRENT_FORMAT: Byte = 2
-
-        fun associatedData(key: String) = "whisp.secure-store.v1:$key".toByteArray()
 
         fun sha256Hex(value: String): String = MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray())
@@ -151,41 +175,68 @@ class EncryptedFileStore(
  * With [createIfMissing] false (a legacy key kept only to read old values), a
  * missing key is a failure instead of a new key.
  */
-class KeystoreCipher(private val alias: String, private val createIfMissing: Boolean) : ValueCipher {
+class KeystoreCipher(private val alias: String, private val createIfMissing: Boolean) : SliceValueCipher {
+    @Volatile
+    private var cachedKey: SecretKey? = null
+    private val keyLock = Any()
+
     override fun seal(plaintext: ByteArray, associatedData: ByteArray): ByteArray = guarded("seal") {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
+        val cipher = threadCipher()
         cipher.init(Cipher.ENCRYPT_MODE, key())
         cipher.updateAAD(associatedData)
         val iv = cipher.iv
         check(iv.size == IV_BYTES) { "Keystore produced a ${iv.size}-byte IV" }
-        iv + cipher.doFinal(plaintext)
+        val ciphertext = cipher.doFinal(plaintext)
+        val out = ByteArray(IV_BYTES + ciphertext.size)
+        System.arraycopy(iv, 0, out, 0, IV_BYTES)
+        System.arraycopy(ciphertext, 0, out, IV_BYTES, ciphertext.size)
+        out
     }
 
-    override fun open(sealed: ByteArray, associatedData: ByteArray): ByteArray = guarded("open") {
-        if (sealed.size <= IV_BYTES) {
+    override fun open(sealed: ByteArray, associatedData: ByteArray): ByteArray =
+        openSlice(sealed, 0, sealed.size, associatedData)
+
+    override fun openSlice(buffer: ByteArray, offset: Int, length: Int, associatedData: ByteArray): ByteArray = guarded("open") {
+        if (length <= IV_BYTES) {
             throw SecureStoreException.Failure("Secure item is truncated. It was left in place.")
         }
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, sealed, 0, IV_BYTES))
+        val cipher = threadCipher()
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, buffer, offset, IV_BYTES))
         cipher.updateAAD(associatedData)
-        cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES)
+        cipher.doFinal(buffer, offset + IV_BYTES, length - IV_BYTES)
+    }
+
+    private fun threadCipher(): Cipher {
+        val existing = cipherCache.get()
+        if (existing != null) return existing
+        return Cipher.getInstance(TRANSFORMATION).also { cipherCache.set(it) }
     }
 
     private fun key(): SecretKey {
-        val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        (keyStore.getKey(alias, null) as? SecretKey)?.let { return it }
-        if (!createIfMissing) {
-            throw SecureStoreException.Failure("Keystore key $alias is gone; the item it sealed cannot be read.")
+        cachedKey?.let { return it }
+        return synchronized(keyLock) {
+            cachedKey?.let { return it }
+            val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+            val existing = keyStore.getKey(alias, null) as? SecretKey
+            val resolved = if (existing != null) {
+                existing
+            } else {
+                if (!createIfMissing) {
+                    throw SecureStoreException.Failure("Keystore key $alias is gone; the item it sealed cannot be read.")
+                }
+                val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
+                generator.init(
+                    KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setKeySize(256)
+                        .build(),
+                )
+                generator.generateKey()
+            }
+            cachedKey = resolved
+            resolved
         }
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
-        generator.init(
-            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build(),
-        )
-        return generator.generateKey()
     }
 
     private inline fun <T> guarded(operation: String, block: () -> T): T = try {
@@ -193,6 +244,8 @@ class KeystoreCipher(private val alias: String, private val createIfMissing: Boo
     } catch (e: SecureStoreException) {
         throw e
     } catch (e: UserNotAuthenticatedException) {
+        cachedKey = null
+        cipherCache.remove()
         throw SecureStoreException.Locked()
     } catch (e: AEADBadTagException) {
         throw SecureStoreException.Failure(
@@ -200,8 +253,12 @@ class KeystoreCipher(private val alias: String, private val createIfMissing: Boo
                 "It was left in place; signing out clears it.",
         )
     } catch (e: GeneralSecurityException) {
+        cachedKey = null
+        cipherCache.remove()
         throw SecureStoreException.Failure("Keystore $operation failed: ${e.javaClass.simpleName}.")
     } catch (e: IllegalStateException) {
+        cachedKey = null
+        cipherCache.remove()
         throw SecureStoreException.Failure("Keystore $operation failed: ${e.message}.")
     }
 
@@ -210,5 +267,6 @@ class KeystoreCipher(private val alias: String, private val createIfMissing: Boo
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
         const val TAG_BITS = 128
+        val cipherCache = ThreadLocal<Cipher>()
     }
 }

@@ -32,18 +32,31 @@ struct Problem: Error, Equatable, Hashable, Sendable {
   }
 
   init(_ error: any Error) {
+    self.init(describing: error, report: true)
+  }
+
+  init(_ error: any Error, during action: StaticString) {
+    self.init(describing: error, report: false)
+    guard !(error is Problem), !(error is CancellationError), (error as? URLError)?.code != .cancelled,
+      (error as? ASWebAuthenticationSessionError)?.code != .canceledLogin else { return }
+    if case PhotoLibrary.Failure.denied = error { return }
+    Task { @MainActor in Observability.record(.actionFailure(error, during: action)) }
+  }
+
+  /// The viewer supplies its own stage-specific report when a failure becomes visible.
+  init(describing error: any Error, report: Bool) {
     switch error {
     case let problem as Problem:
       self = problem
     case let error as CoreError:
-      Observability.recordLater(error)
+      if report { Observability.recordLater(error) }
       self.init(core: error)
     case let error as ASWebAuthenticationSessionError where error.code == .presentationContextInvalid:
       self.init(kind: .failure, title: "Couldn't open sign-in", message: "whisp couldn't show the Discord sign-in page. Try again.")
     case let error as URLError where error.code == .notConnectedToInternet:
       self.init(kind: .offline, title: "You're offline", message: "Check your connection and try again.")
     default:
-      Observability.recordLater(error)
+      if report { Observability.recordLater(error) }
       self.init(kind: .failure, title: "Something went wrong", message: error.localizedDescription)
     }
   }
@@ -75,7 +88,7 @@ struct Problem: Error, Equatable, Hashable, Sendable {
       self = FailureCopy.sentBeforeDevice
     case .Server(_, _, _, let failure?):
       // The server's text is diagnostic once it gave a stable reason.
-      Logger.app.notice("Server failure (\(String(describing: failure), privacy: .public)): \(text, privacy: .public)")
+      Logger.app.notice("Server failure (\(String(describing: failure), privacy: .public)): \(text, privacy: .private)")
       self.init(
         kind: failure == .offline ? .offline : .failure, title: "whisp had a problem",
         message: FailureCopy.send(failure, paused: false))

@@ -8,6 +8,7 @@ struct AppPreferences: @unchecked Sendable {
   private static let onboardingKey = "whisp.onboarding.complete"
   private static let installationKey = "whisp.push.installationId"
   private static let personalColorKey = "whisp.signal.personalColor"
+  private static let legacyMigrationDoneKey = "whisp.migration.legacyDone"
 
   init(defaults: UserDefaults) {
     self.defaults = defaults
@@ -40,6 +41,13 @@ struct AppPreferences: @unchecked Sendable {
         defaults.removeObject(forKey: Self.personalColorKey)
       }
     }
+  }
+
+  /// True once Expo migration reached `.finished` and onboarding state was applied,
+  /// avoiding an FFI + disk read on every subsequent app launch.
+  var legacyMigrationDone: Bool {
+    get { defaults.bool(forKey: Self.legacyMigrationDoneKey) }
+    nonmutating set { defaults.set(newValue, forKey: Self.legacyMigrationDoneKey) }
   }
 
   /// A UUID generated once per install, sent with push registration as Expo's `deviceId`.

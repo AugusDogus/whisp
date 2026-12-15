@@ -31,13 +31,13 @@ class SentJobJanitor(
                 val sent = items.filter { it.status == OutboxStatus.Sent }
                 if (sent.isEmpty()) return@collect
                 val (partial, complete) = sent.partition { it.skippedAnyone }
-                if (complete.isNotEmpty()) CoreOutcome.of { core.friends() }
-                complete.forEach { job -> CoreOutcome.of { core.dismissSend(job.jobId) } }
+                if (complete.isNotEmpty()) CoreOutcome.of("friends") { core.friends() }
+                complete.forEach { job -> CoreOutcome.of("dismissSend") { core.dismissSend(job.jobId) } }
                 partial.filter { held.add(it.jobId) }.forEach { job ->
                     scope.launch {
                         delay(partialHold)
-                        CoreOutcome.of { core.friends() }
-                        CoreOutcome.of { core.dismissSend(job.jobId) }
+                        CoreOutcome.of("friends") { core.friends() }
+                        CoreOutcome.of("dismissSend") { core.dismissSend(job.jobId) }
                     }
                 }
             }

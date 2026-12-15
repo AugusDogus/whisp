@@ -1,6 +1,42 @@
 import SwiftUI
 import WhispCore
 
+/// How far the profile list has scrolled from its resting top (negative when
+/// pulled down), and where its content starts under the bar.
+@Observable @MainActor private final class ProfileScroll {
+  var offset: CGFloat = 0
+  var contentTop: CGFloat = 0
+}
+
+/// The banner runs from the top edge and stretches when pulled.
+private struct ScrollingBanner<Banner: View>: View {
+  let scroll: ProfileScroll
+  @ViewBuilder let banner: Banner
+
+  var body: some View {
+    let height = scroll.contentTop + ProfileHero<EmptyView>.behindHeight
+    banner
+      .frame(height: height + max(0, -scroll.offset))
+      .offset(y: min(0, -scroll.offset))
+      .frame(maxHeight: .infinity, alignment: .top)
+      .ignoresSafeArea()
+  }
+}
+
+/// "Profile" arrives in the bar once the banner scrolls away.
+private struct ScrolledTitle: View {
+  let scroll: ProfileScroll
+
+  var body: some View {
+    let shown = scroll.offset > ProfileHero<EmptyView>.behindHeight + 60
+    Text("Profile")
+      .font(.headline)
+      .opacity(shown ? 1 : 0)
+      .animation(.smooth(duration: 0.2), value: shown)
+      .accessibilityAddTraits(.isHeader)
+  }
+}
+
 /// Your Discord profile card, sending queue, settings, support, and build
 /// info (Expo `profile.tsx`).
 struct ProfileScreen: View {
@@ -16,14 +52,16 @@ struct ProfileScreen: View {
 
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var width: CGFloat = 0
-  /// How far the list has scrolled from its resting top (negative when pulled
-  /// down), and where its content starts under the bar.
-  @State private var scroll = ScrollPosition()
+  /// How far the list has scrolled. Only the banner and the title read it, so
+  /// scrolling redraws those two, never the list.
+  @State private var scroll = ProfileScroll()
 
   private struct ScrollPosition: Equatable {
     var offset: CGFloat = 0
     var contentTop: CGFloat = 0
   }
+
+  private static let cachedCoreVersion = coreVersion()
 
   var body: some View {
     @Bindable var router = router
@@ -118,7 +156,7 @@ struct ProfileScreen: View {
           }
           .foregroundStyle(.primary)
           .accessibilityHint("Shows build details")
-          LabeledContent("Core", value: coreVersion())
+          LabeledContent("Core", value: Self.cachedCoreVersion)
         } header: {
           Text("About")
         } footer: {
@@ -134,21 +172,20 @@ struct ProfileScreen: View {
       .onScrollGeometryChange(for: ScrollPosition.self) { geometry in
         ScrollPosition(offset: geometry.contentOffset.y + geometry.contentInsets.top, contentTop: geometry.contentInsets.top)
       } action: { _, position in
-        scroll = position
+        // Observation notifies on every assignment, so set only what changed.
+        if scroll.offset != position.offset { scroll.offset = position.offset }
+        if scroll.contentTop != position.contentTop { scroll.contentTop = position.contentTop }
       }
       // The banner runs from the top edge, under a bar with no background,
       // and stretches when pulled; the title arrives once it scrolls away.
       .scrollContentBackground(.hidden)
       .background(alignment: .top) {
         if let account = model.account {
-          let height = scroll.contentTop + ProfileHero<EmptyView>.behindHeight
-          ProfileBanner(
-            person: person(account), cosmetics: profile?.profile.value?.cosmetics,
-            ownColor: PersonalSignal.shared.hue == .violet ? nil : PersonalSignal.shared.palette.signal)
-            .frame(height: height + max(0, -scroll.offset))
-            .offset(y: min(0, -scroll.offset))
-            .frame(maxHeight: .infinity, alignment: .top)
-            .ignoresSafeArea()
+          ScrollingBanner(scroll: scroll) {
+            ProfileBanner(
+              person: person(account), cosmetics: profile?.profile.value?.cosmetics,
+              ownColor: PersonalSignal.shared.hue == .violet ? nil : PersonalSignal.shared.palette.signal)
+          }
         }
       }
       .background(Color(.systemGroupedBackground))
@@ -158,11 +195,7 @@ struct ProfileScreen: View {
       .toolbar(removing: .title)
       .toolbar {
         ToolbarItem(placement: .principal) {
-          Text("Profile")
-            .font(.headline)
-            .opacity(scroll.offset > ProfileHero<EmptyView>.behindHeight + 60 ? 1 : 0)
-            .animation(.smooth(duration: 0.2), value: scroll.offset > ProfileHero<EmptyView>.behindHeight + 60)
-            .accessibilityAddTraits(.isHeader)
+          ScrolledTitle(scroll: scroll)
         }
       }
       .navigationDestination(for: ProfileRoute.self) { route in
@@ -356,7 +389,7 @@ private struct TermsAcceptanceSection: View {
       error = nil
       await load()
     } catch {
-      self.error = Problem(error).message
+      self.error = Problem(error, during: "accept content policy").message
     }
   }
 }
@@ -406,9 +439,7 @@ private struct BuildInfoSheet: View {
 }
 
 extension AppModel {
-  var activeSends: Int {
-    outbox.count { if case .sending = $0.status { true } else { false } }
-  }
+  var activeSends: Int { activeSendsCount }
 }
 
 #if DEBUG

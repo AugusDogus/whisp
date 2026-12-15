@@ -52,7 +52,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.clickable
 import whisp.chat.R
-import whisp.chat.ui.app.LocalPageInView
+import whisp.chat.ui.app.InViewEffect
 import whisp.chat.ui.components.rememberWhispHaptics
 import whisp.chat.core.Account
 import whisp.chat.core.ConversationEncryption
@@ -153,7 +153,7 @@ fun FriendsRoute(
     }
     val haptics = rememberWhispHaptics()
     // Off screen, the camera (or whichever page is in front) shows them.
-    if (LocalPageInView.current) LaunchedEffect(sendNotices) {
+    InViewEffect(sendNotices) {
         sendNotices.collect { notice ->
             // Paused, partly delivered or failed: each is a setback the user should feel (spec 8).
             haptics.reject()

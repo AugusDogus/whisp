@@ -106,7 +106,7 @@ class MlKitFriendCodeReader : FriendCodeReader {
                         continuation.resume(codes.firstNotNullOfOrNull { it.rawValue?.let(::parseAddFriendLink) })
                     }
                     .addOnFailureListener { error ->
-                        Log.w(TAG, "Reading a photo for a whisp code failed; the review offers no Add.", error)
+                        Log.w(TAG, "Reading a photo for a whisp code failed; the review offers no Add: ${error.javaClass.simpleName}")
                         continuation.resume(null)
                     }
             }

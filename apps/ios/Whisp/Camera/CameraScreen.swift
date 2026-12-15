@@ -5,9 +5,15 @@ import SwiftUI
 import UIKit
 import WhispCore
 
+#if DEBUG
+  extension EnvironmentValues {
+    @Entry var reviewLayout: CameraScreen.ReviewLayout = .arc
+  }
+#endif
+
 /// Camera-first home: full-bleed viewfinder and Liquid Glass controls. Tap
 /// the shutter for a photo, hold it for a video (drag up to zoom). The review
-/// state adds captions, saving, and sending; the shutter morphs into the
+/// state adds captions, drawing, saving, and sending; the shutter morphs into the
 /// send button.
 struct CameraScreen: View {
   @Environment(AppModel.self) private var model
@@ -20,7 +26,7 @@ struct CameraScreen: View {
   // Resizing behind the recipient sheet must not reveal more than the last review.
   private struct Selection: Identifiable {
     let capture: Capture
-    let canvas: CGSize
+    let edits: CaptureEdits
     var id: UUID { capture.id }
   }
   @State private var picking: Selection?
@@ -32,10 +38,32 @@ struct CameraScreen: View {
   @State private var problem: Problem?
   @State private var toast: Toast?
   @State private var frontFlash = false
+  @State private var markup = MarkupEditor()
+  enum ReviewLayout {
+    case inline, above, below, topRight, vertical, rail, split, arc, wheel
+
+    var discardAtTop: Bool {
+      switch self {
+      case .inline, .above, .below: false
+      case .topRight, .vertical, .rail, .split, .arc, .wheel: true
+      }
+    }
+  }
+
+  #if DEBUG
+    @State private var choosingSticker = false
+    @State private var arcOpened = true
+    @State private var keyboardLift: CGFloat = 0
+    @Environment(\.reviewLayout) private var reviewLayout
+  #else
+    private let reviewLayout = ReviewLayout.inline
+  #endif
   @State private var captions: [Caption] = []
   @State private var editingCaption: Caption.ID?
   @State private var canvas: CGSize = .zero
-  @State private var isPreparing = false
+  private enum Preparation { case save, send }
+  @State private var preparation: Preparation?
+  private var isPreparing: Bool { preparation != nil }
   /// Zoom when the current pinch began.
   @State private var pinchBase: CGFloat?
   /// The zoom stops show while pinching and for a moment after.
@@ -45,9 +73,7 @@ struct CameraScreen: View {
   @State private var saves = 0
   /// The white edge vignette that confirms a photo was taken.
   @State private var shutterFlash = false
-  /// Where the controls end with the tab bar showing. Review and recording
-  /// hide the bar; the controls keep this line so send lands where the
-  /// shutter was.
+  /// Keep the shutter still when recording hides the tab bar.
   @State private var shutterLine: CGFloat?
   @State private var controlsBottom: CGFloat = 0
   /// Recording haptics: every 10 s, and once in the last 3 s.
@@ -60,7 +86,7 @@ struct CameraScreen: View {
 
   private var camera: CameraModel { model.camera }
 
-  /// iPad in landscape: the shutter (and the review's Send after it) sits at
+  /// iPad in landscape: the shutter sits at
   /// the trailing edge, vertically centered, as in the system Camera.
   private var isLandscape: Bool { sizeClass == .regular && canvas.width > canvas.height }
 
@@ -81,8 +107,14 @@ struct CameraScreen: View {
           .allowsHitTesting(false)
           .transition(.opacity)
       }
-      controls
+      if markup.active, camera.capture != nil {
+        MarkupControls(editor: markup, useArc: usesEditorArc)
+      } else {
+        controls
+      }
     }
+    // The arc handles keyboard lift and curvature in one animation.
+    .ignoresSafeArea(.keyboard, edges: usesEditorArc && camera.capture != nil ? .bottom : [])
     .background(.black)
     .environment(\.colorScheme, .dark)
     // The viewfinder may be bright or dark. Keep the selected camera legible
@@ -94,11 +126,10 @@ struct CameraScreen: View {
       withAnimation(.glass(reduceMotion: reduceMotion)) { barHidden = !idle }
     }
     .overlay(alignment: .top) {
-      // In review the leading corner is Discard, so a notice comes from the
-      // top; otherwise it takes the hearth pill's place (see `topBar`).
+      // Keep notices clear of the bottom review controls.
       if camera.capture != nil, let toast {
         ToastCard(toast: toast)
-          .padding(.top, 8)
+          .padding(.top, reviewLayout == .arc ? 68 : 8)
           .transition(.move(edge: .top).combined(with: .opacity))
       }
     }
@@ -113,15 +144,31 @@ struct CameraScreen: View {
     .sheet(item: $picking, onDismiss: {
       withAnimation(.glass(reduceMotion: reduceMotion)) { sheetCoversSend = false }
     }) { selection in
-      SendSheet(capture: selection.capture, initialTarget: router.target) { (target) throws(Problem) -> Bool in
-        try await send(selection.capture, canvas: selection.canvas, to: target)
+      SendSheet(capture: selection.capture, edits: selection.edits, initialTarget: router.target) {
+        (target) throws(Problem) -> Bool in
+        try await send(selection.capture, edits: selection.edits, to: target)
       }
     }
+    #if DEBUG
+      .sheet(isPresented: $choosingSticker) {
+        SevenTVPicker { image in
+          markup.stamps.append(Stamp(content: .sticker(image)))
+        }
+      }
+    #endif
     .sendGatePrompt(model.sendGate, isActive: picking == nil)
     .onChange(of: camera.capture?.id) { _, _ in
       captions = []
       editingCaption = nil
+      markup = MarkupEditor()
+      savedCapture = nil
+      #if DEBUG
+        arcOpened = true
+        keyboardLift = 0
+      #endif
     }
+    .onChange(of: markup.export) { savedCapture = nil }
+    .onChange(of: captions) { savedCapture = nil }
     .onChange(of: camera.recordingProblem) { _, problem in
       if let problem {
         self.problem = problem
@@ -175,20 +222,15 @@ struct CameraScreen: View {
         }
       }
       .overlay {
-        if let capture = camera.capture { media(capture) }
+        if let capture = camera.capture { review(capture) }
       }
       .clipped()
-      .overlay {
-        if camera.capture != nil {
-          CaptionEditor(captions: $captions, editing: $editingCaption)
-        }
+      .onGeometryChange(for: CGSize.self, of: \.size) {
+        canvas = $0
+        markup.cancel()
       }
-      .onGeometryChange(for: CGSize.self, of: \.size) { canvas = $0 }
       .ignoresSafeArea()
-      .onTapGesture(count: 2) {
-        guard camera.capture == nil else { return }
-        Task { await camera.flip() }
-      }
+      .gesture(TapGesture(count: 2).onEnded { Task { await camera.flip() } }, isEnabled: camera.capture == nil)
       .modifier(TabSwipe(.camera))
       .simultaneousGesture(pinchToZoom, isEnabled: camera.capture == nil)
       // Volume buttons and Camera Control take a photo (Expo `useVolumeKeyShutter`).
@@ -223,6 +265,21 @@ struct CameraScreen: View {
     }
   }
 
+  private func review(_ capture: Capture) -> some View {
+    Color.clear
+      .overlay { media(capture) }
+      .clipped()
+      .overlay { MarkupLayer(editor: markup) }
+      .overlay {
+        CaptionEditor(captions: $captions, editing: $editingCaption, markup: markup)
+          .allowsHitTesting(!markup.active && !isPreparing)
+          .accessibilityHidden(markup.active)
+      }
+      .overlay {
+        if markup.active { MarkupInput(editor: markup) }
+      }
+  }
+
   @ViewBuilder
   private func media(_ capture: Capture) -> some View {
     switch capture.media {
@@ -239,17 +296,48 @@ struct CameraScreen: View {
     }
   }
 
+  private var usesEditorArc: Bool { reviewLayout == .arc && reviewWidth < 588 }
+  private var reviewWidth: CGFloat { max(0, canvas.width - 32) }
+
   // MARK: Controls
 
   @ViewBuilder
   private var controls: some View {
     Group {
-      if isLandscape {
+      if camera.capture != nil {
+        VStack(spacing: 0) {
+          topBar
+          Spacer(minLength: 0)
+          if editingCaption == nil {
+            #if DEBUG
+              if reviewLayout == .rail {
+                VStack(spacing: 4) {
+                  textAndDraw
+                  stickerAndSave
+                }
+                .padding(5)
+                .glassEffect(.regular, in: .capsule)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.bottom, 16)
+                .disabled(isPreparing)
+              }
+            #endif
+            reviewBar
+          }
+          #if DEBUG
+            if usesEditorArc, let editingCaption, let caption = captions.first(where: { $0.id == editingCaption }) {
+              captionTools(caption)
+            }
+          #endif
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
+      } else if isLandscape {
         ZStack {
           VStack(spacing: 0) {
             topBar
             Spacer()
-            if camera.capture == nil { statusCard }
+            statusCard
             Spacer()
           }
           bottomBar
@@ -260,7 +348,7 @@ struct CameraScreen: View {
         VStack(spacing: 0) {
           topBar
           Spacer()
-          if camera.capture == nil { statusCard }
+          statusCard
           Spacer()
           bottomBar
         }
@@ -272,13 +360,12 @@ struct CameraScreen: View {
       controlsBottom = bottom
       if camera.capture == nil, !camera.isRecording, !isLandscape { shutterLine = bottom }
     }
-    // A line kept from the other orientation would lift Send off the bottom
-    // (rotating an iPad during review): forget it.
+    // A shutter line from the other orientation is no longer valid.
     .onChange(of: isLandscape) { shutterLine = nil }
     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     .animation(.glass(reduceMotion: reduceMotion), value: camera.capture?.id)
     .animation(.glass(reduceMotion: reduceMotion), value: camera.isRecording)
-    .animation(.glass(reduceMotion: reduceMotion), value: editingCaption)
+    .animation(usesEditorArc ? nil : .glass(reduceMotion: reduceMotion), value: editingCaption)
     .animation(.glass(reduceMotion: reduceMotion), value: model.unreadCount)
     .animation(.glass(reduceMotion: reduceMotion), value: model.sendNotice?.id)
     .animation(.glass(reduceMotion: reduceMotion), value: toast?.id)
@@ -286,14 +373,205 @@ struct CameraScreen: View {
     .animation(.glass(reduceMotion: reduceMotion), value: showsZoom)
   }
 
+  private var reviewBar: some View {
+    GlassEffectContainer(spacing: 8) {
+      VStack(spacing: 12) {
+        accessories
+        // Keep the recipient name and Choose legible for a direct send.
+        if reviewLayout == .inline, router.target == nil {
+          ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+              reviewTools.fixedSize()
+              mainSend(compact: true)
+            }
+            stackedReview
+          }
+        } else if reviewLayout == .arc || reviewLayout == .wheel {
+          radialControls
+        } else if reviewLayout == .split {
+          HStack(spacing: 0) {
+            HStack(spacing: 0) { textAndDraw }
+              .padding(3).glassEffect(.regular, in: .capsule)
+            Spacer(minLength: 8)
+            if router.target == nil { mainSend(compact: true) }
+            Spacer(minLength: 8)
+            HStack(spacing: 0) { stickerAndSave }
+              .padding(3).glassEffect(.regular, in: .capsule)
+          }
+          .disabled(isPreparing)
+          if router.target != nil { sendButton }
+        } else if reviewLayout.discardAtTop {
+          sendButton
+        } else if reviewLayout == .below {
+          sendButton
+          reviewTools
+        } else {
+          stackedReview
+        }
+      }
+      .frame(maxWidth: reviewLayout == .arc ? .infinity : Self.sendWidth)
+    }
+    .opacity(sheetCoversSend ? 0 : 1)
+    .allowsHitTesting(!sheetCoversSend)
+  }
+
+  private func addText() {
+    let caption = Caption(y: CaptionStyle.clampedY(0.4, text: "", canvas: canvas))
+    captions.append(caption)
+    editingCaption = caption.id
+  }
+
+  @ViewBuilder
+  private var radialControls: some View {
+    #if DEBUG
+      let saved = savedCapture == camera.capture?.id
+      if reviewLayout == .arc {
+        ReviewArc(
+          opened: $arcOpened, keyboardLift: keyboardLift, availableWidth: reviewWidth, recipient: router.target.map(reviewRecipient),
+          saved: saved, saving: preparation == .save, select: selectTool
+        ) {
+          mainSend(compact: true, diameter: reviewWidth < 588 ? 64 : 56)
+        }
+        .onAppear(perform: lowerTextTools)
+        .disabled(isPreparing)
+      } else {
+        ReviewWheel(saved: saved, select: selectTool) { mainSend(compact: true) }
+          .disabled(isPreparing)
+      }
+    #endif
+  }
+
+  #if DEBUG
+    private func captionTools(_ caption: Caption) -> some View {
+      TextStyleControls(caption: $captions.field(for: caption), keyboardLift: keyboardLift) {
+        CaptionEditor.finishEditing(captions: &captions, editing: &editingCaption, markup: markup)
+      }
+      .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+        moveTextTools(note)
+      }
+    }
+
+    private func moveTextTools(_ note: Notification) {
+      guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+        let screen = note.object as? UIScreen
+      else { return }
+      let lift = frame.maxY >= screen.bounds.maxY ? max(0, controlsBottom - frame.minY) : 0
+      if lift == 0 {
+        lowerTextTools()
+      } else {
+        let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+        let rise = Animation.timingCurve(0.08, 0.8, 0.25, 1, duration: min(duration, 0.25))
+        withAnimation(reduceMotion ? nil : rise) { keyboardLift = lift }
+      }
+    }
+
+    // The caption field disappears on submit, before the keyboard finishes
+    // closing. The incoming review strip starts at the same height and bend.
+    private func lowerTextTools() {
+      guard keyboardLift > 0 else { return }
+      withAnimation(reduceMotion ? nil : .timingCurve(0.25, 0.1, 0.25, 1, duration: 0.38)) {
+        keyboardLift = 0
+      }
+    }
+
+    private func selectTool(_ tool: ReviewTool) {
+      guard !isPreparing else { return }
+      switch tool {
+      case .text: addText()
+      case .draw: markup.active = true
+      case .sticker: choosingSticker = true
+      case .save: Task { await save() }
+      }
+    }
+  #endif
+
+  private var stackedReview: some View {
+    VStack(spacing: 12) {
+      reviewTools
+      sendButton
+    }
+  }
+
+  private var discardButton: some View {
+    GlassIconButton(systemImage: "xmark", label: camera.capture?.kind == .video ? "Discard video" : "Discard photo") {
+      discard()
+    }
+    .glassEffectID("leading", in: glass)
+  }
+
+  private var reviewTools: some View {
+    HStack(spacing: 12) {
+      discardButton
+      if reviewLayout == .topRight { Spacer(minLength: 0) }
+      HStack(spacing: 0) {
+        textAndDraw
+        stickerAndSave
+      }
+      .padding(3)
+      .glassEffect(.regular, in: .capsule)
+    }
+    .disabled(isPreparing)
+  }
+
+  @ViewBuilder
+  private var textAndDraw: some View {
+    reviewButton("textformat", label: "Add text") {
+      addText()
+    }
+    reviewButton("pencil.tip", label: "Draw") { markup.active = true }
+  }
+
+  @ViewBuilder
+  private var stickerAndSave: some View {
+    #if DEBUG
+      reviewButton("face.smiling", label: "Add sticker") { choosingSticker = true }
+    #endif
+    if reviewLayout != .vertical && reviewLayout != .rail && reviewLayout != .split {
+      Divider().frame(height: 22).padding(.horizontal, 4)
+    }
+    let saved = savedCapture == camera.capture?.id
+    reviewButton(saved ? "checkmark" : "square.and.arrow.down", label: saved ? "Saved to Photos" : "Save to Photos") {
+      Task { await save() }
+    }
+    .disabled(saved)
+  }
+
+  @ViewBuilder
+  private func reviewButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
+    if reviewLayout == .vertical {
+      GlassIconButton(systemImage: icon, label: label, action: action)
+    } else {
+      Button(action: action) {
+        Image(systemName: icon)
+          .font(.system(size: 19, weight: .semibold))
+          .foregroundStyle(.white)
+          .frame(width: 44, height: 44)
+          .contentShape(.circle)
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(label)
+    }
+  }
+
   private var topBar: some View {
     GlassEffectContainer(spacing: 12) {
       HStack(alignment: .top) {
-        if camera.capture != nil {
-          GlassIconButton(systemImage: "xmark", label: camera.capture?.kind == .video ? "Discard video" : "Discard photo") {
-            discard()
+        if let editingCaption {
+          GlassIconButton(systemImage: "trash", label: "Delete text") {
+            #if DEBUG
+              markup.stamps.removeAll { $0.id == editingCaption }
+            #endif
+            captions.removeAll { $0.id == editingCaption }
+            self.editingCaption = nil
           }
-          .glassEffectID("leading", in: glass)
+        } else if camera.capture != nil {
+          #if DEBUG
+            if reviewLayout == .topRight {
+              reviewTools
+            } else if reviewLayout.discardAtTop {
+              discardButton.disabled(isPreparing)
+            }
+          #endif
         } else if camera.isRecording, let started = camera.recordingStarted {
           RecordingTimer(started: started).glassEffectID("leading", in: glass)
         } else if let notice = toast ?? model.sendNotice {
@@ -303,30 +581,27 @@ struct CameraScreen: View {
         } else if model.unreadCount > 0 {
           hearthPill.glassEffectID("leading", in: glass)
         }
-        Spacer()
-        if camera.capture != nil, editingCaption == nil {
-          VStack(spacing: 12) {
-            // Edits the caption you already wrote; tapping the photo adds another.
-            GlassIconButton(systemImage: "textformat", label: captions.isEmpty ? "Add caption" : "Edit caption") {
-              if let last = captions.last {
-                editingCaption = last.id
-              } else {
-                let caption = Caption(y: CaptionStyle.clampedY(0.4, text: "", canvas: canvas))
-                captions.append(caption)
-                editingCaption = caption.id
-              }
+        if camera.capture == nil || editingCaption != nil || reviewLayout != .topRight {
+          Spacer()
+        }
+        #if DEBUG
+          if !usesEditorArc, let editingCaption, let caption = captions.first(where: { $0.id == editingCaption }) {
+            TextStyleControls(caption: $captions.field(for: caption))
+          } else if camera.capture != nil, editingCaption == nil, reviewLayout == .arc,
+            reviewWidth < 588, let target = router.target
+          {
+            reviewRecipient(target)
+              .frame(maxWidth: 264)
+              .disabled(isPreparing)
+          } else if camera.capture != nil, editingCaption == nil, reviewLayout == .vertical {
+            VStack(spacing: 12) {
+              textAndDraw
+              stickerAndSave
             }
-            GlassIconButton(
-              systemImage: savedCapture == camera.capture?.id ? "checkmark" : "square.and.arrow.down",
-              label: savedCapture == camera.capture?.id ? "Saved to Photos" : "Save to Photos"
-            ) {
-              Task { await save() }
-            }
-            .disabled(isPreparing || savedCapture == camera.capture?.id)
+            .disabled(isPreparing)
           }
-          .frame(width: isLandscape ? ShutterButton.size : nil)
-          .transition(.opacity)
-        } else if camera.capture == nil, camera.lens != nil, !camera.isRecording {
+        #endif
+        if camera.capture == nil, camera.lens != nil, !camera.isRecording {
           // Keep the last lens's controls in place through a tab round trip.
           VStack(spacing: 12) {
             if camera.hasFlash || camera.position == .front {
@@ -456,10 +731,6 @@ struct CameraScreen: View {
         }
       }
     }
-    // The send sheet is translucent glass: the review's own Send must not
-    // show through it as a second send button, not even mid-slide.
-    .opacity(sheetCoversSend ? 0 : 1)
-    .allowsHitTesting(!sheetCoversSend)
   }
 
   @ViewBuilder
@@ -467,32 +738,30 @@ struct CameraScreen: View {
     if let username = friendCodeToAdd {
       addFriendChip(username).transition(.scale(scale: 0.85).combined(with: .opacity))
     }
-    if editingCaption == nil, !camera.isRecording, let target = router.target {
-      targetChip(target)
+    if editingCaption == nil, !camera.isRecording, let target = router.target, camera.capture == nil || reviewLayout != .arc {
+      if camera.capture != nil && reviewLayout == .wheel {
+        HStack(spacing: 10) {
+          targetChip(target)
+          chooseButton
+        }
+        .disabled(isPreparing)
+      } else {
+        targetChip(target)
+      }
     }
     if showsZoom, camera.capture == nil {
       zoomStops.transition(.scale(scale: 0.8).combined(with: .opacity))
     }
   }
 
-  /// Send takes the shutter's place. While editing, the keyboard's Done key
-  /// finishes the caption and the photo stays clear of controls.
   private var primary: some View {
-    ZStack {
-      if camera.capture != nil {
-        if editingCaption == nil {
-          sendButton.glassEffectID("primary", in: glass)
-        }
-      } else {
-        ShutterButton(camera: camera, reduceMotion: reduceMotion, isAddressed: router.target != nil) {
-          await shoot()
-        } onProblem: {
-          problem = $0
-        }
-        .glassEffectID("primary", in: glass)
-        .disabled(camera.status != .running)
-      }
+    ShutterButton(camera: camera, reduceMotion: reduceMotion, isAddressed: router.target != nil) {
+      await shoot()
+    } onProblem: {
+      problem = $0
     }
+    .glassEffectID("primary", in: glass)
+    .disabled(camera.status != .running)
   }
 
   /// 0.5x (with an ultra wide lens), 1x and 2x, the live value on the active
@@ -587,13 +856,70 @@ struct CameraScreen: View {
     }
   }
 
+  private var edits: CaptureEdits {
+    CaptureEdits(canvas: canvas, captions: captions, markup: markup.export)
+  }
+
   /// Opens the send sheet (preselecting the target, when there is one).
   private func choose(_ capture: Capture) {
     // Hidden before the sheet starts to rise, without a fade.
     var hide = Transaction()
     hide.disablesAnimations = true
     withTransaction(hide) { sheetCoversSend = true }
-    picking = Selection(capture: capture, canvas: canvas)
+    picking = Selection(capture: capture, edits: edits)
+  }
+
+  #if DEBUG
+
+    private func reviewRecipient(_ target: SendTarget) -> some View {
+      let height: CGFloat = reviewWidth < 588 ? 44 : 56
+      return HStack(spacing: 0) {
+        Button {
+          if let capture = camera.capture { choose(capture) }
+        } label: {
+          HStack(spacing: 6) {
+            FacePile(people: chipFaces(target), size: 26)
+            Text(model.shortSummary(of: target))
+              .font(.subheadline.weight(.semibold))
+              .lineLimit(2)
+              .minimumScaleFactor(0.85)
+            Image(systemName: "chevron.down").font(.caption.bold())
+          }
+          .padding(.leading, 10)
+          .padding(.trailing, 6)
+          .frame(maxWidth: .infinity, minHeight: height)
+          .contentShape(.rect)
+        }
+        .accessibilityLabel("Sending to \(model.summary(of: target))")
+        .accessibilityHint("Choose who gets this whisp")
+        Rectangle().fill(.white.opacity(0.24)).frame(width: 1, height: 20)
+        Button { router.target = nil } label: {
+          Image(systemName: "xmark").font(.subheadline.weight(.semibold))
+            .frame(width: 44, height: height).contentShape(.rect)
+        }
+        .accessibilityLabel("Clear recipient")
+      }
+      .buttonStyle(.plain)
+      .foregroundStyle(.white)
+      .glassEffect(.regular, in: .capsule)
+    }
+  #endif
+
+  private var chooseButton: some View {
+    Button {
+      if let capture = camera.capture { choose(capture) }
+    } label: {
+      Text("Choose")
+        .font(.headline)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 20)
+        .frame(minHeight: 56)
+        .contentShape(.capsule)
+    }
+    .buttonStyle(.plain)
+    .glassEffect(.regular.interactive(), in: .capsule)
+    .disabled(isPreparing)
+    .accessibilityHint("Choose who gets this whisp")
   }
 
   /// Addressed: Send goes straight there, and Choose opens the sheet to
@@ -602,29 +928,16 @@ struct CameraScreen: View {
   private var sendButton: some View {
     if router.target != nil {
       HStack(spacing: 10) {
-        Button {
-          if let capture = camera.capture { choose(capture) }
-        } label: {
-          Text("Choose")
-            .font(.headline)
-            .foregroundStyle(.white)
-            .padding(.horizontal, 20)
-            .frame(minHeight: 56)
-            .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .disabled(isPreparing)
-        .accessibilityHint("Choose who gets this whisp")
-        mainSend
+        chooseButton
+        mainSend()
       }
-      .frame(maxWidth: isLandscape ? nil : Self.sendWidth)
+      .frame(maxWidth: Self.sendWidth)
     } else {
-      mainSend
+      mainSend()
     }
   }
 
-  private var mainSend: some View {
+  private func mainSend(compact: Bool = false, diameter: CGFloat = 56) -> some View {
     Button {
       guard let capture = camera.capture else { return }
       if let target = router.target {
@@ -634,26 +947,27 @@ struct CameraScreen: View {
       }
     } label: {
       HStack(spacing: 10) {
-        if isPreparing {
+        if isPreparing && !(reviewLayout == .arc && preparation == .save) {
           ProgressView().tint(Theme.onMediaAction)
         } else {
           Image(systemName: "paperplane.fill")
             .symbolEffect(.bounce.up, options: .nonRepeating, value: camera.capture?.id)
-          Text(sendTitle).lineLimit(1)
+          if !compact {
+            Text(sendTitle)
+              .lineLimit(1).minimumScaleFactor(0.75)
+          }
         }
       }
       .font(.headline.bold())
       .foregroundStyle(Theme.onMediaAction)
-      // Full width minus the margins on a phone; a thumb's reach on iPad; its
-      // label's width at the trailing edge in landscape.
-      .padding(.horizontal, isLandscape ? 24 : 0)
-      .frame(maxWidth: isLandscape ? nil : Self.sendWidth, minHeight: 56)
+      .frame(minWidth: diameter, maxWidth: compact ? diameter : Self.sendWidth, minHeight: diameter)
       .contentShape(.capsule)
     }
     .buttonStyle(.plain)
     .glassEffect(.regular.tint(Theme.mediaAction).interactive(), in: .capsule)
     .disabled(isPreparing)
     .accessibilityLabel(sendTitle)
+    .glassEffectID("primary", in: glass)
   }
 
   /// The review's Send never grows past this (iPad).
@@ -686,20 +1000,20 @@ struct CameraScreen: View {
     do {
       try await camera.shoot()
     } catch {
-      problem = Problem(error)
+      problem = Problem(error, during: "capture photo")
     }
   }
 
-  /// Draws the captions in, then queues the result. The original capture is
+  /// Flattens the markup and captions, then queues the result. The original capture is
   /// kept until the send is queued, so backing out keeps the captions editable.
-  private func send(_ capture: Capture, canvas: CGSize, to target: SendTarget) async throws(Problem) -> Bool {
-    isPreparing = true
-    defer { isPreparing = false }
+  private func send(_ capture: Capture, edits: CaptureEdits, to target: SendTarget) async throws(Problem) -> Bool {
+    preparation = .send
+    defer { preparation = nil }
     let rendered: Capture
     do {
-      rendered = try await CaptionRenderer.render(capture, captions: captions, canvas: canvas)
+      rendered = try await edits.render(capture, for: .send)
     } catch {
-      throw Problem(error)
+      throw Problem(error, during: "export send")
     }
     defer { if rendered.fileURL != capture.fileURL { CaptureStore.remove(rendered.fileURL) } }
     guard try await model.send(rendered, to: target) else { return false }
@@ -709,7 +1023,7 @@ struct CameraScreen: View {
 
   private func sendDirectly(_ capture: Capture, to target: SendTarget) async {
     do {
-      _ = try await send(capture, canvas: canvas, to: target)
+      _ = try await send(capture, edits: edits, to: target)
     } catch {
       problem = Problem(error)
     }
@@ -741,19 +1055,19 @@ struct CameraScreen: View {
 
   private func save() async {
     guard let capture = camera.capture else { return }
-    isPreparing = true
-    defer { isPreparing = false }
+    preparation = .save
+    defer { preparation = nil }
     do {
-      let rendered = try await CaptionRenderer.render(capture, captions: captions, canvas: canvas)
+      let rendered = try await edits.render(capture, for: .library)
       defer { if rendered.fileURL != capture.fileURL { CaptureStore.remove(rendered.fileURL) } }
       try await PhotoLibrary.save(rendered)
       saves += 1
       withAnimation(Motion.pop(reduceMotion)) { savedCapture = capture.id }
       showToast(Toast(text: "Saved to Photos", systemImage: "checkmark.circle.fill"))
     } catch {
-      Logger.camera.error("Saving to Photos failed: \(error.localizedDescription, privacy: .public)")
+      Logger.camera.error("Saving to Photos failed: \(error.localizedDescription, privacy: .private)")
       problem = Problem(
-        kind: Problem(error).kind, title: "Not saved",
+        kind: Problem(error, during: "save media").kind, title: "Not saved",
         message: "This couldn't be saved to your photos. It's still here to send.")
     }
   }
@@ -880,7 +1194,7 @@ private struct ShutterButton: View {
     do {
       try await camera.startRecording()
     } catch {
-      onProblem(Problem(error))
+      onProblem(Problem(error, during: "start recording"))
     }
   }
 }

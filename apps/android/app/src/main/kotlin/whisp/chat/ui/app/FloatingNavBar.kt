@@ -7,7 +7,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -15,10 +14,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.LocalContentColor
@@ -48,12 +45,13 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.drawBackdrop
@@ -98,6 +96,9 @@ val FloatingNavBarHeight: Dp = 4.dp + 56.dp + 4.dp + 10.dp
  *
  * The capsule and selector began from Kyant's LiquidBottomTabs sample (Apache-2.0).
  */
+/** Below this [FloatingNavBar] surface the capsule (and its backdrop blur) is not drawn. */
+internal const val FloatingNavBarCapsuleThreshold = 0.005f
+
 @Composable
 fun FloatingNavBar(
     backdrop: LayerBackdrop,
@@ -114,7 +115,11 @@ fun FloatingNavBar(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val direction = if (rtl) -1f else 1f
+    val currentSurface by rememberUpdatedState(surface)
     val currentPosition by rememberUpdatedState(position)
+    val currentMedia by rememberUpdatedState(media)
     val velocity = rememberVelocity { currentPosition() }
     val press = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -133,41 +138,45 @@ fun FloatingNavBar(
             }
         }
     }
-    val selectorAlpha = { maxOf(surface().coerceIn(0f, 1f), moving.value) }
+    val selectorAlpha = { maxOf(currentSurface().coerceIn(0f, 1f), moving.value) }
     val lift = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 10.dp
     // Enough tint to read the tabs, thin enough to see the page's blur through it.
     val tint = scheme.surfaceContainer.copy(alpha = 0.55f)
     val edge = scheme.outlineVariant.copy(alpha = 0.35f)
+    // Skip the expensive 32dp backdrop blur when the capsule is invisible over the camera.
+    val showCapsule by remember { derivedStateOf { currentSurface() > FloatingNavBarCapsuleThreshold } }
     Box(
         modifier
             .fillMaxWidth()
             .padding(start = 20.dp, end = 20.dp, bottom = lift),
     ) {
-        Box(
-            Modifier
-                .matchParentSize()
-                .graphicsLayer {
-                    val v = surface().coerceIn(0f, 1f)
-                    alpha = v
-                    // It settles into place as it appears.
-                    val s = lerpFloat(0.94f, 1f, v)
-                    scaleX = s
-                    scaleY = s
-                }
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { Capsule() },
-                    effects = { blur(32.dp.toPx()) },
-                    highlight = null,
-                    // Material's level-2 elevation.
-                    shadow = { Shadow(radius = 12.dp, offset = DpOffset(0.dp, 3.dp), color = Color.Black.copy(alpha = 0.18f)) },
-                    onDrawSurface = { drawRect(tint) },
-                    // A hairline edge so the capsule holds its shape over light pages.
-                    onDrawFront = {
-                        drawRoundRect(edge, cornerRadius = CornerRadius(size.height / 2f), style = Stroke(width = 1.dp.toPx()))
-                    },
-                ),
-        )
+        if (showCapsule) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        val v = currentSurface().coerceIn(0f, 1f)
+                        alpha = v
+                        // It settles into place as it appears.
+                        val s = lerpFloat(0.94f, 1f, v)
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .drawBackdrop(
+                        backdrop = backdrop,
+                        shape = { Capsule() },
+                        effects = { blur(32.dp.toPx()) },
+                        highlight = null,
+                        // Material's level-2 elevation.
+                        shadow = { Shadow(radius = 12.dp, offset = DpOffset(0.dp, 3.dp), color = Color.Black.copy(alpha = 0.18f)) },
+                        onDrawSurface = { drawRect(tint) },
+                        // A hairline edge so the capsule holds its shape over light pages.
+                        onDrawFront = {
+                            drawRoundRect(edge, cornerRadius = CornerRadius(size.height / 2f), style = Stroke(width = 1.dp.toPx()))
+                        },
+                    ),
+            )
+        }
         Box(
             Modifier
                 .fillMaxWidth()
@@ -181,7 +190,7 @@ fun FloatingNavBar(
                         scope.launch { press.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = 300f)) }
                     }
                 }
-                .pointerInput(scrub) {
+                .pointerInput(scrub, direction) {
                     if (scrub == null) return@pointerInput
                     val cell = size.width / TopLevel.entries.size.toFloat()
                     detectHorizontalDragGestures(
@@ -189,18 +198,20 @@ fun FloatingNavBar(
                         onDragCancel = { scrub.release() },
                     ) { change, dx ->
                         change.consume()
-                        scrub.drag(dx / cell)
+                        scrub.drag(direction * dx / cell)
                     }
                 }
                 .padding(4.dp),
         ) {
-            BoxWithConstraints(Modifier.fillMaxWidth().height(TabHeight)) {
-                val cell = maxWidth / TopLevel.entries.size
+            // Avoid BoxWithConstraints subcomposition and layout-phase offsets: size the selector
+            // directly to 1/N width and slide it in the GPU graphicsLayer on every swipe frame.
+            Box(Modifier.fillMaxWidth().height(TabHeight)) {
                 // The selector's outline, scaled about its centre as the selector is.
                 val selectorPath = remember { Path() }
                 val selectorOutline = { width: Float, height: Float ->
                     val cellPx = width / TopLevel.entries.size
-                    val cx = cellPx * (currentPosition() + 0.5f)
+                    val center = cellPx * (currentPosition() + 0.5f)
+                    val cx = if (rtl) width - center else center
                     val cy = height / 2f
                     val w = cellPx * selectorScaleX()
                     val h = height * selectorScaleY()
@@ -210,19 +221,19 @@ fun FloatingNavBar(
                 }
                 // The glyphs' colors step in tenths: the bar recomposes ten times across a
                 // swipe to the camera, not on every frame.
-                val glyphMedia by remember { derivedStateOf { (media() * 10f).roundToInt() / 10f } }
+                val glyphMedia by remember { derivedStateOf { (currentMedia() * 10f).roundToInt() / 10f } }
                 Box(
                     Modifier
-                        .offset { IntOffset((cell.toPx() * currentPosition()).roundToInt(), 0) }
-                        .width(cell)
+                        .fillMaxWidth(1f / TopLevel.entries.size)
                         .height(TabHeight)
                         .graphicsLayer {
+                            translationX = direction * size.width * currentPosition()
                             scaleX = selectorScaleX()
                             scaleY = selectorScaleY()
                             alpha = selectorAlpha()
                         }
                         .drawBehind {
-                            val m = media()
+                            val m = currentMedia()
                             val container = lerp(scheme.secondaryContainer, Color.White.copy(alpha = 0.22f), m)
                             val stateLayer = lerp(scheme.onSecondaryContainer, Color.White, m)
                             val r = CornerRadius(size.height / 2f)
@@ -276,6 +287,8 @@ private fun rememberVelocity(position: () -> Float): Animatable<Float, *> {
             if (seconds > 0f && seconds < 0.1f) velocity.snapTo(lerpFloat(velocity.value, (p - lastPosition) / seconds, 0.5f))
             lastPosition = p
             lastTime = now
+            // Wait two frames before springing back so mid-swipe frames don't churn spring coroutines.
+            delay(32)
             velocity.animateTo(0f, spring(dampingRatio = 1f, stiffness = 200f))
         }
     }

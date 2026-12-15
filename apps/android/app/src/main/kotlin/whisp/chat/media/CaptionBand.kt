@@ -1,6 +1,5 @@
 package whisp.chat.media
 
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -8,7 +7,6 @@ import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withTranslation
 import kotlin.math.roundToInt
 
@@ -39,6 +37,7 @@ object CaptionBand {
 
     /** Keeps the whole band inside the frame. */
     fun clampedCenter(position: Float, bandHeight: Float, frameHeight: Float): Float {
+        if (bandHeight >= frameHeight) return frameHeight / 2
         val half = bandHeight / 2
         return (position * frameHeight).coerceIn(half, frameHeight - half)
     }
@@ -85,17 +84,4 @@ object CaptionBand {
         canvas.drawRect(0f, top, width.toFloat(), top + bandHeight, band)
         canvas.withTranslation(visible.left + inset, top + textSize * PADDING) { layout.draw(this) }
     }
-
-    /** One band to burn: its text and vertical center (see [draw]). */
-    data class Band(val text: String, val position: Float)
-
-    /** Draws every band, in order, as [draw] does. */
-    fun drawAll(canvas: Canvas, width: Int, height: Int, bands: List<Band>, viewportAspect: Float?) =
-        bands.forEach { draw(canvas, width, height, it.text, it.position, viewportAspect) }
-
-    /** A transparent frame-sized bitmap with only the bands, for video overlays. */
-    fun overlay(width: Int, height: Int, bands: List<Band>, viewportAspect: Float?): Bitmap =
-        createBitmap(width, height).also { bitmap ->
-            drawAll(Canvas(bitmap), width, height, bands, viewportAspect)
-        }
 }

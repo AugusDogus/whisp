@@ -2,12 +2,12 @@ package whisp.chat
 
 import android.app.Application
 import android.content.Context
-import androidx.work.WorkManager
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.gif.AnimatedImageDecoder
-import whisp.chat.migration.LegacyWork
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import whisp.chat.observability.Observability
 import whisp.chat.push.WhispNotifications
 
@@ -22,10 +22,12 @@ class WhispApplication : Application(), SingletonImageLoader.Factory {
         Observability.start(this)
         container = AppContainer(this)
         Observability.observe(container.core, container.applicationScope)
-        // Before any native work: the Expo app's work holds the same unique names.
-        LegacyWork.cancel(WorkManager.getInstance(this))
-        container.sendScheduler.installRecovery()
-        WhispNotifications.createChannels(this)
+        container.applicationScope.launch(Dispatchers.IO) {
+            WhispNotifications.createChannels(this@WhispApplication)
+        }
+        container.applicationScope.launch(Dispatchers.IO) {
+            container.sendScheduler.installRecovery()
+        }
     }
 
     /** Animated images (Discord's animated banners) play instead of showing their first frame. */

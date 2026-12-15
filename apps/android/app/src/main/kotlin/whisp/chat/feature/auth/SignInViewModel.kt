@@ -58,7 +58,7 @@ class SignInViewModel(
         if (_state.value !is SignInUiState.Idle) return
         _state.value = SignInUiState.Starting
         viewModelScope.launch {
-            _state.value = when (val outcome = CoreOutcome.of { core.beginSignIn(AuthProvider.DISCORD) }) {
+            _state.value = when (val outcome = CoreOutcome.action("beginSignIn") { core.beginSignIn(AuthProvider.DISCORD) }) {
                 is CoreOutcome.Success -> {
                     callbacks.arm()
                     _authorizeUrls.send(outcome.value.authorizeUrl)
@@ -107,7 +107,7 @@ class SignInViewModel(
         if (_state.value != SignInUiState.WaitingForBrowser) return
         abandonCheck?.cancel()
         _state.value = SignInUiState.Finishing
-        when (val outcome = CoreOutcome.of { core.completeSignIn(callbackUrl) }) {
+        when (val outcome = CoreOutcome.action("completeSignIn") { core.completeSignIn(callbackUrl) }) {
             // The session listener switches the app to the signed-in graph.
             is CoreOutcome.Success -> Unit
             is CoreOutcome.Failure -> _state.value = SignInUiState.Idle(SignInProblem.Core(outcome.error))

@@ -54,6 +54,17 @@ class EncryptedFileStoreTest {
         EncryptedFileStore(directory, legacy, currentFormat = 1).set(key, value)
     }
 
+    @Test(expected = SecureStoreException.Locked::class)
+    fun `every read checks that the key is still usable`() {
+        val cipher = object : ValueCipher by SoftwareCipher() {
+            override fun open(sealed: ByteArray, associatedData: ByteArray): ByteArray =
+                throw SecureStoreException.Locked()
+        }
+        val guarded = EncryptedFileStore(directory, cipher)
+        guarded.set("session", byteArrayOf(1))
+        guarded.get("session")
+    }
+
     @Test
     fun `round trips and replaces values`() {
         store.set("whisp.core.session.v1", "first".toByteArray())
@@ -66,6 +77,12 @@ class EncryptedFileStoreTest {
     fun `missing keys read as null and delete succeeds`() {
         assertNull(store.get("absent"))
         store.delete("absent")
+    }
+
+    @Test(expected = SecureStoreException.Failure::class)
+    fun `an inaccessible store is not a missing session`() {
+        val invalidDirectory = folder.newFile("blocked")
+        EncryptedFileStore(invalidDirectory, SoftwareCipher()).get("session")
     }
 
     @Test
