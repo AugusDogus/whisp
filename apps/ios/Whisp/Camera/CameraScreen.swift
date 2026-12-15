@@ -5,11 +5,9 @@ import SwiftUI
 import UIKit
 import WhispCore
 
-#if DEBUG
-  extension EnvironmentValues {
-    @Entry var reviewLayout: CameraScreen.ReviewLayout = .arc
-  }
-#endif
+extension EnvironmentValues {
+  @Entry var reviewLayout: CameraScreen.ReviewLayout = .arc
+}
 
 /// Camera-first home: full-bleed viewfinder and Liquid Glass controls. Tap
 /// the shutter for a photo, hold it for a video (drag up to zoom). The review
@@ -50,14 +48,10 @@ struct CameraScreen: View {
     }
   }
 
-  #if DEBUG
-    @State private var choosingSticker = false
-    @State private var arcOpened = true
-    @State private var keyboardLift: CGFloat = 0
-    @Environment(\.reviewLayout) private var reviewLayout
-  #else
-    private let reviewLayout = ReviewLayout.inline
-  #endif
+  @State private var choosingEmote = false
+  @State private var arcOpened = true
+  @State private var keyboardLift: CGFloat = 0
+  @Environment(\.reviewLayout) private var reviewLayout
   @State private var captions: [Caption] = []
   @State private var editingCaption: Caption.ID?
   @State private var canvas: CGSize = .zero
@@ -149,23 +143,19 @@ struct CameraScreen: View {
         try await send(selection.capture, edits: selection.edits, to: target)
       }
     }
-    #if DEBUG
-      .sheet(isPresented: $choosingSticker) {
-        SevenTVPicker { image in
-          markup.stamps.append(Stamp(content: .sticker(image)))
-        }
+    .sheet(isPresented: $choosingEmote) {
+      SevenTVPicker { image in
+        markup.stamps.append(Stamp(content: .emote(image)))
       }
-    #endif
+    }
     .sendGatePrompt(model.sendGate, isActive: picking == nil)
     .onChange(of: camera.capture?.id) { _, _ in
       captions = []
       editingCaption = nil
       markup = MarkupEditor()
       savedCapture = nil
-      #if DEBUG
-        arcOpened = true
-        keyboardLift = 0
-      #endif
+      arcOpened = true
+      keyboardLift = 0
     }
     .onChange(of: markup.export) { savedCapture = nil }
     .onChange(of: captions) { savedCapture = nil }
@@ -309,26 +299,22 @@ struct CameraScreen: View {
           topBar
           Spacer(minLength: 0)
           if editingCaption == nil {
-            #if DEBUG
-              if reviewLayout == .rail {
-                VStack(spacing: 4) {
-                  textAndDraw
-                  stickerAndSave
-                }
-                .padding(5)
-                .glassEffect(.regular, in: .capsule)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.bottom, 16)
-                .disabled(isPreparing)
+            if reviewLayout == .rail {
+              VStack(spacing: 4) {
+                textAndDraw
+                emoteAndSave
               }
-            #endif
+              .padding(5)
+              .glassEffect(.regular, in: .capsule)
+              .frame(maxWidth: .infinity, alignment: .trailing)
+              .padding(.bottom, 16)
+              .disabled(isPreparing)
+            }
             reviewBar
           }
-          #if DEBUG
-            if usesEditorArc, let editingCaption, let caption = captions.first(where: { $0.id == editingCaption }) {
-              captionTools(caption)
-            }
-          #endif
+          if usesEditorArc, let editingCaption, let caption = captions.first(where: { $0.id == editingCaption }) {
+            captionTools(caption)
+          }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
@@ -395,7 +381,7 @@ struct CameraScreen: View {
             Spacer(minLength: 8)
             if router.target == nil { mainSend(compact: true) }
             Spacer(minLength: 8)
-            HStack(spacing: 0) { stickerAndSave }
+            HStack(spacing: 0) { emoteAndSave }
               .padding(3).glassEffect(.regular, in: .capsule)
           }
           .disabled(isPreparing)
@@ -423,67 +409,63 @@ struct CameraScreen: View {
 
   @ViewBuilder
   private var radialControls: some View {
-    #if DEBUG
-      let saved = savedCapture == camera.capture?.id
-      if reviewLayout == .arc {
-        ReviewArc(
-          opened: $arcOpened, keyboardLift: keyboardLift, availableWidth: reviewWidth, recipient: router.target.map(reviewRecipient),
-          saved: saved, saving: preparation == .save, select: selectTool
-        ) {
-          mainSend(compact: true, diameter: reviewWidth < 588 ? 64 : 56)
-        }
-        .onAppear(perform: lowerTextTools)
-        .disabled(isPreparing)
-      } else {
-        ReviewWheel(saved: saved, select: selectTool) { mainSend(compact: true) }
-          .disabled(isPreparing)
+    let saved = savedCapture == camera.capture?.id
+    if reviewLayout == .arc {
+      ReviewArc(
+        opened: $arcOpened, keyboardLift: keyboardLift, availableWidth: reviewWidth, recipient: router.target.map(reviewRecipient),
+        saved: saved, saving: preparation == .save, select: selectTool
+      ) {
+        mainSend(compact: true, diameter: reviewWidth < 588 ? 64 : 56)
       }
-    #endif
+      .onAppear(perform: lowerTextTools)
+      .disabled(isPreparing)
+    } else {
+      ReviewWheel(saved: saved, select: selectTool) { mainSend(compact: true) }
+        .disabled(isPreparing)
+    }
   }
 
-  #if DEBUG
-    private func captionTools(_ caption: Caption) -> some View {
-      TextStyleControls(caption: $captions.field(for: caption), keyboardLift: keyboardLift) {
-        CaptionEditor.finishEditing(captions: &captions, editing: &editingCaption, markup: markup)
-      }
-      .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-        moveTextTools(note)
-      }
+  private func captionTools(_ caption: Caption) -> some View {
+    TextStyleControls(caption: $captions.field(for: caption), keyboardLift: keyboardLift) {
+      CaptionEditor.finishEditing(captions: &captions, editing: &editingCaption, markup: markup)
     }
+    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+      moveTextTools(note)
+    }
+  }
 
-    private func moveTextTools(_ note: Notification) {
-      guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
-        let screen = note.object as? UIScreen
-      else { return }
-      let lift = frame.maxY >= screen.bounds.maxY ? max(0, controlsBottom - frame.minY) : 0
-      if lift == 0 {
-        lowerTextTools()
-      } else {
-        let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-        let rise = Animation.timingCurve(0.08, 0.8, 0.25, 1, duration: min(duration, 0.25))
-        withAnimation(reduceMotion ? nil : rise) { keyboardLift = lift }
-      }
+  private func moveTextTools(_ note: Notification) {
+    guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+      let screen = note.object as? UIScreen
+    else { return }
+    let lift = frame.maxY >= screen.bounds.maxY ? max(0, controlsBottom - frame.minY) : 0
+    if lift == 0 {
+      lowerTextTools()
+    } else {
+      let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+      let rise = Animation.timingCurve(0.08, 0.8, 0.25, 1, duration: min(duration, 0.25))
+      withAnimation(reduceMotion ? nil : rise) { keyboardLift = lift }
     }
+  }
 
-    // The caption field disappears on submit, before the keyboard finishes
-    // closing. The incoming review strip starts at the same height and bend.
-    private func lowerTextTools() {
-      guard keyboardLift > 0 else { return }
-      withAnimation(reduceMotion ? nil : .timingCurve(0.25, 0.1, 0.25, 1, duration: 0.38)) {
-        keyboardLift = 0
-      }
+  // The caption field disappears on submit, before the keyboard finishes
+  // closing. The incoming review strip starts at the same height and bend.
+  private func lowerTextTools() {
+    guard keyboardLift > 0 else { return }
+    withAnimation(reduceMotion ? nil : .timingCurve(0.25, 0.1, 0.25, 1, duration: 0.38)) {
+      keyboardLift = 0
     }
+  }
 
-    private func selectTool(_ tool: ReviewTool) {
-      guard !isPreparing else { return }
-      switch tool {
-      case .text: addText()
-      case .draw: markup.active = true
-      case .sticker: choosingSticker = true
-      case .save: Task { await save() }
-      }
+  private func selectTool(_ tool: ReviewTool) {
+    guard !isPreparing else { return }
+    switch tool {
+    case .text: addText()
+    case .draw: markup.active = true
+    case .emote: choosingEmote = true
+    case .save: Task { await save() }
     }
-  #endif
+  }
 
   private var stackedReview: some View {
     VStack(spacing: 12) {
@@ -505,7 +487,7 @@ struct CameraScreen: View {
       if reviewLayout == .topRight { Spacer(minLength: 0) }
       HStack(spacing: 0) {
         textAndDraw
-        stickerAndSave
+        emoteAndSave
       }
       .padding(3)
       .glassEffect(.regular, in: .capsule)
@@ -522,10 +504,8 @@ struct CameraScreen: View {
   }
 
   @ViewBuilder
-  private var stickerAndSave: some View {
-    #if DEBUG
-      reviewButton("face.smiling", label: "Add sticker") { choosingSticker = true }
-    #endif
+  private var emoteAndSave: some View {
+    reviewButton("face.smiling", label: "Emotes") { choosingEmote = true }
     if reviewLayout != .vertical && reviewLayout != .rail && reviewLayout != .split {
       Divider().frame(height: 22).padding(.horizontal, 4)
     }
@@ -558,20 +538,16 @@ struct CameraScreen: View {
       HStack(alignment: .top) {
         if let editingCaption {
           GlassIconButton(systemImage: "trash", label: "Delete text") {
-            #if DEBUG
-              markup.stamps.removeAll { $0.id == editingCaption }
-            #endif
+            markup.stamps.removeAll { $0.id == editingCaption }
             captions.removeAll { $0.id == editingCaption }
             self.editingCaption = nil
           }
         } else if camera.capture != nil {
-          #if DEBUG
-            if reviewLayout == .topRight {
-              reviewTools
-            } else if reviewLayout.discardAtTop {
-              discardButton.disabled(isPreparing)
-            }
-          #endif
+          if reviewLayout == .topRight {
+            reviewTools
+          } else if reviewLayout.discardAtTop {
+            discardButton.disabled(isPreparing)
+          }
         } else if camera.isRecording, let started = camera.recordingStarted {
           RecordingTimer(started: started).glassEffectID("leading", in: glass)
         } else if let notice = toast ?? model.sendNotice {
@@ -584,23 +560,21 @@ struct CameraScreen: View {
         if camera.capture == nil || editingCaption != nil || reviewLayout != .topRight {
           Spacer()
         }
-        #if DEBUG
-          if !usesEditorArc, let editingCaption, let caption = captions.first(where: { $0.id == editingCaption }) {
-            TextStyleControls(caption: $captions.field(for: caption))
-          } else if camera.capture != nil, editingCaption == nil, reviewLayout == .arc,
-            reviewWidth < 588, let target = router.target
-          {
-            reviewRecipient(target)
-              .frame(maxWidth: 264)
-              .disabled(isPreparing)
-          } else if camera.capture != nil, editingCaption == nil, reviewLayout == .vertical {
-            VStack(spacing: 12) {
-              textAndDraw
-              stickerAndSave
-            }
+        if !usesEditorArc, let editingCaption, let caption = captions.first(where: { $0.id == editingCaption }) {
+          TextStyleControls(caption: $captions.field(for: caption))
+        } else if camera.capture != nil, editingCaption == nil, reviewLayout == .arc,
+          reviewWidth < 588, let target = router.target
+        {
+          reviewRecipient(target)
+            .frame(maxWidth: 264)
             .disabled(isPreparing)
+        } else if camera.capture != nil, editingCaption == nil, reviewLayout == .vertical {
+          VStack(spacing: 12) {
+            textAndDraw
+            emoteAndSave
           }
-        #endif
+          .disabled(isPreparing)
+        }
         if camera.capture == nil, camera.lens != nil, !camera.isRecording {
           // Keep the last lens's controls in place through a tab round trip.
           VStack(spacing: 12) {
@@ -869,41 +843,39 @@ struct CameraScreen: View {
     picking = Selection(capture: capture, edits: edits)
   }
 
-  #if DEBUG
 
-    private func reviewRecipient(_ target: SendTarget) -> some View {
-      let height: CGFloat = reviewWidth < 588 ? 44 : 56
-      return HStack(spacing: 0) {
-        Button {
-          if let capture = camera.capture { choose(capture) }
-        } label: {
-          HStack(spacing: 6) {
-            FacePile(people: chipFaces(target), size: 26)
-            Text(model.shortSummary(of: target))
-              .font(.subheadline.weight(.semibold))
-              .lineLimit(2)
-              .minimumScaleFactor(0.85)
-            Image(systemName: "chevron.down").font(.caption.bold())
-          }
-          .padding(.leading, 10)
-          .padding(.trailing, 6)
-          .frame(maxWidth: .infinity, minHeight: height)
-          .contentShape(.rect)
+  private func reviewRecipient(_ target: SendTarget) -> some View {
+    let height: CGFloat = reviewWidth < 588 ? 44 : 56
+    return HStack(spacing: 0) {
+      Button {
+        if let capture = camera.capture { choose(capture) }
+      } label: {
+        HStack(spacing: 6) {
+          FacePile(people: chipFaces(target), size: 26)
+          Text(model.shortSummary(of: target))
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(2)
+            .minimumScaleFactor(0.85)
+          Image(systemName: "chevron.down").font(.caption.bold())
         }
-        .accessibilityLabel("Sending to \(model.summary(of: target))")
-        .accessibilityHint("Choose who gets this whisp")
-        Rectangle().fill(.white.opacity(0.24)).frame(width: 1, height: 20)
-        Button { router.target = nil } label: {
-          Image(systemName: "xmark").font(.subheadline.weight(.semibold))
-            .frame(width: 44, height: height).contentShape(.rect)
-        }
-        .accessibilityLabel("Clear recipient")
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
+        .frame(maxWidth: .infinity, minHeight: height)
+        .contentShape(.rect)
       }
-      .buttonStyle(.plain)
-      .foregroundStyle(.white)
-      .glassEffect(.regular, in: .capsule)
+      .accessibilityLabel("Sending to \(model.summary(of: target))")
+      .accessibilityHint("Choose who gets this whisp")
+      Rectangle().fill(.white.opacity(0.24)).frame(width: 1, height: 20)
+      Button { router.target = nil } label: {
+        Image(systemName: "xmark").font(.subheadline.weight(.semibold))
+          .frame(width: 44, height: height).contentShape(.rect)
+      }
+      .accessibilityLabel("Clear recipient")
     }
-  #endif
+    .buttonStyle(.plain)
+    .foregroundStyle(.white)
+    .glassEffect(.regular, in: .capsule)
+  }
 
   private var chooseButton: some View {
     Button {

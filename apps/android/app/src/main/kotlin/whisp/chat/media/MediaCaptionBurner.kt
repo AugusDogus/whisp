@@ -144,7 +144,7 @@ class ReviewOverlay(captions: Captions, private val marks: List<Mark>) {
      * Prepare geometry once per export and repaint the same transparent buffer. Static
      * marks and caption bands between animated marks are rendered once into their own
      * layer, in stacking order, so each frame redraws only what moves. A layer covers
-     * only the pixels its marks paint, so marks interleaved with animated stickers never
+     * only the pixels its marks paint, so marks interleaved with animated emotes never
      * hold a full-frame bitmap each; only a layer with caption bands spans the frame.
      */
     fun animator(bitmap: Bitmap): (Long) -> Unit {

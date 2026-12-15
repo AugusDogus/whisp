@@ -1,4 +1,4 @@
-package whisp.chat.dev
+package whisp.chat.feature.camera.editor
 
 import android.graphics.Paint
 import android.graphics.RectF
@@ -67,10 +67,10 @@ import whisp.chat.feature.camera.PreparedMark
 import kotlin.math.roundToInt
 
 @Composable
-internal fun StickerButton(onAdd: (Mark) -> Unit) {
-    val openPicker = rememberStickerPicker { onAdd(BitmapSticker(it)) }
+internal fun EmoteButton(onAdd: (Mark) -> Unit) {
+    val openPicker = rememberEmotePicker { onAdd(BitmapEmote(it)) }
     IconButton(onClick = openPicker, shapes = IconButtonDefaults.shapes()) {
-        Icon(Icons.Rounded.AddReaction, stringResource(R.string.markup_stickers))
+        Icon(Icons.Rounded.AddReaction, stringResource(R.string.markup_emotes))
     }
 }
 
@@ -157,7 +157,7 @@ internal data class Anchor(val center: Offset = Offset(0.5f, 0.5f), val scale: F
 }
 
 /** 7TV bitmaps are shared with the picker. Positions are fractions of the review, never bitmap pixels. */
-internal data class BitmapSticker(val emote: Emote, val anchor: Anchor = Anchor()) : Mark {
+internal data class BitmapEmote(val emote: Emote, val anchor: Anchor = Anchor()) : Mark {
     override val durationMs get() = emote.durationMs
 
     override fun prepare(size: Size): PreparedMark {

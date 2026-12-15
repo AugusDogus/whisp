@@ -27,7 +27,7 @@
       let background = await clock.measure { await client.prefetchPopularPreviews() }
       let opened = clock.now
       let page = try #require(client.cachedSearch("", page: 1))
-      let first = page.stickers.prefix(16)
+      let first = page.emotes.prefix(16)
       let ready = first.compactMap { client.cachedPreview(for: $0) }
       let elapsed = clock.now - opened
       #expect(ready.count == 16)
@@ -273,7 +273,7 @@
       if cancelled {
         await #expect(throws: CancellationError.self) { try await leaving.value }
       }
-      #expect(try await later.value.stickers.map(\.name) == ["Cat"])
+      #expect(try await later.value.emotes.map(\.name) == ["Cat"])
     }
 
     @Test func aSearchKeepsItsRequestWhileAnyCallerWaits() async throws {
@@ -289,7 +289,7 @@
       try await Task.sleep(for: .milliseconds(20))
       #expect(held.cancelled.isEmpty)
       held.answer("search:cat", with: catalog())
-      #expect(try await staying.value.stickers.map(\.name) == ["Cat"])
+      #expect(try await staying.value.emotes.map(\.name) == ["Cat"])
       #expect(held.started == ["search:cat"])
     }
 
@@ -323,23 +323,23 @@
         [.modificationDate: Date().addingTimeInterval(-60 * 60)], ofItemAtPath: file.path(percentEncoded: false))
       async let first = client.search("", page: 1)
       async let second = client.search("", page: 1)
-      #expect(try await first.stickers.map(\.name) == ["Stale"])
-      #expect(try await second.stickers.map(\.name) == ["Stale"])
+      #expect(try await first.emotes.map(\.name) == ["Stale"])
+      #expect(try await second.emotes.map(\.name) == ["Stale"])
       #expect(await eventually { held.started == ["search:"] })
       try await Task.sleep(for: .milliseconds(50))
       #expect(held.started == ["search:"], "concurrent stale reads share one revalidation")
       held.answer("search:", with: catalog("Fresh"))
-      #expect(await eventually { client.cachedSearch("", page: 1)?.stickers.map(\.name) == ["Fresh"] })
+      #expect(await eventually { client.cachedSearch("", page: 1)?.emotes.map(\.name) == ["Fresh"] })
       #expect(held.cancelled.isEmpty)
     }
 
     @Test func preservesAnimationAndCollapsesDuplicates() throws {
       let result = try page([item(id, animated: true), item(id)])
       #expect(result.pageCount == 3)
-      #expect(result.stickers.map(\.name) == ["Cat"])
-      #expect(result.stickers.first?.url.absoluteString == "https://cdn.7tv.app/emote/\(id)/3x.webp")
-      #expect(result.stickers.first?.renditions.map(\.lastPathComponent) == ["3x.webp", "2x.webp", "1x.webp"])
-      #expect(try page([item(id)]).stickers.first?.url.lastPathComponent == "4x.webp")
+      #expect(result.emotes.map(\.name) == ["Cat"])
+      #expect(result.emotes.first?.url.absoluteString == "https://cdn.7tv.app/emote/\(id)/3x.webp")
+      #expect(result.emotes.first?.renditions.map(\.lastPathComponent) == ["3x.webp", "2x.webp", "1x.webp"])
+      #expect(try page([item(id)]).emotes.first?.url.lastPathComponent == "4x.webp")
     }
 
     @Test func selectsSmallPreviewsWithoutSacrificingExportResolution() throws {
@@ -350,22 +350,22 @@
         ]
         """
       let result = try page(["{\(images)," + item(id).dropFirst()])
-      let sticker = try #require(result.stickers.first)
-      #expect(sticker.previewRenditions.first?.lastPathComponent == "2x.webp")
-      #expect(sticker.renditions.first?.lastPathComponent == "4x.webp")
+      let emote = try #require(result.emotes.first)
+      #expect(emote.previewRenditions.first?.lastPathComponent == "2x.webp")
+      #expect(emote.renditions.first?.lastPathComponent == "4x.webp")
     }
 
-    @Test func rejectsIneligibleStickersAndUnsafePaths() throws {
+    @Test func rejectsIneligibleEmotesAndUnsafePaths() throws {
       let result = try page([
         item(id, listed: false), item(id, hidden: true), item(id, nsfw: true), item(id, deleted: true),
         item("../example.org"), item(id + "?"),
       ])
-      #expect(result.stickers.isEmpty)
+      #expect(result.emotes.isEmpty)
     }
 
     @Test func apiFailureIsNotAnEmptySearch() throws {
       #expect(throws: DecodingError.self) { try SevenTV.decode(Data(#"{"data":null}"#.utf8)) }
-      #expect(try page([]).stickers.isEmpty)
+      #expect(try page([]).emotes.isEmpty)
     }
   }
 #endif

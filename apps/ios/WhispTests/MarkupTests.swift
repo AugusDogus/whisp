@@ -208,7 +208,7 @@ import UIKit
   }
 
   #if DEBUG
-    @Test func animatedStickersKeepTheirTimingOnPhotosAndVideos() async throws {
+    @Test func animatedEmotesKeepTheirTimingOnPhotosAndVideos() async throws {
       // A black frame for 200 ms followed by white for 400 ms.
       let bytes = try #require(Data(base64Encoded:
         "UklGRoQAAABXRUJQVlA4WAoAAAACAAAABwAABwAAQU5JTQYAAAD/////AABBTk1GJgAAAAAAAAAAAAcAAAcAAMgAAABWUDhMDgAAAC8HwAEABxAR/Q9ERP8DQU5NRioAAAAAAAAAAAAHAAAHAACQAQAAVlA4TBEAAAAvB8ABAAfQ//73v/+BiOh/AAA="))
@@ -216,7 +216,7 @@ import UIKit
       #expect(abs(emote.duration - 0.6) < 0.001)
       #expect(emote.frame(at: 0.1) === emote.frame(at: 0.7))
       #expect(emote.frame(at: 0.1) !== emote.frame(at: 0.25))
-      let stamp = Stamp(content: .sticker(emote), center: CGPoint(x: 0.5, y: 0.25))
+      let stamp = Stamp(content: .emote(emote), center: CGPoint(x: 0.5, y: 0.25))
       let edits = CaptureEdits(canvas: canvas, captions: [], markup: [.stamp(stamp)])
       let image = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 320)).image { context in
         UIColor.gray.setFill()
@@ -252,7 +252,7 @@ import UIKit
     @Test func animatedPhotoSendsAreNoLargerThanThe720pExport() async throws {
       let bytes = try #require(Data(base64Encoded:
         "UklGRoQAAABXRUJQVlA4WAoAAAACAAAABwAABwAAQU5JTQYAAAD/////AABBTk1GJgAAAAAAAAAAAAcAAAcAAMgAAABWUDhMDgAAAC8HwAEABxAR/Q9ERP8DQU5NRioAAAAAAAAAAAAHAAAHAACQAQAAVlA4TBEAAAAvB8ABAAfQ//73v/+BiOh/AAA="))
-      let stamp = Stamp(content: .sticker(try Emote.decode(bytes)), center: CGPoint(x: 0.5, y: 0.6))
+      let stamp = Stamp(content: .emote(try Emote.decode(bytes)), center: CGPoint(x: 0.5, y: 0.6))
       let canvas = CGSize(width: 390, height: 844)
       let edits = CaptureEdits(canvas: canvas, captions: [], markup: [.stamp(stamp), line])
       let format = UIGraphicsImageRendererFormat()
@@ -292,7 +292,7 @@ import UIKit
     @Test func animatedPhotoSendsAreOneRegisteredNetworkMovieAtTheSendSize() async throws {
       let bytes = try #require(Data(base64Encoded:
         "UklGRoQAAABXRUJQVlA4WAoAAAACAAAABwAABwAAQU5JTQYAAAD/////AABBTk1GJgAAAAAAAAAAAAcAAAcAAMgAAABWUDhMDgAAAC8HwAEABxAR/Q9ERP8DQU5NRioAAAAAAAAAAAAHAAAHAACQAQAAVlA4TBEAAAAvB8ABAAfQ//73v/+BiOh/AAA="))
-      let stamp = Stamp(content: .sticker(try Emote.decode(bytes)), center: CGPoint(x: 0.5, y: 0.6))
+      let stamp = Stamp(content: .emote(try Emote.decode(bytes)), center: CGPoint(x: 0.5, y: 0.6))
       let canvas = CGSize(width: 390, height: 844)
       let edits = CaptureEdits(canvas: canvas, captions: [], markup: [.stamp(stamp), line])
       let source = try TestImages.jpeg(width: 3000, height: 4000, orientation: 1)
@@ -318,17 +318,17 @@ import UIKit
       let generator = AVAssetImageGenerator(asset: asset)
       generator.requestedTimeToleranceAfter = .zero
       generator.requestedTimeToleranceBefore = .zero
-      let sticker = stamp.frame(in: canvas)
+      let emote = stamp.frame(in: canvas)
       for milliseconds in [100, 300, 700] {
         let frame = try await generator.image(at: CMTime(value: Int64(milliseconds), timescale: 1000)).image
         let value = try brightness(
-          frame, x: Int(sticker.midX / canvas.width * CGFloat(frame.width)),
-          y: Int(sticker.midY / canvas.height * CGFloat(frame.height)))
+          frame, x: Int(emote.midX / canvas.width * CGFloat(frame.width)),
+          y: Int(emote.midY / canvas.height * CGFloat(frame.height)))
         #expect(milliseconds == 300 ? value > 0.9 : value < 0.1)
       }
     }
 
-    /// Static runs between animated stickers cover only their own pixels, at
+    /// Static runs between animated emotes cover only their own pixels, at
     /// the same place they would on a full-frame layer.
     @Test func motionOverlayStillRunsAreBoundedToTheirContent() throws {
       let bytes = try #require(Data(base64Encoded:
@@ -337,7 +337,7 @@ import UIKit
       let size = CGSize(width: 720, height: 1440)
       var markup: [Markup] = []
       for index in 0..<6 {
-        markup.append(.stamp(Stamp(content: .sticker(emote), center: CGPoint(x: 0.5, y: 0.1 + 0.15 * CGFloat(index)))))
+        markup.append(.stamp(Stamp(content: .emote(emote), center: CGPoint(x: 0.5, y: 0.1 + 0.15 * CGFloat(index)))))
         var dash = Markup.Stroke(kind: .pen, ink: .red, weight: .thick, start: CGPoint(x: 0.2, y: 0.12 + 0.15 * CGFloat(index)))
         dash.extend(to: CGPoint(x: 0.3, y: 0.12 + 0.15 * CGFloat(index)))
         markup.append(.stroke(dash))
@@ -385,17 +385,17 @@ import UIKit
       #expect(editor.stamps.isEmpty)
     }
 
-    @Test func bitmapStickersRescaleAndStayInTheVisibleFrame() async throws {
+    @Test func bitmapEmotesRescaleAndStayInTheVisibleFrame() async throws {
       let editor = MarkupEditor()
       let bitmap = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 50)).image { context in
         UIColor.white.setFill()
         context.fill(CGRect(x: 0, y: 0, width: 100, height: 50))
       }
-      let sticker = Stamp(content: .sticker(Emote(still: bitmap)))
-      let moved = sticker.adjusted(by: CGSize(width: -900, height: -900), magnification: 2, canvas: canvas)
+      let emote = Stamp(content: .emote(Emote(still: bitmap)))
+      let moved = emote.adjusted(by: CGSize(width: -900, height: -900), magnification: 2, canvas: canvas)
       #expect(moved.frame(in: canvas).minX == 0)
       #expect(moved.frame(in: canvas).width == moved.frame(in: canvas).height * 2)
-      #expect(moved.frame(in: canvas).width == sticker.frame(in: canvas).width * 2)
+      #expect(moved.frame(in: canvas).width == emote.frame(in: canvas).width * 2)
       editor.stamps = [moved]
       let edits = CaptureEdits(canvas: canvas, captions: [], markup: editor.export)
       let black = UIGraphicsImageRenderer(size: canvas).image { context in

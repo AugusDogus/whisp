@@ -1,4 +1,4 @@
-package whisp.chat.dev
+package whisp.chat.feature.camera.editor
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
  * work itself is cancelled once its last caller leaves, so abandoned loads
  * stop instead of running on. A later caller then starts a fresh load.
  *
- * The work may publish one early value (an animated sticker's first frame)
+ * The work may publish one early value (an animated emote's first frame)
  * before its result. Callers that asked for it receive it on their own
  * context, unless the result arrived first.
  */

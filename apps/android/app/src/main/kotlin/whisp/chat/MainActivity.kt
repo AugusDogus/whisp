@@ -13,7 +13,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import whisp.chat.core.parseAddFriendLink
 import whisp.chat.core.parseNotification
 import whisp.chat.data.SignalPreference
-import whisp.chat.dev.prefetchStickersOnLaunch
+import whisp.chat.feature.camera.editor.prefetchEmotesOnLaunch
 import whisp.chat.ui.theme.SignalColor
 import whisp.chat.feature.camera.VolumeShutter
 import whisp.chat.push.WhispNotifications
@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
             }
             WhispTheme(signal = signal) { WhispApp(appContainer) }
         }
-        prefetchStickersOnLaunch(applicationContext)
+        prefetchEmotesOnLaunch(applicationContext)
     }
 
     /**

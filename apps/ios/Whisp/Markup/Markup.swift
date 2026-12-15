@@ -4,9 +4,7 @@ import UIKit
 /// Store points relative to its bounds, never in camera pixels or zoomed screen points.
 enum Markup: Equatable, Sendable {
   case stroke(Stroke)
-  #if DEBUG
-    case stamp(Stamp)
-  #endif
+  case stamp(Stamp)
 
   enum Ink: Int, CaseIterable, Sendable {
     case white = 0xFFFFFF, black = 0x000000, red = 0xFF453A, orange = 0xFF9F0A
@@ -103,9 +101,7 @@ enum Markup: Equatable, Sendable {
       let path = stroke.path(in: canvas)
       guard path.boundingBox.insetBy(dx: -width, dy: -width).contains(point) else { return false }
       return path.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 1).contains(point)
-    #if DEBUG
-      case .stamp: return false
-    #endif
+    case .stamp: return false
     }
   }
 
@@ -115,10 +111,8 @@ enum Markup: Equatable, Sendable {
     case .stroke(let stroke):
       let reach = stroke.width(in: canvas) / 2 + 1
       return stroke.path(in: canvas).boundingBoxOfPath.insetBy(dx: -reach, dy: -reach)
-    #if DEBUG
-      case .stamp(let stamp):
-        return stamp.frame(in: canvas).insetBy(dx: -8, dy: -8)
-    #endif
+    case .stamp(let stamp):
+      return stamp.frame(in: canvas).insetBy(dx: -8, dy: -8)
     }
   }
 
@@ -127,10 +121,8 @@ enum Markup: Equatable, Sendable {
     switch self {
     case .stroke(let stroke):
       stroke.draw(in: context, canvas: canvas)
-    #if DEBUG
-      case .stamp(let stamp):
-        stamp.draw(in: canvas)
-    #endif
+    case .stamp(let stamp):
+      stamp.draw(in: canvas)
     }
   }
 }

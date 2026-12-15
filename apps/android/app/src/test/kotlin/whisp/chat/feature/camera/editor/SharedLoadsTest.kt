@@ -1,4 +1,4 @@
-package whisp.chat.dev
+package whisp.chat.feature.camera.editor
 
 import android.app.Application
 import androidx.test.ext.junit.runners.AndroidJUnit4

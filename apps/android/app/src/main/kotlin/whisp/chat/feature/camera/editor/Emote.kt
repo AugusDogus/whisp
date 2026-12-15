@@ -1,4 +1,4 @@
-package whisp.chat.dev
+package whisp.chat.feature.camera.editor
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory

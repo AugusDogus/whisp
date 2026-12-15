@@ -1,4 +1,4 @@
-package whisp.chat.dev
+package whisp.chat.feature.camera.editor
 
 import android.app.Application
 import android.content.Context
@@ -26,8 +26,8 @@ class SevenTVTest {
     fun firstLaunchClaimSurvivesReopeningPreferences() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         fun prefs() = app.getSharedPreferences("prefetch-test", Context.MODE_PRIVATE)
-        assertTrue(claimStickerPrefetch(prefs()))
-        assertTrue(!claimStickerPrefetch(prefs()))
+        assertTrue(claimEmotePrefetch(prefs()))
+        assertTrue(!claimEmotePrefetch(prefs()))
     }
 
     @Test
@@ -40,7 +40,7 @@ class SevenTVTest {
         try {
             val background = measureTime { SevenTV.prefetchPopularPreviews() }
             val opened = System.nanoTime()
-            val first = checkNotNull(SevenTV.cachedSearch("", 1)).stickers.take(16)
+            val first = checkNotNull(SevenTV.cachedSearch("", 1)).emotes.take(16)
             val ready = first.mapNotNull(SevenTV::cachedPreview)
             val elapsed = System.nanoTime() - opened
             assertEquals(16, ready.size)
@@ -72,12 +72,12 @@ class SevenTVTest {
     fun preservesAnimationAndCollapsesDuplicates() {
         val result = page(item(animated = true), item())
         assertEquals(3, result.pageCount)
-        assertEquals("Cat", result.stickers.single().name)
+        assertEquals("Cat", result.emotes.single().name)
         assertEquals(
             listOf(3, 2, 1).map { "https://cdn.7tv.app/emote/$id/${it}x.gif" },
-            result.stickers.single().renditions,
+            result.emotes.single().renditions,
         )
-        assertEquals("https://cdn.7tv.app/emote/$id/4x.webp", page(item()).stickers.single().renditions.single())
+        assertEquals("https://cdn.7tv.app/emote/$id/4x.webp", page(item()).emotes.single().renditions.single())
     }
 
     @Test
@@ -88,23 +88,23 @@ class SevenTVTest {
               {"scale":2,"width":128,"height":128,"frameCount":1,"size":8000,"mime":"image/webp"}
             ]
         """.trimIndent()
-        val sticker = page("{$images," + item().drop(1)).stickers.single()
-        assertEquals("2x.webp", sticker.previewRenditions.first().substringAfterLast('/'))
-        assertEquals("4x.webp", sticker.renditions.first().substringAfterLast('/'))
+        val emote = page("{$images," + item().drop(1)).emotes.single()
+        assertEquals("2x.webp", emote.previewRenditions.first().substringAfterLast('/'))
+        assertEquals("4x.webp", emote.renditions.first().substringAfterLast('/'))
     }
 
     @Test
-    fun rejectsIneligibleStickersAndUnsafePaths() {
+    fun rejectsIneligibleEmotesAndUnsafePaths() {
         val result = page(
             item(listed = false), item(hidden = true), item(nsfw = true), item(deleted = true),
             item("../example.org"), item(id + "?"),
         )
-        assertTrue(result.stickers.isEmpty())
+        assertTrue(result.emotes.isEmpty())
     }
 
     @Test
     fun apiFailureIsNotAnEmptySearch() {
         assertThrows(JSONException::class.java) { SevenTV.decode("""{"data":null}""") }
-        assertTrue(page().stickers.isEmpty())
+        assertTrue(page().emotes.isEmpty())
     }
 }

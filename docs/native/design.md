@@ -537,62 +537,51 @@ AC:
 
 ### 5.5 Capture review
 
-In release builds, Text, Draw and Save share a bottom toolbar. Discard sits to its left and a compact Send button sits to its right. On narrow screens or with a recipient selected, Send gets a separate row below the tools so the label and Choose fit. Tapping empty space and tapping Text open the same editor. Drawing never changes the framing of a photo or video.
+Tap Text or empty space to add a caption. Drawing keeps the original framing of the photo or video.
 
-Draw replaces the review controls with Undo, Redo, the current tool, the current color and Done. Tap the tool for brushes, shapes and line widths. In the horizontal toolbar, this menu also includes the stroke eraser. Tap the swatch for colors. Only one panel opens at a time, and choosing an option closes it.
+Discard sits at the top left. The paper plane opens the recipient picker. With recipients selected, the plane sends directly. Tap the name to change recipients or the × beside it to clear them.
 
-In development builds, Discard sits at the top left. The paper plane opens the recipient picker. With recipients selected, the plane sends directly. Tap the name to change recipients or the × beside it to clear them.
+On phones, the tools form a shallow arc centered above the round Send button. Tap the chevron between Draw and Emotes to fold the tools away. The arc shrinks around the chevron as the tools slide inward. The chevron turns up and settles 10 points lower. Tap the same spot to reopen the tools. Send stays in place throughout. The recipient sits at the top right, opposite Discard. Wide windows fit all the controls in one horizontal row with a sliders button to fold and reopen the tools. Save shows progress in its own slot, then a checkmark until the artwork changes.
 
-On phones, the tools form a shallow arc centered above the round Send button. Tap the chevron between Draw and Stickers to fold the tools away. The arc shrinks around the chevron as the tools slide inward. The chevron turns up and settles 10 points lower. Tap the same spot to reopen the tools. Send stays in place throughout. The recipient sits at the top right, opposite Discard. Wide windows fit all the controls in one horizontal row with a sliders button to fold and reopen the tools. Save shows progress in its own slot, then a checkmark until the artwork changes.
-
-On phones in development builds, Draw and Text replace the tools in the arc. A round Done button takes the place of Send. The eraser sits at the right end of the drawing arc. Tap it again to return to the last brush. Brush and color choices open above the arc.
+On phones, Draw and Text replace the tools in the arc. A round Done button takes the place of Send. The eraser sits at the right end of the drawing arc. Tap it again to return to the last brush. Tap the current tool for brushes, shapes and widths, or the swatch for colors. Each choice closes the panel.
 
 As the keyboard rises, the text controls flatten into a row above it and the keyboard takes over Done. When the keyboard closes, the row curves back into place and the round button returns beneath it. Finishing a caption restores the review tools. Hiding the keyboard while still editing keeps the text tools and Done.
 
-Development builds add style choices to the text editor and a separate Stickers button between Draw and Save. Drag styled text and stickers to move them. Pinch an item to resize it. The standard caption remains a full-width band. Edits appear in the send preview and are flattened into the saved or sent media.
+Tap Emotes between Draw and Save to browse or search 7TV. Drag styled text and emotes to move them. Pinch an item to resize it. The standard caption remains a full-width band. Edits appear in the send preview and are flattened into the saved or sent media.
 
-On the first foreground launch of a development build with stickers, whisp loads the public 7TV catalog and up to 16 popular previews in the background after startup. It attempts this once per install. Taking a photo or video never triggers it. If the phone was offline or cached files were evicted, opening Stickers loads missing previews on demand.
+On the first foreground launch, whisp loads the public 7TV catalog and up to 16 popular previews in the background after startup. It attempts this once per install. Taking a photo or video never triggers it. If the phone was offline or cached files were evicted, opening Emotes loads missing previews on demand.
 
-The picker sends typed searches to 7TV only while open. It filters out private, unlisted, deleted and NSFW-flagged entries and caches decoded frames in memory. The device cache holds public emote files and the default popular page for up to seven days since last use. Typed queries stay out of disk storage. It sends no whisp credentials or captured media to 7TV. Check catalog usage rights and moderation requirements before enabling this in release builds.
+The picker sends typed searches to 7TV only while open. It filters out private, unlisted, deleted and NSFW-flagged entries and caches decoded frames in memory. The device cache holds public emote files and the default popular page for up to seven days since last use. Typed queries stay out of disk storage. It sends no whisp credentials or captured media to 7TV. See [7TV’s terms](https://7tv.app/tos) and [privacy policy](https://7tv.app/privacy).
 
-Animated emotes loop in the picker and editor. The sender renders the animation into the video before encryption. A photo with an animated sticker becomes a silent video of 3 to 8 seconds on save or send. Removing the last animated sticker restores still photo export. The recipient picker shows the first frame. Recipients need no 7TV connection.
+Animated emotes loop in the picker and editor. The sender renders the animation into the video before encryption. A photo with an animated emote becomes a silent video of 3 to 8 seconds on save or send. Removing the last animated emote restores still photo export. The recipient picker shows the first frame. Recipients need no 7TV connection.
 
-Development review with a recipient selected
+Review with a recipient selected
 
 ```
 Phone
 (×)                 [ avatar  Maya  ⌄  |  × ]
 
-                Draw  ⌄  Sticker
+                Draw  ⌄  Emotes
              Aa                  ↓
                     (Send)
 
 Wide window
-(Sliders)  [ Aa   Draw   Sticker   ↓ ]  [ avatar  Maya  ⌄  |  × ]  (Send)
+(Sliders)  [ Aa   Draw   Emotes   ↓ ]  [ avatar  Maya  ⌄  |  × ]  (Send)
 ```
 
 iOS
 
-- The compact Send button uses a paper plane. In a separate row the glass capsule reads “Send to” or names the recipients. A direct send also shows Choose.
 - While editing a caption, Send hides. Tap the keyboard’s Done key or tap outside the caption to finish.
 - Save: `square.and.arrow.down` magic-replaces to `checkmark` with `.success` and the toast (exists).
 - Discard: `.impact(weight: .light)`. Photos burn (3.7, at 60% duration 0.36 s) while the viewfinder fades back in beneath; video uses the fallback (scale 0.96, opacity 0, `.smooth(duration: 0.3)`).
 - Tap Send with a target: sends directly (existing behavior). Without a target: opens the send sheet.
 
-Android:
-
-- The bottom tools share a dark `HorizontalFloatingToolbar` with `FloatingToolbarDefaults.standardFloatingToolbarColors()`.
-- In a separate row, the Send label collapses to the icon after 2 s unless a recipient is selected or ambient motion is disabled.
-- Shutter to FAB: `SharedTransitionLayout` shared bounds between the shutter (88dp circle) and the FAB container, shape morphing Circle to the FAB's rounded square (`defaultSpatialSpec`). Nav bar hidden.
-- Caption bands stay.
-
 States: photo, video (looping), caption editing, saving, saved, save failed (toast), target set, no target, send gate (terms / suspended / unverified prompt, exists).
 
 AC:
 
-- S: the bottom controls fit above the system gesture area. When a target is set, the Send label names the recipients and Choose stays accessible.
-- S: Android review toolbar is neutral dark with a near-white send FAB; no accent anywhere on a photo review unless a recipient is armed.
-- R: iOS shutter visibly morphs into the capsule; Android shutter visibly moves into the FAB.
+- S: the bottom controls fit above the system gesture area. With a recipient selected, the name and clear button remain accessible.
+- R: folding the arc leaves Send in place. Reopening it restores Text, Draw, Emotes and Save.
 - R: discard burns a photo upward with an ember edge (iOS 26 / Android 13+); video discards with a fade.
 - S: iOS uses the keyboard’s Done key with no duplicate button over the photo. Android keeps Done above the keyboard.
 
