@@ -191,7 +191,10 @@ import WhispCore
       Friend(id: "a", name: "Maya Chen", imageUrl: nil, streak: 0),
       Friend(id: "b", name: "Theo", imageUrl: nil, streak: 0),
     ]
-    #expect(FriendRows(friends: friends, inbox: [], query: "chen").rows.map(\.id) == ["a"])
+    let rows = FriendRows(friends: friends, inbox: [])
+    #expect(rows.matching("chen").map(\.id) == ["a"])
+    #expect(rows.matching("unknown").isEmpty)
+    #expect(rows.matching("") == rows.rows)
   }
 
   @Test func statusTextFollowsExpo() {

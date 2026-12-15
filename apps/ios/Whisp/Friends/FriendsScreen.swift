@@ -12,6 +12,7 @@ struct FriendsScreen: View {
   @Environment(\.isStill) private var isStill
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.displayScale) private var displayScale
+  @State private var query: String
   @State private var removing: Friend?
   @State private var leaving: GroupSummary?
   @State private var reporting: SafetySubject?
@@ -28,6 +29,10 @@ struct FriendsScreen: View {
   @State private var heldRail: [RailEntry]?
   /// A group whose whisps are loading for the viewer (one at a time).
   @State private var openingGroup: String?
+
+  init(query: String = "") {
+    _query = State(initialValue: query)
+  }
 
   /// The widest the list grows on iPad.
   static let readableWidth: CGFloat = 640
@@ -203,8 +208,7 @@ struct FriendsScreen: View {
       .refreshable { await refresh() }
     default:
       let rows = model.friendRows
-      let groups = model.groups
-      if rows.isEmpty, groups.isEmpty {
+      if rows.isEmpty, model.groups.isEmpty, query.isEmpty {
         NoFriendsYet { router.friendsSheet = .addFriends }
           .refreshablePlaceholder()
           .background {
@@ -216,20 +220,23 @@ struct FriendsScreen: View {
           }
           .refreshable { await refresh() }
       } else {
-        list(rows, groups: groups)
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let groups = term.isEmpty ? model.groups : model.groups.filter { $0.name.localizedStandardContains(term) }
+        list(rows.matching(term), groups: groups, term: term)
+          .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search friends and groups")
       }
     }
   }
 
-  private func list(_ rows: FriendRows, groups: [GroupSummary]) -> some View {
-    let rail = displayedRail
+  private func list(_ rows: [FriendRows.Row], groups: [GroupSummary], term: String) -> some View {
+    let rail = term.isEmpty ? displayedRail : []
     let friendCount = (model.friends.value ?? []).count
     let inColumn = sizeClass == .regular && Self.sideMargin(width) > 16
     return List {
       if inColumn {
         Section { ColumnTitle(title: "Friends") }
       }
-      if let problem = model.inboxProblem {
+      if term.isEmpty, let problem = model.inboxProblem {
         Section {
           NoticeCard(title: problem.title, message: problem.message, systemImage: problem.systemImage) {
             Button("Try Again") { Task { await model.refresh() } }
@@ -243,7 +250,7 @@ struct FriendsScreen: View {
       if !rail.isEmpty {
         railSection(rail)
       }
-      let stalled = model.needsAttention
+      let stalled = term.isEmpty ? model.needsAttention : []
       if !stalled.isEmpty {
         Section {
           // One edge-to-edge row for all the cards: a cell clips its
@@ -265,10 +272,10 @@ struct FriendsScreen: View {
         }
         .listSectionMargins(.horizontal, 0)
       }
-      if !model.requests.isEmpty {
+      if term.isEmpty, !model.requests.isEmpty {
         Section { requestsRow }
       }
-      ForEach(model.signedInNotices, id: \.self) { notice in
+      ForEach(term.isEmpty ? model.signedInNotices : [], id: \.self) { notice in
         Section {
           NoticeCard(title: notice.title, message: notice.message, systemImage: notice.systemImage) {
             Button("Dismiss", systemImage: "xmark") { model.dismiss(notice) }
@@ -301,7 +308,7 @@ struct FriendsScreen: View {
       }
       if !rows.isEmpty {
         Section("Friends") {
-          ForEach(rows.rows) { row in
+          ForEach(rows) { row in
             FriendRowView(friend: row.friend, retry: { retry(row.friend) }) {
               model.select(row.friend, source: "row-\(row.id)")
             }
@@ -327,7 +334,10 @@ struct FriendsScreen: View {
       }
       // Only for someone with no friends yet (groups or requests fill the list):
       // with friends, an invitation under them reads as nagging (both apps).
-      if friendCount == 0 {
+      if !term.isEmpty, rows.isEmpty, groups.isEmpty {
+        ContentUnavailableView.search(text: term)
+          .listRowBackground(Color.clear)
+      } else if term.isEmpty, friendCount == 0 {
         Section {
           FewFriendsCard { router.friendsSheet = .addFriends }
         }
@@ -580,8 +590,6 @@ struct FriendsScreen: View {
 struct FriendRowView: View {
   let friend: Friend
   var retry: (() -> Void)?
-  /// Prefixes the avatar's zoom source ("row-<id>"), unique per screen.
-  var sourcePrefix = "row"
   let action: () -> Void
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var deliveries = 0
@@ -660,7 +668,7 @@ struct FriendRowView: View {
 
   private var avatar: some View {
     EmberRing(Person(friend), diameter: 52, state: RingState(status, unreadCount: Int(friend.unreadCount)))
-      .viewerSource("\(sourcePrefix)-\(friend.id)", cornerRadius: 30)
+      .viewerSource("row-\(friend.id)", cornerRadius: 30)
   }
 
   private var name: some View {

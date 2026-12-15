@@ -3,7 +3,7 @@ import Observation
 import WhispCore
 
 enum AppTab: Hashable {
-  case friends, camera, profile, search
+  case friends, camera, profile
 
   func adjacent(forward: Bool) -> AppTab? {
     switch (self, forward) {
