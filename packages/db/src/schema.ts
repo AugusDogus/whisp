@@ -131,6 +131,8 @@ export const Friendship = sqliteTable(
   }),
   (table) => [
     index("friendship_userIdA_userIdB_idx").on(table.userIdA, table.userIdB),
+    // Friend lists match either side of the pair (userIdA = ? OR userIdB = ?).
+    index("friendship_userIdB_idx").on(table.userIdB),
   ],
 );
 
@@ -235,6 +237,8 @@ export const MessageDelivery = sqliteTable(
       .$defaultFn(() => new Date())
       .notNull(),
     readAt: t.integer({ mode: "timestamp" }),
+    // Only the winning device's in-flight display request can retry a lost response.
+    viewClaim: t.text(),
   }),
   (table) => [
     index("message_delivery_recipientId_readAt_idx").on(
@@ -243,6 +247,13 @@ export const MessageDelivery = sqliteTable(
     ),
     index("message_delivery_messageId_readAt_idx").on(
       table.messageId,
+      table.readAt,
+    ),
+    // One recipient's delivery of a message (MLS retention, view claims),
+    // covering its read state.
+    index("message_delivery_messageId_recipientId_readAt_idx").on(
+      table.messageId,
+      table.recipientId,
       table.readAt,
     ),
     index("message_delivery_recipientId_groupId_readAt_idx").on(
@@ -318,24 +329,31 @@ export const Waitlist = sqliteTable("waitlist", (t) => ({
 
 // MLS device keys are immutable. Reinstalls register a new device; revoked
 // devices cannot receive future whisps. The server never stores private keys.
-export const MlsDevice = sqliteTable("mls_device", (t) => ({
-  id: t.text().primaryKey(),
-  name: t.text(),
-  userId: t
-    .text()
-    .notNull()
-    .references(() => user.id, { onDelete: "cascade" }),
-  signatureKey: t.text().notNull(),
-  createdAt: t.integer({ mode: "timestamp" }).notNull(),
-  revokedAt: t.integer({ mode: "timestamp" }),
-  // Union of the MLS suites this device has published KeyPackages for. Only
-  // grows: a device identity never loses a capability (docs/native/pq-mls.md).
-  ciphersuites: t
-    .text({ mode: "json" })
-    .$type<MlsCiphersuiteCode[]>()
-    .notNull()
-    .default([1]),
-}));
+export const MlsDevice = sqliteTable(
+  "mls_device",
+  (t) => ({
+    id: t.text().primaryKey(),
+    name: t.text(),
+    userId: t
+      .text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    signatureKey: t.text().notNull(),
+    createdAt: t.integer({ mode: "timestamp" }).notNull(),
+    revokedAt: t.integer({ mode: "timestamp" }),
+    // Union of the MLS suites this device has published KeyPackages for. Only
+    // grows: a device identity never loses a capability (docs/native/pq-mls.md).
+    ciphersuites: t
+      .text({ mode: "json" })
+      .$type<MlsCiphersuiteCode[]>()
+      .notNull()
+      .default([1]),
+  }),
+  (t) => [
+    // Every roster, readiness and friend-list read filters a user's live devices.
+    index("mls_device_userId_revokedAt_idx").on(t.userId, t.revokedAt),
+  ],
+);
 
 /** MLS codepoints: 0x0001 classical X25519, 0x004F hybrid X-Wing (draft). */
 export type MlsCiphersuiteCode = 0x0001 | 0x004f;
@@ -378,27 +396,35 @@ export const MlsConversation = sqliteTable("mls_conversation", (t) => ({
   replacesId: t.text(),
   downgrade: t.text({ mode: "json" }).$type<MlsDowngrade>(),
 }));
-export const MlsOperation = sqliteTable("mls_operation", (t) => ({
-  id: t.text().primaryKey(),
-  conversationId: t
-    .text()
-    .notNull()
-    .references(() => MlsConversation.id, { onDelete: "cascade" }),
-  deviceId: t
-    .text()
-    .notNull()
-    .references(() => MlsDevice.id, { onDelete: "cascade" }),
-  baseRevision: t.integer().notNull(),
-  revision: t.integer(),
-  members: t.text({ mode: "json" }).$type<MlsMember[]>().notNull(),
-  expiresAt: t.integer({ mode: "timestamp" }).notNull(),
-  // Never rewritten (cancellation rewrites expiresAt), so per-day key claim
-  // quotas count cancelled operations too. 0 for rows of older servers.
-  createdAt: t
-    .integer({ mode: "timestamp" })
-    .notNull()
-    .default(sql`0`),
-}));
+export const MlsOperation = sqliteTable(
+  "mls_operation",
+  (t) => ({
+    id: t.text().primaryKey(),
+    conversationId: t
+      .text()
+      .notNull()
+      .references(() => MlsConversation.id, { onDelete: "cascade" }),
+    deviceId: t
+      .text()
+      .notNull()
+      .references(() => MlsDevice.id, { onDelete: "cascade" }),
+    baseRevision: t.integer().notNull(),
+    revision: t.integer(),
+    members: t.text({ mode: "json" }).$type<MlsMember[]>().notNull(),
+    expiresAt: t.integer({ mode: "timestamp" }).notNull(),
+    // Never rewritten (cancellation rewrites expiresAt), so per-day key claim
+    // quotas count cancelled operations too. 0 for rows of older servers.
+    createdAt: t
+      .integer({ mode: "timestamp" })
+      .notNull()
+      .default(sql`0`),
+  }),
+  (t) => [
+    // Settling by device, and cascades when a device or conversation is removed.
+    index("mls_operation_deviceId_idx").on(t.deviceId),
+    index("mls_operation_conversationId_idx").on(t.conversationId),
+  ],
+);
 export const MlsKeyPackage = sqliteTable(
   "mls_key_package",
   (t) => ({
@@ -420,7 +446,11 @@ export const MlsKeyPackage = sqliteTable(
     // is named by this source ID, and is kept for later claims.
     sourceId: t.text(),
   }),
-  (t) => [index("mls_key_package_device_idx").on(t.deviceId, t.operationId)],
+  (t) => [
+    index("mls_key_package_device_idx").on(t.deviceId, t.operationId),
+    // Claims of an operation, pruned last-resort copies and operation cascades.
+    index("mls_key_package_operationId_idx").on(t.operationId),
+  ],
 );
 export const MlsEvent = sqliteTable(
   "mls_event",
@@ -437,38 +467,59 @@ export const MlsEvent = sqliteTable(
     uniqueIndex("mls_event_sequence_idx").on(t.conversationId, t.sequence),
   ],
 );
-export const MlsWelcome = sqliteTable("mls_welcome", (t) => ({
-  keyPackageId: t
-    .text()
-    .primaryKey()
-    .references(() => MlsKeyPackage.id, { onDelete: "cascade" }),
-  conversationId: t
-    .text()
-    .notNull()
-    .references(() => MlsConversation.id, { onDelete: "cascade" }),
-  deviceId: t
-    .text()
-    .notNull()
-    .references(() => MlsDevice.id, { onDelete: "cascade" }),
-  sequence: t.integer().notNull(),
-  data: t.text().notNull(),
-  members: t.text({ mode: "json" }).$type<MlsMember[]>().notNull(),
-  acknowledgedAt: t.integer({ mode: "timestamp" }),
-}));
-export const MlsDraft = sqliteTable("mls_draft", (t) => ({
-  id: t.text().primaryKey(),
-  senderId: t.text().notNull(),
-  senderDeviceId: t
-    .text()
-    .notNull()
-    .references(() => MlsDevice.id, { onDelete: "cascade" }),
-  groupId: t.text(),
-  recipients: t.text({ mode: "json" }).$type<string[]>().notNull(),
-  conversationIds: t.text({ mode: "json" }).$type<string[]>().notNull(),
-  expiresAt: t.integer({ mode: "timestamp" }).notNull(),
-  completedAt: t.integer({ mode: "timestamp" }),
-  failure: t.text(),
-}));
+export const MlsWelcome = sqliteTable(
+  "mls_welcome",
+  (t) => ({
+    keyPackageId: t
+      .text()
+      .primaryKey()
+      .references(() => MlsKeyPackage.id, { onDelete: "cascade" }),
+    conversationId: t
+      .text()
+      .notNull()
+      .references(() => MlsConversation.id, { onDelete: "cascade" }),
+    deviceId: t
+      .text()
+      .notNull()
+      .references(() => MlsDevice.id, { onDelete: "cascade" }),
+    sequence: t.integer().notNull(),
+    data: t.text().notNull(),
+    members: t.text({ mode: "json" }).$type<MlsMember[]>().notNull(),
+    acknowledgedAt: t.integer({ mode: "timestamp" }),
+  }),
+  (t) => [
+    // A device's pending Welcomes, and incomplete invitations per conversation.
+    index("mls_welcome_deviceId_conversationId_idx").on(
+      t.deviceId,
+      t.conversationId,
+    ),
+    index("mls_welcome_conversationId_idx").on(t.conversationId),
+  ],
+);
+export const MlsDraft = sqliteTable(
+  "mls_draft",
+  (t) => ({
+    id: t.text().primaryKey(),
+    senderId: t.text().notNull(),
+    senderDeviceId: t
+      .text()
+      .notNull()
+      .references(() => MlsDevice.id, { onDelete: "cascade" }),
+    groupId: t.text(),
+    recipients: t.text({ mode: "json" }).$type<string[]>().notNull(),
+    conversationIds: t.text({ mode: "json" }).$type<string[]>().notNull(),
+    expiresAt: t.integer({ mode: "timestamp" }).notNull(),
+    completedAt: t.integer({ mode: "timestamp" }),
+    failure: t.text(),
+  }),
+  (t) => [
+    // Drafts of one sending device, and device cascades.
+    index("mls_draft_senderDeviceId_senderId_idx").on(
+      t.senderDeviceId,
+      t.senderId,
+    ),
+  ],
+);
 export const MlsDraftConversation = sqliteTable(
   "mls_draft_conversation",
   (t) => ({
@@ -483,6 +534,14 @@ export const MlsDraftConversation = sqliteTable(
       .references(() => MlsConversation.id, { onDelete: "cascade" }),
     members: t.text({ mode: "json" }).$type<MlsMember[]>().notNull(),
   }),
+  (t) => [
+    // Sealed receipts of a draft, retention by conversation, and cascades.
+    index("mls_draft_conversation_draftId_conversationId_idx").on(
+      t.draftId,
+      t.conversationId,
+    ),
+    index("mls_draft_conversation_conversationId_idx").on(t.conversationId),
+  ],
 );
 
 // Rows are immutable decisions: null revision means cancelled, otherwise the
@@ -506,6 +565,10 @@ export const MlsApplicationAttempt = sqliteTable(
     ciphertextHash: t.text().notNull(),
     revision: t.integer(),
   }),
+  // Conversation cascades otherwise scan every attempt.
+  (t) => [
+    index("mls_application_attempt_conversationId_idx").on(t.conversationId),
+  ],
 );
 
 // Removed only after the storage provider confirms deletion. No account identity.

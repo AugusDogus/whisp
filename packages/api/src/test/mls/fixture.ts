@@ -10,14 +10,36 @@ import * as schema from "@acme/db/schema";
 import { CONTENT_POLICY_VERSION } from "@acme/validators";
 
 const directory = await mkdtemp(join(tmpdir(), "whisp-mls-test-"));
-const client = createClient({ url: `file:${join(directory, "test.db")}` });
-const metrics = { queryCount: 0 };
+const url = `file:${join(directory, "test.db")}`;
+const client = createClient({ url });
+// libSQL can keep EXPLAIN DELETE statements active until the connection
+// closes, which would block the next transaction on the fixture client.
+export async function explainQueryPlan(query: string) {
+  const reader = createClient({ url });
+  try {
+    const plan = await reader.execute({
+      sql: `EXPLAIN QUERY PLAN ${query}`,
+      args: Array.from(query.matchAll(/\?/g), () => null),
+    });
+    return plan.rows.map((row) => String(row.detail)).join("\n");
+  } finally {
+    reader.close();
+  }
+}
+
+const metrics = { queryCount: 0, keyCleanup: "" };
 const db = drizzle({
   client,
   schema,
   logger: {
-    logQuery: () => {
+    logQuery: (query) => {
       metrics.queryCount++;
+      if (
+        query.startsWith("delete from") &&
+        query.includes("mls_key_package") &&
+        query.includes("mls_operation")
+      )
+        metrics.keyCleanup = query;
     },
   },
 });
@@ -125,7 +147,13 @@ await client.executeMultiple(
     ),
   ).text(),
 );
+await client.executeMultiple(
+  await Bun.file(
+    new URL("../../../../db/drizzle/0014_view_claim.sql", import.meta.url),
+  ).text(),
+);
 beforeEach(async () => {
+  metrics.keyCleanup = "";
   await client.executeMultiple(
     "DELETE FROM message_delivery; DELETE FROM message; DELETE FROM mls_draft; DELETE FROM mls_conversation; DELETE FROM mls_key_package; DELETE FROM mls_device; DELETE FROM friendship; DELETE FROM group_member; DELETE FROM message_delivery; DELETE FROM user; INSERT INTO user (id) VALUES ('alice'), ('bob'), ('mallory');",
   );

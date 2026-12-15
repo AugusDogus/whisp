@@ -1,4 +1,4 @@
-import { and, eq } from "@acme/db";
+import { and, eq, inArray, or } from "@acme/db";
 import type { db as Database } from "@acme/db/client";
 import { Friendship } from "@acme/db/schema";
 
@@ -30,13 +30,11 @@ import { calculateStreakUpdate } from "./streak-state";
  */
 
 /**
- * Updates the friendship streak when a user sends a message
+ * Updates the friendship streaks when a user sends a direct message to
+ * `recipientIds`, with one read and one batched write whatever the number of
+ * recipients (sends allow at most 100, so the parameter list stays small).
  *
- * @param db - Database instance
- * @param senderId - ID of the user sending the message
- * @param recipientId - ID of the user receiving the message
- *
- * Expected behavior:
+ * Expected behavior, per recipient with a friendship:
  * - Updates the sender's last activity timestamp
  * - Checks if both users have now sent on the current UTC day
  * - Credits the UTC day once, even if one user sends repeatedly
@@ -44,57 +42,58 @@ import { calculateStreakUpdate } from "./streak-state";
  *   previous credited UTC day
  * - Restarts at 1 when the newly credited day follows a missed UTC day
  */
-export async function updateStreak(
-  db: typeof Database,
+export async function updateStreaks(
+  db: Pick<typeof Database, "select" | "update" | "batch">,
   senderId: string,
-  recipientId: string,
+  recipientIds: readonly string[],
+  now = new Date(),
 ) {
-  // Normalize the friendship pair (stored lexicographically sorted)
-  const [userA, userB] =
-    senderId < recipientId ? [senderId, recipientId] : [recipientId, senderId];
-
-  // Find the friendship record
-  const [friendship] = await db
+  const recipients = [...new Set(recipientIds)].filter((id) => id !== senderId);
+  if (recipients.length === 0) return;
+  // Pairs are stored lexicographically sorted, so the sender is A or B.
+  const friendships = await db
     .select()
     .from(Friendship)
-    .where(and(eq(Friendship.userIdA, userA), eq(Friendship.userIdB, userB)))
-    .limit(1);
+    .where(
+      or(
+        and(
+          eq(Friendship.userIdA, senderId),
+          inArray(Friendship.userIdB, recipients),
+        ),
+        and(
+          eq(Friendship.userIdB, senderId),
+          inArray(Friendship.userIdA, recipients),
+        ),
+      ),
+    );
 
-  if (!friendship) return;
-
-  const now = new Date();
-
-  // Determine which user is sending and get their timestamps
-  const isSenderA = senderId === userA;
-  const otherLastTimestamp = isSenderA
-    ? friendship.lastActivityTimestampB
-    : friendship.lastActivityTimestampA;
-
-  // Prepare update object
-  const updates: Partial<typeof Friendship.$inferInsert> = {};
-
-  // Always update sender's activity timestamp
-  if (isSenderA) {
-    updates.lastActivityTimestampA = now;
-  } else {
-    updates.lastActivityTimestampB = now;
-  }
-
-  // Calculate streak updates based on both users' activity
-  const streakUpdate = calculateStreakUpdate({
-    currentStreak: friendship.currentStreak,
-    streakUpdatedAt: friendship.streakUpdatedAt,
-    otherLastTimestamp,
-    now,
+  const updates = friendships.map((friendship) => {
+    const isSenderA = friendship.userIdA === senderId;
+    const streakUpdate = calculateStreakUpdate({
+      currentStreak: friendship.currentStreak,
+      streakUpdatedAt: friendship.streakUpdatedAt,
+      otherLastTimestamp: isSenderA
+        ? friendship.lastActivityTimestampB
+        : friendship.lastActivityTimestampA,
+      now,
+    });
+    return db
+      .update(Friendship)
+      .set({
+        ...(isSenderA
+          ? { lastActivityTimestampA: now }
+          : { lastActivityTimestampB: now }),
+        currentStreak: streakUpdate.newStreak,
+        streakUpdatedAt: streakUpdate.updatedAt,
+      })
+      .where(
+        and(
+          eq(Friendship.userIdA, friendship.userIdA),
+          eq(Friendship.userIdB, friendship.userIdB),
+        ),
+      );
   });
-
-  // Apply streak updates
-  updates.currentStreak = streakUpdate.newStreak;
-  updates.streakUpdatedAt = streakUpdate.updatedAt;
-
-  // Persist changes to database
-  await db
-    .update(Friendship)
-    .set(updates)
-    .where(and(eq(Friendship.userIdA, userA), eq(Friendship.userIdB, userB)));
+  const [first, ...rest] = updates;
+  if (!first) return;
+  await db.batch([first, ...rest]);
 }

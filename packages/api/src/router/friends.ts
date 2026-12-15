@@ -207,30 +207,34 @@ export const friendsRouter = {
             ),
           ),
       ]);
-      // The last whisp I sent each friend, when none of their devices can open
-      // it yet (native clients show it as still sending, or not delivered).
-      const sentDelivery = await MlsReadability.sent(
-        ctx.db,
-        me,
-        new Map(
-          friendIdsWhereSentLast.flatMap((friendId) => {
-            const last = lastSentMessageMap.get(friendId);
-            return last ? [[friendId, last.messageId] as const] : [];
-          }),
+      // Independent reads, so they overlap.
+      const [sentDelivery, hidden] = await Promise.all([
+        // The last whisp I sent each friend, when none of their devices can
+        // open it yet (native clients show it as still sending, or not
+        // delivered).
+        MlsReadability.sent(
+          ctx.db,
+          me,
+          new Map(
+            friendIdsWhereSentLast.flatMap((friendId) => {
+              const last = lastSentMessageMap.get(friendId);
+              return last ? [[friendId, last.messageId] as const] : [];
+            }),
+          ),
         ),
-      );
-      const hidden = input?.deviceId
-        ? await MlsReadability.hiddenReceived(
-            ctx.db,
-            me,
-            input.deviceId,
-            new Map(
-              [...lastReceivedMessageMap].map(
-                ([friendId, last]) => [friendId, last.messageId] as const,
+        input?.deviceId
+          ? MlsReadability.hiddenReceived(
+              ctx.db,
+              me,
+              input.deviceId,
+              new Map(
+                [...lastReceivedMessageMap].map(
+                  ([friendId, last]) => [friendId, last.messageId] as const,
+                ),
               ),
-            ),
-          )
-        : new Set<string>();
+            )
+          : new Set<string>(),
+      ]);
       // Friends on app versions without encryption have no active device, so
       // they cannot receive whisps until they update. The picker labels them.
       const encryptionReady = new Set(encryptionDevices.map((d) => d.userId));

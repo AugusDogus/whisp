@@ -4,7 +4,7 @@ import type { TRPCRouterRecord } from "@trpc/server";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod/v4";
 
-import { and, desc, eq, inArray, isNull } from "@acme/db";
+import { and, eq, inArray, isNull, sql } from "@acme/db";
 import { Group, GroupMember, Message, MessageDelivery } from "@acme/db/schema";
 
 import { Blocking } from "../services/blocking";
@@ -100,6 +100,25 @@ export const groupsRouter = {
         }[];
       }
 
+      const latestGroupMessages = ctx.db
+        .select({
+          groupId: Message.groupId,
+          senderId: Message.senderId,
+          createdAt: Message.createdAt,
+          rank: sql<number>`row_number() over (partition by ${Message.groupId} order by ${Message.createdAt} desc, ${Message.id} desc)`.as(
+            "rank",
+          ),
+        })
+        .from(Message)
+        .where(
+          and(
+            inArray(Message.groupId, groupIds),
+            isNull(Message.deletedAt),
+            Blocking.allowed(me, Message.senderId),
+            ContentAccess.notSuspended(Message.senderId),
+          ),
+        )
+        .as("latest_group_message");
       const [groups, groupToMembers, unreadDeliveries, lastMessages] =
         await Promise.all([
           ctx.db.select().from(Group).where(inArray(Group.id, groupIds)),
@@ -121,22 +140,15 @@ export const groupsRouter = {
                 ContentAccess.notSuspended(Message.senderId),
               ),
             ),
+          // Only the newest visible whisp per group leaves the database.
           ctx.db
             .select({
-              groupId: Message.groupId,
-              senderId: Message.senderId,
-              createdAt: Message.createdAt,
+              groupId: latestGroupMessages.groupId,
+              senderId: latestGroupMessages.senderId,
+              createdAt: latestGroupMessages.createdAt,
             })
-            .from(Message)
-            .where(
-              and(
-                inArray(Message.groupId, groupIds),
-                isNull(Message.deletedAt),
-                Blocking.allowed(me, Message.senderId),
-                ContentAccess.notSuspended(Message.senderId),
-              ),
-            )
-            .orderBy(desc(Message.createdAt)),
+            .from(latestGroupMessages)
+            .where(eq(latestGroupMessages.rank, 1)),
         ]);
       const hidden = input?.deviceId
         ? await MlsReadability.unreadable(
@@ -159,12 +171,11 @@ export const groupsRouter = {
       // row reads "Sent" or "Received" at that time.
       const groupToLast = new Map<string, { at: Date; sentByMe: boolean }>();
       for (const m of lastMessages) {
-        if (m.groupId && !groupToLast.has(m.groupId)) {
+        if (m.groupId)
           groupToLast.set(m.groupId, {
             at: m.createdAt,
             sentByMe: m.senderId === me,
           });
-        }
       }
 
       return groups.map((g) => {

@@ -87,3 +87,35 @@ test("pending sent status uses one query and excludes read, group, and other-sen
   expect(await getPendingSentDeliveries(database, "me", [])).toEqual(new Set());
   expect(queries).toBe(0);
 });
+
+test("latest sent and received lookups pick the newest delivery per friend regardless of insertion order", async () => {
+  await client.executeMultiple(`
+    INSERT INTO message VALUES
+      ('many-1', 'me', 'image/jpeg'), ('many-2', 'me', 'video/mp4'),
+      ('many-3', 'me', 'image/jpeg'), ('from-many-1', 'many', 'image/jpeg'),
+      ('from-many-2', 'many', 'video/mp4');
+    INSERT INTO message_delivery VALUES
+      ('m1', 'many-1', 'many', NULL, 10, NULL),
+      ('m3', 'many-3', 'many', NULL, 12, 13),
+      ('m2', 'many-2', 'many', NULL, 11, NULL),
+      ('r1', 'from-many-2', 'me', NULL, 21, NULL),
+      ('r2', 'from-many-1', 'me', NULL, 20, NULL);
+  `);
+  queries = 0;
+  expect(await getLastSentMessages(database, "me", ["many", "friend"])).toEqual(
+    new Map([
+      ["many", { messageId: "many-3", mimeType: "image/jpeg" }],
+      [
+        "friend",
+        {
+          messageId: "sent-encrypted",
+          mimeType: "application/vnd.whisp.mls.v1",
+        },
+      ],
+    ]),
+  );
+  expect(await getLastReceivedMessages(database, "me", ["many"])).toEqual(
+    new Map([["many", { messageId: "from-many-2", mimeType: "video/mp4" }]]),
+  );
+  expect(queries).toBe(2);
+});

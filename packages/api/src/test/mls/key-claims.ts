@@ -15,6 +15,9 @@ import {
   keyPackage,
   prepare,
   begin,
+  explainQueryPlan,
+  metrics,
+  signatureKey,
 } from "./fixture";
 
 const key = () => ({ id: crypto.randomUUID(), data: keyPackage() });
@@ -134,5 +137,48 @@ export function registerKeyClaimTests() {
     const { conversations } = await prepare();
 
     expect(conversations).toMatchObject([{ recipientId: "bob", ready: true }]);
+  });
+
+  test("begin claims keys for many joining devices with a fixed number of statements and one key each", async () => {
+    // bob's fixture device has one-time keys; five more devices have only a
+    // last-resort key, so both claim paths run in the same operation.
+    const extra = Array.from({ length: 5 }, () => crypto.randomUUID());
+    const lastResortKeys = new Map<string, string>();
+    for (const deviceId of extra) {
+      await receiver.register({ deviceId, signatureKey });
+      const lastResort = key();
+      lastResortKeys.set(deviceId, lastResort.id);
+      await receiver.publish({
+        deviceId,
+        packages: [{ ...lastResort, lastResort: true }],
+      });
+    }
+    const { conversationId } = await prepare();
+
+    const before = metrics.queryCount;
+    const { operation } = await begin(conversationId);
+    const statements = metrics.queryCount - before;
+
+    expect(operation.packages).toHaveLength(6);
+    expect(new Set(operation.packages.map((p) => p.keyPackageId)).size).toBe(6);
+    const fixtureKey = operation.packages.find(
+      (p) => p.deviceId === recipientDevice,
+    );
+    expect(await sourceOf(fixtureKey?.keyPackageId ?? "")).toBeNull();
+    for (const deviceId of extra) {
+      const claimed = operation.packages.find((p) => p.deviceId === deviceId);
+      expect(await sourceOf(claimed?.keyPackageId ?? "")).toBe(
+        lastResortKeys.get(deviceId),
+      );
+    }
+    // 22 statements with per-device claims; now independent of the roster.
+    expect(statements).toBeLessThanOrEqual(9);
+    expect(metrics.keyCleanup).not.toBe("");
+    const details = await explainQueryPlan(metrics.keyCleanup);
+    expect(details).not.toContain("SCAN mls_operation");
+    expect(details).toContain("SEARCH mls_operation");
+    expect(
+      await receiver.inventory({ deviceId: recipientDevice }),
+    ).toHaveLength(3);
   });
 }

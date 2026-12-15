@@ -2,19 +2,24 @@ import { TRPCError } from "@trpc/server";
 
 import {
   and,
-  asc,
   count,
   eq,
+  exists,
   gt,
   inArray,
   isNotNull,
   isNull,
   lte,
+  notInArray,
+  or,
+  sql,
 } from "@acme/db";
 import {
+  type MlsCiphersuiteCode,
   type MlsConversation,
   MlsDevice,
   MlsKeyPackage,
+  type MlsMember,
   MlsOperation,
 } from "@acme/db/schema";
 
@@ -107,84 +112,163 @@ export async function beginMlsOperation(
     input.userId,
     joining.map((device) => device.deviceId),
   );
-  const packages = [];
-  for (const device of joining) {
-    const overQuota =
-      (claims.get(device.deviceId) ?? 0) >= MLS_ONE_TIME_CLAIMS_PER_DAY;
-    const [key] = await tx
-      .select()
-      .from(MlsKeyPackage)
-      .where(
-        and(
-          eq(MlsKeyPackage.deviceId, device.deviceId),
-          // A group's suite is fixed, so only matching KeyPackages can join.
-          eq(MlsKeyPackage.ciphersuite, conversation.ciphersuite),
-          isNull(MlsKeyPackage.operationId),
-          gt(MlsKeyPackage.expiresAt, new Date()),
-          overQuota ? eq(MlsKeyPackage.lastResort, true) : undefined,
-        ),
-      )
-      // Spend one-time keys first; the last-resort key is reused afterward.
-      .orderBy(asc(MlsKeyPackage.lastResort))
-      .limit(1);
-    if (!key)
-      mlsConflict(
-        "A member device has no unused encryption keys. Ask them to open whisp, then retry.",
-        "recipient_update_required",
-      );
-    if (key.lastResort) {
-      // Drop this device's claims whose operation ended without a Welcome, so
-      // repeated begin/cancel cycles cannot grow its key rows without bound.
-      await tx.delete(MlsKeyPackage).where(
-        and(
-          eq(MlsKeyPackage.deviceId, key.deviceId),
-          isNotNull(MlsKeyPackage.sourceId),
-          inArray(
-            MlsKeyPackage.operationId,
-            tx
-              .select({ id: MlsOperation.id })
-              .from(MlsOperation)
-              .where(
-                and(
-                  isNull(MlsOperation.revision),
-                  lte(MlsOperation.expiresAt, new Date()),
-                ),
-              ),
-          ),
-        ),
-      );
-      // Claim a single-use copy so Welcomes and retention stay one per claim.
-      const copy = {
-        id: crypto.randomUUID(),
-        deviceId: key.deviceId,
-        data: key.data,
-        ciphersuite: key.ciphersuite,
-        expiresAt: key.expiresAt,
-        operationId,
-        sourceId: key.id,
-      };
-      await tx.insert(MlsKeyPackage).values(copy);
-      packages.push({ ...device, keyPackageId: copy.id, data: key.data });
-      continue;
-    }
-    const claimed = await tx
-      .update(MlsKeyPackage)
-      .set({ operationId })
-      .where(
-        and(eq(MlsKeyPackage.id, key.id), isNull(MlsKeyPackage.operationId)),
-      )
-      .returning();
-    if (claimed.length !== 1)
-      throw new TRPCError({
-        code: "CONFLICT",
-        message: "An encryption key was reserved concurrently. Retry the send.",
-      });
-    packages.push({ ...device, keyPackageId: key.id, data: key.data });
-  }
+  const packages = await claimKeyPackages(tx, {
+    operationId,
+    ciphersuite: conversation.ciphersuite,
+    joining,
+    overQuota: new Set(
+      joining
+        .filter(
+          (device) =>
+            (claims.get(device.deviceId) ?? 0) >= MLS_ONE_TIME_CLAIMS_PER_DAY,
+        )
+        .map((device) => device.deviceId),
+    ),
+  });
   return {
     operationId,
     members: desired,
     packages,
     ciphersuite: conversation.ciphersuite,
   };
+}
+
+/**
+ * Reserves one KeyPackage per joining device for `operationId` with a fixed
+ * number of statements, whatever the roster size (at most 200 devices, so the
+ * parameter lists stay far below SQLite's limit). A one-time key is spent
+ * first; a device over its daily quota, or out of one-time keys, gets a
+ * single-use copy of its last-resort key. Caller holds a transaction.
+ */
+async function claimKeyPackages(
+  tx: MlsDatabase,
+  input: {
+    operationId: string;
+    ciphersuite: MlsCiphersuiteCode;
+    joining: MlsMember[];
+    overQuota: ReadonlySet<string>;
+  },
+) {
+  if (input.joining.length === 0) return [];
+  const now = new Date();
+  const deviceIds = input.joining.map((device) => device.deviceId);
+  const overQuota = [...input.overQuota];
+  // Rank each device's usable keys like the former per-device query: one-time
+  // keys before the last-resort key, so only one row per device is read.
+  const ranked = tx
+    .select({
+      id: MlsKeyPackage.id,
+      deviceId: MlsKeyPackage.deviceId,
+      data: MlsKeyPackage.data,
+      ciphersuite: MlsKeyPackage.ciphersuite,
+      expiresAt: MlsKeyPackage.expiresAt,
+      lastResort: MlsKeyPackage.lastResort,
+      rank: sql<number>`row_number() over (partition by ${MlsKeyPackage.deviceId} order by ${MlsKeyPackage.lastResort} asc)`.as(
+        "rank",
+      ),
+    })
+    .from(MlsKeyPackage)
+    .where(
+      and(
+        inArray(MlsKeyPackage.deviceId, deviceIds),
+        // A group's suite is fixed, so only matching KeyPackages can join.
+        eq(MlsKeyPackage.ciphersuite, input.ciphersuite),
+        isNull(MlsKeyPackage.operationId),
+        gt(MlsKeyPackage.expiresAt, now),
+        overQuota.length
+          ? or(
+              eq(MlsKeyPackage.lastResort, true),
+              notInArray(MlsKeyPackage.deviceId, overQuota),
+            )
+          : undefined,
+      ),
+    )
+    .as("ranked_key");
+  const keys = await tx
+    .select({
+      id: ranked.id,
+      deviceId: ranked.deviceId,
+      data: ranked.data,
+      ciphersuite: ranked.ciphersuite,
+      expiresAt: ranked.expiresAt,
+      lastResort: ranked.lastResort,
+    })
+    .from(ranked)
+    .where(eq(ranked.rank, 1));
+  const byDevice = new Map(keys.map((key) => [key.deviceId, key]));
+  const chosen = input.joining.map((device) => {
+    const key = byDevice.get(device.deviceId);
+    if (!key)
+      mlsConflict(
+        "A member device has no unused encryption keys. Ask them to open whisp, then retry.",
+        "recipient_update_required",
+      );
+    return { device, key };
+  });
+  const lastResort = chosen.filter(({ key }) => key.lastResort);
+  const oneTime = chosen.filter(({ key }) => !key.lastResort);
+  const copies = lastResort.map(({ device, key }) => ({
+    device,
+    row: {
+      id: crypto.randomUUID(),
+      deviceId: key.deviceId,
+      data: key.data,
+      ciphersuite: key.ciphersuite,
+      expiresAt: key.expiresAt,
+      operationId: input.operationId,
+      sourceId: key.id,
+    },
+  }));
+  if (lastResort.length) {
+    // Drop these devices' claims whose operation ended without a Welcome, so
+    // repeated begin/cancel cycles cannot grow their key rows without bound.
+    await tx.delete(MlsKeyPackage).where(
+      and(
+        inArray(
+          MlsKeyPackage.deviceId,
+          lastResort.map(({ key }) => key.deviceId),
+        ),
+        isNotNull(MlsKeyPackage.sourceId),
+        // Check the operation belonging to each candidate copy. Listing all
+        // expired operations here would scan unrelated devices' history.
+        exists(
+          tx
+            .select({ id: MlsOperation.id })
+            .from(MlsOperation)
+            .where(
+              and(
+                eq(MlsOperation.id, MlsKeyPackage.operationId),
+                isNull(MlsOperation.revision),
+                lte(MlsOperation.expiresAt, now),
+              ),
+            ),
+        ),
+      ),
+    );
+    // Claim single-use copies so Welcomes and retention stay one per claim.
+    await tx.insert(MlsKeyPackage).values(copies.map(({ row }) => row));
+  }
+  if (oneTime.length) {
+    const ids = oneTime.map(({ key }) => key.id);
+    const claimed = await tx
+      .update(MlsKeyPackage)
+      .set({ operationId: input.operationId })
+      .where(
+        and(inArray(MlsKeyPackage.id, ids), isNull(MlsKeyPackage.operationId)),
+      )
+      .returning({ id: MlsKeyPackage.id });
+    if (claimed.length !== ids.length)
+      throw new TRPCError({
+        code: "CONFLICT",
+        message: "An encryption key was reserved concurrently. Retry the send.",
+      });
+  }
+  const copyOf = new Map(
+    copies.map(({ device, row }) => [device.deviceId, row.id]),
+  );
+  return chosen.map(({ device, key }) => ({
+    ...device,
+    keyPackageId: copyOf.get(device.deviceId) ?? key.id,
+    data: key.data,
+  }));
 }
