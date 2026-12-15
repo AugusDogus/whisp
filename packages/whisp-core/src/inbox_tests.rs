@@ -354,21 +354,27 @@ async fn only_the_same_claim_can_retry_a_lost_response() {
     );
 }
 
+/// Poll through the view lock, but keep the session worker from completing
+/// until the poll returns. A fast worker could otherwise reach the server.
+fn claim_in_preflight(
+    core: &WhispCore,
+    store: &MemoryStore,
+) -> impl Future<Output = Result<(), CoreError>> + Unpin {
+    let mut claim = Box::pin(core.confirm_unviewed("d-legacy".into()));
+    let _held = store.values.lock().expect("store");
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(claim.as_mut().poll(&mut cx).is_pending());
+    assert!(core.session_reads.has_inflight(), "session check started");
+    claim
+}
+
 #[tokio::test]
 async fn closing_during_preflight_does_not_claim_or_release_a_reopened_file() {
     let server = server();
     let root = tempfile::tempdir().expect("temp dir");
-    let (core, _store) = signed_in_core(&server, root.path()).await;
+    let (core, store) = signed_in_core(&server, root.path()).await;
     core.open_whisp("d-legacy".into()).await.expect("prepare");
-    let confirm = core.confirm_unviewed("d-legacy".into());
-    tokio::pin!(confirm);
-    // Poll through the view lock to the asynchronous session check. Do not
-    // resume the old viewer until close has removed its file from the registry.
-    tokio::select! {
-        biased;
-        result = &mut confirm => panic!("claim finished before preflight: {result:?}"),
-        () = std::future::ready(()) => {}
-    }
+    let confirm = claim_in_preflight(&core, &store);
     let close = core.release_whisp("d-legacy".into());
     tokio::pin!(close);
     tokio::select! {
@@ -391,14 +397,9 @@ async fn closing_during_preflight_does_not_claim_or_release_a_reopened_file() {
 async fn a_stale_close_never_forgets_a_later_release_awaiting_acknowledgment() {
     let server = server();
     let root = tempfile::tempdir().expect("temp dir");
-    let (core, _store) = signed_in_core(&server, root.path()).await;
+    let (core, store) = signed_in_core(&server, root.path()).await;
     core.open_whisp("d-legacy".into()).await.expect("prepare");
-    let mut confirm = Box::pin(core.confirm_unviewed("d-legacy".into()));
-    tokio::select! {
-        biased;
-        result = &mut confirm => panic!("claim finished before preflight: {result:?}"),
-        () = std::future::ready(()) => {}
-    }
+    let confirm = claim_in_preflight(&core, &store);
     let mut close = Box::pin(core.release_whisp("d-legacy".into()));
     tokio::select! {
         biased;
@@ -701,14 +702,9 @@ async fn a_reopen_sees_a_failed_claim_even_while_another_viewer_is_queued_on_it(
 async fn a_viewer_waiting_on_a_cancelled_claim_never_claims_its_released_file() {
     let server = server();
     let root = tempfile::tempdir().expect("temp dir");
-    let (core, _store) = signed_in_core(&server, root.path()).await;
+    let (core, store) = signed_in_core(&server, root.path()).await;
     let opened = core.open_whisp("d-legacy".into()).await.expect("prepare");
-    let mut first = Box::pin(core.confirm_unviewed("d-legacy".into()));
-    tokio::select! {
-        biased;
-        result = &mut first => panic!("claim finished before preflight: {result:?}"),
-        () = std::future::ready(()) => {}
-    }
+    let first = claim_in_preflight(&core, &store);
     let mut second = Box::pin(core.confirm_unviewed("d-legacy".into()));
     tokio::select! {
         biased;
