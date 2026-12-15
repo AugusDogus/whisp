@@ -57,12 +57,10 @@ test("production migrator preserves valid records, removes legacy orphans, and i
         fileUrl: "https://test.ufs.sh/f/orphan-file",
       },
     ]);
-    await db.insert(schema.MessageDelivery).values({
-      id: "delivery",
-      messageId: "valid",
-      recipientId: "kept",
-      groupId: "g",
-    });
+    // Seed the 0006 schema, before viewClaim existed.
+    await client.execute(
+      "INSERT INTO message_delivery (id, messageId, recipientId, groupId, createdAt) VALUES ('delivery', 'valid', 'kept', 'g', 1)",
+    );
     await client.execute(
       "INSERT INTO account_suspension (userId, createdAt) VALUES ('kept', 1)",
     );
@@ -95,7 +93,9 @@ test("production migrator preserves valid records, removes legacy orphans, and i
     expect((await db.select().from(schema.Message)).map((m) => m.id)).toEqual([
       "valid",
     ]);
-    expect(await db.select().from(schema.MessageDelivery)).toHaveLength(1);
+    expect(await db.select().from(schema.MessageDelivery)).toMatchObject([
+      { id: "delivery", viewClaim: null },
+    ]);
     expect(await db.select().from(schema.Group)).toHaveLength(1);
     expect(await db.select().from(schema.AccountSuspension)).toHaveLength(1);
     expect(

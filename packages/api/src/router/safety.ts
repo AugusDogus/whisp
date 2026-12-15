@@ -5,6 +5,7 @@ import { and, eq } from "@acme/db";
 import { ContentPolicyAcceptance, UserBlock, user } from "@acme/db/schema";
 import { CONTENT_POLICY_VERSION, reportInput } from "@acme/validators";
 
+import { reportFailure } from "../diagnostics";
 import { AbuseReports } from "../services/abuse-reports";
 import { Blocking } from "../services/blocking";
 import { ContentAccess } from "../services/content-access";
@@ -92,9 +93,7 @@ export const safetyRouter = {
         { id: result.reportId, reason: input.reason },
       );
       if (alert.status === "failed" || alert.status === "misconfigured")
-        console.error(
-          `Report ${result.reportId} was saved, but its Discord alert was not sent (${alert.status === "failed" ? alert.reason : "DISCORD_REPORTS_WEBHOOK_URL is not a Discord webhook URL"}). Check the variable in Vercel; the report is still in the abuse_report table.`,
-        );
+        reportFailure("report.alert");
       return { ok: true };
     }),
 } satisfies TRPCRouterRecord;

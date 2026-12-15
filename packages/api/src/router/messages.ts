@@ -4,9 +4,10 @@ import { TRPCError } from "@trpc/server";
 import { UTApi } from "uploadthing/server";
 import { z } from "zod/v4";
 
-import { and, eq, isNull } from "@acme/db";
+import { and, eq, isNotNull, isNull, or, sql } from "@acme/db";
 import { Message, MessageDelivery } from "@acme/db/schema";
 
+import { reportFailure } from "../diagnostics";
 import { getMessageInbox } from "../services/message-inbox";
 import { protectedProcedure } from "../trpc";
 import { PreviewScope } from "../uploadthing/preview-scope";
@@ -33,16 +34,21 @@ export const messagesRouter = {
     .input(z.object({ deliveryId: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
       const me = ctx.session.user.id;
-      // Mark read if the recipient owns it. readAt is write-once, so a client
-      // retrying an acknowledgment (whisp-core view receipts) changes nothing.
+      // Close the claim retry window. Older clients first mark read here.
       await ctx.db
         .update(MessageDelivery)
-        .set({ readAt: new Date() })
+        .set({
+          readAt: sql`coalesce(${MessageDelivery.readAt}, unixepoch())`,
+          viewClaim: null,
+        })
         .where(
           and(
             eq(MessageDelivery.id, input.deliveryId),
             eq(MessageDelivery.recipientId, me),
-            isNull(MessageDelivery.readAt),
+            or(
+              isNull(MessageDelivery.readAt),
+              isNotNull(MessageDelivery.viewClaim),
+            ),
           ),
         );
 
@@ -155,7 +161,12 @@ export const messagesRouter = {
         ))
       ) {
         const utapi = new UTApi();
-        await utapi.deleteFiles(derivedKey).catch(() => undefined);
+        try {
+          const result = await utapi.deleteFiles(derivedKey);
+          if (!result.success) reportFailure("message.delete");
+        } catch (error) {
+          reportFailure("message.delete", error);
+        }
       }
 
       // deletedAt is write-once: markRead or an earlier cleanup may have set it.

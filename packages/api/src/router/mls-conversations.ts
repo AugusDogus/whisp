@@ -38,6 +38,7 @@ import { retainedMlsMessages } from "../services/mls-retention";
 import { protectedProcedure } from "../trpc";
 
 const id = z.uuid();
+const deliveryInput = z.object({ deviceId: id, deliveryId: z.string().min(1) });
 const wire = z
   .string()
   .min(4)
@@ -699,76 +700,121 @@ export const mlsConversationsRouter = {
       return MlsResharing.pending(ctx.db, ctx.session.user.id, input.deviceId);
     }),
   delivery: protectedProcedure
-    .input(z.object({ deviceId: id, deliveryId: z.string().min(1) }))
-    .query(async ({ ctx, input }) => {
-      await requireDevice(ctx.db, ctx.session.user.id, input.deviceId);
-      const [delivery] = await ctx.db
-        .select()
-        .from(MessageDelivery)
+    .input(deliveryInput)
+    .query(({ ctx, input }) =>
+      authorizeDelivery(ctx.db, ctx.session.user.id, input),
+    ),
+
+  // Preloading is read-only. Only a viewer about to display a prepared
+  // file races for the delivery, never the next item in its queue.
+  claimView: protectedProcedure
+    .input(deliveryInput.extend({ attemptId: id }))
+    .mutation(async ({ ctx, input }) => {
+      const userId = ctx.session.user.id;
+      const token = `${input.deviceId}:${input.attemptId}`;
+      await authorizeDelivery(ctx.db, userId, input, token);
+      const [won] = await ctx.db
+        .update(MessageDelivery)
+        .set({ readAt: new Date(), viewClaim: token })
         .where(
           and(
             eq(MessageDelivery.id, input.deliveryId),
-            eq(MessageDelivery.recipientId, ctx.session.user.id),
+            eq(MessageDelivery.recipientId, userId),
+            isNull(MessageDelivery.readAt),
           ),
-        );
-      if (!delivery)
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "This whisp is not available to your account.",
-        });
-      if (delivery.readAt)
-        mlsConflict(
-          "This whisp has already been viewed on your account. Close the viewer and refresh your inbox.",
-          "already_viewed",
-        );
-      const [draft] = await ctx.db
-        .select()
-        .from(MlsDraft)
-        .where(eq(MlsDraft.id, delivery.messageId));
-      if (!draft) return { kind: "legacy" } as const;
-      const scope = draft.groupId
-        ? JSON.stringify(["group", draft.groupId])
-        : directScope(draft.senderId, ctx.session.user.id);
-      // Each publication of the descriptor reached the devices in the group
-      // then. Resolve one this device was in; the original comes first.
-      const receipts = await MlsReadability.receiptsOf(ctx.db, [draft.id]);
-      const original = (r: (typeof receipts)[number]) =>
-        r.id === `${draft.id}:${r.conversation.id}`;
-      const published = receipts
-        .filter((r) => hasConversationScope(r.conversation, scope))
-        .sort((a, b) => Number(original(b)) - Number(original(a)));
-      const readable = published.find((r) =>
-        r.members.some((m) => m.deviceId === input.deviceId),
-      );
-      if (published.length && !readable)
-        mlsConflict(
-          "This whisp was sent before this device joined the conversation, so this device has no key for it yet. It stays unread. It opens here after the sender's device shares its key again, which the latest whisp does the next time the sender opens it.",
-          "sent_before_device",
-        );
-      const conversations = readable
-        ? [readable.conversation]
-        : await ctx.db
-            .select()
-            .from(MlsConversation)
-            .where(inArray(MlsConversation.id, draft.conversationIds));
-      const conversation = conversations.find((c) =>
-        hasConversationScope(c, scope),
-      );
-      if (conversation) {
-        await authorizedConversation(
-          ctx.db,
-          conversation.id,
-          ctx.session.user.id,
-        );
-        return {
-          kind: "mls" as const,
-          messageId: delivery.messageId,
-          conversationId: conversation.id,
-          groupId: draft.groupId,
-        };
+        )
+        .returning({ id: MessageDelivery.id });
+      if (!won) {
+        // A response may have been lost. Never grant a different attempt,
+        // even on the same phone, or move the original read timestamp.
+        const [retry] = await ctx.db
+          .select({ id: MessageDelivery.id })
+          .from(MessageDelivery)
+          .where(
+            and(
+              eq(MessageDelivery.id, input.deliveryId),
+              eq(MessageDelivery.recipientId, userId),
+              eq(MessageDelivery.viewClaim, token),
+            ),
+          );
+        if (!retry) alreadyViewed();
       }
-      mlsConflict(
-        "The encrypted delivery is missing its conversation. It has not been marked read.",
-      );
+      return { claimed: true } as const;
     }),
 } satisfies TRPCRouterRecord;
+
+function alreadyViewed(): never {
+  mlsConflict(
+    "This whisp has already been viewed on your account. Close the viewer and refresh your inbox.",
+    "already_viewed",
+  );
+}
+
+async function authorizeDelivery(
+  database: MlsDatabase,
+  userId: string,
+  input: z.infer<typeof deliveryInput>,
+  retryClaim?: string,
+) {
+  await requireDevice(database, userId, input.deviceId);
+  const [delivery] = await database
+    .select()
+    .from(MessageDelivery)
+    .where(
+      and(
+        eq(MessageDelivery.id, input.deliveryId),
+        eq(MessageDelivery.recipientId, userId),
+      ),
+    );
+  if (!delivery)
+    throw new TRPCError({
+      code: "NOT_FOUND",
+      message: "This whisp is not available to your account.",
+    });
+  if (delivery.readAt && delivery.viewClaim !== retryClaim) alreadyViewed();
+  const [draft] = await database
+    .select()
+    .from(MlsDraft)
+    .where(eq(MlsDraft.id, delivery.messageId));
+  if (!draft) return { kind: "legacy" } as const;
+  const scope = draft.groupId
+    ? JSON.stringify(["group", draft.groupId])
+    : directScope(draft.senderId, userId);
+  // Each publication of the descriptor reached the devices in the group
+  // then. Resolve one this device was in; the original comes first.
+  const receipts = await MlsReadability.receiptsOf(database, [draft.id]);
+  const original = (r: (typeof receipts)[number]) =>
+    r.id === `${draft.id}:${r.conversation.id}`;
+  const published = receipts
+    .filter((r) => hasConversationScope(r.conversation, scope))
+    .sort((a, b) => Number(original(b)) - Number(original(a)));
+  const readable = published.find((r) =>
+    r.members.some((m) => m.deviceId === input.deviceId),
+  );
+  if (published.length && !readable)
+    mlsConflict(
+      "This whisp was sent before this device joined the conversation, so this device has no key for it yet. It stays unread. It opens here after the sender's device shares its key again, which the latest whisp does the next time the sender opens it.",
+      "sent_before_device",
+    );
+  const conversations = readable
+    ? [readable.conversation]
+    : await database
+        .select()
+        .from(MlsConversation)
+        .where(inArray(MlsConversation.id, draft.conversationIds));
+  const conversation = conversations.find((c) =>
+    hasConversationScope(c, scope),
+  );
+  if (conversation) {
+    await authorizedConversation(database, conversation.id, userId);
+    return {
+      kind: "mls" as const,
+      messageId: delivery.messageId,
+      conversationId: conversation.id,
+      groupId: draft.groupId,
+    };
+  }
+  mlsConflict(
+    "The encrypted delivery is missing its conversation. It has not been marked read.",
+  );
+}

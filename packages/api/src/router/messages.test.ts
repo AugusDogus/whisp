@@ -85,6 +85,29 @@ test("cleanup sets the deletion time once every recipient has read", async () =>
   expect(await deletedAt()).toBeInstanceOf(Date);
 });
 
+test("acknowledgment closes the claim retry window and keeps the original time", async () => {
+  await readMessageDeletedBy(["bob"]);
+  await database
+    .update(schema.MessageDelivery)
+    .set({ viewClaim: "phone:attempt" })
+    .where(eq(schema.MessageDelivery.id, "to-bob"));
+  const readClaim = async () =>
+    (
+      await database
+        .select()
+        .from(schema.MessageDelivery)
+        .where(eq(schema.MessageDelivery.id, "to-bob"))
+    )[0];
+
+  await caller("carol").markRead({ deliveryId: "to-bob" });
+  expect((await readClaim())?.viewClaim).toBe("phone:attempt");
+  await caller("bob").markRead({ deliveryId: "to-bob" });
+  expect(await readClaim()).toMatchObject({
+    readAt: new Date("2025-12-31T00:00:00Z"),
+    viewClaim: null,
+  });
+});
+
 test("marking a whisp read again keeps the time it was first read", async () => {
   await database
     .insert(schema.Message)

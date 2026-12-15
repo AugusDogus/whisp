@@ -1,0 +1,2 @@
+CREATE INDEX `message_delivery_messageId_recipientId_readAt_idx` ON `message_delivery` (`messageId`,`recipientId`,`readAt`);--> statement-breakpoint
+CREATE INDEX `user_discordUsername_lower_idx` ON `user` (lower("discordUsername"));

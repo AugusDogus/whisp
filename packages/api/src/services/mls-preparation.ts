@@ -226,6 +226,8 @@ export async function prepareMlsDraft(
     ciphersuite: MlsCiphersuiteCode;
     downgrade: MlsDowngrade | null;
   }[] = [];
+  const retiring: Conversation[] = [];
+  const creating: (typeof MlsConversation.$inferInsert)[] = [];
   const use = (conversation: Conversation) => {
     conversationIds.push(conversation.id);
     encryption.push({
@@ -265,34 +267,40 @@ export async function prepareMlsDraft(
       use(active);
       continue;
     }
-    if (active) {
-      // The new device has no private group state or Welcome. Establish a new
-      // session from registered public KeyPackages instead of requiring an old
-      // device online. Old ciphertext and private state remain in the old session.
-      await tx
-        .update(MlsConversation)
-        .set({ scope: retiredScope(scope.scope, active.id) })
-        .where(eq(MlsConversation.id, active.id));
-    }
-    const [created] = await tx
-      .insert(MlsConversation)
-      .values({
-        id: crypto.randomUUID(),
-        scope: scope.scope,
-        users: scope.users,
-        groupId: input.groupId,
-        members: [],
-        ciphersuite: selection.ciphersuite,
-        replacesId: active?.id,
-        downgrade: selection.downgrade,
-      })
-      .returning();
-    if (!created)
-      throw new Error(
-        `MLS conversation insert for scope ${scope.scope} returned no row; the transaction is rolled back.`,
-      );
-    use(created);
+    if (active) retiring.push(active);
+    // The new device has no private group state or Welcome. Establish a new
+    // session from registered public KeyPackages instead of requiring an old
+    // device online. Old ciphertext and private state remain in the old session.
+    const created = {
+      id: crypto.randomUUID(),
+      scope: scope.scope,
+      users: scope.users,
+      groupId: input.groupId,
+      members: [],
+      ciphersuite: selection.ciphersuite,
+      replacesId: active?.id,
+      downgrade: selection.downgrade,
+    } satisfies typeof MlsConversation.$inferInsert;
+    creating.push(created);
+    conversationIds.push(created.id);
+    encryption.push({
+      conversationId: created.id,
+      ciphersuite: created.ciphersuite,
+      downgrade: created.downgrade,
+    });
   }
+  // Retired sessions free their canonical scope before the replacements take
+  // it. Independent retirements share one pipeline; the new sessions are one
+  // insert, so a fan-out send costs the same statements for any recipient count.
+  await Promise.all(
+    retiring.map((active) =>
+      tx
+        .update(MlsConversation)
+        .set({ scope: retiredScope(active.scope, active.id) })
+        .where(eq(MlsConversation.id, active.id)),
+    ),
+  );
+  if (creating.length) await tx.insert(MlsConversation).values(creating);
   if (draft) {
     if (
       JSON.stringify(draft.conversationIds) !== JSON.stringify(conversationIds)

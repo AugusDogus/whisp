@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull } from "@acme/db";
+import { and, eq, inArray, isNull, sql } from "@acme/db";
 import type { db } from "@acme/db/client";
 import { Message, MessageDelivery } from "@acme/db/schema";
 
@@ -50,12 +50,15 @@ export async function getLastSentMessages(
   >();
   if (friendIds.length === 0) return mimeMap;
 
-  const deliveries = await dbClient
+  // Only each friend's newest delivery leaves the database.
+  const ranked = dbClient
     .select({
       recipientId: MessageDelivery.recipientId,
       messageId: MessageDelivery.messageId,
       mimeType: Message.mimeType,
-      createdAt: MessageDelivery.createdAt,
+      rank: sql<number>`row_number() over (partition by ${MessageDelivery.recipientId} order by ${MessageDelivery.createdAt} desc, ${MessageDelivery.id} desc)`.as(
+        "rank",
+      ),
     })
     .from(MessageDelivery)
     .innerJoin(Message, eq(Message.id, MessageDelivery.messageId))
@@ -66,15 +69,21 @@ export async function getLastSentMessages(
         eq(Message.senderId, me),
       ),
     )
-    .orderBy(desc(MessageDelivery.createdAt));
+    .as("ranked");
+  const latest = await dbClient
+    .select({
+      recipientId: ranked.recipientId,
+      messageId: ranked.messageId,
+      mimeType: ranked.mimeType,
+    })
+    .from(ranked)
+    .where(eq(ranked.rank, 1));
 
-  for (const delivery of deliveries) {
-    if (!mimeMap.has(delivery.recipientId)) {
-      mimeMap.set(delivery.recipientId, {
-        messageId: delivery.messageId,
-        mimeType: delivery.mimeType,
-      });
-    }
+  for (const delivery of latest) {
+    mimeMap.set(delivery.recipientId, {
+      messageId: delivery.messageId,
+      mimeType: delivery.mimeType,
+    });
   }
 
   return mimeMap;
@@ -95,12 +104,14 @@ export async function getLastReceivedMessages(
   >();
   if (friendIds.length === 0) return mimeMap;
 
-  const deliveries = await dbClient
+  const ranked = dbClient
     .select({
       senderId: Message.senderId,
       messageId: Message.id,
       mimeType: Message.mimeType,
-      createdAt: MessageDelivery.createdAt,
+      rank: sql<number>`row_number() over (partition by ${Message.senderId} order by ${MessageDelivery.createdAt} desc, ${MessageDelivery.id} desc)`.as(
+        "rank",
+      ),
     })
     .from(MessageDelivery)
     .innerJoin(Message, eq(Message.id, MessageDelivery.messageId))
@@ -111,12 +122,18 @@ export async function getLastReceivedMessages(
         inArray(Message.senderId, friendIds),
       ),
     )
-    .orderBy(desc(MessageDelivery.createdAt));
+    .as("ranked");
+  const latest = await dbClient
+    .select({
+      senderId: ranked.senderId,
+      messageId: ranked.messageId,
+      mimeType: ranked.mimeType,
+    })
+    .from(ranked)
+    .where(eq(ranked.rank, 1));
 
-  for (const d of deliveries) {
-    if (!mimeMap.has(d.senderId)) {
-      mimeMap.set(d.senderId, { messageId: d.messageId, mimeType: d.mimeType });
-    }
+  for (const d of latest) {
+    mimeMap.set(d.senderId, { messageId: d.messageId, mimeType: d.mimeType });
   }
 
   return mimeMap;

@@ -1,30 +1,40 @@
+import { sql } from "drizzle-orm";
 import { index, sqliteTable } from "drizzle-orm/sqlite-core";
 
-export const user = sqliteTable("user", (t) => ({
-  id: t.text().primaryKey(),
-  name: t.text().notNull(),
-  discordUsername: t.text(),
-  email: t.text().notNull().unique(),
-  emailVerified: t.integer({ mode: "boolean" }).notNull(),
-  image: t.text(),
-  discordBannerUrl: t.text(),
-  discordAccentColor: t.integer(),
-  discordAvatarDecorationUrl: t.text(),
-  discordGuildTag: t.text(),
-  discordGuildBadgeUrl: t.text(),
-  discordNameplateUrl: t.text(),
-  discordPublicFlags: t.integer(),
-  discordProfileSyncedAt: t.integer({ mode: "timestamp" }),
-  discordProfileRevision: t.text(),
-  createdAt: t.integer({ mode: "timestamp" }).notNull(),
-  updatedAt: t.integer({ mode: "timestamp" }).notNull(),
-  // Notification preferences
-  notifyOnMessages: t.integer({ mode: "boolean" }).notNull().default(true),
-  notifyOnFriendActivity: t
-    .integer({ mode: "boolean" })
-    .notNull()
-    .default(true),
-}));
+export const user = sqliteTable(
+  "user",
+  (t) => ({
+    id: t.text().primaryKey(),
+    name: t.text().notNull(),
+    discordUsername: t.text(),
+    email: t.text().notNull().unique(),
+    emailVerified: t.integer({ mode: "boolean" }).notNull(),
+    image: t.text(),
+    discordBannerUrl: t.text(),
+    discordAccentColor: t.integer(),
+    discordAvatarDecorationUrl: t.text(),
+    discordGuildTag: t.text(),
+    discordGuildBadgeUrl: t.text(),
+    discordNameplateUrl: t.text(),
+    discordPublicFlags: t.integer(),
+    discordProfileSyncedAt: t.integer({ mode: "timestamp" }),
+    discordProfileRevision: t.text(),
+    createdAt: t.integer({ mode: "timestamp" }).notNull(),
+    updatedAt: t.integer({ mode: "timestamp" }).notNull(),
+    // Notification preferences
+    notifyOnMessages: t.integer({ mode: "boolean" }).notNull().default(true),
+    notifyOnFriendActivity: t
+      .integer({ mode: "boolean" })
+      .notNull()
+      .default(true),
+  }),
+  (t) => [
+    // Friend search matches `lower(discordUsername) = lower(query)`.
+    index("user_discordUsername_lower_idx").on(
+      sql`lower(${t.discordUsername})`,
+    ),
+  ],
+);
 
 export const session = sqliteTable(
   "session",

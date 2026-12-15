@@ -6,7 +6,7 @@ import {
   notifyNewMessage,
   notifyUpdateRequired,
 } from "../utils/send-notification";
-import { updateStreak } from "../utils/update-streak";
+import { updateStreaks } from "../utils/update-streak";
 import { validateDraft, type MlsDatabase } from "./mls";
 
 type Draft = typeof MlsDraft.$inferSelect;
@@ -68,13 +68,20 @@ export const MlsDelivery = {
     skipped: string[] = [],
   ) {
     if (!deliveries.length && !skipped.length) return;
-    const sender = await database.query.user.findFirst({
-      where: (u, { eq: columnEq }) => columnEq(u.id, draft.senderId),
-      columns: { name: true },
-    });
+    const [sender] = await Promise.all([
+      database.query.user.findFirst({
+        where: (u, { eq: columnEq }) => columnEq(u.id, draft.senderId),
+        columns: { name: true },
+      }),
+      draft.groupId
+        ? undefined
+        : updateStreaks(
+            database,
+            draft.senderId,
+            deliveries.map((delivery) => delivery.recipientId),
+          ),
+    ]);
     for (const delivery of deliveries) {
-      if (!draft.groupId)
-        await updateStreak(database, draft.senderId, delivery.recipientId);
       if (sender)
         void notifyNewMessage(
           database,

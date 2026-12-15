@@ -20,6 +20,61 @@ import {
 } from "./fixture";
 
 export function registerDraftTests() {
+  test("one view wins across devices, even with both copies preloaded", async () => {
+    const deliveryId = crypto.randomUUID();
+    const tablet = crypto.randomUUID();
+    await receiver.register({ deviceId: tablet, signatureKey });
+    await db.insert(schema.MessageDelivery).values({
+      id: deliveryId,
+      messageId: crypto.randomUUID(),
+      recipientId: "bob",
+    });
+    const phoneView = {
+      deviceId: recipientDevice,
+      deliveryId,
+      attemptId: crypto.randomUUID(),
+    };
+    const tabletView = {
+      deviceId: tablet,
+      deliveryId,
+      attemptId: crypto.randomUUID(),
+    };
+    await expect(
+      sender.claimView({ ...phoneView, deviceId: senderDevice }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(sender.claimView(phoneView)).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+    });
+    for (const view of [phoneView, tabletView]) {
+      expect(await receiver.delivery(view)).toEqual({ kind: "legacy" });
+    }
+    const results = await Promise.allSettled([
+      receiver.claimView(phoneView),
+      receiver.claimView(tabletView),
+    ]);
+    expect(
+      results.filter((result) => result.status === "fulfilled"),
+    ).toHaveLength(1);
+    const [winner, loser] =
+      results[0].status === "fulfilled"
+        ? ([phoneView, tabletView] as const)
+        : ([tabletView, phoneView] as const);
+    // Only a lost response for this device and this attempt can be retried.
+    expect(await receiver.claimView(winner)).toEqual({ claimed: true });
+    for (const view of [
+      loser,
+      { ...winner, deviceId: loser.deviceId },
+      { ...winner, attemptId: crypto.randomUUID() },
+    ]) {
+      await expect(receiver.claimView(view)).rejects.toMatchObject({
+        code: "PRECONDITION_FAILED",
+      });
+    }
+    await expect(receiver.delivery(winner)).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+    });
+  });
+
   test("native retries reuse a draft and cannot reuse another device's send ID", async () => {
     const draftId = crypto.randomUUID();
     const input = { deviceId: senderDevice, recipients: ["bob"], draftId };
@@ -100,6 +155,13 @@ export function registerDraftTests() {
       .where(eq(schema.GroupMember.userId, "bob"));
     await expect(
       receiver.delivery({ deviceId: recipientDevice, deliveryId }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      receiver.claimView({
+        deviceId: recipientDevice,
+        deliveryId,
+        attemptId: crypto.randomUUID(),
+      }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(
       (
