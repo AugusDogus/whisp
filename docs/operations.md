@@ -27,6 +27,30 @@ Expo app keep working with classical conversations until they update; the
 native app imports their session and keys on first launch
 ([migration](native/migration.md)).
 
+## Sentry diagnostics
+
+The website, API and native apps share `whisplabs/whisp`. Set
+`NEXT_PUBLIC_SENTRY_DSN` in Vercel before building the website. Without it,
+the web SDK stays disabled. Native builds use `WHISP_SENTRY_DSN` and have
+[separate symbol upload credentials](native/release.md).
+
+- Start with `environment:production`, the platform and the affected release.
+  For web events, filter by `operation`, then `procedure` and `status` where
+  available. A server-side tRPC failure like `operation:trpc procedure:mls.delivery`
+  is reported once on the server. Expected client errors such as 401 stay out.
+- For failed opens, search `category:viewer` and inspect `stage`. Check
+  `operation`, `failure` and `status` for the cause. A slow-viewer warning
+  means a visible request was still waiting after 15 seconds. Speculative
+  preloads and already-viewed messages do not generate failure events.
+- For other native errors, inspect `action`, `category:send` and the last
+  navigation breadcrumbs. Repeated identical handled failures are suppressed
+  for 30 seconds per app process. SDK crash reports bypass this filter.
+- Keep request bodies, message and delivery IDs, credentials, signed URLs,
+  media, search terms and user text out of diagnostics. The web scrubber
+  rebuilds events from fixed operation labels, status, release and code
+  locations. Native events retain the signed-in account ID for support.
+  Test changes with local transports and fake data.
+
 ## 📊 Database Maintenance
 
 ### Automatic production migrations

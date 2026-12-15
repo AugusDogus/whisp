@@ -7,6 +7,9 @@
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": [".cache/tsbuildinfo.json", "dist/**", ".next/**"],
       "env": [
+        "NEXT_PUBLIC_SENTRY_DSN",
+        "NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA",
+        "NEXT_PUBLIC_VERCEL_ENV",
         "DATABASE_URL",
         "DATABASE_TOKEN",
         "AUTH_DISCORD_ID",
