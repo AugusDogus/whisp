@@ -37,7 +37,7 @@ class RootViewModel(private val core: WhispCoreInterface, startup: StateFlow<Sta
     fun signOut() {
         _signOutError.value = null
         viewModelScope.launch {
-            val outcome = CoreOutcome.of { core.signOut() }
+            val outcome = CoreOutcome.action("signOut") { core.signOut() }
             if (outcome is CoreOutcome.Failure) _signOutError.value = outcome.error
         }
     }

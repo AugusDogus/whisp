@@ -31,7 +31,7 @@
     <string name="failure_storage">Your phone is low on storage. Free up some space, then try again.</string>
     <string name="failure_send_paused">This whisp is paused until you retry it.</string>
     <string name="failure_send_failed">This whisp couldn\'t be sent. Try sending it again.</string>
-    <string name="failure_open">Close it and try again. It stays unread.</string>
+    <string name="failure_open">Refresh your inbox and try again.</string>
     <string name="failure_incomplete_invitation">This phone can\'t decrypt this whisp. It stays unread. Try another device or ask the sender to send it again.</string>
     <string name="failure_needs_update_someone">Someone you picked needs to update whisp first.</string>
     <plurals name="failure_needs_update">
@@ -83,6 +83,7 @@
     <!-- Review + send -->
     <string name="review_discard">Discard photo</string>
     <string name="review_discard_video">Discard video</string>
+    <string name="review_send">Send</string>
     <string name="review_send_to">Send to</string>
     <string name="review_save">Save to your photos</string>
     <string name="review_saved">Saved to your photos</string>
@@ -551,8 +552,8 @@
     <string name="viewer_hint_next">Viewing once · tap for next</string>
     <string name="viewer_hint_close">Viewing once · tap to close</string>
     <string name="viewer_unreadable_title">Couldn\'t show this whisp</string>
-    <string name="viewer_unreadable_body">The photo couldn\'t be read. It stays unread so you can try again.</string>
-    <string name="viewer_unplayable_body">The video couldn\'t be played. It stays unread so you can try again.</string>
+    <string name="viewer_unreadable_body">The photo couldn\'t be read. Try again before leaving this screen.</string>
+    <string name="viewer_unplayable_body">The video couldn\'t be played. Try again before leaving this screen.</string>
     <string name="viewer_already_opened">Already opened</string>
     <string name="viewer_already_opened_body">You already saw this whisp. Each whisp can be viewed once.</string>
     <string name="viewer_announce_photo">Photo from %1$s, whisp %2$d of %3$d</string>

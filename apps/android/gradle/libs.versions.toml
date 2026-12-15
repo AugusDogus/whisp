@@ -91,6 +91,7 @@ work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
 
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
+gifdecoder = { module = "com.github.bumptech.glide:gifdecoder", version = "5.0.10" }
 coil-gif = { module = "io.coil-kt.coil3:coil-gif", version.ref = "coil" }
 coil-test = { module = "io.coil-kt.coil3:coil-test", version.ref = "coil" }
 backdrop = { module = "io.github.kyant0:backdrop", version.ref = "backdrop" }

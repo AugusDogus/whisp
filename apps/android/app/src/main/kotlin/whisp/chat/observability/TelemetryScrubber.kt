@@ -15,7 +15,7 @@ object TelemetryScrubber {
 
     /** Keys whose values are dropped whole, whatever they contain. */
     private val sensitiveKey = Regex(
-        "(?i)(token|cookie|authorization|auth_|password|secret|session|email|signature|plaintext|caption|" +
+        "(?i)(token|cookie|authorization|auth_|password|secret|session|email|signature|plaintext|caption|^body$|^payload$|^(message|job|delivery|recipient|device|account|group|friend)[_-]?id$|^file[_-]?path$|^search$|" +
             "api[_-]?key|dsn|query|fragment|^title$|^text$|^label$|^name$|^username$|^user_?id$|^ip_?address$)",
     )
 

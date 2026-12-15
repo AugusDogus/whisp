@@ -179,10 +179,7 @@ struct FriendsScreen: View {
   private var addIcon: Image {
     let count = model.requests.count
     guard count > 0 else { return Image(systemName: "plus") }
-    let renderer = ImageRenderer(content: AddIcon(count: count).environment(\.colorScheme, colorScheme))
-    renderer.scale = displayScale
-    guard let image = renderer.uiImage else { return Image(systemName: "plus") }
-    return Image(uiImage: image.withRenderingMode(.alwaysOriginal))
+    return AddIconCache.shared.image(count: count, colorScheme: colorScheme, scale: displayScale)
   }
 
   // MARK: Content
@@ -205,7 +202,7 @@ struct FriendsScreen: View {
       .background { Color(.systemGroupedBackground).ignoresSafeArea() }
       .refreshable { await refresh() }
     default:
-      let rows = FriendRows(friends: model.friends.value ?? [], inbox: model.inbox)
+      let rows = model.friendRows
       let groups = model.groups
       if rows.isEmpty, groups.isEmpty {
         NoFriendsYet { router.friendsSheet = .addFriends }
@@ -357,26 +354,9 @@ struct FriendsScreen: View {
   // MARK: New rail
 
   /// Everyone with unread whisps, newest first: friends, people who aren't
-  /// friends, and groups.
+  /// friends, and groups. Memoized on `AppModel` in O(F + I + G).
   private var liveRail: [RailEntry] {
-    let rows = FriendRows(friends: model.friends.value ?? [], inbox: model.inbox)
-    var entries: [RailEntry] = rows.rows.compactMap { row in
-      // Only what tapping can open: the direct whisps in the inbox.
-      let items = model.inbox.filter { $0.senderId == row.id && $0.groupId == nil }
-      let count = items.count
-      guard count > 0 else { return nil }
-      let newest = items.max { $0.receivedAt < $1.receivedAt }
-      return RailEntry(
-        id: row.id, name: row.friend.name, count: count, kind: newest?.mediaKind ?? FriendStatus(row.friend).mediaKind,
-        at: newest?.receivedAt ?? FriendStatus(row.friend).date ?? .distantPast,
-        target: .person(Person(row.friend)))
-    }
-    entries += model.groups.filter { $0.unreadCount > 0 }.map { group in
-      RailEntry(
-        id: group.id, name: group.name, count: Int(group.unreadCount), kind: .photo, at: group.lastMessageAt ?? .distantPast,
-        target: .group(group.memberAvatars.map(model.person(for:))))
-    }
-    return entries.sorted { $0.at > $1.at }
+    model.railEntries
   }
 
   /// The held rail with live counts (a viewed sender's ring goes out at once).
@@ -588,7 +568,7 @@ struct FriendsScreen: View {
 
   private func perform(_ action: @escaping @MainActor () async throws -> Void) {
     Task {
-      do { try await action() } catch { problem = Problem(error) }
+      do { try await action() } catch { problem = Problem(error, during: "update friends") }
     }
   }
 }
@@ -1211,6 +1191,45 @@ extension Friend {
     FriendsScreen().previewEnvironment(.empty)
   }
 #endif
+
+/// Caches the rendered `+` toolbar badge so FriendsScreen body re-evaluations and tab switches
+/// never run `ImageRenderer` synchronously on the main thread.
+@MainActor final class AddIconCache {
+  static let shared = AddIconCache()
+
+  private struct Key: Equatable {
+    let count: Int
+    let colorScheme: ColorScheme
+    let scale: CGFloat
+    let hue: SignalHue
+  }
+
+  private var entries: [(key: Key, image: Image)] = []
+  private var lastEntry: (key: Key, image: Image)?
+
+  func image(count: Int, colorScheme: ColorScheme, scale: CGFloat) -> Image {
+    let key = Key(count: count, colorScheme: colorScheme, scale: scale, hue: PersonalSignal.shared.hue)
+    if let last = lastEntry, last.key == key { return last.image }
+    if let hit = entries.first(where: { $0.key == key }) {
+      lastEntry = hit
+      return hit.image
+    }
+    let renderer = ImageRenderer(content: AddIcon(count: count).environment(\.colorScheme, colorScheme))
+    renderer.scale = scale
+    guard let rendered = renderer.uiImage else { return Image(systemName: "plus") }
+    let image = Image(uiImage: rendered.withRenderingMode(.alwaysOriginal))
+    let entry = (key, image)
+    if entries.count >= 8 { entries.removeFirst() }
+    entries.append(entry)
+    lastEntry = entry
+    return image
+  }
+
+  func clear() {
+    entries.removeAll()
+    lastEntry = nil
+  }
+}
 
 /// The + with a count capsule at its top trailing corner, in the accent with
 /// white digits like every count badge.

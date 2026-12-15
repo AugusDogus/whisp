@@ -109,6 +109,8 @@ fun ShutterButton(
     addressed: Boolean = false,
     /** While recording, how far the finger has slid up: 0 at the press, 1 a full drag (zooms in). */
     onHoldDrag: (Float) -> Unit = {},
+    /** Live progress toward the time limit, read while drawing the ring. */
+    recordingProgress: () -> Float = { (state as? ShutterState.Recording)?.progress ?: 0f },
 ) {
     var pressed by remember { mutableStateOf(false) }
     val recording = state is ShutterState.Recording
@@ -162,7 +164,6 @@ fun ShutterButton(
             rotation.snapTo(0f)
         }
     }
-    val progress = (state as? ShutterState.Recording)?.progress ?: 0f
     val currentTap by rememberUpdatedState(onTap)
     val currentHoldStart by rememberUpdatedState(onHoldStart)
     val currentHoldEnd by rememberUpdatedState(onHoldEnd)
@@ -172,7 +173,7 @@ fun ShutterButton(
     if (recording) {
         // The take's time limit as an expressive wavy ring (spec 5.4).
         CircularWavyProgressIndicator(
-            progress = { progress },
+            progress = recordingProgress,
             color = record,
             trackColor = Color.White.copy(alpha = 0.3f),
             wavelength = 20.dp,

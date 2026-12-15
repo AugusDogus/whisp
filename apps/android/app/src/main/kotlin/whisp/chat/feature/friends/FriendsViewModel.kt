@@ -23,6 +23,7 @@ import whisp.chat.core.OutboxItem
 import whisp.chat.core.OutboxStatus
 import whisp.chat.core.WhispCoreInterface
 import whisp.chat.data.CoreOutcome
+import whisp.chat.data.ListRefreshes
 import whisp.chat.data.UiError
 import whisp.chat.data.friendRequestSnapshots
 import whisp.chat.data.friendSnapshots
@@ -61,17 +62,20 @@ data class FriendsUiState(
     /** Only a pull shows the pull-to-refresh spinner, and not over the first load. */
     val showsPullSpinner: Boolean get() = refresh == Refresh.Pulled && !loading
 
-    /** Matching friends in [FriendOrder.list]: waiting whisps first. */
-    val visibleFriends: List<Friend>
-        get() = (if (needle.isEmpty()) friends else friends.filter { it.name.contains(needle, ignoreCase = true) })
+    /** Matching friends in [FriendOrder.list]: waiting whisps first. Cached per immutable snapshot. */
+    val visibleFriends: List<Friend> by lazy(LazyThreadSafetyMode.NONE) {
+        (if (needle.isEmpty()) friends else friends.filter { it.name.contains(needle, ignoreCase = true) })
             .sortedWith(FriendOrder.list)
+    }
 
-    val visibleGroups: List<GroupSummary>
-        get() = if (needle.isEmpty()) groups else groups.filter { it.name.contains(needle, ignoreCase = true) }
+    val visibleGroups: List<GroupSummary> by lazy(LazyThreadSafetyMode.NONE) {
+        if (needle.isEmpty()) groups else groups.filter { it.name.contains(needle, ignoreCase = true) }
+    }
 
     /** Sends that stopped and need the user: retry or dismiss. */
-    val needsAttention: List<OutboxItem>
-        get() = outbox.filter { it.status is OutboxStatus.Blocked || it.status is OutboxStatus.Failed }
+    val needsAttention: List<OutboxItem> by lazy(LazyThreadSafetyMode.NONE) {
+        outbox.filter { it.status is OutboxStatus.Blocked || it.status is OutboxStatus.Failed }
+    }
 
     val unreadCount: Int get() = inbox.size
 
@@ -79,43 +83,93 @@ data class FriendsUiState(
      * Every unopened whisp on the rail, direct and group: the header line and the
      * hearth's warmth. Summed from the rail so the header never disagrees with it.
      */
-    val totalUnread: Int
-        get() = allWaiting.sumOf { it.count }
+    val totalUnread: Int by lazy(LazyThreadSafetyMode.NONE) {
+        allWaiting.sumOf { it.count }
+    }
 
     /**
      * The New rail: friends, groups and strangers with unopened whisps, newest
      * first. Hidden while searching.
      */
-    val newRail: List<RailItem>
-        get() = if (needle.isNotEmpty()) emptyList() else allWaiting
+    val newRail: List<RailItem> by lazy(LazyThreadSafetyMode.NONE) {
+        if (needle.isNotEmpty()) emptyList() else allWaiting
+    }
 
-    private val allWaiting: List<RailItem>
-        get() {
-            val direct = inbox.filter { it.groupId == null }
-            val friendIds = friends.map { it.id }.toSet()
-            val fromFriends = friends.filter { it.unreadCount > 0u }.map { friend ->
-                val items = direct.filter { it.senderId == friend.id }
-                val newest = items.maxByOrNull { it.receivedAt }
+    private val friendsById: Map<String, Friend> by lazy(LazyThreadSafetyMode.NONE) {
+        friends.associateBy { it.id }
+    }
+
+    /** Newest direct unread whisp per sender, computed once per snapshot for O(1) FriendRow lookup. */
+    private val newestDirectBySender: Map<String, InboxItem> by lazy(LazyThreadSafetyMode.NONE) {
+        val newest = HashMap<String, InboxItem>(inbox.size.coerceAtMost(32))
+        for (item in inbox) {
+            if (item.groupId != null) continue
+            val existing = newest[item.senderId]
+            if (existing == null || item.receivedAt.isAfter(existing.receivedAt)) {
+                newest[item.senderId] = item
+            }
+        }
+        newest
+    }
+
+    private val allWaiting: List<RailItem> by lazy(LazyThreadSafetyMode.NONE) {
+        val newestDirect = newestDirectBySender
+        var strangerCounts: HashMap<String, Int>? = null
+        var strangerNames: HashMap<String, String>? = null
+        for (item in inbox) {
+            if (item.groupId != null) continue
+            if (item.senderId in friendsById) continue
+            val counts = strangerCounts ?: HashMap<String, Int>(4).also { strangerCounts = it }
+            counts[item.senderId] = (counts[item.senderId] ?: 0) + 1
+            val name = item.senderName
+            if (name != null) {
+                val names = strangerNames ?: HashMap<String, String>(4).also { strangerNames = it }
+                names.putIfAbsent(item.senderId, name)
+            }
+        }
+        val items = ArrayList<RailItem>(friends.size.coerceAtMost(16) + groups.size.coerceAtMost(8))
+        for (friend in friends) {
+            if (friend.unreadCount == 0u) continue
+            val newest = newestDirect[friend.id]
+            val received = friend.activity as? FriendActivity.Received
+            items.add(
                 RailItem.FromFriend(
                     friend,
                     friend.unreadCount.toInt(),
-                    newest?.mediaKind ?: (friend.activity as? FriendActivity.Received)?.mediaKind,
-                    newest?.receivedAt ?: (friend.activity as? FriendActivity.Received)?.at,
+                    newest?.mediaKind ?: received?.mediaKind,
+                    newest?.receivedAt ?: received?.at,
+                ),
+            )
+        }
+        if (strangerCounts != null) {
+            for ((senderId, count) in strangerCounts) {
+                val newest = newestDirect[senderId] ?: continue
+                items.add(
+                    RailItem.FromStranger(
+                        senderId,
+                        strangerNames?.get(senderId),
+                        count,
+                        newest.mediaKind,
+                        newest.receivedAt,
+                    ),
                 )
             }
-            val fromStrangers = direct.filter { it.senderId !in friendIds }.groupBy { it.senderId }.map { (id, items) ->
-                val newest = items.maxBy { it.receivedAt }
-                RailItem.FromStranger(id, items.firstNotNullOfOrNull { it.senderName }, items.size, newest.mediaKind, newest.receivedAt)
-            }
-            val fromGroups = groups.filter { it.unreadCount > 0u }.map { RailItem.FromGroup(it, it.lastMessageAt) }
-            return (fromFriends + fromStrangers + fromGroups).sortedByDescending { it.at ?: Instant.MIN }
         }
+        for (group in groups) {
+            if (group.unreadCount > 0u) items.add(RailItem.FromGroup(group, group.lastMessageAt))
+        }
+        items.sortByDescending { it.at ?: Instant.MIN }
+        items
+    }
+
+    /** Newest unread direct whisp from [friendId] in O(1), avoiding per-row inbox scans. */
+    fun newestDirectUnread(friendId: String): InboxItem? = newestDirectBySender[friendId]
 
     /** [friendId]'s unread direct whisps, oldest first (viewing order). */
     fun unreadFrom(friendId: String): List<InboxItem> =
         inbox.filter { it.senderId == friendId }.sortedBy { it.receivedAt }
 
-    fun nameOf(userId: String): String? = friends.firstOrNull { it.id == userId }?.name
+    fun nameOf(userId: String): String? = friendsById[userId]?.name
 }
 
 /** Someone (or a group) in the New rail, with when their newest whisp arrived. */
@@ -159,6 +213,8 @@ sealed interface FriendsMessage {
 
 class FriendsViewModel(
     private val core: WhispCoreInterface,
+    /** Shared with the foreground follow-up, so opening Friends at launch reuses its refreshes. */
+    private val refreshes: ListRefreshes = ListRefreshes(core),
     private val sends: SendScheduling,
 ) : ViewModel() {
     private val _state = MutableStateFlow(FriendsUiState())
@@ -197,10 +253,10 @@ class FriendsViewModel(
     private fun reload() {
         viewModelScope.launch {
             // refreshInbox also republishes friend rows (sender names and activity).
-            val inbox = async { CoreOutcome.of { core.refreshInbox() } }
-            val groups = async { CoreOutcome.of { core.groups() } }
-            val requests = async { CoreOutcome.of { core.friendRequests() } }
-            val outbox = async { CoreOutcome.of { core.outbox() } }
+            val inbox = async { CoreOutcome.of("refreshInbox") { refreshes.refreshInbox() } }
+            val groups = async { CoreOutcome.of("groups") { refreshes.groups() } }
+            val requests = async { CoreOutcome.of("friendRequests") { refreshes.friendRequests() } }
+            val outbox = async { CoreOutcome.of("outbox") { refreshes.outbox() } }
             val results = listOf(inbox.await(), groups.await(), requests.await(), outbox.await())
             _state.update { current ->
                 current.copy(
@@ -232,7 +288,7 @@ class FriendsViewModel(
      * null when it can't be told (offline, or a server without post-quantum support).
      */
     suspend fun encryptionWith(friendId: String): ConversationEncryption? =
-        (CoreOutcome.of { core.conversationEncryption(ConversationTarget.Direct(friendId)) } as? CoreOutcome.Success)?.value
+        (CoreOutcome.of("conversationEncryption") { core.conversationEncryption(ConversationTarget.Direct(friendId)) } as? CoreOutcome.Success)?.value
 
     /** Retries every paused direct whisp to [friendId] (Expo's "Send paused · Tap to retry"). */
     fun retryFriend(friendId: String) = act {
@@ -246,7 +302,7 @@ class FriendsViewModel(
 
     private fun act(onSuccess: FriendsMessage? = null, block: suspend () -> Unit) {
         viewModelScope.launch {
-            when (val outcome = CoreOutcome.of(block)) {
+            when (val outcome = CoreOutcome.action("updateFriend", block)) {
                 is CoreOutcome.Success -> onSuccess?.let { _messages.send(it) }
                 is CoreOutcome.Failure -> _messages.send(FriendsMessage.Failed(outcome.error))
             }

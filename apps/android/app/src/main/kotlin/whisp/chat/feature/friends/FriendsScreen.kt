@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import whisp.chat.ui.app.pageAmbientMotion
 import whisp.chat.ui.components.rememberWhispHaptics
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
@@ -158,9 +159,6 @@ fun FriendsScreen(
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val unread = state.totalUnread
-    BoxWithConstraints {
-    // On wide windows the list is capped and centered; the title lines up with it.
-    val sideInset = ((maxWidth - ReadableWidth) / 2).coerceAtLeast(0.dp)
     Scaffold(
         modifier = Modifier
             .background(MaterialTheme.colorScheme.surfaceContainer)
@@ -168,28 +166,32 @@ fun FriendsScreen(
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.friends_title)) },
-                subtitle = {
-                    if (unread > 0) {
-                        // In dark the rings and badges already carry the accent; the count reads neutral.
-                        val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-                        Text(
-                            pluralStringResource(R.plurals.inbox_new_count, unread, unread),
-                            color = if (dark) MaterialTheme.colorScheme.onSurfaceVariant else WhispTheme.signalInk,
-                        )
-                    }
-                },
-                actions = {
-                    AddMenu(requestCount = state.requestCount, onAddFriends = actions.onAddFriends, onNewGroup = actions.onNewGroup)
-                },
-                scrollBehavior = scrollBehavior,
-                windowInsets = TopAppBarDefaults.windowInsets.add(WindowInsets(left = sideInset, right = sideInset)),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ),
-            )
+            // The Friends pane can be narrower than the window in a two-pane layout.
+            BoxWithConstraints {
+                val sideInset = ((maxWidth - ReadableWidth) / 2).coerceAtLeast(0.dp)
+                TopAppBar(
+                    title = { Text(stringResource(R.string.friends_title)) },
+                    subtitle = {
+                        if (unread > 0) {
+                            // In dark the rings and badges already carry the accent; the count reads neutral.
+                            val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+                            Text(
+                                pluralStringResource(R.plurals.inbox_new_count, unread, unread),
+                                color = if (dark) MaterialTheme.colorScheme.onSurfaceVariant else WhispTheme.signalInk,
+                            )
+                        }
+                    },
+                    actions = {
+                        AddMenu(requestCount = state.requestCount, onAddFriends = actions.onAddFriends, onNewGroup = actions.onNewGroup)
+                    },
+                    scrollBehavior = scrollBehavior,
+                    windowInsets = TopAppBarDefaults.windowInsets.add(WindowInsets(left = sideInset, right = sideInset)),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    ),
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
@@ -238,7 +240,6 @@ fun FriendsScreen(
             }
             }
         }
-    }
     }
 }
 
@@ -398,7 +399,7 @@ private fun FriendsList(
             sectionHeader("friends", friendsTitle)
             itemsIndexed(friends, key = { _, friend -> "friend-${friend.id}" }) { index, friend ->
                 FriendRow(
-                    friend = friend.showingUnread(state.unreadFrom(friend.id).lastOrNull { it.groupId == null }),
+                    friend = friend.showingUnread(state.newestDirectUnread(friend.id)),
                     index = index,
                     count = friends.size,
                     now = now,
@@ -438,7 +439,7 @@ private fun FriendsList(
 @Composable
 private fun FriendsSkeleton() {
     val label = stringResource(R.string.friends_loading)
-    val pulse = if (WhispTheme.ambientMotion) {
+    val pulse = if (pageAmbientMotion) {
         rememberInfiniteTransition(label = "skeleton").animateFloat(
             initialValue = 1f,
             targetValue = 0.55f,

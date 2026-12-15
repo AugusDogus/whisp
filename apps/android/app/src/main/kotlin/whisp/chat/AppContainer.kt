@@ -11,12 +11,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import whisp.chat.core.CoreConfig
+import whisp.chat.core.LegacyImportOutcome
 import whisp.chat.core.LegacyImporter
 import whisp.chat.core.Platform
 import whisp.chat.core.TransportSecurity
 import whisp.chat.core.WhispCore
 import whisp.chat.data.AuthCallbacks
 import whisp.chat.data.KeystoreSecureStore
+import whisp.chat.data.ListRefreshes
 import whisp.chat.data.AppPreferences
 import whisp.chat.data.PersonalSignal
 import whisp.chat.data.SessionBootstrapper
@@ -40,6 +42,7 @@ import whisp.chat.feature.send.SendNotices
 import whisp.chat.feature.send.SendScheduler
 import whisp.chat.feature.send.SentJobJanitor
 import whisp.chat.migration.ExpoInstall
+import whisp.chat.migration.LegacyWork
 import whisp.chat.migration.LegacyMigration
 import java.io.File
 
@@ -56,7 +59,7 @@ class AppContainer(context: Context) {
      */
     val applicationScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
-            Log.e("WhispApp", "A background task failed; the app keeps running.", error)
+            Log.e("WhispApp", "A background task failed; the app keeps running: ${error.javaClass.simpleName}")
             Observability.record(error, "background task")
         },
     )
@@ -66,7 +69,13 @@ class AppContainer(context: Context) {
 
     val authCallbacks = AuthCallbacks(BuildConfig.AUTH_CALLBACK_SCHEME)
 
-    val sendScheduler = SendScheduler(WorkManager.getInstance(appContext))
+    // All callers, including recovery workers, must queue legacy cancellation before
+    // enqueuing work with the same unique name. Lazy initialization serializes them.
+    val sendScheduler: SendScheduler by lazy {
+        val work = WorkManager.getInstance(appContext)
+        LegacyWork.cancel(work)
+        SendScheduler(work)
+    }
 
     val captures = CaptureStore(File(appContext.cacheDir, "captures"))
 
@@ -80,18 +89,27 @@ class AppContainer(context: Context) {
     /** What the import has to tell the person on this launch. */
     val migrationNotices = MigrationNotices(legacyMigration.outcome)
 
+    /** List refreshes shared by the foreground follow-up and the Friends page. */
+    val refreshes = ListRefreshes(core)
+
     val bootstrapper = SessionBootstrapper(
         core,
-        sendScheduler,
+        sends = { jobId, start -> sendScheduler.enqueue(jobId, start) },
         applicationScope,
         registerPush = { push.register() },
         beforeRestore = {
-            legacyMigration.run()
-            // Someone who finished onboarding in the Expo app is not asked again.
-            if (legacyMigration.expoOnboardingComplete && !preferences.onboardingComplete.value) {
-                preferences.completeOnboarding()
+            if (!preferences.legacyMigrationDone) {
+                legacyMigration.run()
+                // Someone who finished onboarding in the Expo app is not asked again.
+                if (legacyMigration.expoOnboardingComplete && !preferences.onboardingComplete.value) {
+                    preferences.completeOnboarding()
+                }
+                if (legacyMigration.outcome.value is LegacyImportOutcome.Finished) {
+                    preferences.legacyMigrationDone = true
+                }
             }
         },
+        refreshes = refreshes,
     )
 
     /** Send toasts (partial delivery, paused, failed) for the camera and friends screens. */

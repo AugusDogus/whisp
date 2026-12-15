@@ -40,6 +40,7 @@ import androidx.compose.material3.WideNavigationRailItem
 import androidx.compose.material3.WideNavigationRailItemDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -117,15 +118,21 @@ fun NavigationShell(
     pagePosition: (() -> Float)? = null,
     /** Drags along the bar turn the home pager. */
     scrub: PagerScrub? = null,
+    /** Optional dynamic selected tab provider (read inside the bar so mid-swipe flips don't recompose the caller). */
+    selectedTab: (() -> TopLevel)? = null,
     content: @Composable () -> Unit,
 ) {
     val haptics = rememberWhispHaptics()
     val select = { tab: TopLevel ->
-        if (tab != selected) haptics.tick()
+        val current = selectedTab?.invoke() ?: selected
+        if (tab != current) haptics.tick()
         onSelect(tab)
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (maxWidth >= 600.dp) {
+            val activeSelected by remember(selectedTab, selected) {
+                derivedStateOf { selectedTab?.invoke() ?: selected }
+            }
             Row(Modifier.fillMaxSize()) {
                 // Covered by the viewer, the rail is gone from the viewer's first frame.
                 if (chrome != ChromeMode.Covered) AnimatedVisibility(
@@ -136,10 +143,10 @@ fun NavigationShell(
                     WideNavigationRail {
                         TopLevel.entries.forEach { tab ->
                             WideNavigationRailItem(
-                                selected = tab == selected,
+                                selected = tab == activeSelected,
                                 onClick = { select(tab) },
                                 railExpanded = false,
-                                icon = { TabIcon(tab, tab == selected, unreadCount, account, Color.Unspecified) },
+                                icon = { TabIcon(tab, tab == activeSelected, unreadCount, account, Color.Unspecified) },
                                 label = { Text(stringResource(tab.label)) },
                                 colors = WideNavigationRailItemDefaults.colors(),
                             )
@@ -149,7 +156,7 @@ fun NavigationShell(
                 Box(Modifier.weight(1f).fillMaxHeight()) { content() }
             }
         } else {
-            CompactShell(selected, chrome, unreadCount, account, select, overMedia, pagePosition, scrub, content)
+            CompactShell(selected, selectedTab, chrome, unreadCount, account, select, overMedia, pagePosition, scrub, content)
         }
     }
 }
@@ -157,6 +164,7 @@ fun NavigationShell(
 @Composable
 private fun CompactShell(
     selected: TopLevel,
+    selectedTab: (() -> TopLevel)?,
     chrome: ChromeMode,
     unreadCount: Int,
     account: Account,
@@ -180,6 +188,17 @@ private fun CompactShell(
     val barSpace by animateDpAsState(if (docked) barHeight else 0.dp, motion.defaultEffectsSpec(), label = "bar-space")
     // Covered, the viewer fills the screen at once: no strip of window while the space closes.
     val contentBottom = if (chrome == ChromeMode.Covered) 0.dp else barSpace
+    val bar = updateTransition(chrome, label = "chrome")
+    // Leaving, the bar keeps the look it had: hiding for the viewer or a recording,
+    // the camera's bare tabs slide away as themselves, never as the capsule.
+    val shown = if (bar.targetState.showsBar) bar.targetState else bar.currentState
+    val media = { if (shown == ChromeMode.Paged) overMedia().coerceIn(0f, 1f) else 0f }
+    // Record the pages for the capsule's blur only while the capsule can show: not over
+    // the camera, nor once the bar has gone for review, recording or the viewer.
+    val barOnScreen = chrome != ChromeMode.Covered && (bar.currentState.showsBar || bar.targetState.showsBar)
+    val recordBackdrop by remember(barOnScreen, shown, overMedia) {
+        derivedStateOf { barOnScreen && 1f - media() > FloatingNavBarCapsuleThreshold }
+    }
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalNavigationBarSpace provides if (docked) 0.dp else barHeight) {
             Box(
@@ -187,14 +206,9 @@ private fun CompactShell(
                     .fillMaxSize()
                     .padding(bottom = contentBottom.coerceAtLeast(0.dp))
                     .consumeWindowInsets(WindowInsets.navigationBars)
-                    .layerBackdrop(layer),
+                    .then(if (recordBackdrop) Modifier.layerBackdrop(layer) else Modifier),
             ) { content() }
         }
-        val bar = updateTransition(chrome, label = "chrome")
-        // Leaving, the bar keeps the look it had: hiding for the viewer or a recording,
-        // the camera's bare tabs slide away as themselves, never as the capsule.
-        val shown = if (bar.targetState.showsBar) bar.targetState else bar.currentState
-        val media = { if (shown == ChromeMode.Paged) overMedia().coerceIn(0f, 1f) else 0f }
         // Covered by the viewer, the bar is gone from the viewer's first frame.
         if (chrome != ChromeMode.Covered) bar.AnimatedVisibility(
             visible = { it.showsBar },
@@ -203,12 +217,15 @@ private fun CompactShell(
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             // Over the camera, its own bottom scrim (under its controls) keeps the tabs legible.
+            val barSelected by remember(selectedTab, selected) {
+                derivedStateOf { selectedTab?.invoke() ?: selected }
+            }
             FloatingNavBar(
                 backdrop = layer,
                 // No capsule over the camera; the capsule over Friends and Profile.
                 surface = { 1f - media() },
-                position = { pagePosition?.invoke() ?: selected.ordinal.toFloat() },
-                selected = selected,
+                position = { pagePosition?.invoke() ?: barSelected.ordinal.toFloat() },
+                selected = barSelected,
                 media = media,
                 unreadCount = unreadCount,
                 account = account,

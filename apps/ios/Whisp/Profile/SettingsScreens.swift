@@ -305,7 +305,7 @@ struct DevicesScreen: View {
       try await model.core.revokeDevice(deviceId: device.id)
       await load()
     } catch {
-      problem = Problem(error)
+      problem = Problem(error, during: "revoke device")
     }
   }
 }
@@ -463,7 +463,7 @@ struct EncryptionRecoveryScreen: View {
       phase = .idle
     } catch {
       phase = .idle
-      problem = Problem(error)
+      problem = Problem(error, during: "preview encryption reset")
     }
   }
 
@@ -479,9 +479,10 @@ struct EncryptionRecoveryScreen: View {
         message: "This \(DeviceNoun.current)'s encryption changed while you were confirming. Review the reset again.")
     } catch {
       phase = .idle
+      let cause = Problem(error, during: "reset encryption")
       problem = Problem(
-        kind: Problem(error).kind, title: "Couldn't reset your keys",
-        message: "\(Problem(error).message) Your current keys were kept.")
+        kind: cause.kind, title: "Couldn't reset your keys",
+        message: "\(cause.message) Your current keys were kept.")
     }
   }
 }

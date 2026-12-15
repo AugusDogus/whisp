@@ -3,9 +3,8 @@ package whisp.chat.media
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
-import android.os.Handler
-import android.os.Looper
 import androidx.annotation.OptIn
+import androidx.core.graphics.createBitmap
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
@@ -21,13 +20,13 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.InAppMp4Muxer
 import androidx.media3.transformer.Transformer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -56,7 +55,7 @@ data class VideoSize(val width: Int, val height: Int) {
 /**
  * Media3 Transformer, wrapped as a suspend call: H.264 + AAC MP4, short side at
  * most [MAX_SHORT_SIDE] (720p), no metadata (location, dates) carried over, and
- * an optional full-frame overlay (the caption band). Transformer needs a Looper,
+ * an optional full-frame overlay (markup and captions). Transformer needs a Looper,
  * so it runs on the main thread; the encoding itself happens on its own threads.
  */
 @OptIn(UnstableApi::class)
@@ -87,23 +86,58 @@ object VideoTranscoder {
         input: File,
         output: File,
         viewportAspect: Float? = null,
-        bands: List<CaptionBand.Band> = emptyList(),
+        edits: ReviewOverlay? = null,
     ) {
         val source = withContext(Dispatchers.IO) { size(input) }
         val crop = viewportAspect?.let { source.croppedTo(it) } ?: source
+        render(context, input, output, source, crop, edits)
+    }
+
+    suspend fun animate(context: Context, image: File, size: VideoSize, output: File, edits: ReviewOverlay) {
+        val loop = edits.durationMs
+        require(loop > 0)
+        val duration = (loop * ((3000 + loop - 1) / loop)).coerceAtMost(8000)
+        render(context, image, output, size, size.fitShortSide(size.shortSide), edits, duration)
+    }
+
+    private suspend fun render(
+        context: Context, input: File, output: File, source: VideoSize, crop: VideoSize, edits: ReviewOverlay?,
+        imageDurationMs: Long? = null,
+    ) {
         val size = crop.fitShortSide(MAX_SHORT_SIDE)
-        val overlay = if (bands.isEmpty()) null else withContext(Dispatchers.Default) {
-            CaptionBand.overlay(size.width, size.height, bands, null)
-        }
+        var overlay: Bitmap? = null
         try {
-            export(context, input, output, source, crop, overlay)
+            // Every raster (the frame and an animation's static layers) is drawn off the
+            // main thread, where a video export is started from; freed below either way.
+            val layer = withContext(Dispatchers.Default) {
+                if (edits == null || edits.isEmpty) return@withContext null
+                // The animator erases and repaints every frame, so its buffer starts blank.
+                val frame = if (edits.durationMs > 0) createBitmap(size.width, size.height) else edits.videoFrame(size)
+                    ?: return@withContext null
+                overlay = frame
+                if (edits.durationMs > 0) {
+                    val paint = edits.animator(frame)
+                    object : BitmapOverlay() {
+                        override fun getBitmap(presentationTimeUs: Long): Bitmap {
+                            paint(presentationTimeUs / 1000)
+                            return frame
+                        }
+                    }
+                } else {
+                    BitmapOverlay.createStaticBitmapOverlay(frame)
+                }
+            }
+            // Returns only once Transformer stopped, even when cancelled, so no render
+            // thread can draw into the bitmaps freed below.
+            export(context, input, output, source, crop, layer, imageDurationMs)
         } finally {
             overlay?.recycle()
+            edits?.recycleLayers()
         }
     }
 
     private suspend fun export(
-        context: Context, input: File, output: File, source: VideoSize, crop: VideoSize, overlay: Bitmap?,
+        context: Context, input: File, output: File, source: VideoSize, crop: VideoSize, overlay: BitmapOverlay?, imageDurationMs: Long?,
     ) {
         val effects = buildList<Effect> {
             if (crop != source) {
@@ -113,40 +147,61 @@ object VideoTranscoder {
                 add(Crop(-x, x, -y, y))
             }
             if (crop.shortSide > MAX_SHORT_SIDE) add(Presentation.createForShortSide(MAX_SHORT_SIDE))
-            if (overlay != null) add(OverlayEffect(listOf(BitmapOverlay.createStaticBitmapOverlay(overlay))))
+            if (overlay != null) add(OverlayEffect(listOf(overlay)))
         }
-        val item = EditedMediaItem.Builder(MediaItem.fromUri(android.net.Uri.fromFile(input)))
+        val media = MediaItem.Builder().setUri(android.net.Uri.fromFile(input))
+        if (imageDurationMs != null) media.setMimeType(MimeTypes.IMAGE_JPEG).setImageDurationMs(imageDurationMs)
+        val item = EditedMediaItem.Builder(media.build())
+            .apply { if (imageDurationMs != null) setFrameRate(30) }
             .setEffects(Effects(emptyList(), effects))
             .build()
         output.delete()
-        withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine { continuation ->
-                val transformer = Transformer.Builder(context.applicationContext)
+        runExport(
+            Dispatchers.Main,
+            start = { finish ->
+                Transformer.Builder(context.applicationContext)
                     .setVideoMimeType(MimeTypes.VIDEO_H264)
                     .setAudioMimeType(MimeTypes.AUDIO_AAC)
                     // No location, capture time, or other metadata leaves the device.
                     .setMuxerFactory(InAppMp4Muxer.Factory { entries -> entries.clear() })
                     .addListener(object : Transformer.Listener {
-                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                            if (continuation.isActive) continuation.resume(Unit)
-                        }
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) = finish(null)
 
-                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                            if (continuation.isActive) {
-                                continuation.resumeWithException(
-                                    IOException("Video processing failed (${exportException.errorCodeName}).", exportException),
-                                )
-                            }
-                        }
+                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) =
+                            finish(IOException("Video processing failed (${exportException.errorCodeName}).", exportException))
                     })
                     .build()
-                // Transformer must be touched on its own (main) thread only.
-                continuation.invokeOnCancellation { main.post { transformer.cancel() } }
-                transformer.start(item, output.absolutePath)
-            }
-        }
+                    .also { it.start(item, output.absolutePath) }
+            },
+            // A no-op once the export ended.
+            cancel = Transformer::cancel,
+        )
         if (output.length() == 0L) throw IOException("Video processing produced an empty file.")
     }
 
-    private val main = Handler(Looper.getMainLooper())
+    /**
+     * Starts an export on [thread] (Transformer's application thread) and waits for
+     * [start]'s `finish`. A cancelled wait resumes on [thread] and calls [cancel] there
+     * before rethrowing; Transformer.cancel blocks until its pipeline is released. So
+     * whether the caller is cancelled during setup or mid-export, this returns only after
+     * rendering stopped, and the caller can free what the render threads read.
+     */
+    internal suspend fun <T> runExport(
+        thread: CoroutineDispatcher,
+        start: (finish: (Throwable?) -> Unit) -> T,
+        cancel: (T) -> Unit,
+    ) = withContext(thread) {
+        val done = CompletableDeferred<Unit>()
+        val export = start { error -> if (error == null) done.complete(Unit) else done.completeExceptionally(error) }
+        try {
+            done.await()
+        } catch (e: CancellationException) {
+            try {
+                cancel(export)
+            } catch (failure: RuntimeException) {
+                e.addSuppressed(failure)
+            }
+            throw e
+        }
+    }
 }

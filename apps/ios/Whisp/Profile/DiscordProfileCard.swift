@@ -58,7 +58,7 @@ final class DiscordProfileModel {
       profile = .loaded(fresh)
       await onProfile(fresh)
     } catch {
-      throw Problem(error)
+      throw Problem(error, during: "refresh Discord profile")
     }
   }
 }

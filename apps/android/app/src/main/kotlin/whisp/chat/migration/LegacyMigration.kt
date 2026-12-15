@@ -56,7 +56,7 @@ class LegacyMigration(
             _outcome.value = outcome
             log(outcome)
         } catch (e: CoreException) {
-            Log.e(TAG, "Importing the previous whisp app's data failed: ${e.message}. Its data was kept; the import runs again on the next launch.")
+            Log.e(TAG, "Importing the previous whisp app's data failed: ${e.javaClass.simpleName}. Its data was kept; the import runs again on the next launch.")
             Observability.record(e, "legacy import")
         } catch (e: Exception) {
             // Reading the Expo stores (SharedPreferences, Keystore) failed.
@@ -70,7 +70,7 @@ class LegacyMigration(
             is LegacyImportOutcome.Imported ->
                 Log.i(TAG, "Imported ${outcome.report.accounts.size} account(s) from the previous whisp app.")
             is LegacyImportOutcome.Failed ->
-                Log.e(TAG, "The import from the previous whisp app failed: ${outcome.reason}")
+                Log.e(TAG, "The import from the previous whisp app failed: ${outcome.reason.javaClass.simpleName}")
             LegacyImportOutcome.Locked ->
                 Log.i(TAG, "The previous whisp app's data is locked; the import runs on the next launch.")
             else -> Unit

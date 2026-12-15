@@ -127,19 +127,28 @@ struct EmberRing<Content: View>: View {
     switch state.ring {
     case .none:
       Color.clear
-    case .unread(let kind, let count):
+    case .unread(_, let count):
       let colors = UnreadAccent.colors
       let weight = UnreadWeight(
         count: count, diameter: diameter, dark: colorScheme == .dark, increasedContrast: contrast == .increased)
       let halo = reduceTransparency ? 0 : weight.halo
+      let haloRadius = diameter < 40 ? CGFloat(4) : CGFloat(10)
+      let staticGradient = AngularGradient(colors: [colors.0, colors.1, colors.0], center: .center)
       AmbientClock { t in
         let turn = t / Motion.ringPeriod * 2 * .pi
         let breath = isStill ? 1 : 0.8 + 0.2 * sin(t / Motion.breathePeriod * 2 * .pi)
         Circle()
-          .strokeBorder(
-            AngularGradient(colors: [colors.0, colors.1, colors.0], center: .center, angle: .radians(turn)),
-            lineWidth: weight.stroke)
-          .shadow(color: colors.0.opacity(halo * breath), radius: diameter < 40 ? 4 : 10)
+          .strokeBorder(staticGradient, lineWidth: weight.stroke)
+          .rotationEffect(.radians(turn))
+          .background {
+            if halo > 0 {
+              // Animate opacity over a fixed blur. A filled disc would tint the photo.
+              Circle()
+                .strokeBorder(colors.0, lineWidth: weight.stroke)
+                .blur(radius: haloRadius)
+                .opacity(halo * breath)
+            }
+          }
       }
     case .selected:
       Circle().strokeBorder(Theme.primary, lineWidth: stroke)

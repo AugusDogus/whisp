@@ -14,6 +14,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarVisuals
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -299,11 +300,12 @@ private fun labelFor(stop: Float): String = formatZoom(stop, selected = true)
 
 /** "0:12" on a record-red capsule (white digits, 5.4:1), over a wavy progress line. */
 @Composable
-fun RecordingIndicator(progress: Float, maxMs: Long, modifier: Modifier = Modifier) {
-    val seconds = (progress * maxMs / 1000).toInt()
+fun RecordingIndicator(progress: () -> Float, maxMs: Long, modifier: Modifier = Modifier) {
+    // The bar reads progress as it draws; the timer recomposes once a second.
+    val seconds by remember(maxMs) { derivedStateOf { (progress() * maxMs / 1000).toInt() } }
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
         LinearWavyProgressIndicator(
-            progress = { progress },
+            progress = progress,
             color = Color(0xFFFF453A),
             trackColor = Color.White.copy(alpha = 0.3f),
             modifier = Modifier
@@ -327,10 +329,11 @@ fun RecordingIndicator(progress: Float, maxMs: Long, modifier: Modifier = Modifi
 
 /** "To maya" above the shutter: the next capture is addressed. Tap clears it. */
 @Composable
-fun TargetChip(target: SendTarget, onClear: () -> Unit, modifier: Modifier = Modifier) {
+fun TargetChip(target: SendTarget, onClear: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val clearLabel = stringResource(R.string.camera_clear_target)
     Surface(
         onClick = onClear,
+        enabled = enabled,
         shape = CircleShape,
         color = Color.Black.copy(alpha = 0.45f),
         contentColor = Color.White,
@@ -347,7 +350,9 @@ fun TargetChip(target: SendTarget, onClear: () -> Unit, modifier: Modifier = Mod
             }
             Text(
                 stringResource(R.string.camera_sending_to, target.name),
-                modifier = Modifier.padding(start = 8.dp),
+                modifier = Modifier.weight(1f, fill = false).padding(start = 8.dp),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.labelLargeEmphasized,
             )
             Icon(

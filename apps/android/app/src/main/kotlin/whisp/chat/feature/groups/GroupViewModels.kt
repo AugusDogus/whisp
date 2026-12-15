@@ -99,8 +99,8 @@ class GroupViewModel(private val core: WhispCoreInterface, private val groupId: 
         if (_state.value.refreshing) return
         _state.update { it.copy(refreshing = true) }
         viewModelScope.launch {
-            val details = async { CoreOutcome.of { core.group(groupId) } }
-            val inbox = async { CoreOutcome.of { core.groupInbox(groupId) } }
+            val details = async { CoreOutcome.of("group") { core.group(groupId) } }
+            val inbox = async { CoreOutcome.of("groupInbox") { core.groupInbox(groupId) } }
             _state.update { current ->
                 current.copy(
                     details = merge(current.details, details.await()),
@@ -116,7 +116,7 @@ class GroupViewModel(private val core: WhispCoreInterface, private val groupId: 
         // The first resume comes while the opening refresh is still loading them.
         if (_state.value.refreshing) return
         viewModelScope.launch {
-            val details = CoreOutcome.of { core.group(groupId) }
+            val details = CoreOutcome.of("group") { core.group(groupId) }
             _state.update { it.copy(details = merge(it.details, details)) }
         }
     }
@@ -165,11 +165,11 @@ class GroupSettingsViewModel(private val core: WhispCoreInterface, private val g
 
     fun load() {
         viewModelScope.launch {
-            val encryption = CoreOutcome.of { core.conversationEncryption(ConversationTarget.Group(groupId)) }
+            val encryption = CoreOutcome.of("conversationEncryption") { core.conversationEncryption(ConversationTarget.Group(groupId)) }
             if (encryption is CoreOutcome.Success) _state.update { it.copy(encryption = encryption.value) }
         }
         viewModelScope.launch {
-            when (val outcome = CoreOutcome.of { core.group(groupId) }) {
+            when (val outcome = CoreOutcome.of("group") { core.group(groupId) }) {
                 is CoreOutcome.Success -> _state.update { current ->
                     val untouched = current.name.isEmpty() || current.name == (current.details as? Load.Loaded)?.value?.name
                     current.copy(
@@ -192,7 +192,7 @@ class GroupSettingsViewModel(private val core: WhispCoreInterface, private val g
         val name = state.name.trim()
         _state.update { it.copy(saving = true) }
         viewModelScope.launch {
-            when (val outcome = CoreOutcome.of { core.renameGroup(groupId, name) }) {
+            when (val outcome = CoreOutcome.action("renameGroup") { core.renameGroup(groupId, name) }) {
                 is CoreOutcome.Success -> {
                     _state.update { current ->
                         val details = (current.details as? Load.Loaded)?.value?.copy(name = name)
@@ -213,7 +213,7 @@ class GroupSettingsViewModel(private val core: WhispCoreInterface, private val g
         if (_state.value.leaving) return
         _state.update { it.copy(leaving = true) }
         viewModelScope.launch {
-            when (val outcome = CoreOutcome.of { core.leaveGroup(groupId) }) {
+            when (val outcome = CoreOutcome.action("leaveGroup") { core.leaveGroup(groupId) }) {
                 is CoreOutcome.Success -> _messages.send(GroupSettingsMessage.Left(name))
                 is CoreOutcome.Failure -> {
                     _state.update { it.copy(leaving = false) }
@@ -279,8 +279,8 @@ class MemberPickerViewModel(
     fun load() {
         _state.update { it.copy(friends = Load.Loading) }
         viewModelScope.launch {
-            val friends = async { CoreOutcome.of { core.friends() } }
-            val existing = (mode as? MemberPickerMode.AddTo)?.let { add -> async { CoreOutcome.of { core.group(add.groupId) } } }
+            val friends = async { CoreOutcome.of("friends") { core.friends() } }
+            val existing = (mode as? MemberPickerMode.AddTo)?.let { add -> async { CoreOutcome.of("group") { core.group(add.groupId) } } }
             val members: Set<String> = when (val group = existing?.await()) {
                 null -> emptySet()
                 is CoreOutcome.Success -> {
@@ -336,18 +336,18 @@ class MemberPickerViewModel(
         val state = _state.value
         _state.update { it.copy(submitting = true, error = null) }
         viewModelScope.launch {
-            val outcome = CoreOutcome.of {
+            val outcome = CoreOutcome.action("updateGroup") {
                 when (mode) {
                     MemberPickerMode.Create -> {
                         val name = state.name.trim()
                         val id = core.createGroup(name, state.selected)
                         // Publishes the new group to the friends list.
-                        CoreOutcome.of { core.groups() }
+                        CoreOutcome.of("groups") { core.groups() }
                         MemberPickerResult.Created(id, name)
                     }
                     is MemberPickerMode.AddTo -> {
                         core.addGroupMembers(mode.groupId, state.selected)
-                        CoreOutcome.of { core.groups() }
+                        CoreOutcome.of("groups") { core.groups() }
                         MemberPickerResult.Added(state.selected.size)
                     }
                 }

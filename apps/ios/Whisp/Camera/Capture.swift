@@ -78,7 +78,7 @@ enum CaptureStore {
     } catch CocoaError.fileNoSuchFile {
       return
     } catch {
-      Logger.camera.error("Removing a capture failed: \(error.localizedDescription, privacy: .public)")
+      Logger.camera.error("Removing a capture failed: \(error.localizedDescription, privacy: .private)")
     }
   }
 

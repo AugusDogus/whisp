@@ -42,7 +42,7 @@ final class NotificationSettingsModel {
       try await core.setNotificationPreferences(preferences: next)
     } catch {
       preferences = .loaded(previous)
-      writeError = "Couldn't save that change. \(Problem(error).message)"
+      writeError = "Couldn't save that change. \(Problem(error, during: "update notifications").message)"
     }
   }
 }

@@ -32,6 +32,7 @@ import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -74,6 +75,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalConfiguration
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -151,6 +153,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import whisp.chat.ui.components.SystemBarIcons
+import whisp.chat.ui.theme.WhispTheme
 import whisp.chat.ui.theme.LocalReduceMotion
 
 @Composable
@@ -340,12 +343,17 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
     val counts by remember(container.core) { container.core.inboxCountSnapshots() }.collectAsStateWithLifecycle(null)
     val unread = counts?.let { (it.directUnread + it.groupUnread).toInt() } ?: 0
     // How much of the camera page is in view: the bar and system icons blend with it.
-    val overMedia = {
-        if (!home) {
-            if (top is Route.Camera) 1f else 0f
-        } else {
-            val position = pager.currentPage + pager.currentPageOffsetFraction
-            (1f - abs(position - TopLevel.Camera.ordinal)).coerceIn(0f, 1f)
+    // Remembered so its readers' derived states (system icons, the bar's blur) are
+    // not rebuilt on every recomposition here, including when a swipe settles.
+    val cameraOnTop = !home && top is Route.Camera
+    val overMedia = remember(home, cameraOnTop, pager) {
+        {
+            if (!home) {
+                if (cameraOnTop) 1f else 0f
+            } else {
+                val position = pager.currentPage + pager.currentPageOffsetFraction
+                (1f - abs(position - TopLevel.Camera.ordinal)).coerceIn(0f, 1f)
+            }
         }
     }
     val chrome = when {
@@ -386,25 +394,29 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
         }
     }
     // Camera, review (inside the camera route) and the viewer sit on dark media.
-    // Derived, so a swipe only recomposes this screen when the icons actually flip,
-    // not on every frame of the pager's offset.
-    val iconsOverMedia by remember { derivedStateOf { overMedia() > 0.5f } }
-    SystemBarIcons(overMedia = top is Route.Viewer || iconsOverMedia)
+    // Isolated in its own composable so mid-swipe flips never recompose SignedInNavigation.
+    MediaSystemBarIcons(isViewer = top is Route.Viewer, overMedia = overMedia)
     val motion = MaterialTheme.motionScheme
     val reduceMotion = LocalReduceMotion.current
+    val selectedTabProvider = remember(home, pager, navigator) {
+        { if (home) TopLevel.entries[pager.currentPage] else navigator.topLevel }
+    }
+    val pagePositionProvider: (() -> Float)? = remember(home, pager) {
+        if (home) {
+            { pager.currentPage + pager.currentPageOffsetFraction }
+        } else {
+            null
+        }
+    }
     NavigationShell(
-        // Mid-swipe, the bar follows the page most in view.
-        selected = if (home) TopLevel.entries[pager.currentPage] else navigator.topLevel,
+        selected = navigator.topLevel,
+        selectedTab = selectedTabProvider,
         chrome = chrome,
         unreadCount = unread,
         account = account,
         onSelect = navigator::select,
         overMedia = overMedia,
-        pagePosition = if (home) {
-            { pager.currentPage + pager.currentPageOffsetFraction }
-        } else {
-            null
-        },
+        pagePosition = pagePositionProvider,
         scrub = scrub,
     ) {
     SharedTransitionLayout {
@@ -463,7 +475,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
     }
     val friendsRoot: @Composable () -> Unit = {
         FriendsRoute(
-            viewModel = viewModel { FriendsViewModel(container.core, container.sendScheduler) },
+            viewModel = viewModel { FriendsViewModel(container.core, container.refreshes, container.sendScheduler) },
             safety = viewModel { UserSafetyViewModel(container.core) },
             account = account,
             sendNotices = container.sendNotices.notices,
@@ -490,17 +502,19 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                 ProfileViewModel(container.core, account.id) { container.personalSignal.offer(account.id, it) }
             },
             account = account,
-            build = BuildInfo(
-                version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                coreVersion = coreVersion(),
-                bundle = BuildConfig.APPLICATION_ID,
-                server = BuildConfig.API_BASE_URL,
-                cleartextAllowed = BuildConfig.ALLOW_CLEARTEXT_API,
-                pushConfigured = container.push.configured,
-                pushProject = BuildConfig.EAS_PROJECT_ID.ifEmpty { null },
-                contentPolicy = contentPolicyVersion(),
-                debug = BuildConfig.DEBUG,
-            ),
+            build = remember(container.push.configured) {
+                BuildInfo(
+                    version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                    coreVersion = cachedCoreVersion,
+                    bundle = BuildConfig.APPLICATION_ID,
+                    server = BuildConfig.API_BASE_URL,
+                    cleartextAllowed = BuildConfig.ALLOW_CLEARTEXT_API,
+                    pushConfigured = container.push.configured,
+                    pushProject = BuildConfig.EAS_PROJECT_ID.ifEmpty { null },
+                    contentPolicy = cachedContentPolicyVersion,
+                    debug = BuildConfig.DEBUG,
+                )
+            },
             navigation = ProfileNavigation(
                 onAccount = { navigator.push(Route.Profile, Route.Account) },
                 onBlocked = { navigator.push(Route.Profile, Route.BlockedAccounts) },
@@ -701,6 +715,15 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
     }
 }
 
+private val cachedCoreVersion: String by lazy { coreVersion() }
+private val cachedContentPolicyVersion: String by lazy { contentPolicyVersion() }
+
+@Composable
+private fun MediaSystemBarIcons(isViewer: Boolean, overMedia: () -> Float) {
+    val iconsOverMedia by remember(overMedia) { derivedStateOf { overMedia() > 0.5f } }
+    SystemBarIcons(overMedia = isViewer || iconsOverMedia)
+}
+
 /**
  * Friends, Camera and Profile side by side, swiped between as in the Expo app. The
  * navigation bar is drawn over every page; Friends and Profile end above it, and
@@ -717,12 +740,14 @@ internal fun HomePager(
     HorizontalPager(
         state = pager,
         userScrollEnabled = swipeable,
+        // Keep all three roots mounted even at the ends. Otherwise returning to
+        // Camera rebuilds the opposite tab mid-swipe. CameraPage owns its surface lifetime.
+        beyondViewportPageCount = TopLevel.entries.lastIndex,
         key = { TopLevel.entries[it].name },
         modifier = Modifier.fillMaxSize(),
     ) { index ->
         val tab = TopLevel.entries[index]
-        // A neighbouring page is composed while it is partly in view; only a page on
-        // screen reacts to what arrives (send notices, the volume shutter, the new-whisp tap).
+        // Only a page on screen reacts to send notices, the volume shutter and new whisps.
         val inView by remember(index) {
             derivedStateOf { abs(pager.currentPage + pager.currentPageOffsetFraction - index) < 1f }
         }
@@ -740,8 +765,10 @@ internal fun HomePager(
 private const val CAMERA_LINGER_MS = 5_000L
 
 /**
- * Keep the live surface attached across quick swipes. An open CameraX device
- * still needs a new stream if the pager disposes its PreviewView.
+ * The camera's chrome stays composed with the pager, so coming back never
+ * rebuilds it. The camera itself is live ([LocalCameraLive]) only while the page
+ * is in view and for a linger after: quick swipes keep the surface attached (an
+ * open CameraX device still needs a new stream if its PreviewView goes).
  */
 @Composable
 private fun CameraPage(inView: Boolean, content: @Composable () -> Unit) {
@@ -751,15 +778,19 @@ private fun CameraPage(inView: Boolean, content: @Composable () -> Unit) {
         retained = inView
     }
     // Prefetching a page must never start the camera.
-    if (!inView && !retained) return
-    val container = LocalPinnableContainer.current
-    DisposableEffect(container) {
-        val handle = container?.pin()
-        onDispose { handle?.release() }
+    val live = inView || retained
+    if (live) {
+        val container = LocalPinnableContainer.current
+        DisposableEffect(container) {
+            val handle = container?.pin()
+            onDispose { handle?.release() }
+        }
     }
     // CameraX scales the surface wider than a tall screen. Keep that crop inside
     // this page, including while the preview is pinned just off screen.
-    Box(Modifier.fillMaxSize().clipToBounds()) { content() }
+    CompositionLocalProvider(LocalCameraLive provides live) {
+        Box(Modifier.fillMaxSize().clipToBounds()) { content() }
+    }
 }
 
 /**
@@ -842,3 +873,37 @@ internal val ViewerTransitions: Map<String, Any> =
  * page in front check it. True everywhere outside the pager.
  */
 val LocalPageInView = compositionLocalOf { true }
+
+/**
+ * Whether the camera may run here: the home pager's camera page is in view or
+ * was left less than [CAMERA_LINGER_MS] ago. True everywhere outside the pager.
+ * Read it in small leaves ([CameraLiveEffect]): it flips as the pager swipes.
+ */
+val LocalCameraLive = compositionLocalOf { true }
+
+/**
+ * Runs [block] while this page is in view ([LocalPageInView]), restarting when
+ * [key] changes. Only this leaf recomposes when the page comes and goes.
+ */
+@Composable
+fun InViewEffect(key: Any?, block: suspend CoroutineScope.() -> Unit) {
+    if (LocalPageInView.current) LaunchedEffect(key, block = block)
+}
+
+/**
+ * Runs [block] while the camera may run ([LocalCameraLive]), restarting when a
+ * key changes. Only this leaf recomposes as the pager swipes.
+ */
+@Composable
+fun CameraLiveEffect(vararg keys: Any?, block: suspend CoroutineScope.() -> Unit) {
+    if (LocalCameraLive.current) LaunchedEffect(*keys, block = block)
+}
+
+/**
+ * Whether decorative motion (spinning unread cookies, streak flames, loading pulses)
+ * may run here: ambient motion is on and this page is on screen. The pager keeps its
+ * side pages composed, so their loops must not keep drawing frames nobody sees.
+ */
+val pageAmbientMotion: Boolean
+    @Composable @ReadOnlyComposable
+    get() = WhispTheme.ambientMotion && LocalPageInView.current

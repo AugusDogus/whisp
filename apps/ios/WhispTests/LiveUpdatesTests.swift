@@ -1,3 +1,4 @@
+import Observation
 import Synchronization
 import Testing
 import WhispCore
@@ -28,7 +29,48 @@ private final class CallbackSubscription: Subscription, @unchecked Sendable {
   override func cancel() { onCancel() }
 }
 
+/// A cold launch with replayable local rows but no usable network.
+private final class OfflineCore: StubCore, @unchecked Sendable {
+  override func sessionState() -> SessionState { .unknown }
+  override func subscribeSession(listener: any SessionListener) -> Subscription {
+    listener.onSessionChanged(state: .signedIn(account: PreviewData.account))
+    return Subscription(noHandle: .init())
+  }
+  override func restoreSession() async throws -> SessionState { .signedIn(account: PreviewData.account) }
+  override func subscribeInbox(listener: any InboxListener) -> Subscription {
+    listener.onInboxChanged(items: PreviewData.inbox())
+    return Subscription(noHandle: .init())
+  }
+  override func subscribeFriends(listener: any FriendsListener) -> Subscription {
+    listener.onFriendsChanged(friends: PreviewData.friends())
+    return Subscription(noHandle: .init())
+  }
+  override func refreshInbox() async throws -> [InboxItem] { throw CoreError.Network(reason: "offline") }
+}
+
 @Suite @MainActor struct LiveUpdatesTests {
+  @Test func cachedWaitingNamesStillObserveInboxChanges() {
+    let model = PreviewEnvironment.signedIn.makeModel()
+    _ = model.waitingNames
+    let changed = Mutex(false)
+    withObservationTracking {
+      _ = model.waitingNames
+    } onChange: {
+      changed.withLock { $0 = true }
+    }
+    model.seedForPreview(session: model.session, inbox: [])
+    #expect(changed.withLock { $0 })
+    #expect(model.waitingPeople.isEmpty)
+  }
+
+  @Test func restoresCachedFriendsAndInboxEvenWhenRefreshFails() async throws {
+    let model = makeModel(OfflineCore())
+    await model.start()
+    try await waitUntil { model.inboxProblem != nil && model.friends.value != nil && !model.inbox.isEmpty }
+    #expect(model.friends.value?.first?.name == "Maya Chen")
+    #expect(model.inbox.map(\.deliveryId) == ["d-3", "d-1", "d-2"])
+  }
+
   /// Whisps sent while the app is open must arrive without push: the model
   /// holds the core's polling from launch until it backgrounds, and resumes
   /// it on the next activation.

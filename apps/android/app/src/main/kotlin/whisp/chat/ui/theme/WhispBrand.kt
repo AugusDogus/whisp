@@ -96,9 +96,15 @@ internal fun systemReduceMotion(): Boolean {
  */
 @Composable
 fun WhispDarkScope(content: @Composable () -> Unit) {
+    val contrast = LocalWhispContrast.current
+    val hue = LocalSignalHue.current
+    // Tone-mapping the signal family is real work (gamut bisection per color), and
+    // camera and viewer recompose often: derive the scheme only when its inputs change.
+    val colorScheme = remember(contrast, hue) { whispColorScheme(dark = true, contrast = contrast).inSignalHue(hue) }
+    val motionScheme = remember { MotionScheme.expressive() }
     MaterialExpressiveTheme(
-        colorScheme = whispColorScheme(dark = true, contrast = LocalWhispContrast.current).inSignalHue(LocalSignalHue.current),
-        motionScheme = MotionScheme.expressive(),
+        colorScheme = colorScheme,
+        motionScheme = motionScheme,
         typography = MaterialTheme.typography,
         content = content,
     )

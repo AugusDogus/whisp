@@ -78,7 +78,7 @@ final class SendScheduler: SendScheduling {
       try BGTaskScheduler.shared.submit(request)
     } catch {
       // Durable jobs also resume on the next activation.
-      Logger.send.notice("Background send scheduling deferred: \(error.localizedDescription, privacy: .public)")
+      Logger.send.notice("Background send scheduling deferred: \(error.localizedDescription, privacy: .private)")
     }
   }
 

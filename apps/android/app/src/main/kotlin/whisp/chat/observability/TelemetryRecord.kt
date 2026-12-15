@@ -19,7 +19,7 @@ import whisp.chat.data.UiError
 data class TelemetryRecord(
     val delivery: Delivery,
     val level: Level,
-    /** `core`, `send`, `navigation`, or `app`. */
+    /** `core`, `viewer`, `send`, `navigation`, or `app`. */
     val category: String,
     /** Fixed text, for example `CoreError.Server`. */
     val message: String,
@@ -37,7 +37,67 @@ data class TelemetryRecord(
 
     enum class Level { INFO, WARNING, ERROR }
 
+    enum class ViewerStage(val tag: String) {
+        OPEN("open"), AUTHORIZE("authorize"), KEYS("keys"), DOWNLOAD("download"), DECRYPT("decrypt"),
+        CLAIM("claim"), PHOTO("photo_decode"), VIDEO("video_playback"),
+    }
+
     companion object {
+        /** SDK callbacks sometimes return just a failure code, without an exception. */
+        internal fun mediaFailure(action: String, code: Int? = null): TelemetryRecord {
+            val data = buildMap {
+                put("action", action)
+                if (code != null) put("code", code.toString())
+            }
+            return TelemetryRecord(
+                Delivery.EVENT, Level.ERROR, "app", "Media failure: $action", data,
+                listOf("media", action, code?.toString().orEmpty()),
+            )
+        }
+
+        /** A user-initiated operation has failed. Expected access decisions stay breadcrumbs. */
+        internal fun actionFailure(error: Throwable, action: String): TelemetryRecord {
+            val record = error(error, action)
+            val report = error is CoreException.Network ||
+                error is CoreException.Server && (error.status.toInt() >= 500 || error.failure == FailureReason.UNKNOWN)
+            return record.copy(
+                delivery = if (report) Delivery.EVENT else record.delivery,
+                fingerprint = record.fingerprint + record.data.getValue("action"),
+            )
+        }
+
+        /** Report a failure the viewer actually showed, never a speculative preload. */
+        internal fun viewerFailure(error: CoreException, claiming: Boolean = false): TelemetryRecord {
+            val base = coreError(error, if (claiming) "confirm whisp unviewed" else "open whisp")
+            val operation = base.data["operation"]
+            val stage = when {
+                claiming -> ViewerStage.CLAIM
+                operation == "mls.delivery" -> ViewerStage.AUTHORIZE
+                operation == "mls.sync" || operation == "missing Welcome tree" || operation?.startsWith("Welcome ") == true -> ViewerStage.KEYS
+                operation?.startsWith("media download") == true -> ViewerStage.DOWNLOAD
+                operation?.startsWith("attachment ") == true || operation?.startsWith("media decryption") == true -> ViewerStage.DECRYPT
+                else -> ViewerStage.OPEN
+            }
+            val expected = base.level == Level.INFO ||
+                error is CoreException.Server && error.failure == FailureReason.ALREADY_VIEWED ||
+                error is CoreException.ProtocolFailure && error.operation == UiError.PENDING_IMPORT_OPERATION
+            return base.copy(
+                delivery = if (expected) Delivery.BREADCRUMB else Delivery.EVENT,
+                category = "viewer",
+                data = base.data + ("stage" to stage.tag),
+                fingerprint = listOf("viewer", stage.tag, base.message, operation.orEmpty()),
+            )
+        }
+
+        internal fun viewerMedia(stage: ViewerStage, slow: Boolean = false): TelemetryRecord {
+            val kind = if (slow) "slow" else "failed"
+            return TelemetryRecord(
+                Delivery.EVENT, if (slow) Level.WARNING else Level.ERROR, "viewer",
+                "Viewer $kind: ${stage.tag}", mapOf("stage" to stage.tag),
+                listOf("viewer", stage.tag, kind),
+            )
+        }
+
         /** A failed core call. [action] is a literal naming what the app was doing. */
         fun coreError(error: CoreException, action: String? = null): TelemetryRecord {
             val data = mutableMapOf<String, String>()
@@ -227,6 +287,8 @@ class OutboxTelemetry {
                     FailureReason.UNKNOWN,
                     FailureReason.STORAGE,
                     FailureReason.COMPRESSION,
+                    FailureReason.NOT_DELIVERED,
+                    FailureReason.SERVER_UNAVAILABLE,
                 )
                 TelemetryRecord(
                     if (unexpected) TelemetryRecord.Delivery.EVENT else TelemetryRecord.Delivery.BREADCRUMB,

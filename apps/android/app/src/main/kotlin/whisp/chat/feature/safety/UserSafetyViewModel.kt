@@ -1,5 +1,6 @@
 package whisp.chat.feature.safety
 
+import whisp.chat.observability.Observability
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.channels.Channel
@@ -68,7 +69,7 @@ class UserSafetyViewModel(private val core: WhispCoreInterface) : ViewModel() {
         if (prompt.working) return
         _prompt.value = prompt.copy(working = true, error = null)
         viewModelScope.launch {
-            when (val outcome = CoreOutcome.of { core.blockUser(prompt.user.id) }) {
+            when (val outcome = CoreOutcome.action("blockUser") { core.blockUser(prompt.user.id) }) {
                 is CoreOutcome.Success -> {
                     _prompt.value = null
                     _messages.send(SafetyMessage.Blocked(prompt.user.name))
@@ -97,8 +98,10 @@ class UserSafetyViewModel(private val core: WhispCoreInterface) : ViewModel() {
                 core.reportUser(request)
                 null
             } catch (e: CoreException.Server) {
+                Observability.actionFailed(e, "report user")
                 if (e.status.toInt() == 429) ReportProblem.DailyLimit else ReportProblem.Failed(UiError.from(e))
             } catch (e: CoreException) {
+                Observability.actionFailed(e, "report user")
                 ReportProblem.Failed(UiError.from(e))
             }
             if (problem == null) {

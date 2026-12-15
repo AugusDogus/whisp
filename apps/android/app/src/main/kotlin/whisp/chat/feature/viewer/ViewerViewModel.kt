@@ -1,6 +1,5 @@
 package whisp.chat.feature.viewer
 
-import whisp.chat.observability.Observability
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +15,11 @@ import whisp.chat.core.OpenedWhisp
 import whisp.chat.core.WhispCoreInterface
 import whisp.chat.data.CoreOutcome
 import whisp.chat.data.UiError
+import whisp.chat.observability.Observability
+import whisp.chat.observability.TelemetryRecord
+import whisp.chat.observability.TelemetryRecord.ViewerStage
+
+private fun OpenedWhisp.displayStage() = if (mediaKind == MediaKind.PHOTO) ViewerStage.PHOTO else ViewerStage.VIDEO
 
 /** Which whisp of the queue is on screen (for the story-style progress segments). */
 data class ViewerPosition(val index: Int, val count: Int) {
@@ -31,7 +35,7 @@ sealed interface ViewerUiState {
 
     /**
      * Decrypted, but the photo could not be decoded or the video could not be played.
-     * Never shown, so it stays unread; Try again opens it afresh.
+     * Retry only in this viewer using the already claimed private file.
      */
     data class Unreadable(val kind: MediaKind, val position: ViewerPosition) : ViewerUiState
 
@@ -41,13 +45,12 @@ sealed interface ViewerUiState {
 
 /**
  * One-time viewing of a queue of whisps (one sender's unread whisps, oldest first):
- * open (decrypt to a private temp file), acknowledge only after the whisp is
+ * prepare a private file, claim before showing, acknowledge once the whisp is
  * actually on screen, and release (delete plaintext) when moving on, closing, the
  * app stopping, or this view model being cleared, whichever comes first.
  *
  * Once a whisp is on screen and acknowledged, the next is decrypted ahead
- * ([upNext]), so a tap shows it at once while the old one burns (spec 0.2: the
- * burn overlaps the next decrypt, never delays it). Opening ahead waits for that
+ * ([upNext]), so a tap can claim it while the old one burns. Opening ahead waits for that
  * acknowledgement so the core never runs the two at once, acknowledges nothing
  * itself, and its plaintext is released with everything else when the viewer closes.
  */
@@ -66,9 +69,11 @@ class ViewerViewModel(
     val upNext: StateFlow<OpenedWhisp?> = _upNext.asStateFlow()
 
     private var index = 0
+    private var claiming = false
+    private var failedPlayback: ViewerUiState.Showing? = null
 
     /** Opens that finished for a queue position that was not on screen yet. */
-    private val ahead = mutableMapOf<Int, CoreOutcome<OpenedWhisp>>()
+    private val ahead = mutableMapOf<Int, OpenedWhisp>()
     private val opening = mutableSetOf<Int>()
     private val drawn = mutableSetOf<String>()
     private val acknowledged = mutableSetOf<String>()
@@ -81,37 +86,38 @@ class ViewerViewModel(
     fun retry() {
         when (_state.value) {
             is ViewerUiState.Failed -> open()
-            is ViewerUiState.Unreadable -> reopen(deliveryIds[index])
+            is ViewerUiState.Unreadable -> failedPlayback?.let {
+                _state.value = it
+                failedPlayback = null
+            }
             else -> Unit
         }
     }
 
     /**
      * Call when [deliveryId]'s media turned out unreadable (a photo that will not decode,
-     * a video that will not play) before it was drawn: it was never seen, so it stays
-     * unread and is offered again.
+     * a video that will not play) before it was drawn. Playback can retry in place.
      */
     fun onUnreadable(deliveryId: String) {
         val showing = _state.value as? ViewerUiState.Showing ?: return
         if (showing.whisp.deliveryId != deliveryId || deliveryId in drawn) return
+        Observability.record(TelemetryRecord.viewerMedia(showing.whisp.displayStage()))
+        failedPlayback = showing
         _state.value = ViewerUiState.Unreadable(showing.whisp.mediaKind, showing.position)
         openAhead()
     }
 
-    /** Deletes [id]'s unreadable plaintext, then opens it again from the server. */
-    private fun reopen(id: String) {
-        _state.value = ViewerUiState.Opening(position())
-        applicationScope.launch {
-            try {
-                core.releaseWhisp(id)
-            } catch (e: CoreException) {
-                Log.w(TAG, "releaseWhisp failed for delivery $id: ${e.message}")
-                Observability.record(e, "release whisp")
+    /** Called by the visible route only. Never interrupt a slow transfer or consume a view. */
+    internal fun reportSlowViewer() {
+        val stage = when (val current = _state.value) {
+            is ViewerUiState.Opening -> if (claiming) ViewerStage.CLAIM else ViewerStage.OPEN
+            is ViewerUiState.Showing -> {
+                if (current.whisp.deliveryId in drawn || current.whisp.deliveryId in acknowledged) return
+                current.whisp.displayStage()
             }
-            withContext(Dispatchers.Main) {
-                if (_state.value is ViewerUiState.Opening && deliveryIds.getOrNull(index) == id) load(index)
-            }
+            else -> return
         }
+        Observability.record(TelemetryRecord.viewerMedia(stage, slow = true))
     }
 
     /** Call when [deliveryId]'s media first rendered on screen, even partly faded in. */
@@ -131,7 +137,8 @@ class ViewerViewModel(
 
     /** Tap: release the current whisp and show the next, or close after the last. */
     fun next() {
-        if (_state.value == ViewerUiState.Closed) return
+        // A rapid second tap must not consume a whisp before its first frame.
+        if (claiming || _state.value == ViewerUiState.Closed) return
         finish(deliveryIds[index])
         if (index + 1 >= deliveryIds.size) {
             _state.value = ViewerUiState.Closed
@@ -139,9 +146,9 @@ class ViewerViewModel(
         }
         index += 1
         // A failure opening ahead may have passed (a busy server): open it again now.
-        val ready = ahead.remove(index) as? CoreOutcome.Success
+        val ready = ahead.remove(index)
         if (ready != null) {
-            showConfirmed(ready.value)
+            showConfirmed(ready)
         } else {
             open()
             _upNext.value = null
@@ -149,27 +156,34 @@ class ViewerViewModel(
     }
 
     /**
-     * Shows [whisp], opened ahead, only once the server confirms it is still unviewed:
-     * another of the account's devices may have viewed it since. Unconfirmed, the core
-     * deleted it, so a retry opens it again.
+     * Claim every prepared file just before display, including a download that
+     * finished after the tap. Losing the claim never publishes Showing.
      */
     private fun showConfirmed(whisp: OpenedWhisp) {
         val at = index
+        claiming = true
+        _state.value = ViewerUiState.Opening(position())
         val id = whisp.deliveryId
         applicationScope.launch {
-            val outcome = try {
+            if (_state.value == ViewerUiState.Closed) return@launch
+            val failure = try {
                 core.confirmUnviewed(id)
-                CoreOutcome.Success(whisp)
+                null
             } catch (e: CoreException) {
-                Observability.record(e, "confirm whisp unviewed")
-                CoreOutcome.Failure(UiError.from(e))
+                e
             }
             withContext(Dispatchers.Main) {
+                claiming = false
                 if (_state.value == ViewerUiState.Closed || at != index || id in released) {
-                    if (outcome is CoreOutcome.Success) releaseNow(id)
+                    if (failure == null) releaseNow(id)
                     return@withContext
                 }
-                show(outcome)
+                if (failure == null) {
+                    show(CoreOutcome.Success(whisp))
+                } else {
+                    Observability.record(TelemetryRecord.viewerFailure(failure, claiming = true))
+                    show(CoreOutcome.Failure(UiError.from(failure)))
+                }
                 // Only once the tapped whisp is on screen: the screen drops photos neither shown nor next.
                 _upNext.value = null
             }
@@ -185,10 +199,7 @@ class ViewerViewModel(
     }
 
     override fun onCleared() {
-        if (deliveryIds.isNotEmpty()) {
-            finish(deliveryIds[index])
-            releaseAhead()
-        }
+        close()
     }
 
     /** Whatever was opened (or is opening) past the current whisp, released unseen. */
@@ -232,26 +243,31 @@ class ViewerViewModel(
         // Not viewModelScope: cancelling the call does not stop the core's blocking
         // decrypt, which would then leave plaintext on disk that nobody releases.
         applicationScope.launch {
-            val outcome = try {
-                CoreOutcome.Success(core.openWhisp(id))
+            val whisp = try {
+                core.openWhisp(id)
             } catch (e: CoreException) {
-                // The viewer shows plain wording; the kind and operation go to crash reporting.
-                Observability.record(e, "open whisp")
-                CoreOutcome.Failure(UiError.from(e))
+                withContext(Dispatchers.Main) {
+                    opening.remove(at)
+                    if (at == index && _state.value != ViewerUiState.Closed && id !in released) {
+                        Observability.record(TelemetryRecord.viewerFailure(e))
+                        show(CoreOutcome.Failure(UiError.from(e)))
+                    }
+                }
+                return@launch
             }
             withContext(Dispatchers.Main) {
                 opening.remove(at)
                 if (_state.value == ViewerUiState.Closed || id in released) {
                     // Closed, skipped or cleared while decrypting: an earlier release may
                     // have run before the plaintext existed, so release again (idempotent).
-                    if (outcome is CoreOutcome.Success) releaseNow(id)
+                    releaseNow(id)
                     return@withContext
                 }
                 when {
-                    at == index -> show(outcome)
+                    at == index -> showConfirmed(whisp)
                     at > index -> {
-                        ahead[at] = outcome
-                        if (at == index + 1) _upNext.value = (outcome as? CoreOutcome.Success)?.value
+                        ahead[at] = whisp
+                        if (at == index + 1) _upNext.value = whisp
                     }
                 }
             }
@@ -264,6 +280,7 @@ class ViewerViewModel(
      * so the plaintext is deleted without waiting for the server.
      */
     private fun finish(id: String) {
+        failedPlayback = null
         if (id in drawn) acknowledge(id)
         release(id)
     }
@@ -277,7 +294,7 @@ class ViewerViewModel(
                 // Only the server's confirmation is missing: the core recorded the
                 // view first, never opens this whisp again, and retries the receipt
                 // on every inbox refresh. Logged for diagnosis.
-                Log.w(TAG, "acknowledgeViewed failed for delivery $id: ${e.message}")
+                Log.w(TAG, "acknowledgeViewed failed: ${e.javaClass.simpleName}")
                 Observability.record(e, "acknowledge whisp")
             }
             // Still on screen: now open the next one ahead of its tap.
@@ -295,7 +312,7 @@ class ViewerViewModel(
                 core.releaseWhisp(id)
             } catch (e: CoreException) {
                 // purgePlaintext at the next launch removes anything left behind.
-                Log.w(TAG, "releaseWhisp failed for delivery $id: ${e.message}")
+                Log.w(TAG, "releaseWhisp failed: ${e.javaClass.simpleName}")
                 Observability.record(e, "release whisp")
             }
         }

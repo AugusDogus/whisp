@@ -107,12 +107,21 @@ object Observability {
      * [action] is a code literal; only the error's kind and operation are kept.
      */
     fun record(error: Throwable, action: String) {
-        testSink?.let { sink ->
-            sink(TelemetryRecord.error(error, action))
-            return
-        }
+        if (error is kotlinx.coroutines.CancellationException) return
+        if (testSink == null && settings?.sentry == null) return
+        record(TelemetryRecord.error(error, action))
+    }
+
+    internal fun actionFailed(error: Throwable, action: String) {
+        if (error is kotlinx.coroutines.CancellationException) return
+        if (testSink == null && settings?.sentry == null) return
+        record(TelemetryRecord.actionFailure(error, action))
+    }
+
+    internal fun record(record: TelemetryRecord) {
+        testSink?.let { return it(record) }
         if (settings?.sentry == null) return
-        CrashReporting.record(TelemetryRecord.error(error, action))
+        CrashReporting.record(record)
     }
 }
 

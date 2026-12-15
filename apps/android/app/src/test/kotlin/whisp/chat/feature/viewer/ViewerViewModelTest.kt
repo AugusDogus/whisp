@@ -23,6 +23,7 @@ import whisp.chat.core.FailureReason
 import whisp.chat.core.MediaKind
 import whisp.chat.core.OpenedWhisp
 import whisp.chat.data.UiError
+import whisp.chat.observability.TelemetryRecord
 import whisp.chat.testing.FakeCore
 import whisp.chat.testing.MainDispatcherRule
 import whisp.chat.testing.TelemetryRule
@@ -64,6 +65,50 @@ class ViewerViewModelTest {
     }
 
     @Test
+    fun `visible download failures produce one standalone event without the signed URL`() = runTest(main.dispatcher) {
+        core.onOpenWhisp = {
+            throw CoreException.Server("media download", 503u, "https://example.org/private", FailureReason.SERVER_UNAVAILABLE)
+        }
+        viewModel("d1")
+        advanceUntilIdle()
+
+        val record = telemetry.records.single()
+        assertEquals(TelemetryRecord.Delivery.EVENT, record.delivery)
+        assertEquals("download", record.data["stage"])
+        assertEquals("503", record.data["status"])
+        assertEquals(false, record.toString().contains("example.org"))
+    }
+
+    @Test
+    fun `unreadable media reports only the active first frame failure`() = runTest(main.dispatcher) {
+        val vm = viewModel("d1")
+        runCurrent()
+        vm.onUnreadable("stale")
+        vm.onUnreadable("d1")
+        vm.onUnreadable("d1")
+        assertEquals("photo_decode", telemetry.records.single().data["stage"])
+    }
+
+    @Test
+    fun `a slow claim is visible without consuming the whisp or reporting a late frame`() = runTest(main.dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        core.onConfirmUnviewed = { gate.await() }
+        val vm = viewModel("d1")
+        runCurrent()
+        vm.reportSlowViewer()
+        assertEquals("claim", telemetry.records.single().data["stage"])
+        assertEquals(TelemetryRecord.Level.WARNING, telemetry.records.single().level)
+        assertEquals(true, vm.state.value is ViewerUiState.Opening)
+        gate.complete(Unit)
+        runCurrent()
+        vm.onDrawn("d1")
+        vm.reportSlowViewer()
+        vm.close()
+        vm.reportSlowViewer()
+        assertEquals(1, telemetry.records.size)
+    }
+
+    @Test
     fun `failed acknowledgments and releases are recorded`() = runTest(main.dispatcher) {
         core.onAcknowledge = { throw CoreException.Network("offline") }
         core.onRelease = { throw CoreException.Storage("plaintext removal", "busy") }
@@ -75,6 +120,37 @@ class ViewerViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf("acknowledge whisp", "release whisp"), telemetry.actions)
+    }
+
+    @Test
+    fun `losing the first claim never shows the downloaded file`() = runTest(main.dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        core.onConfirmUnviewed = {
+            gate.await()
+            throw CoreException.Server("Opening this whisp", 412u, "viewed", FailureReason.ALREADY_VIEWED)
+        }
+        val vm = viewModel("d1")
+        advanceUntilIdle()
+        assertEquals(ViewerUiState.Opening(ViewerPosition(0, 1)), vm.state.value)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(UiError.Failure(FailureReason.ALREADY_VIEWED), (vm.state.value as ViewerUiState.Failed).error)
+        assertEquals(TelemetryRecord.Delivery.BREADCRUMB, telemetry.records.single().delivery)
+        assertEquals(listOf("openWhisp:d1", "confirmUnviewed:d1"), core.calls)
+    }
+
+    @Test
+    fun `an extra tap while claiming cannot skip a whisp before it appears`() = runTest(main.dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        core.onConfirmUnviewed = { gate.await() }
+        val vm = viewModel("d1", "d2")
+        advanceUntilIdle()
+        vm.next()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals("d1", (vm.state.value as ViewerUiState.Showing).whisp.deliveryId)
+        assertEquals(listOf("openWhisp:d1", "confirmUnviewed:d1"), core.calls)
     }
 
     @Test
@@ -105,7 +181,7 @@ class ViewerViewModelTest {
         val showing = vm.state.value as ViewerUiState.Showing
         assertEquals("d2", showing.whisp.deliveryId)
         assertEquals(1, showing.position.index)
-        assertEquals(listOf("openWhisp:d1", "acknowledgeViewed:d1", "releaseWhisp:d1", "openWhisp:d2"), core.calls)
+        assertEquals(listOf("openWhisp:d1", "confirmUnviewed:d1", "acknowledgeViewed:d1", "releaseWhisp:d1", "openWhisp:d2", "confirmUnviewed:d2"), core.calls)
     }
 
     @Test
@@ -120,7 +196,7 @@ class ViewerViewModelTest {
 
             assertEquals("d2", vm.upNext.value?.deliveryId)
             // Never two core calls at once: the next opens after the acknowledgement.
-            assertEquals(listOf("openWhisp:d1", "acknowledgeViewed:d1", "openWhisp:d2"), core.calls)
+            assertEquals(listOf("openWhisp:d1", "confirmUnviewed:d1", "acknowledgeViewed:d1", "openWhisp:d2"), core.calls)
         }
 
     @Test
@@ -133,8 +209,7 @@ class ViewerViewModelTest {
         vm.next()
         advanceUntilIdle()
 
-        // No Opening state in between and no second open: only the server's
-        // confirmation that it is still unviewed ran since the tap.
+        // No second download, only the exclusive claim ran since the tap.
         assertEquals("d2", (vm.state.value as ViewerUiState.Showing).whisp.deliveryId)
         assertEquals(null, vm.upNext.value)
         assertEquals(1, core.calls.count { it == "openWhisp:d2" })
@@ -142,7 +217,7 @@ class ViewerViewModelTest {
     }
 
     @Test
-    fun `media that cannot be decoded or played stays unread and opens afresh on try again`() =
+    fun `failed playback retries only the same claimed file`() =
         runTest(main.dispatcher) {
             val vm = viewModel("d1")
             advanceUntilIdle()
@@ -154,7 +229,7 @@ class ViewerViewModelTest {
             advanceUntilIdle()
             assertEquals("d1", (vm.state.value as ViewerUiState.Showing).whisp.deliveryId)
             assertEquals(
-                listOf("openWhisp:d1", "releaseWhisp:d1", "openWhisp:d1"),
+                listOf("openWhisp:d1", "confirmUnviewed:d1"),
                 core.calls.filter { it.endsWith(":d1") },
             )
             assertEquals(false, "acknowledgeViewed:d1" in core.calls)
@@ -208,6 +283,7 @@ class ViewerViewModelTest {
 
         assertEquals("d2", (vm.state.value as ViewerUiState.Showing).whisp.deliveryId)
         assertEquals(1, core.calls.count { it == "openWhisp:d2" })
+        assertEquals(1, core.calls.count { it == "confirmUnviewed:d2" })
     }
 
     @Test
@@ -250,6 +326,7 @@ class ViewerViewModelTest {
 
         assertEquals("d2", (vm.state.value as ViewerUiState.Showing).whisp.deliveryId)
         assertEquals(2, d2Attempts)
+        assertEquals(true, telemetry.records.isEmpty())
     }
 
     @Test
@@ -267,6 +344,8 @@ class ViewerViewModelTest {
         advanceUntilIdle()
         val failed = vm.state.value as ViewerUiState.Failed
         assertEquals(true, failed.error.retryable)
+        assertEquals(TelemetryRecord.Delivery.EVENT, telemetry.records.single().delivery)
+        assertEquals("open", telemetry.records.single().data["stage"])
 
         vm.retry()
         advanceUntilIdle()
@@ -335,7 +414,7 @@ class ViewerViewModelTest {
         vm.next()
         advanceUntilIdle()
 
-        assertEquals(listOf("openWhisp:d1", "acknowledgeViewed:d1", "releaseWhisp:d1", "openWhisp:d2"), core.calls)
+        assertEquals(listOf("openWhisp:d1", "confirmUnviewed:d1", "acknowledgeViewed:d1", "releaseWhisp:d1", "openWhisp:d2", "confirmUnviewed:d2"), core.calls)
     }
 
     @Test
@@ -348,7 +427,7 @@ class ViewerViewModelTest {
         vm.onDisplayed("d1")
         advanceUntilIdle()
 
-        assertEquals(listOf("openWhisp:d1", "acknowledgeViewed:d1", "releaseWhisp:d1"), core.calls)
+        assertEquals(listOf("openWhisp:d1", "confirmUnviewed:d1", "acknowledgeViewed:d1", "releaseWhisp:d1"), core.calls)
     }
 
     @Test
@@ -365,7 +444,7 @@ class ViewerViewModelTest {
             vm.close()
             advanceUntilIdle()
 
-            assertEquals(listOf("openWhisp:d1", "acknowledgeViewed:d1", "releaseWhisp:d1"), core.calls)
+            assertEquals(listOf("openWhisp:d1", "confirmUnviewed:d1", "acknowledgeViewed:d1", "releaseWhisp:d1"), core.calls)
             acknowledging.complete(Unit)
             advanceUntilIdle()
             assertEquals(1, core.calls.count { it == "acknowledgeViewed:d1" })
@@ -395,7 +474,7 @@ class ViewerViewModelTest {
         vm.next()
         advanceUntilIdle()
 
-        assertEquals(listOf("openWhisp:d1", "releaseWhisp:d1", "openWhisp:d2"), core.calls)
+        assertEquals(listOf("openWhisp:d1", "confirmUnviewed:d1", "releaseWhisp:d1", "openWhisp:d2", "confirmUnviewed:d2"), core.calls)
     }
 
     @Test

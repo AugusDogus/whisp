@@ -10,6 +10,10 @@ struct Caption: Identifiable, Hashable, Sendable {
   var text: String
   /// Top edge as a fraction of the canvas height (0 = top).
   var y: CGFloat
+  #if DEBUG
+    var style: Stamp.Style?
+    var ink: Markup.Ink = .white
+  #endif
 
   init(id: UUID = UUID(), text: String = "", y: CGFloat) {
     self.id = id
@@ -18,6 +22,13 @@ struct Caption: Identifiable, Hashable, Sendable {
   }
 
   var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+  /// The bar on `canvas` (points), as `CaptionRenderer.overlay` draws it.
+  func bar(in canvas: CGSize) -> CGRect {
+    CGRect(
+      x: 0, y: y * canvas.height, width: canvas.width,
+      height: CaptionStyle.barHeight(for: text, width: canvas.width))
+  }
 }
 
 /// The one caption look, shared by the editor and the renderer so what you

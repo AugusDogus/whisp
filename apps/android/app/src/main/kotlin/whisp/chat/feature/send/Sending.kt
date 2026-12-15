@@ -116,7 +116,7 @@ class SendingViewModel(private val core: WhispCoreInterface, private val sends: 
         viewModelScope.launch { core.groupSnapshots().collect { rows -> _state.update { it.copy(groups = rows) } } }
         viewModelScope.launch {
             // The listeners above publish only on change: start from what the core has now.
-            (CoreOutcome.of { core.outbox() } as? CoreOutcome.Success)?.value?.let { items ->
+            (CoreOutcome.of("outbox") { core.outbox() } as? CoreOutcome.Success)?.value?.let { items ->
                 _state.update { if (it.items.isEmpty()) it.copy(items = items) else it }
             }
         }
@@ -131,7 +131,7 @@ class SendingViewModel(private val core: WhispCoreInterface, private val sends: 
 
     private fun act(block: suspend () -> Unit) {
         viewModelScope.launch {
-            val outcome = CoreOutcome.of(block)
+            val outcome = CoreOutcome.action("updateSend", block)
             if (outcome is CoreOutcome.Failure) _failures.send(outcome.error)
         }
     }

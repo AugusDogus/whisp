@@ -66,7 +66,7 @@ class OnboardingViewModel(
         if (policy.saving) return
         _state.value = OnboardingState.Policy(saving = true)
         viewModelScope.launch {
-            when (val outcome = CoreOutcome.of { core.acceptContentPolicy() }) {
+            when (val outcome = CoreOutcome.action("acceptContentPolicy") { core.acceptContentPolicy() }) {
                 is CoreOutcome.Success -> finish()
                 is CoreOutcome.Failure -> _state.value = OnboardingState.Policy(problem = PolicyProblem.SaveFailed(outcome.error))
             }
@@ -96,7 +96,7 @@ class OnboardingViewModel(
     private fun checkPolicy() {
         _state.value = OnboardingState.CheckingPolicy
         viewModelScope.launch {
-            when (val outcome = CoreOutcome.of { core.safetyStatus() }) {
+            when (val outcome = CoreOutcome.of("safetyStatus") { core.safetyStatus() }) {
                 is CoreOutcome.Success -> when (outcome.value) {
                     is SafetyStatus.AcceptanceRequired -> _state.value = OnboardingState.Policy()
                     SafetyStatus.Allowed, SafetyStatus.Suspended, SafetyStatus.Unavailable -> finish()

@@ -111,7 +111,7 @@ class FriendProfileViewModel(private val core: WhispCoreInterface, private val u
             }
         }
         viewModelScope.launch {
-            val outcome = CoreOutcome.of { core.discordProfile(userId) }
+            val outcome = CoreOutcome.of("discordProfile") { core.discordProfile(userId) }
             _state.update {
                 when (outcome) {
                     is CoreOutcome.Success -> it.copy(profile = Load.Loaded(outcome.value))
@@ -120,7 +120,7 @@ class FriendProfileViewModel(private val core: WhispCoreInterface, private val u
             }
         }
         viewModelScope.launch {
-            val outcome = CoreOutcome.of { core.conversationEncryption(ConversationTarget.Direct(userId)) }
+            val outcome = CoreOutcome.of("conversationEncryption") { core.conversationEncryption(ConversationTarget.Direct(userId)) }
             if (outcome is CoreOutcome.Success) _state.update { it.copy(encryption = outcome.value) }
         }
     }
@@ -129,7 +129,7 @@ class FriendProfileViewModel(private val core: WhispCoreInterface, private val u
         if (_state.value.removing) return
         _state.update { it.copy(removing = true) }
         viewModelScope.launch {
-            val outcome = CoreOutcome.of { core.removeFriend(userId) }
+            val outcome = CoreOutcome.action("removeFriend") { core.removeFriend(userId) }
             _state.update { it.copy(removing = false) }
             _messages.send(
                 when (outcome) {

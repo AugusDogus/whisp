@@ -15,22 +15,49 @@ struct FriendRows: Equatable, Sendable {
   let rows: [Row]
 
   init(friends: [Friend], inbox: [InboxItem], query: String = "") {
-    let direct = inbox.filter { $0.groupId == nil }
-    let newestUnread = Dictionary(grouping: direct, by: \.senderId).compactMapValues { items in
-      items.max { $0.receivedAt < $1.receivedAt }
+    var newestDirect: [String: InboxItem] = [:]
+    newestDirect.reserveCapacity(min(inbox.count, 32))
+    var known = Set<String>()
+    known.reserveCapacity(friends.count)
+    for friend in friends { known.insert(friend.id) }
+
+    var strangerSummary: [String: (count: Int, latest: InboxItem, name: String?)] = [:]
+    for item in inbox {
+      if item.groupId == nil {
+        if let existing = newestDirect[item.senderId] {
+          if item.receivedAt > existing.receivedAt { newestDirect[item.senderId] = item }
+        } else {
+          newestDirect[item.senderId] = item
+        }
+      }
+      if !known.contains(item.senderId) {
+        if var existing = strangerSummary[item.senderId] {
+          existing.count += 1
+          if item.receivedAt > existing.latest.receivedAt { existing.latest = item }
+          if existing.name == nil { existing.name = item.senderName }
+          strangerSummary[item.senderId] = existing
+        } else {
+          strangerSummary[item.senderId] = (1, item, item.senderName)
+        }
+      }
     }
-    var rows = friends.map { Row(friend: $0.showingUnread(newestUnread[$0.id]), isFriend: true) }
-    let known = Set(friends.map(\.id))
-    let strangers = Dictionary(grouping: inbox.filter { !known.contains($0.senderId) }, by: \.senderId)
-    for (senderId, items) in strangers.sorted(by: { $0.key < $1.key }) {
-      let latest = items.max { $0.receivedAt < $1.receivedAt }
-      rows.insert(
-        Row(
-          friend: Friend(
-            id: senderId, name: items.compactMap(\.senderName).first ?? "Someone", imageUrl: nil, streak: 0,
-            unreadCount: UInt32(items.count),
-            activity: latest.map { .received(mediaKind: $0.mediaKind, at: $0.receivedAt, unread: true) }),
-          isFriend: false), at: 0)
+
+    var rows: [Row] = []
+    rows.reserveCapacity(friends.count + strangerSummary.count)
+    // Preserve prior tie-breaking order: strangers sorted descending by senderId appear first.
+    if !strangerSummary.isEmpty {
+      for (senderId, info) in strangerSummary.sorted(by: { $0.key > $1.key }) {
+        rows.append(
+          Row(
+            friend: Friend(
+              id: senderId, name: info.name ?? "Someone", imageUrl: nil, streak: 0,
+              unreadCount: UInt32(info.count),
+              activity: .received(mediaKind: info.latest.mediaKind, at: info.latest.receivedAt, unread: true)),
+            isFriend: false))
+      }
+    }
+    for friend in friends {
+      rows.append(Row(friend: friend.showingUnread(newestDirect[friend.id]), isFriend: true))
     }
     let trimmed = query.trimmingCharacters(in: .whitespaces)
     if !trimmed.isEmpty {

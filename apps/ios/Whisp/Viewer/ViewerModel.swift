@@ -5,10 +5,10 @@ import UIKit
 import WhispCore
 
 /// View-once playback of a queue of deliveries, story style. For each one:
-/// open (download + decrypt) -> display -> acknowledge once -> release when
-/// moving on or closing. Nothing is marked read before it was on screen.
+/// prepare -> claim exclusively -> display -> acknowledge -> release.
+/// A claim consumes the delivery. Preparation alone never consumes it.
 ///
-/// While one whisp shows, the next is opened ahead, so a tap shows it at once
+/// While one whisp shows, the next is opened ahead, so a tap can claim it
 /// while the old one burns (design.md 3.7). Opening ahead acknowledges
 /// nothing, keeps at most one plaintext ahead, and releases it on close.
 @Observable @MainActor
@@ -30,12 +30,12 @@ final class ViewerModel {
   /// decrypted (so there is no plaintext to release).
   private enum Loaded {
     case ready(OpenedWhisp, Media)
-    case failed(OpenedWhisp?, Problem)
+    case failed(OpenedWhisp?, Problem, TelemetryRecord)
 
     var opened: OpenedWhisp? {
       switch self {
       case .ready(let opened, _): opened
-      case .failed(let opened, _): opened
+      case .failed(let opened, _, _): opened
       }
     }
   }
@@ -58,6 +58,7 @@ final class ViewerModel {
   @ObservationIgnored private var shown: Set<String> = []
   @ObservationIgnored private var released: Set<String> = []
   @ObservationIgnored private var isClosed = false
+  @ObservationIgnored private(set) var isClaiming = false
   /// Whether a video took the audio session, so it is handed back.
   @ObservationIgnored private var playsAudio = false
 
@@ -69,8 +70,7 @@ final class ViewerModel {
   var current: ViewerEntry { request.entries[index] }
   var isLast: Bool { index == request.entries.count - 1 }
 
-  /// Whether opening the failed whisp again can help: it stays unread, and
-  /// the failure was a connection, a lock, or something unexpected. Never
+  /// A prepared video can retry playback in this viewer. Never retry
   /// for an already opened whisp, one sent before this device was set up
   /// (its key comes later), a signed-out session, or a pending update.
   var canRetry: Bool {
@@ -83,11 +83,16 @@ final class ViewerModel {
     }
   }
 
-  /// "Try again" on a failed whisp: drops anything a failed decode left
-  /// behind and opens it again.
+  /// Only pre-claim failures can reopen. A playback failure retries the
+  /// same private file until the viewer leaves, never a second claim.
   func retry() async {
     guard canRetry, !isClosed else { return }
     if let failed = opened {
+      if failed.mediaKind == .video {
+        let url = URL(fileURLWithPath: failed.plaintextPath)
+        show(.ready(failed, .video(url, duration: failed.durationMs.map { .milliseconds(Int64($0)) })))
+        return
+      }
       opened = nil
       await release(failed)
       released.remove(failed.deliveryId)
@@ -98,7 +103,7 @@ final class ViewerModel {
 
   /// Opens the current whisp. Safe to call repeatedly.
   func open() async {
-    guard case .opening = phase, opened == nil, !isClosed else { return }
+    guard case .opening = phase, opened == nil, !isClosed, !isClaiming else { return }
     await load(index).value
   }
 
@@ -110,7 +115,7 @@ final class ViewerModel {
     let entry = request.entries[position]
     let task = Task {
       let loaded = await decrypt(entry)
-      loads[position] = nil
+      defer { loads[position] = nil }
       if isClosed || position < index {
         if let opened = loaded.opened { await release(opened) }
       } else if position == index {
@@ -118,7 +123,7 @@ final class ViewerModel {
           if let opened = loaded.opened, opened.deliveryId != self.opened?.deliveryId { await release(opened) }
           return
         }
-        show(loaded)
+        await claimAndShow(loaded, at: position)
       } else {
         ahead = (position, loaded)
       }
@@ -138,14 +143,15 @@ final class ViewerModel {
             opened,
             Problem(
               kind: .failure, title: "Couldn't show this whisp",
-              message: "The photo couldn't be read. It stays unread so you can try again."))
+              message: "The photo couldn't be read. It stays unread so you can try again."),
+            .viewerMedia(.photo))
         }
         return .ready(opened, .photo(image))
       case .video:
         return .ready(opened, .video(url, duration: opened.durationMs.map { .milliseconds(Int64($0)) }))
       }
     } catch {
-      return .failed(nil, FailureCopy.open(error))
+      return .failed(nil, FailureCopy.open(error), .viewerFailure(error))
     }
   }
 
@@ -163,7 +169,8 @@ final class ViewerModel {
         playsAudio = true
       }
       phase = .showing(media)
-    case .failed(_, let problem):
+    case .failed(_, let problem, let report):
+      Observability.record(report)
       endPlayback()
       phase = .failed(problem)
     }
@@ -172,9 +179,8 @@ final class ViewerModel {
 
   /// Call once `deliveryId`'s media is on screen (a photo appeared, a
   /// video's first frame is ready), with the ID captured when it appeared.
-  /// Marks it read exactly once, also when the callback lands after a tap
-  /// moved on or the viewer closed: it was seen. The core records the view
-  /// before anything else and works in any order with `releaseWhisp`.
+  /// Finishes the receipt even if the callback lands after the viewer moved
+  /// on or closed. The claim already consumed the whisp.
   func didDisplay(_ deliveryId: String) async {
     guard shown.contains(deliveryId), !acknowledged.contains(deliveryId) else { return }
     acknowledged.insert(deliveryId)
@@ -184,63 +190,73 @@ final class ViewerModel {
     } catch {
       // Only the server's confirmation is missing: the core kept the view
       // and retries it on every inbox refresh, so it never opens again.
-      Logger.viewer.error("Acknowledging a viewed whisp failed: \(error.localizedDescription, privacy: .public)")
+      Logger.viewer.error("Acknowledging a viewed whisp failed: \(error.localizedDescription, privacy: .private)")
       Observability.recordLater(error, during: "acknowledge viewed")
     }
   }
 
-  /// Call when the video on screen can't be played. Before its first frame
-  /// it was never seen: it stays unread, and Try again opens it afresh.
+  /// The first frame failed. Keep the claimed file for an in-place retry.
   func videoFailed(_ deliveryId: String) {
     guard opened?.deliveryId == deliveryId, !acknowledged.contains(deliveryId),
       case .showing(.video) = phase
     else { return }
+    Observability.record(.viewerMedia(.video))
     shown.remove(deliveryId)
     endPlayback()
     phase = .failed(FailureCopy.unplayable)
+  }
+
+  /// Only the visible view calls this. A warning never cancels a transfer or consumes a view.
+  func reportSlowViewer() {
+    switch phase {
+    case .opening:
+      Observability.record(.viewerMedia(isClaiming ? .claim : .open, slow: true))
+    case .showing(.video) where !acknowledged.contains(current.item.deliveryId):
+      Observability.record(.viewerMedia(.video, slow: true))
+    default: break
+    }
   }
 
   func updateProgress(_ value: Double) {
     progress = value
   }
 
-  /// Releases the current whisp and moves to the next, at once when it was
-  /// opened ahead; a failed open ahead is opened again. Returns false when the queue is finished (the caller
-  /// closes the viewer).
+  /// Opening ahead never consumes a whisp. A failed preload can retry
+  /// on demand, and a tap during a download joins that same task.
   func advance() async -> Bool {
-    guard !isLast else { return false }
+    guard !isClosed, !isLast, !isClaiming else { return false }
     let previous = opened
     opened = nil
     index += 1
+    let position = index
     progress = 0
-    if let ready = ahead, ready.index == index, let whisp = ready.loaded.opened {
-      ahead = nil
-      if case .ready = ready.loaded {
-        await showConfirmed(ready.loaded, whisp, at: index)
-      } else {
-        show(ready.loaded)
-      }
+    phase = .opening
+    let ready = ahead
+    ahead = nil
+    if let ready, ready.index == position, ready.loaded.opened != nil {
+      await claimAndShow(ready.loaded, at: position)
     } else {
-      // An open ahead that decrypted nothing (offline, server busy) is
-      // retried by `open()` below instead of shown as final.
-      if ahead?.index == index { ahead = nil }
-      phase = .opening
+      _ = load(position)
     }
     if let previous { await release(previous) }
-    await open()
+    await loads[position]?.value
     return true
   }
 
-  /// Shows a whisp opened ahead only once the server confirms it is still
-  /// unviewed: another of the account's devices may have viewed it since.
-  /// Unconfirmed, the core deleted it, so a retry opens it again.
-  private func showConfirmed(_ loaded: Loaded, _ whisp: OpenedWhisp, at position: Int) async {
+  /// Claim only when the file is prepared and about to appear. The core
+  /// removes the losing copy, including when it cannot reach the server.
+  private func claimAndShow(_ loaded: Loaded, at position: Int) async {
+    guard case .ready(let whisp, _) = loaded else {
+      show(loaded)
+      return
+    }
+    isClaiming = true
+    defer { isClaiming = false }
     do {
       try await core.confirmUnviewed(deliveryId: whisp.deliveryId)
     } catch {
-      released.insert(whisp.deliveryId)
       guard !isClosed, position == index else { return }
-      show(.failed(nil, FailureCopy.open(error)))
+      show(.failed(nil, FailureCopy.open(error, claiming: true), .viewerFailure(error, claiming: true)))
       return
     }
     guard !isClosed, position == index else { return await release(whisp) }
@@ -278,7 +294,7 @@ final class ViewerModel {
       try await core.releaseWhisp(deliveryId: opened.deliveryId)
     } catch {
       // AppModel purges plaintext on the next foreground activation.
-      Logger.viewer.error("Releasing a whisp failed: \(error.localizedDescription, privacy: .public)")
+      Logger.viewer.error("Releasing a whisp failed: \(error.localizedDescription, privacy: .private)")
       Observability.recordLater(error, during: "release whisp")
     }
   }

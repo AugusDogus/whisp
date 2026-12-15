@@ -89,7 +89,7 @@ class LocalDeveloperSignIn(
         if (token.isEmpty() || _state.value == DevSignInState.Signing) return
         _state.value = DevSignInState.Signing
         scope.launch {
-            _state.value = when (val outcome = CoreOutcome.of { core.signInWithDevSession(token) }) {
+            _state.value = when (val outcome = CoreOutcome.action("dev sign in") { core.signInWithDevSession(token) }) {
                 is CoreOutcome.Success -> DevSignInState.Idle
                 is CoreOutcome.Failure -> DevSignInState.Failed(outcome.error)
             }

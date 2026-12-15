@@ -232,7 +232,7 @@ struct ReportSheet: View {
       try await model.core.reportUser(report: ReportRequest(userId: subject.id, reason: reason, details: details))
       phase = .sent
     } catch {
-      let problem = Problem(error)
+      let problem = Problem(error, during: "report user")
       if case CoreError.Server(_, 429, _, _) = error {
         phase = .failed("You've sent the maximum number of reports for today. Try again tomorrow.")
       } else {

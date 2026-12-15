@@ -6,6 +6,7 @@ import SwiftUI
 struct CaptionEditor: View {
   @Binding var captions: [Caption]
   @Binding var editing: Caption.ID?
+  var markup: MarkupEditor?
   @FocusState private var focused: Caption.ID?
   @State private var drag: (id: Caption.ID, offset: CGFloat)?
 
@@ -13,10 +14,7 @@ struct CaptionEditor: View {
     GeometryReader { proxy in
       let canvas = proxy.size
       ZStack(alignment: .topLeading) {
-        Color.clear
-          .contentShape(.rect)
-          .onTapGesture { location in tapEmpty(at: location, canvas: canvas) }
-          .accessibilityHidden(true)
+        background(canvas: canvas)
         ForEach(captions) { caption in
           bar(binding(for: caption), canvas: canvas)
         }
@@ -30,15 +28,37 @@ struct CaptionEditor: View {
     .accessibilityAction(named: "Add caption") { add(at: 0.4) }
   }
 
-  // SwiftUI can read or write the field as it resigns focus, after its
-  // caption was removed. The old array index may now belong to another bar.
+  @ViewBuilder
+  private func background(canvas: CGSize) -> some View {
+    #if DEBUG
+      if let markup, !markup.stamps.isEmpty {
+        StampLayer(editor: markup, canvas: canvas, editing: editing) { stamp in
+          guard case .text(let text, let style, let ink) = stamp.content else { return }
+          var caption = Caption(id: stamp.id, text: text, y: stamp.center.y)
+          caption.style = style
+          caption.ink = ink
+          captions.append(caption)
+          editing = caption.id
+        } tapEmpty: { point in
+          tapEmpty(at: point, canvas: canvas)
+        }
+      } else {
+        emptySpace(canvas: canvas)
+      }
+    #else
+      emptySpace(canvas: canvas)
+    #endif
+  }
+
+  private func emptySpace(canvas: CGSize) -> some View {
+    Color.clear
+      .contentShape(.rect)
+      .onTapGesture { location in tapEmpty(at: location, canvas: canvas) }
+      .accessibilityHidden(true)
+  }
+
   func binding(for caption: Caption) -> Binding<Caption> {
-    Binding(
-      get: { captions.first { $0.id == caption.id } ?? caption },
-      set: { updated in
-        guard let index = captions.firstIndex(where: { $0.id == caption.id }) else { return }
-        captions[index] = updated
-      })
+    $captions.field(for: caption)
   }
 
   @ViewBuilder
@@ -77,9 +97,14 @@ struct CaptionEditor: View {
           .accessibilityAction(named: "Delete") { remove(value.id) }
       }
     }
-    .font(.system(size: CaptionStyle.fontSize))
+    #if DEBUG
+      .font(value.style.map { Font($0.font(size: 30)) } ?? .system(size: CaptionStyle.fontSize))
+      .foregroundStyle(value.style == nil ? Color.white : Color(uiColor: value.ink.color))
+    #else
+      .font(.system(size: CaptionStyle.fontSize))
+      .foregroundStyle(.white)
+    #endif
     .dynamicTypeSize(.large)
-    .foregroundStyle(.white)
     .tint(.white)
     .multilineTextAlignment(.center)
     .padding(.horizontal, CaptionStyle.horizontalPadding)
@@ -88,7 +113,7 @@ struct CaptionEditor: View {
     .frame(minHeight: height)
     .background(.black.opacity(CaptionStyle.backgroundOpacity))
     .contentShape(.rect)
-    .offset(y: value.y * canvas.height + offset)
+    .offset(y: (isEditing ? min(value.y, 0.4) : value.y) * canvas.height + offset)
     .onTapGesture { if !isEditing { startEditing(value.id) } }
     .gesture(
       DragGesture(minimumDistance: 6)
@@ -126,13 +151,36 @@ struct CaptionEditor: View {
 
   /// Stops editing and drops empty captions.
   func finishEditing() {
+    Self.finishEditing(captions: &captions, editing: &editing, markup: markup)
+    focused = nil
+  }
+
+  static func finishEditing(captions: inout [Caption], editing: inout Caption.ID?, markup: MarkupEditor?) {
+    #if DEBUG
+      if let editing, let caption = captions.first(where: { $0.id == editing }), let markup {
+        markup.finishText(caption)
+        if caption.style != nil { captions.removeAll { $0.id == editing } }
+      }
+    #endif
     captions.removeAll(where: \.isEmpty)
     editing = nil
-    focused = nil
   }
 
   private func remove(_ id: Caption.ID) {
     captions.removeAll { $0.id == id }
     if editing == id { editing = nil }
+  }
+}
+
+extension Binding where Value == [Caption] {
+  // SwiftUI can read or write the field as it resigns focus, after its
+  // caption was removed. The old array index may now belong to another bar.
+  func field(for caption: Caption) -> Binding<Caption> {
+    Binding<Caption>(
+      get: { wrappedValue.first { $0.id == caption.id } ?? caption },
+      set: { updated in
+        guard let index = wrappedValue.firstIndex(where: { $0.id == caption.id }) else { return }
+        wrappedValue[index] = updated
+      })
   }
 }

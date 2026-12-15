@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import ImageIO
 import SwiftUI
 import Synchronization
 import Testing
@@ -129,7 +130,7 @@ import WhispCore
           return abs(frame.minX - drag.width / 2) < 2
         }
       }
-      slide.track(finish ? .finish : .cancel)
+      slide.track(.end(progress: 0.5, velocity: finish ? 2400 : -1200, commit: finish))
       try await waitUntil { router.swipeTarget == nil && tabs.transitionCoordinator == nil }
       #expect(tabs.selectedIndex == (finish ? 0 : 1))
       #expect(router.tab == (finish ? .friends : .camera))
@@ -157,6 +158,28 @@ import WhispCore
     #expect(!right.commits(translation: 180, velocity: -600))
     #expect(!right.commits(translation: -100, velocity: -800))
     #expect(PageDrag(width: 400, left: true).commits(translation: -40, velocity: -600))
+  }
+
+  @Test func tabGlideCarriesReleaseVelocityInBothDirections() {
+    for left in [false, true] {
+      let drag = PageDrag(width: 400, left: left)
+      for commit in [false, true] {
+        let distance = commit ? 300.0 : 100.0
+        let sign: CGFloat = left == commit ? -1 : 1
+        var previousDuration = TimeInterval.infinity
+        for speed: CGFloat in [0, 900, 3600, 5400] {
+          let glide = drag.settling(progress: 0.25, velocity: sign * speed, commit: commit)
+          let duration = PageDrag.duration * distance / drag.width / glide.speed
+          let initialSpeed = distance / duration * glide.firstPoint.y / glide.firstPoint.x
+          #expect(abs(initialSpeed - speed) < 0.01)
+          #expect(duration <= previousDuration)
+          #expect(glide.firstPoint.y <= 1)
+          previousDuration = duration
+        }
+        let edge = drag.settling(progress: commit ? 1 : 0, velocity: sign * 3000, commit: commit)
+        #expect(edge.speed.isFinite && edge.speed > 0)
+      }
+    }
   }
 
   @Test func swipingMovesOneTabWithoutWrappingOrEnteringSearch() {
@@ -459,9 +482,45 @@ import WhispCore
     #expect(core.released.contains("d-2"), "its plaintext is deleted")
   }
 
-  /// A decrypted video that won't play was never seen: it stays unread, and
-  /// Try again deletes the copy and opens it again.
-  @Test func aVideoThatWontPlayStaysUnreadAndOpensAgain() async throws {
+  @Test func firstWhispLostToAnotherDeviceNeverAppears() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: PreviewData.inbox()[0], sender: maya), []), core: core)
+    let opening = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.viewedElsewhere.withLock { _ = $0.insert("d-1") }
+    core.resolve("d-1")
+    await opening.value
+    #expect(viewer.phase == .failed(FailureCopy.alreadyOpened))
+    #expect(core.released == ["d-1"])
+    #expect(core.acknowledged.isEmpty)
+  }
+
+  @Test func aSecondTapWhileClaimingCannotSkipTheWhisp() async throws {
+    let (gate, continuation) = AsyncStream<Void>.makeStream()
+    let core = GatedOpenCore { for await _ in gate {} }
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core)
+    let opening = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    try await waitUntil { viewer.isClaiming }
+    #expect(await viewer.advance() == false)
+    continuation.finish()
+    await opening.value
+    #expect(viewer.index == 0)
+    #expect(!viewer.isClaiming)
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    await viewer.close()
+    core.resolve("d-2")
+    try await waitUntil { Set(core.released) == ["d-1", "d-2"] }
+  }
+
+  @Test func aVideoThatWontPlayRetriesOnlyWithinTheSameClaim() async throws {
     let core = GatedOpenCore()
     let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
     let inbox = PreviewData.inbox()
@@ -477,15 +536,15 @@ import WhispCore
     await viewer.didDisplay("d-1")
     #expect(core.acknowledged.isEmpty, "never seen, so never marked read")
 
-    let retrying = Task { await viewer.retry() }
-    try await waitUntil { core.pendingOpens == ["d-1"] }
-    #expect(core.released == ["d-1"], "the unplayable copy is deleted first")
-    core.resolve("d-1")
-    await retrying.value
+    await viewer.retry()
+    #expect(core.pendingOpens.isEmpty)
+    #expect(core.released.isEmpty, "keep the claimed copy until the viewer closes")
     guard case .showing(.video) = viewer.phase else {
       Issue.record("expected the video again, got \(viewer.phase)")
       return
     }
+    await viewer.close()
+    #expect(core.released == ["d-1"])
   }
 
   /// A blip while the next whisp opens ahead is not final: the tap opens it
@@ -944,6 +1003,97 @@ import WhispCore
       for x in [5, middle.width - 6] {
         #expect(try brightness(middle, x: x, y: middle.height / 2) > 0.5)
       }
+    }
+  }
+
+  /// Sends render once, straight at the send size, and the compressor keeps
+  /// those exact bytes. Library saves keep full resolution.
+  @Test func photoSendsRenderOnceAtTheSendSizeWithTheReviewedFraming() async throws {
+    let source = try TestImages.jpeg(width: 3200, height: 2400, orientation: 6)
+    defer { CaptureStore.remove(source) }
+    let review = try #require(await CaptureStore.decodeForDisplay(source))
+    let capture = Capture(fileURL: source, media: .photo(review))
+    let canvas = CGSize(width: 600, height: 400)
+    let library = try await CaptionRenderer.render(
+      capture, captions: [Caption(text: "hello", y: 0.1)], canvas: canvas, for: .library)
+    defer { CaptureStore.remove(library.fileURL) }
+    let sent = try await CaptionRenderer.render(
+      capture, captions: [Caption(text: "hello", y: 0.1)], canvas: canvas, for: .send)
+    defer { CaptureStore.remove(sent.fileURL) }
+    let full = try #require(UIImage(contentsOfFile: library.fileURL.path)?.cgImage)
+    #expect(full.width == 2400 && full.height == 1600)
+    let small = try #require(UIImage(contentsOfFile: sent.fileURL.path)?.cgImage)
+    #expect(max(small.width, small.height) <= MediaCompressor.maxPhotoPixelSize)
+    #expect(max(small.width, small.height) >= MediaCompressor.maxPhotoPixelSize - 2)
+    #expect(abs(Double(small.width) / Double(small.height) - 1.5) < 0.01)
+    // Same picture: the caption bar at the top, the photo below.
+    #expect(try brightness(small, x: 5, y: small.height * 12 / 100) < 0.6 * brightness(small, x: 5, y: small.height / 2))
+    // No metadata leaves the device.
+    let properties = try #require(
+      CGImageSourceCreateWithURL(sent.fileURL as CFURL, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) }
+        as? [CFString: Any])
+    #expect(properties[kCGImagePropertyGPSDictionary] == nil)
+    #expect((properties[kCGImagePropertyOrientation] as? Int ?? 1) == 1)
+
+    let compressed = try CaptureStore.newFile(extension: "jpeg")
+    defer { CaptureStore.remove(compressed) }
+    try await MediaCompressor.compress(.photo, from: sent.fileURL.path, to: compressed.path)
+    #expect(try Data(contentsOf: compressed) == Data(contentsOf: sent.fileURL))
+    // A file the renderer did not export for a send is compressed as before.
+    let recompressed = try CaptureStore.newFile(extension: "jpeg")
+    defer { CaptureStore.remove(recompressed) }
+    try await MediaCompressor.compress(.photo, from: library.fileURL.path, to: recompressed.path)
+    let shrunk = try #require(UIImage(contentsOfFile: recompressed.path)?.cgImage)
+    #expect(max(shrunk.width, shrunk.height) == MediaCompressor.maxPhotoPixelSize)
+    // The digest is per kind: the same bytes queued as a video are not trusted.
+    #expect(!SendArtifacts.shared.contains(sent.fileURL, kind: .video))
+  }
+
+  @Test func videoSendsExportOnceInTheSendFormat() async throws {
+    let source = try CaptureStore.newFile(extension: "mov")
+    defer { CaptureStore.remove(source) }
+    try await SampleArtwork.writeVideo(to: source, seed: 0, size: CGSize(width: 640, height: 360))
+    let capture = Capture(fileURL: source, media: try await CaptureStore.videoMedia(source))
+    let sent = try await CaptionRenderer.render(
+      capture, captions: [Caption(text: "top", y: 0.05)], canvas: CGSize(width: 200, height: 400), for: .send)
+    defer { CaptureStore.remove(sent.fileURL) }
+    #expect(sent.fileURL.pathExtension == "mp4")
+    let compressed = try CaptureStore.newFile(extension: "mp4")
+    defer { CaptureStore.remove(compressed) }
+    try await MediaCompressor.compress(.video, from: sent.fileURL.path, to: compressed.path)
+    #expect(try Data(contentsOf: compressed) == Data(contentsOf: sent.fileURL))
+    let asset = AVURLAsset(url: compressed)
+    #expect(try await asset.load(.metadata).isEmpty)
+    let generator = AVAssetImageGenerator(asset: asset)
+    generator.appliesPreferredTrackTransform = true
+    let first = try await generator.image(at: .zero).image
+    #expect(first.width == 180 && first.height == 360)
+    #expect(try brightness(first, x: 10, y: first.height * 7 / 100) < 0.6 * brightness(first, x: 10, y: 300))
+  }
+
+  /// A large video is composited straight at the send size, so the export
+  /// never scales it again, and resampling adds no dark edge.
+  @Test func largeVideoSendsCompositeAtTheSendSizeWithoutAddedEdges() async throws {
+    let source = try CaptureStore.newFile(extension: "mov")
+    defer { CaptureStore.remove(source) }
+    try await SampleArtwork.writeVideo(to: source, seed: 0, size: CGSize(width: 1920, height: 1080))
+    let capture = Capture(fileURL: source, media: try await CaptureStore.videoMedia(source))
+    let sent = try await CaptionRenderer.render(
+      capture, captions: [Caption(text: "top", y: 0.05)], canvas: CGSize(width: 400, height: 200), for: .send)
+    defer { CaptureStore.remove(sent.fileURL) }
+    #expect(SendArtifacts.shared.contains(sent.fileURL, kind: .video))
+    let asset = AVURLAsset(url: sent.fileURL)
+    let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
+    #expect(try await track.load(.naturalSize) == CGSize(width: 1280, height: 640))
+    let generator = AVAssetImageGenerator(asset: asset)
+    generator.appliesPreferredTrackTransform = true
+    let frame = try await generator.image(at: CMTime(seconds: 0.5, preferredTimescale: 600)).image
+    #expect(frame.width == 1280 && frame.height == 640)
+    for (edge, inside) in [
+      ((0, 400), (4, 400)), ((1279, 400), (1275, 400)), ((640, 639), (640, 635)),
+    ] {
+      let outer = try brightness(frame, x: edge.0, y: edge.1)
+      #expect(outer > 0.85 * (try brightness(frame, x: inside.0, y: inside.1)), "edge \(edge)")
     }
   }
 

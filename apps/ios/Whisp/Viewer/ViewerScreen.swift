@@ -80,6 +80,7 @@ struct ViewerScreen: View {
     switch model.phase {
     case .opening:
       DecryptingView(sender: model.current.sender)
+        .task(id: model.index) { await watchForDelay() }
         .transition(.scale(scale: 0.4, anchor: .topLeading).combined(with: .opacity))
     case .showing(.photo(let image)):
       ViewerPhoto(image: image, reveals: true)
@@ -112,6 +113,7 @@ struct ViewerScreen: View {
       .accessibilityElement()
       .accessibilityLabel("Video from \(model.current.sender.name)")
       .accessibilityAddTraits(.startsMediaSession)
+      .task(id: deliveryId) { await watchForDelay() }
       .transition(.opacity)
       .id(model.current.item.deliveryId)
     case .failed(let problem):
@@ -172,6 +174,11 @@ struct ViewerScreen: View {
     .accessibilityHidden(true)
   }
 
+  private func watchForDelay() async {
+    do { try await Task.sleep(for: .seconds(15)) } catch { return }
+    model.reportSlowViewer()
+  }
+
   private var isOpening: Bool {
     if case .opening = model.phase { true } else { false }
   }
@@ -185,7 +192,8 @@ struct ViewerScreen: View {
       // The fuse row keeps its height when there is no fuse, so the chrome
       // never shifts between whisps.
       let showsFuse = model.request.entries.count > 1 || model.current.item.mediaKind == .video
-      Fuse(count: model.request.entries.count, index: model.index, progress: model.progress, burning: !isFailed)
+      // Reads playback progress itself, so video ticks redraw the fuse, not the viewer.
+      LiveFuse(model: model, burning: !isFailed)
         .opacity(showsFuse ? 1 : 0)
         .accessibilityHidden(!showsFuse)
       GlassEffectContainer(spacing: 12) {
@@ -299,7 +307,7 @@ struct ViewerScreen: View {
   /// Burns the photo being left (never delaying the next one), then moves on
   /// or, after the last, closes once it has burned.
   private func next() {
-    guard !isClosing else { return }
+    guard !isClosing, !model.isClaiming else { return }
     if case .showing(.photo(let image)) = model.phase {
       burning = BurningFrame(image: image, isLast: model.isLast)
       burns += 1
@@ -432,6 +440,16 @@ private struct DecryptingView: View {
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Decrypting a whisp from \(sender.name)")
+  }
+}
+
+/// The fuse for the viewer's current whisp, observing `progress` on its own.
+private struct LiveFuse: View {
+  let model: ViewerModel
+  let burning: Bool
+
+  var body: some View {
+    Fuse(count: model.request.entries.count, index: model.index, progress: model.progress, burning: burning)
   }
 }
 

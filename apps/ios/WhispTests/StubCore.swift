@@ -154,6 +154,12 @@ final class SafetyCore: StubCore, @unchecked Sendable {
 /// `openWhisp` waits until the test resolves that delivery, so tests can
 /// finish opens in any order. Records acknowledgements and releases.
 final class GatedOpenCore: StubCore, @unchecked Sendable {
+  private let beforeClaim: @Sendable () async -> Void
+
+  init(beforeClaim: @escaping @Sendable () async -> Void = {}) {
+    self.beforeClaim = beforeClaim
+  }
+
   private struct State {
     var pending: [String: CheckedContinuation<OpenedWhisp, any Error>] = [:]
     var acknowledged: [String] = []
@@ -199,6 +205,7 @@ final class GatedOpenCore: StubCore, @unchecked Sendable {
   let viewedElsewhere = Mutex(Set<String>())
 
   override func confirmUnviewed(deliveryId: String) async throws {
+    await beforeClaim()
     guard viewedElsewhere.withLock({ $0.contains(deliveryId) }) else { return }
     state.withLock { $0.released.append(deliveryId) }
     throw CoreError.Server(

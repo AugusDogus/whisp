@@ -14,7 +14,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -71,16 +71,22 @@ fun Avatar(
             Box(
                 Modifier
                     .size(size)
-                    .drawBehind {
+                    .drawWithCache {
                         // Lit from the upper left, deeper at the lower right: a face, not a flat chip.
-                        drawRect(Brush.linearGradient(listOf(top, bottom), start = Offset.Zero, end = Offset(this.size.width, this.size.height)))
-                        drawRect(
-                            Brush.radialGradient(
-                                listOf(Color.White.copy(alpha = if (dark) 0.10f else 0.35f), Color.Transparent),
-                                center = Offset(this.size.width * 0.3f, this.size.height * 0.22f),
-                                radius = this.size.minDimension * 0.6f,
-                            ),
+                        val linear = Brush.linearGradient(
+                            listOf(top, bottom),
+                            start = Offset.Zero,
+                            end = Offset(this.size.width, this.size.height),
                         )
+                        val radial = Brush.radialGradient(
+                            listOf(Color.White.copy(alpha = if (dark) 0.10f else 0.35f), Color.Transparent),
+                            center = Offset(this.size.width * 0.3f, this.size.height * 0.22f),
+                            radius = this.size.minDimension * 0.6f,
+                        )
+                        onDrawBehind {
+                            drawRect(linear)
+                            drawRect(radial)
+                        }
                     },
                 contentAlignment = Alignment.Center,
             ) {

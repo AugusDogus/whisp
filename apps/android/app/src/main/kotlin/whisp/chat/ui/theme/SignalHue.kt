@@ -201,7 +201,8 @@ private data class Linear(val r: Float, val g: Float, val b: Float) {
     /** WCAG relative luminance. */
     val luminance: Float get() = 0.2126f * r + 0.7152f * g + 0.0722f * b
 
-    val inGamut: Boolean get() = listOf(r, g, b).all { it in -Epsilon..(1f + Epsilon) }
+    // Called hundreds of times per turned color: compare in place, no list or range objects.
+    val inGamut: Boolean get() = inUnit(r) && inUnit(g) && inUnit(b)
 
     fun toOklab(): Triple<Float, Float, Float> {
         val l = cbrt(0.4122214708f * r + 0.5363325363f * g + 0.0514459929f * b)
@@ -216,6 +217,8 @@ private data class Linear(val r: Float, val g: Float, val b: Float) {
 
     companion object {
         private const val Epsilon = 0.0005f
+
+        private fun inUnit(value: Float) = value >= -Epsilon && value <= 1f + Epsilon
 
         fun fromOklab(lightness: Float, a: Float, b: Float): Linear {
             val l = (lightness + 0.3963377774f * a + 0.2158037573f * b).let { it * it * it }

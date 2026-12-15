@@ -431,7 +431,7 @@ struct ContentPolicyView: View {
       try await model.core.acceptContentPolicy()
       onContinue()
     } catch {
-      self.error = "Couldn't save your acceptance. \(Problem(error).message)"
+      self.error = "Couldn't save your acceptance. \(Problem(error, during: "accept content policy").message)"
     }
   }
 }

@@ -40,7 +40,7 @@ enum FriendCodeReader {
       let found = try await request.perform(on: image).lazy.compactMap { $0.payloadString.flatMap(parseAddFriendLink(link:)) }.first
       if let found { return found }
     } catch {
-      Logger.camera.info("Vision couldn't read the photo: \(error.localizedDescription, privacy: .public)")
+      Logger.camera.info("Vision couldn't read the photo: \(error.localizedDescription, privacy: .private)")
     }
     #if targetEnvironment(simulator)
       // Simulators lack Vision's barcode detector: some throw, others find nothing. Core Image's reads clear codes too.

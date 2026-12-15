@@ -1,0 +1,12 @@
+<resources>
+    <string name="markup_stickers">Stickers</string>
+    <string name="markup_band">Caption</string>
+    <string name="markup_bold">Bold</string>
+    <string name="markup_serif">Serif</string>
+    <string name="markup_mono">Mono</string>
+    <string name="markup_text_color">Text color</string>
+    <string name="markup_delete_text">Remove text</string>
+    <string name="markup_delete_sticker">Remove sticker</string>
+    <string name="markup_delete_sticker_title">Remove this sticker?</string>
+    <string name="markup_sticker_actions">Sticker %1$d</string>
+</resources>

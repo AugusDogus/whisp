@@ -108,7 +108,7 @@ class PersonalSignal(
         _hue.value = preferences.personalColor?.takeIf { it.userId == account.id }?.hue ?: SignalHue.Violet
         // The accent only comes with the saved profile. Unreachable: keep the
         // cached color (or violet); the next session update or Profile visit tries again.
-        val outcome = CoreOutcome.of { core.discordProfile(account.id) }
+        val outcome = CoreOutcome.of("discordProfile") { core.discordProfile(account.id) }
         if (outcome is CoreOutcome.Success) {
             outcome.value.cosmetics?.bannerUrl?.let(warmBanner)
             derive(account.id, outcome.value.personalColor(account.imageUrl))

@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import whisp.chat.core.MediaKind
+import whisp.chat.media.MediaCaptionBurner
 import whisp.chat.media.PhotoDecoder
 import whisp.chat.media.VideoTranscoder
 import java.io.File
@@ -31,9 +32,16 @@ class SerialMediaCompressor(private val context: Context) : MediaCompressor {
             val partial = File("$outputPath.partial")
             try {
                 withContext(Dispatchers.IO) { partial.delete() }
-                when (kind) {
-                    MediaKind.PHOTO -> withContext(Dispatchers.IO) { asIOException("photo") { photo(File(sourcePath), partial) } }
-                    MediaKind.VIDEO -> asIOException("video") { VideoTranscoder.transcode(context, File(sourcePath), partial) }
+                val source = File(sourcePath)
+                if (withContext(Dispatchers.IO) { SendArtifacts.contains(source, kind) }) {
+                    // Already exported in the send format by this process: keep the exact
+                    // bytes instead of decoding and encoding the same media again.
+                    withContext(Dispatchers.IO) { source.copyTo(partial, overwrite = true) }
+                } else {
+                    when (kind) {
+                        MediaKind.PHOTO -> withContext(Dispatchers.IO) { asIOException("photo") { photo(source, partial) } }
+                        MediaKind.VIDEO -> asIOException("video") { VideoTranscoder.transcode(context, source, partial) }
+                    }
                 }
                 withContext(Dispatchers.IO) {
                     if (partial.length() == 0L) throw IOException("Compression produced an empty file.")
@@ -78,11 +86,52 @@ class SerialMediaCompressor(private val context: Context) : MediaCompressor {
         }
     }
 
-    private companion object {
+    companion object {
         const val MAX_EDGE = 1280
         const val JPEG_QUALITY = 82
 
         /** Process-wide: every worker shares one compression slot. */
-        val serial = Mutex()
+        private val serial = Mutex()
+    }
+}
+
+/**
+ * Send exports this process rendered directly in the send format ([MediaCaptionBurner]
+ * with [whisp.chat.feature.camera.ExportTarget.Send]), identified by the SHA-256 of their
+ * bytes. Rust copies a queued file verbatim, so the compressor recognizes it and skips a
+ * second, lossy encode. Anything else (raw captures, jobs queued by an earlier launch or
+ * app version) is compressed as before. Holds digests only and forgets them on relaunch.
+ */
+object SendArtifacts {
+    private const val LIMIT = 16
+    private val digests = ArrayDeque<Pair<String, MediaKind>>()
+
+    fun register(file: File, kind: MediaKind) {
+        val digest = digest(file) ?: return
+        synchronized(digests) {
+            digests.addLast(digest to kind)
+            while (digests.size > LIMIT) digests.removeFirst()
+        }
+    }
+
+    fun contains(file: File, kind: MediaKind): Boolean {
+        if (synchronized(digests) { digests.isEmpty() }) return false
+        val digest = digest(file) ?: return false
+        return synchronized(digests) { digests.any { it.first == digest && it.second == kind } }
+    }
+
+    private fun digest(file: File): String? = try {
+        val sha = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(1 shl 16)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                sha.update(buffer, 0, read)
+            }
+        }
+        sha.digest().joinToString("") { "%02x".format(it) }
+    } catch (_: IOException) {
+        null
     }
 }

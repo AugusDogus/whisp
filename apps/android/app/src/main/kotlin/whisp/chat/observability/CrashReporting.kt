@@ -21,6 +21,7 @@ object CrashReporting {
             options.dsn = settings.dsn
             options.environment = settings.environment
             options.isSendDefaultPii = false
+            options.isEnableUserInteractionBreadcrumbs = false
             options.isAttachScreenshot = false
             options.isAttachViewHierarchy = false
             options.sessionReplay.sessionSampleRate = 0.0
@@ -30,14 +31,17 @@ object CrashReporting {
         }
     }
 
+    private val recent = RecentReports()
+
     fun setUser(id: String?) {
+        recent.clear()
         Sentry.setUser(id?.let { User().apply { this.id = it } })
     }
 
     fun record(record: TelemetryRecord) {
         when (record.delivery) {
             TelemetryRecord.Delivery.BREADCRUMB -> Sentry.addBreadcrumb(breadcrumb(record))
-            TelemetryRecord.Delivery.EVENT -> Sentry.captureEvent(event(record))
+            TelemetryRecord.Delivery.EVENT -> if (recent.accept(record)) Sentry.captureEvent(event(record))
         }
     }
 
@@ -104,4 +108,21 @@ object CrashReporting {
         TelemetryRecord.Level.WARNING -> SentryLevel.WARNING
         TelemetryRecord.Level.ERROR -> SentryLevel.ERROR
     }
+}
+
+/** Suppress the same handled failure during a retry burst, never SDK crashes. */
+internal class RecentReports {
+    private val times = linkedMapOf<TelemetryRecord, Long>()
+
+    @Synchronized
+    fun accept(record: TelemetryRecord, now: Long = System.nanoTime()): Boolean {
+        times.entries.removeAll { now - it.value >= 30_000_000_000L }
+        if (record in times) return false
+        if (times.size >= 64) times.remove(times.keys.first())
+        times[record] = now
+        return true
+    }
+
+    @Synchronized
+    fun clear() = times.clear()
 }

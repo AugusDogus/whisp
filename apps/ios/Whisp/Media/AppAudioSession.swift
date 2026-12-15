@@ -14,7 +14,7 @@ enum AppAudioSession {
       try session.setActive(true)
       return true
     } catch {
-      Logger.media.error("Configuring audio for recording failed: \(error.localizedDescription, privacy: .public)")
+      Logger.media.error("Configuring audio for recording failed: \(error.localizedDescription, privacy: .private)")
       return false
     }
   }
@@ -25,7 +25,7 @@ enum AppAudioSession {
     do {
       try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
     } catch {
-      Logger.media.notice("Configuring audio playback failed: \(error.localizedDescription, privacy: .public)")
+      Logger.media.notice("Configuring audio playback failed: \(error.localizedDescription, privacy: .private)")
     }
   }
 
@@ -35,12 +35,12 @@ enum AppAudioSession {
     do {
       try session.setActive(false, options: .notifyOthersOnDeactivation)
     } catch {
-      Logger.media.notice("Deactivating audio failed: \(error.localizedDescription, privacy: .public)")
+      Logger.media.notice("Deactivating audio failed: \(error.localizedDescription, privacy: .private)")
     }
     do {
       try session.setCategory(.ambient)
     } catch {
-      Logger.media.notice("Restoring ambient audio failed: \(error.localizedDescription, privacy: .public)")
+      Logger.media.notice("Restoring ambient audio failed: \(error.localizedDescription, privacy: .private)")
     }
   }
 }

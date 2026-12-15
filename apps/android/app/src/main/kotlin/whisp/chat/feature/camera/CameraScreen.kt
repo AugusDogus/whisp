@@ -36,20 +36,30 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import whisp.chat.ui.theme.LocalReduceMotion
 import whisp.chat.dev.DemoMode
+import whisp.chat.dev.ReviewDecorations
+import whisp.chat.dev.RadialReviewTools
+import whisp.chat.dev.ReviewRecipient
+import whisp.chat.BuildConfig
+import whisp.chat.dev.StickerButton
+import whisp.chat.dev.DeleteText
+import whisp.chat.dev.TextStyles
 import whisp.chat.ui.theme.WhispDarkScope
 import whisp.chat.ui.theme.WhispTheme
 import androidx.compose.animation.AnimatedVisibility
@@ -73,7 +83,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -82,13 +95,13 @@ import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.FlashAuto
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
@@ -104,6 +117,7 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalFloatingToolbar
+import androidx.compose.material3.VerticalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -122,6 +136,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -151,7 +167,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.currentStateAsState
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.ui.compose.ContentFrame
@@ -171,11 +186,16 @@ import whisp.chat.feature.send.SendStatus
 import whisp.chat.feature.send.SendTarget
 import whisp.chat.feature.send.TermsDialog
 import whisp.chat.feature.viewer.ViewerItem
+import whisp.chat.media.ReviewOverlay
 import whisp.chat.media.VideoPoster
 import whisp.chat.media.WhispPlayer
 import whisp.chat.ui.components.Avatar
+import whisp.chat.ui.components.WhispHaptics
 import whisp.chat.ui.components.rememberWhispHaptics
 import whisp.chat.ui.app.LocalNavigationBarSpace
+import whisp.chat.ui.app.CameraLiveEffect
+import whisp.chat.ui.app.InViewEffect
+import whisp.chat.ui.app.LocalCameraLive
 import whisp.chat.ui.app.LocalPageInView
 import whisp.chat.ui.components.StatusPane
 import java.io.File
@@ -198,6 +218,7 @@ data class CameraActions(
     val onClearTarget: () -> Unit = {},
     val onDiscard: () -> Unit = {},
     val onSave: () -> Unit = {},
+    val onMarkup: (CapturedMedia, Markup) -> Unit = { _, _ -> },
     val captions: CaptionActions = CaptionActions(),
     /** The review viewport's width / height, which crops the media. */
     val onCaptionViewport: (Float) -> Unit = {},
@@ -273,14 +294,9 @@ fun CameraRoute(
     LaunchedEffect(reviewing) { onReviewingChange(reviewing) }
     val hearth by viewModel.hearth.collectAsStateWithLifecycle()
     val haptics = rememberWhispHaptics()
-    // A new whisp landed while the camera is up: a light tap with the pill's change.
-    var lastHearthCount by remember { mutableStateOf<Int?>(null) }
-    val inView = LocalPageInView.current
-    LaunchedEffect(hearth.count) {
-        val previous = lastHearthCount
-        if (previous != null && hearth.count > previous && inView) haptics.contextClick()
-        lastHearthCount = hearth.count
-    }
+    // Visibility (LocalPageInView, LocalCameraLive) is read only in small leaves below,
+    // so a swipe never composes this route again.
+    HearthArrivalTap(hearth.count, haptics)
     val target by viewModel.target.collectAsStateWithLifecycle()
     val shared = LocalCameraController.current
     val controller = shared ?: remember { CameraController(context.applicationContext) }
@@ -293,13 +309,17 @@ fun CameraRoute(
     // Pinching across half ratios ticks, like detents.
     var lastZoomStep by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(zoom?.ratio) {
-        val step = zoom?.ratio?.let { kotlin.math.floor(it * 2f).toInt() } ?: return@LaunchedEffect
-        if (lastZoomStep != null && step != lastZoomStep) haptics.frequentTick()
+        val step = zoom?.ratio?.let { kotlin.math.floor(it * 2f).toInt() }
+        // Released (or not open yet): the next camera starts fresh, without a tick.
+        if (step != null && lastZoomStep != null && step != lastZoomStep) haptics.frequentTick()
         lastZoomStep = step
     }
     var lens by rememberSaveable { mutableStateOf(initialLens) }
     var flash by rememberSaveable { mutableStateOf(FlashMode.Off) }
     var shutter by remember { mutableStateOf<ShutterState>(ShutterState.Idle) }
+    // Recording progress lives apart from [shutter]: only the ring and the timer read
+    // it, so its ~30 Hz updates never recompose the camera screen.
+    val recordingProgress = remember { mutableFloatStateOf(0f) }
     val immersive = reviewing || shutter is ShutterState.Recording
     LaunchedEffect(immersive) { onImmersiveChange(immersive) }
     DisposableEffect(Unit) { onDispose { onImmersiveChange(false) } }
@@ -312,8 +332,9 @@ fun CameraRoute(
     val snackbar = remember { SnackbarHostState() }
 
     var bindAttempt by remember { mutableStateOf(0) }
+    // Only while live: the page is composed beside the others before it is seen.
     if (granted && demo == null) {
-        LaunchedEffect(lens, lifecycleOwner, bindAttempt) { controller.bind(lifecycleOwner, lens) }
+        CameraLiveEffect(lens, lifecycleOwner, bindAttempt) { controller.bind(lifecycleOwner, lens) }
     }
     val hasFlash by controller.hasFlash.collectAsStateWithLifecycle()
     // The zoom when this take began: dragging up zooms from there.
@@ -339,7 +360,7 @@ fun CameraRoute(
     }
     val resources = LocalResources.current
     // Off screen, Friends (or whichever page is in front) shows them.
-    if (inView) LaunchedEffect(sendNotices) {
+    InViewEffect(sendNotices) {
         sendNotices.collect { notice ->
             routeHaptics.reject()
             snackbar.showSnackbar(CameraNotice(notice.message(resources), CameraNotice.Tone.Problem))
@@ -412,14 +433,17 @@ fun CameraRoute(
     }
 
     val currentTakePhoto by rememberUpdatedState(takePhoto)
-    if (stage is CaptureStage.Viewfinder && availability == CameraAvailability.Ready && inView) {
-        LaunchedEffect(Unit) { VolumeShutter.listen { currentTakePhoto() } }
+    if (stage is CaptureStage.Viewfinder && availability == CameraAvailability.Ready) {
+        InViewEffect(Unit) { VolumeShutter.listen { currentTakePhoto() } }
     }
     // A whisp code in view, read only while the viewfinder is idle on screen and the app is in front.
-    val resumed = lifecycleOwner.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
-    val scanning = demo == null && stage is CaptureStage.Viewfinder && availability == CameraAvailability.Ready &&
-        shutter == ShutterState.Idle && inView && resumed
-    val viewfinderCode = rememberViewfinderCode(scanning)?.takeIf { it != account.discordUsername }
+    var scannedCode by remember { mutableStateOf<String?>(null) }
+    ViewfinderCodes(
+        enabled = demo == null && stage is CaptureStage.Viewfinder && availability == CameraAvailability.Ready &&
+            shutter == ShutterState.Idle,
+        onCode = { scannedCode = it },
+    )
+    val viewfinderCode = scannedCode?.takeIf { it != account.discordUsername }
     LaunchedEffect(viewfinderCode != null) { if (viewfinderCode != null) haptics.contextClick() }
     Box(Modifier.fillMaxSize()) {
     CameraScreen(
@@ -434,12 +458,14 @@ fun CameraRoute(
         flashAvailable = demo != null || hasFlash,
         availability = availability,
         shutter = shutter,
+        recordingProgress = { recordingProgress.floatValue },
         snackbarHostState = snackbar,
         actions = CameraActions(
             onTap = takePhoto,
             onHoldStart = {
                 if (shutter == ShutterState.Idle) {
                     haptics.longPress()
+                    recordingProgress.floatValue = 0f
                     shutter = ShutterState.Recording(0f)
                     recordingZoomFrom = zoom?.ratio ?: 1f
                     recordingStartedAt = System.currentTimeMillis()
@@ -454,7 +480,7 @@ fun CameraRoute(
                                 lastTen = ten
                                 if (elapsed >= MAX_RECORDING_MS) haptics.reject() else haptics.tick()
                             }
-                            shutter = ShutterState.Recording((elapsed.toFloat() / MAX_RECORDING_MS).coerceAtMost(1f))
+                            recordingProgress.floatValue = (elapsed.toFloat() / MAX_RECORDING_MS).coerceAtMost(1f)
                             delay(32)
                         }
                     }
@@ -509,11 +535,13 @@ fun CameraRoute(
             onClearTarget = viewModel::forgetTarget,
             onDiscard = viewModel::discard,
             onSave = viewModel::save,
+            onMarkup = viewModel::setMarkup,
             captions = CaptionActions(
                 onAdd = viewModel::addCaption,
                 onEdit = viewModel::editCaption,
                 onText = viewModel::setCaptionText,
                 onMove = viewModel::moveCaption,
+                onStyle = viewModel::styleCaption,
                 onDone = viewModel::finishCaption,
             ),
             onCaptionViewport = viewModel::setCaptionViewport,
@@ -527,8 +555,9 @@ fun CameraRoute(
             onSignOut = viewModel::signOut,
         ),
         viewfinder = {
-            demo?.Viewfinder(Modifier.fillMaxSize())
-            if (demo == null) surfaceRequest?.let { request ->
+            // Nothing runs behind the chrome until the page is live (LocalCameraLive).
+            if (LocalCameraLive.current) demo?.Viewfinder(Modifier.fillMaxSize())
+            if (demo == null && LocalCameraLive.current) surfaceRequest?.let { request ->
                 // CameraX's PreviewView, not CameraXViewfinder: its SurfaceView holds the
                 // frames, so the viewfinder can be copied for whisp codes (ViewfinderCodes.kt).
                 // CameraXViewfinder draws into a child SurfaceControl that PixelCopy can't read.
@@ -582,6 +611,18 @@ fun CameraRoute(
     }
 }
 
+/** A new whisp landed while the camera is on screen: a light tap with the pill's change. */
+@Composable
+private fun HearthArrivalTap(count: Int, haptics: WhispHaptics) {
+    val inView by rememberUpdatedState(LocalPageInView.current)
+    var last by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(count) {
+        val previous = last
+        if (previous != null && count > previous && inView) haptics.contextClick()
+        last = count
+    }
+}
+
 @Composable
 private fun cameraMessageText(): (CameraMessage) -> String {
     val resources = LocalResources.current
@@ -615,11 +656,11 @@ fun CameraScreen(
     shutter: ShutterState,
     snackbarHostState: SnackbarHostState,
     actions: CameraActions,
+    /** Live recording progress, read only by the ring and timer; tests and previews use [shutter]'s. */
+    recordingProgress: () -> Float = { (shutter as? ShutterState.Recording)?.progress ?: 0f },
     viewfinder: @Composable () -> Unit,
     reviewMedia: @Composable (CapturedMedia) -> Unit = { media -> ReviewMedia(media) },
     zoom: ZoomState? = null,
-    /** The capture was just saved to Photos: the save button shows a check. */
-    saved: Boolean = false,
     /** The send sheet's thumbnail of the capture (a test can pass a stand-in). */
     captureThumbnail: @Composable (media: CapturedMedia, poster: VideoPosterState) -> Unit = { media, poster ->
         CaptureThumbnail(media, poster)
@@ -667,104 +708,133 @@ fun CameraScreen(
                     Modifier.sharedBounds(rememberSharedContentState(PRIMARY_CTA), this@AnimatedContent)
                 }
                 val doneLabel = stringResource(R.string.caption_done)
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val shown = lastReview
-                    if (reviewing && shown != null) {
-                        val kind = shown.media.kind
-                        Box(Modifier.fillMaxSize()) {
-                            reviewMedia(shown.media)
-                            ScrimEdges()
-                        }
-                        // Keep the last reviewed crop when the picker or a dialog
-                        // covers the camera, including during window resizes.
-                        if (!sheetOpen && !shown.picker.busy && shown.picker.send !is SendStatus.TermsRequired) {
-                            val aspect = constraints.maxWidth.toFloat() / constraints.maxHeight
-                            LaunchedEffect(shown.media, aspect) { actions.onCaptionViewport(aspect) }
-                        }
-                        CaptionOverlay(
-                            captions = shown.captions,
-                            actions = actions.captions,
-                            modifier = Modifier.imePadding(),
-                        )
-                        val editingCaption = shown.captions.editingId != null
-                        // Typing a caption: a plain Done at the top, where the keyboard never covers it.
-                        AnimatedVisibility(
-                            visible = editingCaption,
-                            enter = fadeIn(),
-                            exit = fadeOut(),
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .safeDrawingPadding()
-                                .padding(top = 8.dp, end = 16.dp),
-                        ) {
-                            Button(
-                                onClick = actions.captions.onDone,
-                                shapes = ButtonDefaults.shapes(),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                                modifier = Modifier.semantics { contentDescription = doneLabel },
-                            ) { Text(stringResource(R.string.action_done)) }
-                        }
-                        // The target is cleared once queued; the button keeps its name while it confirms.
-                        var shownTarget by remember { mutableStateOf(target) }
-                        if (target != null) shownTarget = target
-                        ReviewControls(
-                            kind = kind,
-                            target = shownTarget,
-                            send = when {
-                                fabSent -> SendFace.Sent
-                                shown.picker.busy && !sheetOpen -> SendFace.Busy
-                                else -> SendFace.Label
-                            },
-                            hasCaption = !shown.captions.isEmpty,
-                            editingCaption = editingCaption,
-                            // Your own code needs no Add.
-                            friendCode = shown.friendCode?.takeIf { it != account.discordUsername },
-                            onAddFriend = actions.onAddFriend,
-                            saved = saved,
-                            onDiscard = {
-                                discarding = true
-                                actions.onDiscard()
-                            },
-                            onSave = actions.onSave,
-                            // The text button edits the caption you already wrote; tapping the
-                            // media is how to add another band.
-                            onCaption = {
-                                val last = shown.captions.items.lastOrNull()
-                                when {
-                                    editingCaption -> actions.captions.onDone()
-                                    last != null -> actions.captions.onEdit(last.id)
-                                    else -> actions.captions.onAdd(null)
+                val shown = lastReview
+                if (reviewing && shown != null) {
+                    // Only review reads the constraints (its crop and arc): the viewfinder
+                    // composes with the page rather than in a measure-time subcomposition.
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                            var arcExpanded by remember(shown.media) { mutableStateOf(true) }
+                            var drawing by remember(shown.media) { mutableStateOf(false) }
+                            // Keep the last reviewed crop when the picker or a dialog
+                            // covers the camera, including during window resizes.
+                            if (!sheetOpen && !shown.picker.busy && shown.picker.send !is SendStatus.TermsRequired) {
+                                val aspect = constraints.maxWidth.toFloat() / constraints.maxHeight
+                                LaunchedEffect(shown.media, aspect) { actions.onCaptionViewport(aspect) }
+                            }
+                            val editingCaption = shown.captions.editingId != null
+                            key(shown.media) {
+                                ReviewDecorations(shown, actions, enabled = !drawing && !editingCaption && !shown.picker.busy) { preview ->
+                                    MarkupCanvas(
+                                        markup = preview.markup,
+                                        editing = drawing,
+                                        onChange = { actions.onMarkup(shown.media, it) },
+                                        onDone = { drawing = false },
+                                        media = {
+                                            reviewMedia(shown.media)
+                                            ScrimEdges()
+                                        },
+                                        captions = {
+                                            // The shell consumes the navigation bar, but review extends behind it.
+                                            val bottom = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
+                                            Column(
+                                                Modifier.fillMaxSize().then(
+                                                    if (editingCaption) Modifier.padding(bottom.asPaddingValues()).consumeWindowInsets(bottom)
+                                                    else Modifier,
+                                                ),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                            ) {
+                                                CaptionOverlay(preview.captions, actions.captions, Modifier.weight(1f))
+                                                if (editingCaption) {
+                                                    shown.captions.items.find { it.id == shown.captions.editingId }?.let {
+                                                        TextStyles(it, actions.captions)
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    )
                                 }
-                            },
-                            onSend = {
-                                actions.captions.onDone()
-                                // Addressed (spec 5.5): the button sends; the sheet is for choosing.
-                                if (target != null) actions.onSend() else sheetOpen = true
-                            },
-                            onChoose = { sheetOpen = true },
-                            onClearTarget = {
-                                shownTarget = null
-                                actions.onClearTarget()
-                            },
-                            fabModifier = primaryCta,
-                        )
-                    } else {
-                        viewfinder()
-                        CameraUnavailable(availability, actions.onRetryCamera)
-                        ScrimEdges()
-                        ViewfinderControls(
-                            target = target,
-                            friendCode = viewfinderCode,
-                            hearth = hearth,
-                            notice = notice,
-                            zoom = zoom,
-                            lens = lens,
-                            flash = flash.takeIf { flashAvailable },
-                            shutter = shutter,
-                            ready = availability == CameraAvailability.Ready,
-                            actions = actions,
-                            shutterModifier = primaryCta,
-                        )
+                            }
+                            shown.captions.editingId?.let { id ->
+                                DeleteText(id, actions.captions, Modifier.align(Alignment.TopStart).safeDrawingPadding()
+                                    .padding(top = 8.dp, start = 16.dp))
+                            }
+                            // The compact arc has its own Done below the tools and on the keyboard.
+                            val captionArc = LocalReviewLayout.current == ReviewLayout.Arc && maxWidth - 16.dp < 588.dp
+                            AnimatedVisibility(
+                                visible = editingCaption && !captionArc,
+                                enter = fadeIn(),
+                                exit = fadeOut(),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .safeDrawingPadding()
+                                    .padding(top = 8.dp, end = 16.dp),
+                            ) {
+                                Button(
+                                    onClick = actions.captions.onDone,
+                                    shapes = ButtonDefaults.shapes(),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                                    modifier = Modifier.semantics { contentDescription = doneLabel },
+                                ) { Text(stringResource(R.string.action_done)) }
+                            }
+                            // The target is cleared once queued; the button keeps its name while it confirms.
+                            var shownTarget by remember { mutableStateOf(target) }
+                            if (target != null) shownTarget = target
+                            if (!drawing && !editingCaption) ReviewControls(
+                                target = shownTarget,
+                                discard = {
+                                    DiscardButton(shown.media.kind) {
+                                        discarding = true
+                                        actions.onDiscard()
+                                    }
+                                },
+                                onText = { actions.captions.onAdd(null) },
+                                onDraw = { drawing = true },
+                                onSticker = { actions.onMarkup(shown.media, shown.markup.edit(shown.markup.marks + it)) },
+                                onSave = actions.onSave,
+                                gallerySave = shown.gallerySave,
+                                arcExpanded = arcExpanded,
+                                onToggleArc = { arcExpanded = !arcExpanded },
+                                showTools = !shown.picker.busy && !fabSent,
+                                send = when {
+                                    fabSent -> SendFace.Sent
+                                    shown.picker.busy && !sheetOpen -> SendFace.Busy
+                                    else -> SendFace.Label
+                                },
+                                // Your own code needs no Add.
+                                friendCode = shown.friendCode?.takeIf { it != account.discordUsername },
+                                onAddFriend = actions.onAddFriend,
+                                onSend = {
+                                    actions.captions.onDone()
+                                    // Addressed (spec 5.5): the button sends; the sheet is for choosing.
+                                    if (target != null) actions.onSend() else sheetOpen = true
+                                },
+                                onChoose = { sheetOpen = true },
+                                onClearTarget = {
+                                    shownTarget = null
+                                    actions.onClearTarget()
+                                },
+                                fabModifier = primaryCta,
+                            )
+                    }
+                } else {
+                    Box(Modifier.fillMaxSize()) {
+                            viewfinder()
+                            CameraUnavailable(availability, actions.onRetryCamera)
+                            ScrimEdges()
+                            ViewfinderControls(
+                                target = target,
+                                friendCode = viewfinderCode,
+                                hearth = hearth,
+                                notice = notice,
+                                zoom = zoom,
+                                lens = lens,
+                                flash = flash.takeIf { flashAvailable },
+                                shutter = shutter,
+                                recordingProgress = recordingProgress,
+                                ready = availability == CameraAvailability.Ready,
+                                actions = actions,
+                                shutterModifier = primaryCta,
+                            )
                     }
                 }
             }
@@ -780,7 +850,8 @@ fun CameraScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .safeDrawingPadding()
-                .padding(horizontal = 24.dp, vertical = 8.dp),
+                .padding(horizontal = 24.dp, vertical = 8.dp)
+                .padding(top = 76.dp),
         ) {
             reviewNotice?.let { NoticePill(it) }
         }
@@ -839,7 +910,9 @@ fun CameraScreen(
                     onRetryFriends = actions.onRetryFriends,
                     onSend = actions.onSend,
                     sent = sentFlash,
-                    thumbnail = { captureThumbnail(sheet.media, poster) },
+                    thumbnail = {
+                        ReviewThumbnail(sheet) { captureThumbnail(sheet.media, poster) }
+                    },
                     onAddFriends = {
                         sheetOpen = false
                         actions.onAddFriends()
@@ -928,6 +1001,7 @@ private fun BoxScope.ViewfinderControls(
     /** Null when the lens can't flash: no flash button. */
     flash: FlashMode?,
     shutter: ShutterState,
+    recordingProgress: () -> Float,
     ready: Boolean,
     actions: CameraActions,
     shutterModifier: Modifier,
@@ -973,7 +1047,7 @@ private fun BoxScope.ViewfinderControls(
     }
     if (recording) {
         RecordingIndicator(
-            progress = (shutter as ShutterState.Recording).progress,
+            progress = recordingProgress,
             maxMs = MAX_RECORDING_MS,
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -1020,6 +1094,7 @@ private fun BoxScope.ViewfinderControls(
         ) {
             ShutterButton(
                 state = shutter,
+                recordingProgress = recordingProgress,
                 enabled = ready,
                 canRecord = true,
                 addressed = target != null,
@@ -1075,113 +1150,200 @@ private fun AddFriendChip(username: String, onClick: () -> Unit) {
     }
 }
 
-/**
- * Review chrome: a neutral dark floating toolbar (discard, save, caption) whose
- * FAB slot is the ember send button, grown out of the shutter (shared bounds) at
- * the same height, so the thumb does not move between snap and send.
- */
+internal enum class ReviewLayout(val discardAtTop: Boolean) {
+    Inline(false), Above(false), Below(false), TopRight(true), Vertical(true), Rail(true), Split(true), Arc(true), Wheel(true),
+}
+
+internal val LocalReviewLayout = staticCompositionLocalOf {
+    if (BuildConfig.DEBUG) ReviewLayout.Arc else ReviewLayout.Inline
+}
+
+@Composable
+private fun DiscardButton(kind: MediaKind, onDiscard: () -> Unit) {
+    FilledTonalIconButton(onClick = onDiscard, shapes = IconButtonDefaults.shapes()) {
+        val discard = when (kind) {
+            MediaKind.PHOTO -> R.string.review_discard
+            MediaKind.VIDEO -> R.string.review_discard_video
+        }
+        Icon(Icons.Rounded.Close, contentDescription = stringResource(discard))
+    }
+}
+
+@Composable
+private fun SaveButton(saved: Boolean, onSave: () -> Unit) {
+    IconButton(onClick = onSave, enabled = !saved, shapes = IconButtonDefaults.shapes()) {
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = saved,
+            transitionSpec = {
+                (fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.4f)) togetherWith
+                    fadeOut(motion.fastEffectsSpec())
+            },
+            label = "save",
+        ) { done ->
+            if (done) {
+                // "Downloaded", not "done": the snackbar says where it went.
+                Icon(Icons.Rounded.DownloadDone, contentDescription = stringResource(R.string.review_saved_check))
+            } else {
+                Icon(Icons.Rounded.Download, contentDescription = stringResource(R.string.review_save))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolPill(content: @Composable () -> Unit) {
+    HorizontalFloatingToolbar(
+        expanded = true,
+        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
+    ) { content() }
+}
+
 @Composable
 private fun BoxScope.ReviewControls(
-    kind: MediaKind,
     target: SendTarget?,
+    discard: @Composable () -> Unit,
+    onText: () -> Unit,
+    onDraw: () -> Unit,
+    onSticker: (Mark) -> Unit,
+    onSave: () -> Unit,
+    gallerySave: GallerySave,
+    arcExpanded: Boolean,
+    onToggleArc: () -> Unit,
+    showTools: Boolean,
     send: SendFace,
-    hasCaption: Boolean,
-    editingCaption: Boolean,
-    /** The username of a whisp code in the photo. */
     friendCode: String?,
     onAddFriend: (String) -> Unit,
-    saved: Boolean,
-    onDiscard: () -> Unit,
-    onSave: () -> Unit,
-    onCaption: () -> Unit,
     onSend: () -> Unit,
     /** Opens the send sheet to choose (or add) recipients when a target is set. */
     onChoose: () -> Unit,
     onClearTarget: () -> Unit,
     fabModifier: Modifier,
 ) {
-    Box(
-        Modifier
-            .align(Alignment.BottomCenter)
-            .safeDrawingPadding()
-            .imePadding()
-            // Centered on the shutter's center: (88 - 64) / 2 above the shutter's bottom.
-            .padding(bottom = LocalNavigationBarSpace.current + 16.dp + 12.dp)
-            .padding(horizontal = 8.dp),
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (friendCode != null && !editingCaption && send == SendFace.Label) {
-            AddFriendChip(friendCode, onClick = { onAddFriend(friendCode) })
+    val layout = LocalReviewLayout.current
+    val textAndDraw: @Composable () -> Unit = {
+        IconButton(onClick = onText, shapes = IconButtonDefaults.shapes()) {
+            Icon(Icons.Rounded.TextFields, stringResource(R.string.caption_add))
         }
-        // Addressed: who it goes to (clearable, so Send goes back to choosing), and
-        // Choose to pick more people; Send itself goes straight out.
-        if (target != null && send == SendFace.Label) {
-            val chooseHint = stringResource(R.string.review_choose_recipients)
+        IconButton(onClick = onDraw, shapes = IconButtonDefaults.shapes()) {
+            Icon(Icons.Rounded.Draw, stringResource(R.string.markup_open))
+        }
+    }
+    val stickerAndSave: @Composable () -> Unit = {
+        StickerButton(onSticker)
+        SaveButton(gallerySave == GallerySave.Saved, onSave)
+    }
+    val tools: @Composable () -> Unit = {
+        textAndDraw()
+        stickerAndSave()
+    }
+    val bottomTools: @Composable () -> Unit = {
+        if (showTools) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TargetChip(target, onClear = onClearTarget)
-                FilledTonalButton(
-                    onClick = onChoose,
-                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.Black.copy(alpha = 0.45f), contentColor = Color.White),
-                    shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier.semantics { onClick(label = chooseHint) { onChoose(); true } },
-                ) { Text(stringResource(R.string.review_choose)) }
+                discard()
+                ToolPill(tools)
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        HorizontalFloatingToolbar(
-            expanded = true,
-            colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
+    }
+    if (showTools && layout.discardAtTop) {
+        Row(
+            modifier = Modifier.align(Alignment.TopCenter).safeDrawingPadding()
+                .padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = if (layout == ReviewLayout.TopRight) Alignment.CenterVertically else Alignment.Top,
         ) {
-            IconButton(onClick = onDiscard, shapes = IconButtonDefaults.shapes()) {
-                val discard = when (kind) {
-                    MediaKind.PHOTO -> R.string.review_discard
-                    MediaKind.VIDEO -> R.string.review_discard_video
-                }
-                Icon(Icons.Rounded.Close, contentDescription = stringResource(discard))
-            }
-            IconButton(onClick = onSave, enabled = !saved, shapes = IconButtonDefaults.shapes()) {
-                val motion = MaterialTheme.motionScheme
-                AnimatedContent(
-                    targetState = saved,
-                    transitionSpec = {
-                        (fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.4f)) togetherWith
-                            fadeOut(motion.fastEffectsSpec())
-                    },
-                    label = "save",
-                ) { done ->
-                    if (done) {
-                        // "Downloaded", not "done": the snackbar says where it went.
-                        Icon(Icons.Rounded.DownloadDone, contentDescription = stringResource(R.string.review_saved_check))
-                    } else {
-                        Icon(Icons.Rounded.Download, contentDescription = stringResource(R.string.review_save))
-                    }
-                }
-            }
-            IconToggleButton(
-                checked = editingCaption || hasCaption,
-                onCheckedChange = { onCaption() },
-                shapes = IconButtonDefaults.toggleableShapes(),
-                // On is a filled shape, not just a tint.
-                colors = IconButtonDefaults.iconToggleButtonColors(
-                    checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ),
-            ) {
-                Icon(
-                    Icons.Rounded.TextFields,
-                    contentDescription = stringResource(
-                        when {
-                            editingCaption -> R.string.caption_done
-                            hasCaption -> R.string.caption_edit
-                            else -> R.string.caption_add
-                        },
-                    ),
-                )
+            discard()
+            when (layout) {
+                ReviewLayout.TopRight -> ToolPill(tools)
+                ReviewLayout.Vertical -> VerticalFloatingToolbar(expanded = true) { tools() }
+                else -> Unit
             }
         }
-        // The toolbar's own FAB slot is fixed-size; the send button takes the rest of the row for its label.
-        SendFab(target, send, onSend, Modifier.weight(1f, fill = false).then(fabModifier))
+    }
+    val arc = layout == ReviewLayout.Arc
+    BoxWithConstraints(
+        (if (arc) Modifier.matchParentSize() else Modifier.align(Alignment.BottomCenter))
+            // The shell consumes the navigation bar even when review covers the tabs.
+            .padding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom).asPaddingValues())
+            .padding(horizontal = 8.dp)
+            .padding(top = if (arc) 8.dp else 16.dp, bottom = if (arc) 0.dp else 16.dp),
+    ) {
+        if (arc && target != null && maxWidth < 588.dp) {
+            ReviewRecipient(
+                target, showTools, onChoose, onClearTarget,
+                Modifier.align(Alignment.TopEnd).padding(end = 8.dp)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                    .width(minOf(264.dp, maxWidth - 80.dp).coerceAtLeast(0.dp)),
+                compact = true,
+            )
         }
+        // Keep the recipient's full name on Send. Small windows also need a second row.
+        val inline = layout == ReviewLayout.Inline && target == null && maxWidth >= 352.dp
+        val split = layout == ReviewLayout.Split && showTools
+        val radial = arc || (layout == ReviewLayout.Wheel && showTools)
+        val centerSend = target == null && split && maxWidth >= 304.dp
+        Column(
+            modifier = when {
+                arc -> Modifier.align(Alignment.BottomCenter).padding(bottom = if (maxWidth >= 588.dp) 16.dp else 0.dp)
+                layout == ReviewLayout.Rail || split -> Modifier.fillMaxWidth()
+                else -> Modifier
+            },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (showTools && layout == ReviewLayout.Rail) {
+                VerticalFloatingToolbar(
+                    expanded = true,
+                    modifier = Modifier.align(Alignment.End).padding(end = 8.dp),
+                ) { tools() }
+            }
+            if (friendCode != null && send == SendFace.Label) {
+                AddFriendChip(friendCode, onClick = { onAddFriend(friendCode) })
+            }
+            if (target != null && !arc && send == SendFace.Label) {
+                val chooseHint = stringResource(R.string.review_choose_recipients)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TargetChip(target, onClear = onClearTarget, modifier = Modifier.weight(1f, fill = false), enabled = showTools)
+                    FilledTonalButton(
+                        onClick = onChoose,
+                        enabled = showTools,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = Color.Black.copy(alpha = 0.45f), contentColor = Color.White,
+                        ),
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.semantics { if (showTools) onClick(label = chooseHint) { onChoose(); true } },
+                    ) { Text(stringResource(R.string.review_choose)) }
+                }
+            }
+            if (radial) {
+                RadialReviewTools(
+                    arc, arcExpanded, onToggleArc, showTools, gallerySave, onText, onDraw, onSticker, onSave,
+                    target, onChoose, onClearTarget,
+                ) {
+                    SendFab(target, send, onSend, fabModifier, compact = true, autoCollapse = false, arc = arc)
+                }
+            }
+            if (split) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    ToolPill(textAndDraw)
+                    if (centerSend) SendFab(target, send, onSend, fabModifier, compact = true)
+                    ToolPill(stickerAndSave)
+                }
+            }
+            if (inline) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    bottomTools()
+                    SendFab(target, send, onSend, fabModifier, compact = true)
+                }
+            } else if (!centerSend && !radial) {
+                if (!layout.discardAtTop && layout != ReviewLayout.Below) bottomTools()
+                SendFab(target, send, onSend, fabModifier, compact = false)
+                if (layout == ReviewLayout.Below) bottomTools()
+            }
         }
     }
 }
@@ -1194,11 +1356,20 @@ private fun BoxScope.ReviewControls(
  * bold text only.
  */
 @Composable
-private fun SendFab(target: SendTarget?, send: SendFace, onClick: () -> Unit, modifier: Modifier) {
+private fun SendFab(
+    target: SendTarget?,
+    send: SendFace,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    compact: Boolean,
+    autoCollapse: Boolean = true,
+    arc: Boolean = false,
+) {
     val label = target?.let { stringResource(R.string.review_send_to_name, it.name) } ?: stringResource(R.string.review_send_to)
+    val height = if (arc) 56.dp else 64.dp
     val ambient = WhispTheme.ambientMotion
-    var expanded by remember { mutableStateOf(true) }
-    if (ambient && target == null) {
+    var expanded by remember(compact, target) { mutableStateOf(!compact) }
+    if (autoCollapse && !compact && ambient && target == null) {
         LaunchedEffect(Unit) {
             delay(2_000)
             expanded = false
@@ -1209,13 +1380,13 @@ private fun SendFab(target: SendTarget?, send: SendFace, onClick: () -> Unit, mo
     Surface(
         onClick = onClick,
         enabled = send == SendFace.Label,
-        shape = RoundedCornerShape(20.dp),
+        shape = if (arc) CircleShape else RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
         shadowElevation = 6.dp,
         modifier = modifier
-            .heightIn(min = 64.dp)
-            .widthIn(min = 64.dp)
+            .heightIn(min = height)
+            .widthIn(min = if (arc) 56.dp else 64.dp)
             .semantics {
                 contentDescription = label
                 when (send) {
@@ -1232,8 +1403,8 @@ private fun SendFab(target: SendTarget?, send: SendFace, onClick: () -> Unit, mo
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
             modifier = Modifier
-                .heightIn(min = 64.dp)
-                .padding(horizontal = 16.dp)
+                .heightIn(min = height)
+                .padding(horizontal = if (arc) 8.dp else 16.dp)
                 .animateContentSize(motion.defaultSpatialSpec()),
         ) {
             AnimatedContent(
@@ -1285,6 +1456,31 @@ fun rememberVideoPoster(media: CapturedMedia?): VideoPosterState {
         if (video != null) value = VideoPosterState(video, VideoPoster.firstFrame(video, sizePx))
     }
     return state
+}
+
+/** Crop to the same review frame before clipping the edited result to the square send tile. */
+@Composable
+internal fun ReviewThumbnail(review: CaptureStage.Review, media: @Composable () -> Unit) {
+    val aspect = review.captions.viewportAspect?.takeIf { it.isFinite() && it > 0f } ?: return
+    val overlay = remember(review.captions, review.markup.marks) {
+        ReviewOverlay(review.captions, review.markup.marks)
+    }
+    Box(
+        Modifier.fillMaxSize().clipToBounds(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .requiredSize(
+                    width = SendSheetThumbnailSize * maxOf(1f, aspect),
+                    height = SendSheetThumbnailSize / minOf(1f, aspect),
+                )
+                .drawWithContent {
+                    drawContent()
+                    overlay.drawOn(drawContext.canvas.nativeCanvas, size.width.toInt(), size.height.toInt())
+                },
+        ) { media() }
+    }
 }
 
 /** A small preview of the capture for the send sheet: the photo, or a video's first frame. */

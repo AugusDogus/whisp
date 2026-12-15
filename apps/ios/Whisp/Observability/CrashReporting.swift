@@ -21,6 +21,7 @@ enum CrashReporting {
     options.sendDefaultPii = false
     options.attachScreenshot = false
     options.attachViewHierarchy = false
+    options.enableAutoBreadcrumbTracking = false
     options.enableCaptureFailedRequests = false
     options.tracesSampleRate = nil
     options.enableAppHangTracking = false
@@ -31,15 +32,19 @@ enum CrashReporting {
     return options
   }
 
-  static func setUser(id: String?) {
+  @MainActor private static var recent = RecentReports()
+
+  @MainActor static func setUser(id: String?) {
+    recent = RecentReports()
     SentrySDK.setUser(id.map { User(userId: $0) })
   }
 
-  static func record(_ record: TelemetryRecord) {
+  @MainActor static func record(_ record: TelemetryRecord) {
     switch record.delivery {
     case .breadcrumb:
       SentrySDK.addBreadcrumb(breadcrumb(record))
     case .event:
+      guard recent.accept(record) else { return }
       SentrySDK.capture(event: event(record))
     }
   }
@@ -119,5 +124,18 @@ enum CrashReporting {
     case .warning: .warning
     case .error: .error
     }
+  }
+}
+
+/// Suppress the same handled failure during a retry burst, never SDK crashes.
+struct RecentReports {
+  private var entries: [(record: TelemetryRecord, time: ContinuousClock.Instant)] = []
+
+  mutating func accept(_ record: TelemetryRecord, now: ContinuousClock.Instant = .now) -> Bool {
+    entries.removeAll { $0.time.duration(to: now) >= .seconds(30) }
+    guard !entries.contains(where: { $0.record == record }) else { return false }
+    if entries.count >= 64 { entries.removeFirst() }
+    entries.append((record, now))
+    return true
   }
 }

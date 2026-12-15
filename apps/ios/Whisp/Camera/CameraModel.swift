@@ -111,10 +111,12 @@ final class CameraModel {
       return
     }
     do {
+      Observability.breadcrumb("camera starting")
       let lens = try await engine.start(position: position, zoom: zoom)
       guard generation == sessionGeneration else { return }
       adopt(lens)
       status = .running
+      Observability.breadcrumb("camera ready")
       if codeWatch == nil {
         codeWatch = Task { [weak self] in
           for await payload in engine.codes { self?.codeInView(payload) }
@@ -122,7 +124,8 @@ final class CameraModel {
       }
     } catch {
       guard generation == sessionGeneration else { return }
-      Logger.camera.error("Starting the camera failed: \(error.localizedDescription, privacy: .public)")
+      Observability.record(error, during: "initialize camera")
+      Logger.camera.error("Starting the camera failed: \(error.localizedDescription, privacy: .private)")
       status = .failed(Problem(kind: .failure, title: "Camera unavailable", message: error.localizedDescription))
     }
   }
@@ -132,7 +135,9 @@ final class CameraModel {
     sessionGeneration += 1
     status = .idle
     guard case .live(let engine) = source else { return }
+    Observability.breadcrumb("camera stopping")
     await engine.stop()
+    Observability.breadcrumb("camera stopped")
     await recordingDone?.value
   }
 
@@ -151,7 +156,8 @@ final class CameraModel {
       remember(next)
       zoom = 1
     } catch {
-      Logger.camera.error("Switching cameras failed: \(error.localizedDescription, privacy: .public)")
+      Observability.record(error, during: "switch camera")
+      Logger.camera.error("Switching cameras failed: \(error.localizedDescription, privacy: .private)")
     }
   }
 
@@ -259,7 +265,8 @@ final class CameraModel {
       }
       capture = Capture(fileURL: url, media: media)
     } catch {
-      Logger.camera.error("Recording failed: \(error.localizedDescription, privacy: .public)")
+      Observability.record(error, during: "record video")
+      Logger.camera.error("Recording failed: \(error.localizedDescription, privacy: .private)")
       recordingProblem = Problem(kind: .failure, title: "Video not recorded", message: error.localizedDescription)
     }
   }

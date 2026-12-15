@@ -75,7 +75,7 @@ class AddFriendsViewModel(
         }
         viewModelScope.launch {
             // Loads and publishes; the listener above picks it up.
-            CoreOutcome.of { core.friendRequests() }
+            CoreOutcome.of("friendRequests") { core.friendRequests() }
         }
         linkedUsername?.let(::searchNow)
     }
@@ -85,7 +85,7 @@ class AddFriendsViewModel(
         if (_state.value.refreshing) return
         _state.update { it.copy(refreshing = true) }
         viewModelScope.launch {
-            val outcome = CoreOutcome.of { core.friendRequests() }
+            val outcome = CoreOutcome.of("friendRequests") { core.friendRequests() }
             _state.update { it.copy(refreshing = false) }
             if (outcome is CoreOutcome.Failure) _messages.send(AddFriendsMessage.Failed(outcome.error))
         }
@@ -123,7 +123,7 @@ class AddFriendsViewModel(
             return
         }
         _state.update { it.copy(search = UserSearch.Searching(needle)) }
-        val search = when (val outcome = CoreOutcome.of { core.searchUsers(needle) }) {
+        val search = when (val outcome = CoreOutcome.action("searchUsers") { core.searchUsers(needle) }) {
             is CoreOutcome.Success -> UserSearch.Results(needle, outcome.value)
             is CoreOutcome.Failure -> UserSearch.Failed(needle, outcome.error)
         }
@@ -131,7 +131,7 @@ class AddFriendsViewModel(
     }
 
     fun sendRequest(user: UserSearchResult) = busy(user.id) {
-        when (val outcome = CoreOutcome.of { core.sendFriendRequest(user.id) }) {
+        when (val outcome = CoreOutcome.action("sendFriendRequest") { core.sendFriendRequest(user.id) }) {
             is CoreOutcome.Success -> {
                 markRelationship(user.id, Relationship.REQUEST_PENDING)
                 _messages.send(AddFriendsMessage.RequestSent(user.name))
@@ -141,19 +141,19 @@ class AddFriendsViewModel(
     }
 
     fun accept(request: FriendRequest) = busy(request.requestId) {
-        when (val outcome = CoreOutcome.of { core.acceptFriendRequest(request.requestId) }) {
+        when (val outcome = CoreOutcome.action("acceptFriendRequest") { core.acceptFriendRequest(request.requestId) }) {
             is CoreOutcome.Success -> {
                 markRelationship(request.fromUserId, Relationship.FRIEND)
                 _messages.send(AddFriendsMessage.Accepted(request.fromName))
                 // The new friend's row comes with the next friends list.
-                CoreOutcome.of { core.friends() }
+                CoreOutcome.of("friends") { core.friends() }
             }
             is CoreOutcome.Failure -> _messages.send(AddFriendsMessage.Failed(outcome.error))
         }
     }
 
     fun decline(request: FriendRequest) = busy(request.requestId) {
-        val outcome = CoreOutcome.of { core.declineFriendRequest(request.requestId) }
+        val outcome = CoreOutcome.action("declineFriendRequest") { core.declineFriendRequest(request.requestId) }
         // NotFound: it was no longer pending; the core already dropped it.
         if (outcome is CoreOutcome.Failure && outcome.error != UiError.Gone) {
             _messages.send(AddFriendsMessage.Failed(outcome.error))

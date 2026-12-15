@@ -47,10 +47,17 @@ import java.io.IOException
 /** A photo or video waiting in [CaptureStore] for review. */
 data class CapturedMedia(val file: File, val kind: MediaKind)
 
-/** Crops captures to the review frame and burns in any captions. */
+/**
+ * What an export is for. Library saves keep the capture's resolution. Sends render
+ * straight into the compressed send format, so the capture is decoded and encoded
+ * once and the queued file needs no second, lossy pass.
+ */
+enum class ExportTarget { Library, Send }
+
+/** Crops captures to the review frame and burns in markup and captions. */
 fun interface CaptionBurner {
-    /** Writes [media] with [captions] drawn in to [output]. Throws [IOException] on failure. */
-    suspend fun burn(media: CapturedMedia, captions: Captions, output: File)
+    /** Writes [media] with [marks] and [captions] drawn in to [output]. Throws [IOException] on failure. */
+    suspend fun burn(media: CapturedMedia, captions: Captions, marks: List<Mark>, output: File, target: ExportTarget)
 }
 
 /** Saves a copy of a capture to the device's photo library (Expo's Save button). */
@@ -117,6 +124,8 @@ data class Hearth(
     }
 }
 
+enum class GallerySave { Ready, Saving, Saved }
+
 sealed interface CaptureStage {
     data object Viewfinder : CaptureStage
 
@@ -126,7 +135,16 @@ sealed interface CaptureStage {
         val picker: RecipientPicker = RecipientPicker(),
         /** The username of a whisp code in the photo, once it has been read. */
         val friendCode: String? = null,
-    ) : CaptureStage
+        val markup: Markup = Markup(),
+        val gallerySave: GallerySave = GallerySave.Ready,
+    ) : CaptureStage {
+        fun sameArtwork(other: Review): Boolean =
+            media == other.media && captions.burned == other.captions.burned &&
+                captions.viewportAspect == other.captions.viewportAspect && markup.marks == other.markup.marks
+
+        val exportKind: MediaKind
+            get() = if (markup.marks.any { it.durationMs > 0 }) MediaKind.VIDEO else media.kind
+    }
 }
 
 sealed interface CameraMessage {
@@ -235,20 +253,26 @@ class CameraViewModel(
 
     fun setCaptionText(id: Int, text: String) = updateCaptions { it.setText(id, text) }
 
+    fun styleCaption(id: Int, style: CaptionStyle?) = updateCaptions { it.style(id, style) }
+
     fun moveCaption(id: Int, position: Float) = updateCaptions { it.move(id, position) }
 
     fun finishCaption() = updateCaptions { it.finishEditing() }
+
+    fun setMarkup(media: CapturedMedia, markup: Markup) = updateReview { review ->
+        if (review.media == media && !review.picker.busy) review.copy(markup = markup) else review
+    }
 
     /** The review viewport determines the crop and caption placement. */
     fun setCaptionViewport(aspect: Float) = updateCaptions { it.copy(viewportAspect = aspect) }
 
     /** Never fall back to the uncropped capture, even without captions. */
-    private suspend fun <T> withExport(review: CaptureStage.Review, use: suspend (File) -> T): T {
+    private suspend fun <T> withExport(review: CaptureStage.Review, target: ExportTarget, use: suspend (File) -> T): T {
         val media = review.media
         val captions = review.captions.finishEditing()
-        val copy = captures.newFile(media.kind)
+        val copy = captures.newFile(review.exportKind)
         try {
-            captionBurner.burn(media, captions, copy)
+            captionBurner.burn(media, captions, review.markup.marks, copy, target)
             return use(copy)
         } finally {
             captures.delete(copy)
@@ -258,12 +282,19 @@ class CameraViewModel(
     /** Saves the capture, captions burned in, to the photo library; review continues. */
     fun save() {
         val review = _stage.value as? CaptureStage.Review ?: return
+        if (review.gallerySave != GallerySave.Ready) return
+        _stage.value = review.copy(gallerySave = GallerySave.Saving)
         viewModelScope.launch {
             val saved = try {
-                withExport(review) { gallery.save(it, review.media.kind) }
+                withExport(review, ExportTarget.Library) { gallery.save(it, review.exportKind) }
                 true
             } catch (e: IOException) {
+                Observability.actionFailed(e, "save media")
                 false
+            }
+            updateReview { current ->
+                if (current.media != review.media) current
+                else current.copy(gallerySave = if (saved && current.sameArtwork(review)) GallerySave.Saved else GallerySave.Ready)
             }
             _messages.trySend(if (saved) CameraMessage.Saved else CameraMessage.SaveFailed)
         }
@@ -272,8 +303,8 @@ class CameraViewModel(
     fun loadFriends() {
         updatePicker { it.copy(friends = FriendsState.Loading) }
         viewModelScope.launch {
-            val friends = async { CoreOutcome.of { core.friends() } }
-            val groups = async { CoreOutcome.of { core.groups() } }
+            val friends = async { CoreOutcome.of("friends") { core.friends() } }
+            val groups = async { CoreOutcome.of("groups") { core.groups() } }
             val loaded = when (val outcome = friends.await()) {
                 is CoreOutcome.Success -> FriendsState.Loaded(
                     friends = outcome.value.sortedByDescending { it.streak },
@@ -316,7 +347,7 @@ class CameraViewModel(
         if (terms.saving) return
         updatePicker { it.copy(send = SendStatus.TermsRequired(saving = true)) }
         viewModelScope.launch {
-            when (val outcome = CoreOutcome.of { core.acceptContentPolicy() }) {
+            when (val outcome = CoreOutcome.action("acceptContentPolicy") { core.acceptContentPolicy() }) {
                 // Recheck: a suspension imposed meanwhile wins over the acceptance.
                 is CoreOutcome.Success -> {
                     updatePicker { it.copy(send = SendStatus.Enqueueing) }
@@ -330,7 +361,7 @@ class CameraViewModel(
     /** A refused send whose account could not be verified: the session listener shows sign-in. */
     fun signOut() {
         viewModelScope.launch {
-            val outcome = CoreOutcome.of { core.signOut() }
+            val outcome = CoreOutcome.action("signOut") { core.signOut() }
             if (outcome is CoreOutcome.Failure) updatePicker { it.copy(send = SendStatus.Failed(outcome.error)) }
         }
     }
@@ -341,7 +372,7 @@ class CameraViewModel(
     }
 
     private suspend fun checkThenEnqueue() {
-        when (val status = CoreOutcome.of { core.safetyStatus() }) {
+        when (val status = CoreOutcome.of("safetyStatus") { core.safetyStatus() }) {
             is CoreOutcome.Failure -> updatePicker { it.copy(send = SendStatus.Failed(status.error)) }
             is CoreOutcome.Success -> when (status.value) {
                 SafetyStatus.Allowed -> enqueue()
@@ -358,16 +389,17 @@ class CameraViewModel(
         val picker = review.picker
         val group = picker.selectedGroup
         val outcome = try {
-            withExport(review) { source ->
-                CoreOutcome.of {
+            withExport(review, ExportTarget.Send) { source ->
+                CoreOutcome.action("enqueueSend") {
                     if (group != null) {
-                        core.enqueueGroupSend(GroupSendRequest(source.absolutePath, media.kind, group.id))
+                        core.enqueueGroupSend(GroupSendRequest(source.absolutePath, review.exportKind, group.id))
                     } else {
-                        core.enqueueSend(SendRequest(source.absolutePath, media.kind, picker.selectedIds))
+                        core.enqueueSend(SendRequest(source.absolutePath, review.exportKind, picker.selectedIds))
                     }
                 }
             }
         } catch (e: IOException) {
+            Observability.actionFailed(e, "export send")
             updatePicker { it.copy(send = SendStatus.Idle) }
             _messages.trySend(CameraMessage.PreparationFailed)
             return
@@ -392,7 +424,12 @@ class CameraViewModel(
     }
 
     private fun updateReview(transform: (CaptureStage.Review) -> CaptureStage.Review) {
-        _stage.update { stage -> if (stage is CaptureStage.Review) transform(stage) else stage }
+        _stage.update { stage ->
+            if (stage !is CaptureStage.Review) return@update stage
+            val next = transform(stage)
+            if (stage.gallerySave == GallerySave.Saved && !stage.sameArtwork(next)) next.copy(gallerySave = GallerySave.Ready)
+            else next
+        }
     }
 
     private fun updateCaptions(transform: (Captions) -> Captions) =

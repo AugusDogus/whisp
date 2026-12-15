@@ -32,6 +32,6 @@ class WhispMessagingService : FirebaseMessagingService() {
         )
         val container = applicationContext.appContainer
         // Refreshes what the push affects so badges and lists are current on open.
-        container.applicationScope.launch { CoreOutcome.of { container.core.refreshForNotification(target) } }
+        container.applicationScope.launch { CoreOutcome.of("refreshForNotification") { container.core.refreshForNotification(target) } }
     }
 }

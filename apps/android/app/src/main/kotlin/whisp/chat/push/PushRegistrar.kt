@@ -51,7 +51,7 @@ class PushRegistrar(private val core: WhispCoreInterface, private val environmen
         return try {
             core.registerPushToken(registration).also { environment.expoPushToken = it }
         } catch (e: CoreException) {
-            Log.w(TAG, "Push registration failed; the next foreground retries: ${e.message}")
+            Log.w(TAG, "Push registration failed; the next foreground retries: ${e.javaClass.simpleName}")
             Observability.record(e, "register push")
             null
         }
@@ -64,7 +64,7 @@ class PushRegistrar(private val core: WhispCoreInterface, private val environmen
             core.unregisterPushToken(expo)
             environment.expoPushToken = null
         } catch (e: CoreException) {
-            Log.w(TAG, "Push unregister failed: ${e.message}")
+            Log.w(TAG, "Push unregister failed: ${e.javaClass.simpleName}")
             Observability.record(e, "unregister push")
         }
     }

@@ -1,5 +1,6 @@
 package whisp.chat.feature.camera
 
+import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -55,7 +56,7 @@ class CameraViewModelTest {
         sends = { id, start -> scheduled += id to start },
         target = target,
         clearTarget = { target.value = null },
-        captionBurner = { _, _, output -> output.writeText("framed") },
+        captionBurner = { _, _, _, output, _ -> output.writeText("framed") },
         friendCodes = { photo -> codes[photo] },
     )
 
@@ -146,7 +147,7 @@ class CameraViewModelTest {
             core = core,
             captures = captures,
             sends = { id, start -> scheduled += id to start },
-            captionBurner = { _, captions, output -> burned = captions; output.writeText("burned") },
+            captionBurner = { _, captions, _, output, _ -> burned = captions; output.writeText("burned") },
         )
         vm.capturePhoto()
         advanceUntilIdle()
@@ -167,6 +168,101 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun `saves export at library quality and sends export in the send format`() = runTest(main.dispatcher) {
+        val targets = mutableListOf<ExportTarget>()
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
+        core.onEnqueueSend = { "job-1" }
+        val vm = CameraViewModel(
+            core = core,
+            captures = captures,
+            sends = { _, _ -> },
+            captionBurner = { _, _, _, output, target -> targets += target; output.writeText("framed") },
+            gallery = { _, _ -> },
+        )
+        vm.capturePhoto()
+        advanceUntilIdle()
+        vm.setCaptionViewport(0.5f)
+        vm.save()
+        advanceUntilIdle()
+        vm.toggle("a")
+        vm.send()
+        advanceUntilIdle()
+
+        assertEquals(listOf(ExportTarget.Library, ExportTarget.Send), targets)
+    }
+
+    @Test
+    fun animatedPhotoSavesAndQueuesAsVideoAndUndoRestoresPhoto() = runTest(main.dispatcher) {
+        val saved = mutableListOf<MediaKind>()
+        val queued = mutableListOf<MediaKind>()
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
+        core.onEnqueueSend = {
+            assertEquals("mp4", File(it.sourcePath).extension)
+            queued += it.mediaKind
+            "job-1"
+        }
+        val vm = CameraViewModel(
+            core = core, captures = captures, sends = { _, _ -> },
+            captionBurner = { _, _, _, output, _ -> output.writeText("rendered") },
+            gallery = { _, kind -> saved += kind },
+        )
+        val original = vm.capturePhoto()
+        advanceUntilIdle()
+        val media = vm.review().media
+        val animation = object : Mark {
+            override val durationMs = 600L
+            override fun prepare(size: androidx.compose.ui.geometry.Size) = error("No rendering in this test")
+        }
+        val edited = Markup().edit(listOf(animation))
+        vm.setMarkup(media, edited)
+        vm.save()
+        advanceUntilIdle()
+        vm.setMarkup(media, edited.undo())
+        vm.save()
+        advanceUntilIdle()
+        assertEquals("jpeg", original.readText())
+        vm.setMarkup(media, edited)
+        vm.toggle("a")
+        vm.send()
+        advanceUntilIdle()
+        assertEquals(listOf(MediaKind.VIDEO, MediaKind.PHOTO), saved)
+        assertEquals(listOf(MediaKind.VIDEO), queued)
+    }
+
+    @Test
+    fun markupRemainsEditableAfterSavingAndSendingUsesLatestMarks() = runTest(main.dispatcher) {
+        val exports = mutableListOf<List<Mark>>()
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
+        core.onEnqueueSend = { "job-1" }
+        val vm = CameraViewModel(
+            core = core,
+            captures = captures,
+            sends = { _, _ -> },
+            captionBurner = { _, _, marks, output, _ ->
+                exports += marks
+                output.writeText("rendered")
+            },
+            gallery = { _, _ -> },
+        )
+        vm.capturePhoto()
+        advanceUntilIdle()
+        val media = vm.review().media
+        val first = Ink(InkBrush(), listOf(Offset(0.1f, 0.3f)))
+        val second = Ink(InkBrush(), listOf(Offset(0.6f, 0.7f)))
+        vm.setMarkup(media, Markup().edit(listOf(first)))
+        vm.save()
+        advanceUntilIdle()
+        vm.setMarkup(media, vm.review().markup.edit(listOf(first, second)))
+        vm.toggle("a")
+        vm.send()
+        advanceUntilIdle()
+        assertEquals(listOf(listOf(first), listOf(first, second)), exports)
+        vm.capturePhoto()
+        vm.setMarkup(media, Markup().edit(listOf(second)))
+        assertTrue(vm.review().markup.marks.isEmpty())
+    }
+
+    @Test
     fun `uncaptioned videos use the reviewed crop for saving and sending`() = runTest(main.dispatcher) {
         core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
         val exports = mutableListOf<String>()
@@ -178,7 +274,7 @@ class CameraViewModelTest {
             core = core,
             captures = captures,
             sends = { _, _ -> },
-            captionBurner = { _, captions, output ->
+            captionBurner = { _, captions, _, output, _ ->
                 assertEquals(0.5f, captions.viewportAspect)
                 assertTrue(captions.isEmpty)
                 output.writeText("cropped")
@@ -207,7 +303,7 @@ class CameraViewModelTest {
             core = core,
             captures = captures,
             sends = { _, _ -> error("Unexpected send") },
-            captionBurner = { _, _, output ->
+            captionBurner = { _, _, _, output, _ ->
                 output.writeText("partial")
                 throw java.io.IOException("Crop failed")
             },
@@ -383,7 +479,7 @@ class CameraViewModelTest {
             core = core,
             captures = captures,
             sends = { _, _ -> },
-            captionBurner = { _, captions, output -> output.writeText(if (captions.isEmpty) "framed" else "burned") },
+            captionBurner = { _, captions, _, output, _ -> output.writeText(if (captions.isEmpty) "framed" else "burned") },
             gallery = { file, kind -> saved += file.readText() to kind },
         )
         val messages = mutableListOf<CameraMessage>()
@@ -392,9 +488,13 @@ class CameraViewModelTest {
         advanceUntilIdle()
 
         vm.save()
+        assertEquals(GallerySave.Saving, vm.review().gallerySave)
+        vm.save()
         advanceUntilIdle()
+        assertEquals(GallerySave.Saved, vm.review().gallerySave)
         vm.addCaption(0.5f)
         vm.setCaptionText(1, "hi")
+        assertEquals(GallerySave.Ready, vm.review().gallerySave)
         vm.save()
         advanceUntilIdle()
 
@@ -411,7 +511,7 @@ class CameraViewModelTest {
             core = core,
             captures = captures,
             sends = { _, _ -> },
-            captionBurner = { _, _, output -> output.writeText("framed") },
+            captionBurner = { _, _, _, output, _ -> output.writeText("framed") },
             gallery = { _, _ -> throw java.io.IOException("full") },
         )
         val messages = mutableListOf<CameraMessage>()
@@ -423,6 +523,7 @@ class CameraViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf(CameraMessage.SaveFailed), messages)
+        assertEquals(GallerySave.Ready, vm.review().gallerySave)
         assertTrue(photo.exists())
         collecting.cancel()
     }

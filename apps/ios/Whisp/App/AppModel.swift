@@ -22,26 +22,53 @@ final class AppModel {
   /// Nil in previews and the demo runtime.
   let settings: BuildSettings?
 
-  private(set) var session: SessionState
+  private(set) var session: SessionState {
+    didSet { invalidateWaitingCache() }
+  }
   /// Shared across tab visits. Sign-in reads this profile for the personal accent.
   private(set) var ownProfile: DiscordProfileModel?
   /// Why the session could not be restored (locked Keychain, unreadable record).
   private(set) var startupProblem: Problem?
   private(set) var friends: Loadable<[Friend]> = .loading {
-    // Every face's photo is in memory before a sheet or row shows it.
-    didSet { AvatarImages.shared.prefetch((friends.value ?? []).compactMap { $0.imageUrl.flatMap(URL.init(string:)) }) }
+    didSet {
+      rebuildFriendIndex()
+      // Every face's photo is in memory before a sheet or row shows it.
+      AvatarImages.shared.prefetch((friends.value ?? []).compactMap { $0.imageUrl.flatMap(URL.init(string:)) })
+    }
   }
-  private(set) var inbox: [InboxItem] = []
+  private(set) var inbox: [InboxItem] = [] {
+    didSet {
+      invalidateWaitingCache()
+      invalidateFriendsListCaches()
+    }
+  }
   private(set) var inboxProblem: Problem?
-  private(set) var outbox: [OutboxItem] = []
+  private(set) var outbox: [OutboxItem] = [] {
+    didSet {
+      updateOutboxFlags()
+      cachedNeedsAttention = nil
+    }
+  }
   /// A send that just paused, failed, or skipped friends, announced once.
   var sendNotice: Toast?
   private(set) var requests: [FriendRequest] = []
   private(set) var groups: [GroupSummary] = [] {
     didSet {
+      rebuildGroupIndex()
+      cachedRailEntries = nil
+      cachedNeedsAttention = nil
       AvatarImages.shared.prefetch(groups.flatMap(\.memberAvatars).compactMap { $0.imageUrl.flatMap(URL.init(string:)) })
     }
   }
+  private var friendsById: [String: Friend] = [:]
+  private var groupsById: [String: GroupSummary] = [:]
+  private(set) var activeSendsCount: Int = 0
+  private(set) var hasPausedSends: Bool = false
+  @ObservationIgnored private var cachedWaitingPeople: [Person]?
+  @ObservationIgnored private var cachedWaitingNames: String?
+  @ObservationIgnored private var cachedFriendRows: FriendRows?
+  @ObservationIgnored private var cachedRailEntries: [RailEntry]?
+  @ObservationIgnored private var cachedNeedsAttention: [StalledSend]?
   private(set) var counts = InboxCounts(directUnread: 0, groupUnread: 0, friendRequests: 0)
   private(set) var isSigningIn = false
   /// False until permissions and terms were offered once on this install.
@@ -51,7 +78,8 @@ final class AppModel {
   private(set) var migrationNotices: [MigrationNotice] = []
 
   @ObservationIgnored private let directories: AppDirectories?
-  @ObservationIgnored private var observers: [Task<Void, Never>] = []
+  @ObservationIgnored private var sessionObserver: Task<Void, Never>?
+  @ObservationIgnored private var accountObservers: [Task<Void, Never>] = []
   @ObservationIgnored private var started = false
   /// The core's foreground polling (`startLiveUpdates`), held while the app
   /// is in the foreground so whisps and requests appear without push.
@@ -104,16 +132,29 @@ final class AppModel {
     guard !started else { return }
     started = true
     observe()
-    await resumeLiveUpdates()
-    if let directories {
-      do { try directories.prepare() } catch {
-        Logger.app.error("Preparing app directories failed: \(error.localizedDescription, privacy: .public)")
+    // Sweep crash leftovers during migration, before a restored session can create captures.
+    async let live: Void = resumeLiveUpdates()
+    let dirs = directories
+    let coreRef = core
+    async let prepDirs: Void = Task.detached(priority: .userInitiated) {
+      if let dirs {
+        do { try dirs.prepare() } catch {
+          Observability.recordLater(error, during: "prepare app directories")
+          Logger.app.error("Preparing app directories failed: \(error.localizedDescription, privacy: .private)")
+        }
       }
-    }
-    CaptureStore.purge()
+    }.value
+    async let cleanup: Void = Task.detached(priority: .userInitiated) {
+      CaptureStore.purge()
+      do { try coreRef.purgePlaintext() } catch {
+        Logger.app.error("Purging leftover plaintext failed: \(error.localizedDescription, privacy: .private)")
+        await MainActor.run { Observability.record(error, during: "purge plaintext") }
+      }
+    }.value
     if let beforeRestore, let outcome = await beforeRestore() { showMigrationOutcome(outcome) }
-    purgePlaintext()
+    _ = await (prepDirs, cleanup)
     await restoreSession()
+    await live
     #if DEBUG
       await signInFromLaunchArgument()
     #endif
@@ -123,13 +164,23 @@ final class AppModel {
   /// not delete because the app was suspended mid-release.
   func activate() async {
     guard started else { return }
-    await resumeLiveUpdates()
-    purgePlaintext()
-    guard account != nil else { return }
+    async let live: Void = resumeLiveUpdates()
+    let coreRef = core
+    async let purge: Void = Task.detached(priority: .userInitiated) {
+      do { try coreRef.purgePlaintext() } catch {
+        Logger.app.error("Purging leftover plaintext failed: \(error.localizedDescription, privacy: .private)")
+        await MainActor.run { Observability.record(error, during: "purge plaintext") }
+      }
+    }.value
+    guard account != nil else {
+      _ = await (live, purge)
+      return
+    }
     sends.runNow(jobIds: nil)
     onActive?()
-    await prepareDevice()
-    await refresh()
+    async let device: Void = prepareDevice()
+    async let lists: Void = refresh()
+    _ = await (live, purge, device, lists)
   }
 
   /// The app left the foreground: stop polling until the next activation.
@@ -169,49 +220,49 @@ final class AppModel {
           await waitForProtectedData()
         }
       } catch {
-        startupProblem = Problem(error)
+        startupProblem = Problem(error, during: "restore session")
         return
       }
     }
   }
 
-  private func purgePlaintext() {
-    do { try core.purgePlaintext() } catch {
-      Logger.app.error("Purging leftover plaintext failed: \(error.localizedDescription, privacy: .public)")
-      Observability.record(error, during: "purge plaintext")
-    }
-  }
-
   private func observe() {
     let core = core
-    observers = [
-      Task { [weak self] in
-        for await state in core.sessionUpdates() { self?.apply(state) }
-      },
+    sessionObserver = Task { [weak self] in
+      for await state in core.sessionUpdates() { self?.apply(state) }
+    }
+    if account != nil { observeAccount() }
+  }
+
+  /// Subscribe after the session is applied. Each channel replays its last
+  /// snapshot, even when restore delivered the lists before the session task ran.
+  private func observeAccount() {
+    let core = core
+    accountObservers = [
       Task { [weak self] in
         for await items in core.inboxUpdates() {
-          guard let self, account != nil else { continue }
+          guard let self, !Task.isCancelled else { return }
           inbox = items.sorted { $0.receivedAt < $1.receivedAt }
         }
       },
       Task { [weak self] in
-        for await items in core.outboxUpdates() { self?.apply(items) }
+        for await items in core.outboxUpdates() where !Task.isCancelled { self?.apply(items) }
       },
       Task { [weak self] in
         for await rows in core.friendsUpdates() {
-          guard let self, account != nil else { continue }
+          guard let self, !Task.isCancelled else { return }
           friends = .loaded(rows)
         }
       },
       Task { [weak self] in
-        for await requests in core.friendRequestUpdates() { self?.requests = requests }
+        for await requests in core.friendRequestUpdates() where !Task.isCancelled { self?.requests = requests }
       },
       Task { [weak self] in
-        for await groups in core.groupsUpdates() { self?.groups = groups }
+        for await groups in core.groupsUpdates() where !Task.isCancelled { self?.groups = groups }
       },
       Task { [weak self] in
         for await counts in core.inboxCountUpdates() {
-          guard let self else { continue }
+          guard let self, !Task.isCancelled else { return }
           self.counts = counts
           onCountsChanged?(unreadCount)
         }
@@ -246,6 +297,7 @@ final class AppModel {
       startupProblem = nil
       migrationNotices.removeAll { $0 == .signInAgain }
       if wasSignedIn { clearAccountState() }
+      observeAccount()
       Task { await didSignIn() }
       if let target = pendingNotification {
         pendingNotification = nil
@@ -274,6 +326,13 @@ final class AppModel {
 
   /// The next account must not inherit this one's capture, screens, or lists.
   private func clearAccountState() {
+    accountObservers.forEach { $0.cancel() }
+    accountObservers.removeAll()
+    counts = InboxCounts(directUnread: 0, groupUnread: 0, friendRequests: 0)
+    onCountsChanged?(0)
+    outbox = []
+    sendFeedback = SendFeedback()
+    ProfileIconCache.shared.clear()
     ownProfile = nil
     friends = .loading
     inbox = []
@@ -288,16 +347,22 @@ final class AppModel {
   }
 
   private func didSignIn() async {
-    await prepareDevice()
+    onActive?()
+    // Load outbox locally before prepareDevice uses the network, while list refreshes start immediately.
+    async let device: Void = loadOutboxAndPrepareDevice()
+    async let lists: Void = refresh()
+    _ = await (device, lists)
+  }
+
+  private func loadOutboxAndPrepareDevice() async {
     do {
       _ = try await core.outbox()
     } catch {
-      Logger.app.notice("Loading the outbox failed: \(error.localizedDescription, privacy: .public)")
+      Logger.app.notice("Loading the outbox failed: \(error.localizedDescription, privacy: .private)")
       Observability.record(error, during: "load outbox")
     }
+    await prepareDevice()
     sends.runNow(jobIds: nil)
-    onActive?()
-    await refresh()
   }
 
   private func prepareDevice() async {
@@ -305,14 +370,14 @@ final class AppModel {
       _ = try await core.prepareDevice()
     } catch {
       // Sends and opens surface their own errors; this keeps keys topped up.
-      Logger.app.notice("Preparing the device failed: \(error.localizedDescription, privacy: .public)")
+      Logger.app.notice("Preparing the device failed: \(error.localizedDescription, privacy: .private)")
       Observability.record(error, during: "prepare device")
     }
     do {
       // Recipients' new devices get the keys of whisps they haven't opened.
       _ = try await core.reshareSentKeys()
     } catch {
-      Logger.app.notice("Resharing sent keys failed: \(error.localizedDescription, privacy: .public)")
+      Logger.app.notice("Resharing sent keys failed: \(error.localizedDescription, privacy: .private)")
       Observability.record(error, during: "reshare sent keys")
     }
   }
@@ -342,7 +407,7 @@ final class AppModel {
     } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
       return
     } catch {
-      signInProblem = Problem(error)
+      signInProblem = Problem(error, during: "sign in")
     }
   }
 
@@ -350,7 +415,7 @@ final class AppModel {
     do {
       try await core.signOut()
     } catch {
-      throw Problem(error)
+      throw Problem(error, during: "sign out")
     }
   }
 
@@ -360,7 +425,7 @@ final class AppModel {
     do {
       try await core.deleteAccount()
     } catch {
-      throw Problem(error)
+      throw Problem(error, during: "delete account")
     }
   }
 
@@ -398,6 +463,7 @@ final class AppModel {
       case .nothingToImport, .locked, .failed: nil
       }
     if report?.onboardingComplete == true, !onboardingComplete { completeOnboarding() }
+    if case .finished = outcome { preferences.legacyMigrationDone = true }
   }
 
   func completeOnboarding() {
@@ -413,7 +479,7 @@ final class AppModel {
     } catch {
       // A shown failure is recorded by `Problem`.
       if friends.value == nil { friends = .failed(Problem(error)) } else { Observability.record(error, during: "load friends") }
-      Logger.app.notice("Loading friends failed: \(error.localizedDescription, privacy: .public)")
+      Logger.app.notice("Loading friends failed: \(error.localizedDescription, privacy: .private)")
     }
   }
 
@@ -432,14 +498,14 @@ final class AppModel {
 
   func refreshRequests() async {
     do { _ = try await core.friendRequests() } catch {
-      Logger.app.notice("Loading friend requests failed: \(error.localizedDescription, privacy: .public)")
+      Logger.app.notice("Loading friend requests failed: \(error.localizedDescription, privacy: .private)")
       Observability.record(error, during: "load friend requests")
     }
   }
 
   func refreshGroups() async {
     do { _ = try await core.groups() } catch {
-      Logger.app.notice("Loading groups failed: \(error.localizedDescription, privacy: .public)")
+      Logger.app.notice("Loading groups failed: \(error.localizedDescription, privacy: .private)")
       Observability.record(error, during: "load groups")
     }
   }
@@ -476,7 +542,7 @@ final class AppModel {
         }
       } catch {
         Logger.app.error(
-          "Listing group \(group.id, privacy: .private) for the hearth pill failed: \(error.localizedDescription, privacy: .public)")
+          "Listing group \(group.id, privacy: .private) for the hearth pill failed: \(error.localizedDescription, privacy: .private)")
         Observability.recordLater(error, during: "list group inbox for the hearth pill")
       }
     }
@@ -488,16 +554,148 @@ final class AppModel {
     }
   }
 
+  private func rebuildFriendIndex() {
+    let list = friends.value ?? []
+    var map: [String: Friend] = [:]
+    map.reserveCapacity(list.count)
+    for friend in list { map[friend.id] = friend }
+    friendsById = map
+    invalidateWaitingCache()
+    invalidateFriendsListCaches()
+    cachedNeedsAttention = nil
+  }
+
+  private func rebuildGroupIndex() {
+    var map: [String: GroupSummary] = [:]
+    map.reserveCapacity(groups.count)
+    for group in groups { map[group.id] = group }
+    groupsById = map
+    invalidateWaitingCache()
+  }
+
+  private func updateOutboxFlags() {
+    var active = 0
+    var paused = false
+    for item in outbox {
+      switch item.status {
+      case .sending: active += 1
+      case .blocked: paused = true
+      default: break
+      }
+    }
+    activeSendsCount = active
+    hasPausedSends = paused
+  }
+
+  private func invalidateFriendsListCaches() {
+    cachedFriendRows = nil
+    cachedRailEntries = nil
+  }
+
+  /// Memoized sorted friend rows for `FriendsScreen`, rebuilt only when `friends` or `inbox` change.
+  var friendRows: FriendRows {
+    access(keyPath: \.friends)
+    access(keyPath: \.inbox)
+    if let cachedFriendRows { return cachedFriendRows }
+    let built = FriendRows(friends: friends.value ?? [], inbox: inbox)
+    cachedFriendRows = built
+    return built
+  }
+
+  /// Memoized New rail entries built in a single O(F + I + G) pass instead of per-row inbox scans.
+  var railEntries: [RailEntry] {
+    access(keyPath: \.friends)
+    access(keyPath: \.inbox)
+    access(keyPath: \.groups)
+    if let cachedRailEntries { return cachedRailEntries }
+    var directSummary: [String: (count: Int, newest: InboxItem)] = [:]
+    directSummary.reserveCapacity(min(inbox.count, 32))
+    for item in inbox where item.groupId == nil {
+      if var existing = directSummary[item.senderId] {
+        existing.count += 1
+        if item.receivedAt > existing.newest.receivedAt { existing.newest = item }
+        directSummary[item.senderId] = existing
+      } else {
+        directSummary[item.senderId] = (1, item)
+      }
+    }
+    var entries: [RailEntry] = []
+    entries.reserveCapacity(directSummary.count + groups.count)
+    for row in friendRows.rows {
+      guard let summary = directSummary[row.id] else { continue }
+      entries.append(
+        RailEntry(
+          id: row.id, name: row.friend.name, count: summary.count,
+          kind: summary.newest.mediaKind ?? FriendStatus(row.friend).mediaKind,
+          at: summary.newest.receivedAt,
+          target: .person(Person(row.friend))))
+    }
+    for group in groups where group.unreadCount > 0 {
+      entries.append(
+        RailEntry(
+          id: group.id, name: group.name, count: Int(group.unreadCount), kind: .photo,
+          at: group.lastMessageAt ?? .distantPast,
+          target: .group(group.memberAvatars.map(person(for:)))))
+    }
+    entries.sort { $0.at > $1.at }
+    cachedRailEntries = entries
+    return entries
+  }
+
+  /// Cached `needsAttention` accessor backing `AppModel.needsAttention` in `NeedsAttention.swift`.
+  func cachedStalledSends(_ compute: () -> [StalledSend]) -> [StalledSend] {
+    access(keyPath: \.outbox)
+    access(keyPath: \.friends)
+    access(keyPath: \.groups)
+    if let cachedNeedsAttention { return cachedNeedsAttention }
+    let built = compute()
+    cachedNeedsAttention = built
+    return built
+  }
+
+  // A cached read still needs to subscribe the view to subsequent list changes.
+  private func observeWaitingInputs() {
+    access(keyPath: \.session)
+    access(keyPath: \.friends)
+    access(keyPath: \.groups)
+    access(keyPath: \.inbox)
+  }
+
+  private func invalidateWaitingCache() {
+    cachedWaitingPeople = nil
+    cachedWaitingNames = nil
+  }
+
   /// Who's waiting, newest first: people with direct whisps, then groups.
   var waitingPeople: [Person] {
-    var seen = Set<String>()
-    let senders = inbox.filter { $0.groupId == nil }.sorted { $0.receivedAt > $1.receivedAt }
-      .filter { seen.insert($0.senderId).inserted }
-      .map { person(for: $0.senderId) }
-    let groups = groups.filter { $0.unreadCount > 0 }
+    observeWaitingInputs()
+    if let cachedWaitingPeople { return cachedWaitingPeople }
+    var latestBySender: [String: (receivedAt: Date, senderName: String?)] = [:]
+    for item in inbox where item.groupId == nil {
+      if let existing = latestBySender[item.senderId] {
+        if item.receivedAt > existing.receivedAt {
+          latestBySender[item.senderId] = (item.receivedAt, item.senderName ?? existing.senderName)
+        }
+      } else {
+        latestBySender[item.senderId] = (item.receivedAt, item.senderName)
+      }
+    }
+    let senders = latestBySender
+      .sorted { $0.value.receivedAt > $1.value.receivedAt }
+      .map { senderId, info -> Person in
+        if let account, account.id == senderId {
+          return Person(id: account.id, name: account.name, imageURL: account.imageUrl.flatMap(URL.init(string:)))
+        }
+        if let friend = friendsById[senderId] { return Person(friend) }
+        if let name = info.senderName { return Person(id: senderId, name: name, imageURL: nil) }
+        return Person(id: senderId, name: "Someone", imageURL: nil, isUnknown: true)
+      }
+    let unreadGroups = groups.filter { $0.unreadCount > 0 }
       .sorted { ($0.lastMessageAt ?? .distantPast) > ($1.lastMessageAt ?? .distantPast) }
       .map { Person(id: $0.id, name: $0.name, imageURL: nil) }
-    return senders + groups
+    let result = senders + unreadGroups
+    cachedWaitingPeople = result
+    return result
   }
 
   /// Up to three faces of who's waiting (the camera's hearth pill, iPad's
@@ -507,9 +705,17 @@ final class AppModel {
   /// "maya, theo and sam", or "maya, theo and 3 others": a person's first
   /// name, a group's whole name.
   var waitingNames: String {
-    let names = waitingPeople.map { person in groups.contains { $0.id == person.id } ? person.name : person.firstName }
-    guard names.count > 3 else { return RecipientSummary.list(names) }
-    return "\(names[0]), \(names[1]) and \(names.count - 2) others"
+    observeWaitingInputs()
+    if let cachedWaitingNames { return cachedWaitingNames }
+    let names = waitingPeople.map { person in groupsById[person.id] != nil ? person.name : person.firstName }
+    let result: String
+    if names.count > 3 {
+      result = "\(names[0]), \(names[1]) and \(names.count - 2) others"
+    } else {
+      result = RecipientSummary.list(names)
+    }
+    cachedWaitingNames = result
+    return result
   }
 
   /// Tapping a friend: open their unread whisps, or reply with the camera.
@@ -525,7 +731,7 @@ final class AppModel {
     if let account, account.id == userId {
       return Person(id: account.id, name: account.name, imageURL: account.imageUrl.flatMap(URL.init(string:)))
     }
-    if let friend = friends.value?.first(where: { $0.id == userId }) { return Person(friend) }
+    if let friend = friendsById[userId] { return Person(friend) }
     guard let name = inbox.first(where: { $0.senderId == userId })?.senderName else {
       return Person(id: userId, name: "Someone", imageURL: nil, isUnknown: true)
     }
@@ -539,11 +745,11 @@ final class AppModel {
 
   /// A friend's name, or nil when they are not in the friends list.
   func knownName(for friendId: String) -> String? {
-    friends.value?.first { $0.id == friendId }?.name
+    friendsById[friendId]?.name
   }
 
   func groupName(for groupId: String) -> String {
-    groups.first { $0.id == groupId }?.name ?? "a group"
+    groupsById[groupId]?.name ?? "a group"
   }
 
   /// The people a target names (group members are not listed).
@@ -594,7 +800,7 @@ final class AppModel {
         try await core.refreshForNotification(target: target)
       }
     } catch {
-      Logger.app.notice("Refreshing for a notification failed: \(error.localizedDescription, privacy: .public)")
+      Logger.app.notice("Refreshing for a notification failed: \(error.localizedDescription, privacy: .private)")
       Observability.record(error, during: "refresh for notification")
     }
     router.viewer = nil
@@ -636,12 +842,12 @@ final class AppModel {
   }
 
   func removeFriend(_ friendId: String) async throws(Problem) {
-    do { try await core.removeFriend(friendId: friendId) } catch { throw Problem(error) }
+    do { try await core.removeFriend(friendId: friendId) } catch { throw Problem(error, during: "remove friend") }
   }
 
   /// Blocks `userId`. The core drops them from every local list at once.
   func block(_ userId: String) async throws(Problem) {
-    do { try await core.blockUser(userId: userId) } catch { throw Problem(error) }
+    do { try await core.blockUser(userId: userId) } catch { throw Problem(error, during: "block user") }
     if let viewer = router.viewer, viewer.entries.contains(where: { $0.sender.id == userId }) {
       router.viewer = nil
     }
@@ -667,7 +873,7 @@ final class AppModel {
           request: GroupSendRequest(sourcePath: source, mediaKind: capture.kind, groupId: groupId))
       }
     } catch {
-      throw Problem(error)
+      throw Problem(error, during: "enqueue send")
     }
     camera.discard()
     router.target = nil
@@ -679,7 +885,7 @@ final class AppModel {
     do {
       try await core.retrySend(jobId: item.jobId)
     } catch {
-      throw Problem(error)
+      throw Problem(error, during: "retry send")
     }
     sends.runNow(jobIds: [item.jobId])
   }
@@ -690,7 +896,7 @@ final class AppModel {
     var retried: [String] = []
     defer { if !retried.isEmpty { sends.runNow(jobIds: retried) } }
     for item in outbox where item.isPausedDirectSend(to: friendId) {
-      do { try await core.retrySend(jobId: item.jobId) } catch { throw Problem(error) }
+      do { try await core.retrySend(jobId: item.jobId) } catch { throw Problem(error, during: "retry send") }
       retried.append(item.jobId)
     }
   }
@@ -699,7 +905,7 @@ final class AppModel {
     do {
       try await core.dismissSend(jobId: item.jobId)
     } catch {
-      throw Problem(error)
+      throw Problem(error, during: "dismiss send")
     }
   }
 
@@ -724,7 +930,7 @@ final class AppModel {
       do {
         _ = try await core.signInWithDevSession(sessionToken: token.trimmingCharacters(in: .whitespacesAndNewlines))
       } catch {
-        signInProblem = Problem(error)
+        signInProblem = Problem(error, during: "sign in")
       }
     }
 

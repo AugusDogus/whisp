@@ -91,11 +91,11 @@ session store) moved into whisp-core and the per-app `Send/`, `Core/` and
 - **Send to myself** (`preview-settings.tsx`) only existed in the
   `whisp.chat.preview` EAS build. The native apps have no preview variant;
   dev sessions from `tooling/native-dev` cover self-testing.
-- **Ciphertext prefetch and the persisted query cache**: Expo downloaded
-  ciphertext ahead of time and restored its query cache offline. whisp-core
-  downloads at open (core contract, "Opening") and keeps snapshots in
-  memory, so a cold start without a network shows loading or offline states
-  instead of the last lists.
+- **Ciphertext prefetch and offline lists.** whisp-core restores encrypted
+  friend, request, group and direct inbox metadata for the current login.
+  Inbox refresh preloads up to two encrypted attachments in memory, each
+  at most 6 MiB. The viewer opens one whisp ahead. Every display still
+  requires an online claim.
 - **Startup diagnostics** (expo-updates launch logs) have no native
   counterpart; Sentry's native crash handler covers launch crashes.
 - **One-time "captions are burned in" video save alert** is obsolete: captions

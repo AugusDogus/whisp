@@ -208,7 +208,7 @@ actor CaptureEngine {
       device.torchMode = on ? .on : .off
       device.unlockForConfiguration()
     } catch {
-      Logger.camera.notice("Torch unavailable: \(error.localizedDescription, privacy: .public)")
+      Logger.camera.notice("Torch unavailable: \(error.localizedDescription, privacy: .private)")
     }
   }
 
@@ -224,7 +224,7 @@ actor CaptureEngine {
       device.videoZoomFactor = clamped
       device.unlockForConfiguration()
     } catch {
-      Logger.camera.notice("Zoom unavailable: \(error.localizedDescription, privacy: .public)")
+      Logger.camera.notice("Zoom unavailable: \(error.localizedDescription, privacy: .private)")
     }
   }
 
@@ -244,7 +244,7 @@ actor CaptureEngine {
       }
       device.unlockForConfiguration()
     } catch {
-      Logger.camera.notice("Focus unavailable: \(error.localizedDescription, privacy: .public)")
+      Logger.camera.notice("Focus unavailable: \(error.localizedDescription, privacy: .private)")
     }
   }
 
