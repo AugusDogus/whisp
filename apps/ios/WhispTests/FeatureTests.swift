@@ -112,6 +112,8 @@ import WhispCore
     defer { window.isHidden = true }
     try await waitUntil { UITabBarController.all(under: host).first?.selectedIndex == 1 }
     let tabs = try #require(UITabBarController.all(under: host).first)
+    // SwiftUI uses viewControllers on iOS 26 and tabs on iOS 27.
+    #expect((tabs.viewControllers?.count ?? tabs.tabs.count) == 3)
     let camera = try #require(tabs.selectedViewController?.view)
     let delegate = tabs.delegate
     let drag = PageDrag(width: tabs.view.bounds.width, left: false)
@@ -182,7 +184,7 @@ import WhispCore
     }
   }
 
-  @Test func swipingMovesOneTabWithoutWrappingOrEnteringSearch() {
+  @Test func swipingMovesOneTabWithoutWrapping() {
     let router = Router()
     #expect(router.swipeDestination(from: .camera, forward: false) == .friends)
     #expect(router.swipeDestination(from: .camera, forward: true) == .profile)
@@ -192,8 +194,6 @@ import WhispCore
     router.tab = .friends
     #expect(router.swipeDestination(from: .friends, forward: false) == nil)
     #expect(router.swipeDestination(from: .friends, forward: true) == .camera)
-    router.tab = .search
-    #expect(router.swipeDestination(from: .search, forward: false) == nil)
   }
 
   @Test func swipingLeavesDetailsSheetsAndTheViewerAlone() {

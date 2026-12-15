@@ -55,7 +55,6 @@ Rejected for now (with reasons):
 - Ember Loop's **Android camera-rooted drawer**: replaces standard M3 navigation with a bespoke pattern, and keeping CameraX alive under a sheet costs battery. `NavigationSuiteScaffold` is the idiom.
 - Moving iOS **Profile out of the tab bar**: Profile hosts the terms gate and the outbox; it stays a tab.
 - Afterglow's **dynamic color off by default** on Android: dynamic color stays on, but only the accent follows it; surfaces and actions keep whisp's brand neutrals (section 2.2).
-- Center Stage's **iOS search tab** (`Tab(role: .search)`): good, but it touches `AppTab`, tab tests and every MainTabView snapshot. Key flows keep `.searchable` on Friends; the search tab moves to the rollout.
 - **Send flight** (capture arcs into a tab or face): no stable anchor for an iOS tab bar item. Rollout, if at all.
 - An **end card** after the last whisp ("Gone. Only you saw it."): it adds a tap to every view session. The burn plus Reply already make the end an event.
 
@@ -308,7 +307,7 @@ TabView(selection: $router.tab)                         .tabViewStyle(.sidebarAd
 .sensoryFeedback(.selection, trigger: router.tab)        // exists
 ```
 
-- In compact layouts, swipe horizontally between Friends, Camera and Profile. Search stays separate. The New rail scrolls independently. Detail screens, the viewer, capture, recording and review keep their own gestures.
+- In compact layouts, swipe horizontally between Friends, Camera and Profile. Search lives at the top of Friends. The New rail scrolls independently. Detail screens, the viewer, capture, recording and review keep their own gestures.
 - `@Namespace viewerNS` lives on `MainTabView` and is passed down through the environment. Every avatar that can open whisps (rail items, friend and group rows, group inbox rows, the camera hearth pill) gets `.matchedTransitionSource(id: key, in: viewerNS) { $0.clipShape(.circle) }`.
 - `Router` gains `viewerSource: String?`. It is set right before `viewer` and cleared on dismiss. When it is `nil` (push notification, deep link, source scrolled off or removed) the cover uses the default cover animation. A source counts as live only if its view is currently in the hierarchy; the rail and rows clear their key `onDisappear`.
 - Friends toolbar: **one** glass `Menu` at `.topBarTrailing`: label `plus`, items "Add Friends" (`person.badge.plus`) and "New Group" (`person.3.fill`), `.badge(requests.count)`. Replaces today's two hard-to-tell-apart glyphs.
@@ -837,7 +836,6 @@ Cut order if time runs short (last cut first): Android bloom (keep the shared av
 - Profile and settings: stretchy Discord banner header, stat tiles (friends, groups, longest streak), Settings-style symbol tiles; Devices, Blocked, Encryption recovery, Notifications, Account, Outbox.
 - Add friends and requests: Add morphs to Requested; Accept / Decline as connected ButtonGroup (Android); request accepted slides into Friends.
 - Friend profile sheet, report and block flows restyled.
-- iOS search tab (`Tab(role: .search)`) replacing `.searchable` on Friends.
 - Android adaptive list-detail (`material3-adaptive-navigation3`, version-aligned with material3 1.5.0 and navigation3 1.2.2). (iPad's `NavigationSplitView` for Friends shipped; see 13.2.)
 - Android medium and high contrast schemes (shipped: whisp's contrast schemes step the same roles).
 - Custom `whisp.flame` SF Symbol with Draw annotations (needs the SF Symbols app); until then the image asset.
@@ -869,7 +867,7 @@ What shipped in `apps/ios` for the key flows, and where it departs from the text
 - **Rows** are 75 pt: the ringed 52 pt avatar (63 pt frame) plus 6 pt row insets (`FriendRowView.insets`). The failed mark is a 3 pt capsule inside the row's leading edge, inset 12 pt top and bottom, so it never meets a card corner. The failed ring shakes only on a live change to failed, never on appear.
 - **Face piles** cut each face behind out 1.5 pt around the one in front (a `destinationOut` mask), so overlaps read on glass. Faces under 28 pt show one initial. The camera pill shows the Friends badge's count (direct and group whisps), its faces are who's waiting (direct senders newest first, then groups), each ringed in its newest whisp's color, and a tap opens all of them oldest first.
 - **Send notices** carry a tone: paused and partial deliveries fire `.warning`, failures `.error`. They sit above the tab bar (and the outbox accessory) on Friends and Profile, and at the top on the camera (see 13.2).
-- **iPad**: Profile and Search keep a 640 pt column via `contentMargins`; Friends is a list beside a detail (13.2).
+- **iPad**: Profile keeps a 640 pt column via `contentMargins`; Friends is a list beside a detail (13.2).
 - **Groups** open with a zoom out of the row's faces, a hero of the group's faces (ringed when something waits) with member names over the hearth, a glass "No new whisps" card when nothing waits, and Send a whisp pinned at the bottom.
 - **Viewer**: the fuse row keeps its height when hidden; the header face fades in after decrypting; the footer hint is quiet regular glass (never tinted, never a button) and Reply the only prominent control; failure cards make Reply the prominent button. Spark stops on failed items.
 - **Zoom sources** (`viewerSource(_:cornerRadius:)`) must clip to at most half the view's height, or the source draws nothing; a source inside a `glassEffect` also hides its content, so the camera hearth pill registers outside its glass.
@@ -886,11 +884,10 @@ What shipped in `apps/ios` for the key flows, and where it departs from the text
 - **Rail and rows**: the New rail is for what is new, so every face (a person's or a group's) opens its whisps in the viewer, zooming out of that face. Rows are places: a friend row keeps the key-flow rule (unread opens, otherwise compose), and a group row always opens the group screen, where its whisps are listed.
 - **Tab badges** use the personal accent with white digits on iPhone. Apply the color directly to the badged item. The iPad floating tab bar and sidebar use system colors.
 - **Tab changes** keep the same Liquid Glass bar. Dragging tracks the finger linearly. On release, the page glides toward the chosen edge using the pan velocity and remaining distance. Reduce Motion skips the slide. The camera controls use dark appearance locally. Leaving Camera stops its session and preserves the zoom for the next visit. Flipping cameras starts at 1×. Profile keeps the signed-in account's loaded details and images across visits, with pull to refresh available.
-- **iPad** supports every orientation and no longer sets `UIRequiresFullScreen` (multitasking requires all four orientations). iPhone stays portrait. Profile and Search keep a 640 pt column with the large title moved into it (`ColumnTitle`) so it lines up with the cards; Friends is a split view (13.2). In portrait the review's Send is capped at 440 pt; in landscape it sits at the trailing edge (13.2). The viewfinder and captures rotate with the interface orientation (`CameraRotation`, the `AVCaptureVideoOrientation` mapping).
+- **iPad** supports every orientation and no longer sets `UIRequiresFullScreen` (multitasking requires all four orientations). iPhone stays portrait. Profile keeps a 640 pt column with the large title moved into it (`ColumnTitle`) so it lines up with the cards; Friends is a split view (13.2). In portrait the review's Send is capped at 440 pt; in landscape it sits at the trailing edge (13.2). The viewfinder and captures rotate with the interface orientation (`CameraRotation`, the `AVCaptureVideoOrientation` mapping).
 - **Group faces** inside a ring draw at 86 percent so the cluster's corners stay inside the ring; with five or more members three faces and a "+N" bubble fill the 2 x 2 grid.
 - **Avatars** show the photo wherever the core provides a URL (friends, group members, the account, Discord profiles, search results, blocked accounts) and the lit monogram otherwise. `FriendRequest` and `InboxItem` carry no image, so requests and strangers always show the monogram.
 - **Rollout screens**: Profile has a banner hero (Discord banner or accent, else the person's own blurred photo or avatar mesh) that stretches on pull, stat tiles (friends, groups, top streak) and Settings-style symbol tiles; Sending counts only pending work ("2 sending, 1 paused", "All sent"). Settings screens, the friend profile sheet, Add Friends (invitation with your shareable username, skeleton and no-match states, Add morphing into Requested, Accept beside Decline), groups (hero with name and member strip, "Send to <group>"), create group (two steps with a live face preview), Add Members, report, and onboarding (glass step cards whose symbols draw on, an ember floor that brightens per permission granted) share `EmptyState`, `SettingsTile` and `ProfileHero`.
-- **Search tab**: `Tab(role: .search)` replaces `.searchable` on Friends. Analytics reports it as Friends, since the Expo app had no search screen and Android's `Screen` list is shared.
 
 ### 13.2 iOS as shipped (December 2026)
 

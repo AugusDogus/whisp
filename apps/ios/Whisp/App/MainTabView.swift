@@ -56,9 +56,6 @@ struct MainTabView: View {
           profileIcon
         }
       }
-      Tab(value: AppTab.search, role: .search) {
-        SearchScreen()
-      }
     }
     .tabViewStyle(.sidebarAdaptable)
     // iPad in landscape starts with the sidebar; portrait keeps the bar.

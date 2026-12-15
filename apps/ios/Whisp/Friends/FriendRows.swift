@@ -14,7 +14,7 @@ struct FriendRows: Equatable, Sendable {
 
   let rows: [Row]
 
-  init(friends: [Friend], inbox: [InboxItem], query: String = "") {
+  init(friends: [Friend], inbox: [InboxItem]) {
     var newestDirect: [String: InboxItem] = [:]
     newestDirect.reserveCapacity(min(inbox.count, 32))
     var known = Set<String>()
@@ -59,11 +59,11 @@ struct FriendRows: Equatable, Sendable {
     for friend in friends {
       rows.append(Row(friend: friend.showingUnread(newestDirect[friend.id]), isFriend: true))
     }
-    let trimmed = query.trimmingCharacters(in: .whitespaces)
-    if !trimmed.isEmpty {
-      rows = rows.filter { $0.friend.name.localizedStandardContains(trimmed) }
-    }
     self.rows = Self.ordered(rows)
+  }
+
+  func matching(_ query: String) -> [Row] {
+    query.isEmpty ? rows : rows.filter { $0.friend.name.localizedStandardContains(query) }
   }
 
   /// What waits for you first (newest first), then your own sends that are

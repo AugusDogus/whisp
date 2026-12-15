@@ -260,7 +260,7 @@ import WhispCore
   }
 
   @Test func cameraReplyTarget() async throws {
-    try await render("camera-reply-target") {
+    try await render("camera-reply-target", capturing: .whenStill) {
       let model = PreviewEnvironment.signedIn.makeModel()
       model.router.target = .group("g-climb")
       return MainTabView().environment(model).environment(model.router)
@@ -786,13 +786,11 @@ import WhispCore
     }
   }
 
-  /// The search tab, before and while typing.
+  /// An inline Friends search with results and with no matches.
   @Test func search() async throws {
-    for (name, style) in [("search", UIUserInterfaceStyle.light), ("search-dark", .dark)] {
+    for (name, style, query) in [("search", UIUserInterfaceStyle.light, "ma"), ("search-dark", .dark, "zzzz")] {
       try await render(name, style: style, settle: .seconds(1.5), capturing: .whenStill) {
-        let model = PreviewEnvironment.signedIn.makeModel()
-        model.router.tab = .search
-        return MainTabView().environment(model).environment(model.router)
+        FriendsScreen(query: query).previewEnvironment(.signedIn)
       }
     }
   }
