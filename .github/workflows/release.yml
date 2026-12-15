@@ -237,6 +237,27 @@ jobs:
         continue-on-error: true
         run: tooling/ci/release/ios-signing.sh cleanup
 
+      - &sentry-symbols
+        name: Upload crash symbols to Sentry
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: whisplabs
+          SENTRY_PROJECT: whisp
+        run: |
+          if [[ -z "$SENTRY_AUTH_TOKEN" ]]; then
+            echo "::warning::SENTRY_AUTH_TOKEN is missing. Upload this build's symbols from the release artifact manually."
+            exit 0
+          fi
+          env -u SENTRY_AUTH_TOKEN npm install --prefix "$RUNNER_TEMP/sentry" --no-save --ignore-scripts --no-audit --no-fund sentry@0.50.0
+          cli="$RUNNER_TEMP/sentry/node_modules/.bin/sentry"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            "$cli" debug-files upload "$RUNNER_TEMP/Whisp.xcarchive/dSYMs"
+          else
+            "$cli" proguard upload --require-one --uuid "$(cat "$RUNNER_TEMP/artifact/mapping-uuid.txt")" "$RUNNER_TEMP/artifact/mapping.txt"
+          fi
+
   ios-upload:
     needs: [prepare, ios-build]
     runs-on: macos-26
@@ -412,6 +433,10 @@ jobs:
           POSTHOG_API_KEY: ${{ secrets.WHISP_POSTHOG_API_KEY }}
           POSTHOG_HOST: ${{ vars.WHISP_POSTHOG_HOST }}
         run: |
+          # Sentry reads this UUID from the APK and looks up the matching R8 mapping.
+          mkdir -p app/src/release/assets
+          python3 -c 'import uuid; print(uuid.uuid4())' > "$RUNNER_TEMP/mapping-uuid.txt"
+          echo "io.sentry.ProguardUuids=$(cat "$RUNNER_TEMP/mapping-uuid.txt")" > app/src/release/assets/sentry-debug-meta.properties
           ./gradlew --stacktrace :app:bundleRelease \
             -Pwhisp.versionCode="$BUILD_NUMBER" \
             -Pwhisp.release.apiBaseUrl="$WHISP_RELEASE_API_BASE_URL" \
@@ -437,6 +462,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/artifact"
           mv apps/android/app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/artifact/whisp.aab"
+          mv "$RUNNER_TEMP/mapping-uuid.txt" "$RUNNER_TEMP/artifact/mapping-uuid.txt"
           mv apps/android/app/build/outputs/mapping/release/mapping.txt "$RUNNER_TEMP/artifact/mapping.txt"
 
       - name: Store the .aab
@@ -451,6 +477,8 @@ jobs:
         if: always()
         continue-on-error: true
         run: rm -f "$RUNNER_TEMP/upload.jks" apps/android/app/google-services.json
+
+      - *sentry-symbols
 
   android-upload:
     needs: [prepare, android-build]
