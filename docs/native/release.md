@@ -21,10 +21,15 @@ The server goes first, always.
    Expo debug upload screen for deletion and empties its table, but keeps the
    table, because the API still live while it runs reads it. Drop the table in
    a later migration, merged only after this API deployment is live.
+   Apply `0014_view_claim.sql` before deploying the API that reads the new
+   nullable `message_delivery.viewClaim` column.
 2. **API.** The Vercel production deployment of `apps/nextjs` that contains the
    post-quantum `mls.*` procedures. Confirm it is live before going on:
    `/api/health` and `/api/health/db` answer, `mls.capabilities` answers (not 404) with both ciphersuites, `mls.lastResortKey` accepts `ciphersuite`, and
-   `mls.prepare` returns `encryption`.
+   `mls.prepare` returns `encryption`. Verify the deployment includes
+   `mls.claimView` before releasing the mobile builds. Updated viewers require
+   this mutation for every reveal. Rolling the API back disables opening.
+   Older viewers can still display previously prepared files until updated.
 3. **Native clients.** Beta releases wait for deployment and health checks.
    A native client
    publishes X-Wing (`0x004F`) KeyPackages on its first `prepareDevice`; a
@@ -331,10 +336,18 @@ are no defaults in source. The release workflow requires `WHISP_SENTRY_DSN` and
 | PostHog session replay | `WHISP_POSTHOG_SESSION_REPLAY` (`YES`/`NO`, default off)    | `whisp.posthogSessionReplay` |
 
 Release builds report to the Sentry environment `production`, debug builds to
-`development`. The workflow keeps the iOS dSYMs in the artifact
-(`dSYMs.zip`); upload them to Sentry with `sentry-cli debug-files upload` for
-symbolicated iOS crashes. Session replay stays off, as in the Expo app; turning
-it on changes the privacy answers below.
+`development`. Session replay stays off. The optional `release` environment
+secret `SENTRY_AUTH_TOKEN` authorizes symbol uploads to `whisplabs/whisp`.
+Use a dedicated CI token with release upload access. Never ship it in an
+app or set it as a public environment variable. The DSN alone cannot upload symbols.
+
+If the token is missing or an upload fails, the beta can still ship. Retrieve
+the matching release artifact within 30 days. With the Sentry CLI authenticated
+for this project, extract `dSYMs.zip` and run `sentry debug-files upload dSYMs`
+for iOS. For Android run
+`sentry proguard upload --uuid "$(cat mapping-uuid.txt)" mapping.txt`.
+Keep the UUID with the mapping for that exact bundle. Symbols can decode
+recorded frames only. They cannot recover a missing watchdog stack.
 
 ## Privacy and export compliance
 
