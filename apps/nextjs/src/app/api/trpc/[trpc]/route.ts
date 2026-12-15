@@ -2,8 +2,10 @@ import type { NextRequest } from "next/server";
 import { after } from "next/server";
 
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
+import { getHTTPStatusCodeFromError } from "@trpc/server/http";
 
 import { appRouter, createTRPCContext } from "@acme/api";
+import { reportFailure } from "@acme/api/diagnostics";
 
 import { auth } from "~/auth/server";
 
@@ -38,7 +40,14 @@ const handler = async (req: NextRequest) => {
         afterResponse: after,
       }),
     onError({ error, path }) {
-      console.error(`>>> tRPC Error on '${path}'`, error);
+      const status = getHTTPStatusCodeFromError(error);
+      if (status < 500) return;
+      const procedure =
+        path && Object.hasOwn(appRouter._def.procedures, path)
+          ? path
+          : undefined;
+      reportFailure("trpc", error.cause ?? error, { status, procedure });
+      console.error("tRPC failed", procedure ?? "unknown", status);
     },
   });
 

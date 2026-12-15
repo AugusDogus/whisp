@@ -48,7 +48,7 @@ const databaseHooks: NonNullable<BetterAuthOptions["databaseHooks"]> = {
         const skipSync = (reason: string) => {
           context.context.logger.warn(
             "Preview Discord cosmetics sync skipped. Sign-in will continue with saved cosmetics; stale profiles can retry through automatic sync.",
-            { userId: session.userId, reason },
+            { reason },
           );
         };
         // The proxy forwards only standard identity fields. Fetch the full profile

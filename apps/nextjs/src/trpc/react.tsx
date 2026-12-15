@@ -39,9 +39,7 @@ export function TRPCReactProvider(props: { children: React.ReactNode }) {
     createTRPCClient<AppRouter>({
       links: [
         loggerLink({
-          enabled: (op) =>
-            env.NODE_ENV === "development" ||
-            (op.direction === "down" && op.result instanceof Error),
+          enabled: () => env.NODE_ENV === "development",
         }),
         httpBatchStreamLink({
           transformer: SuperJSON,

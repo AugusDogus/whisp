@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { UTApi } from "uploadthing/server";
 
+import { reportFailure } from "@acme/api/diagnostics";
 import { PreviewScope } from "@acme/api/preview-scope";
 import { SafetyCleanup } from "@acme/api/safety-cleanup";
 import { and, isNull, lt } from "@acme/db";
@@ -46,6 +47,7 @@ export async function GET(request: Request) {
           lt(MlsKeyPackage.expiresAt, new Date()),
         ),
       );
+    if (safety.failed > 0) reportFailure("cleanup.files");
     return NextResponse.json(
       {
         success: safety.failed === 0,
@@ -62,11 +64,11 @@ export async function GET(request: Request) {
       { status: safety.failed > 0 ? 503 : 200 },
     );
   } catch (error) {
-    console.error("Error cleaning up messages:", error);
+    reportFailure("cleanup.database", error);
+    console.error("Error cleaning up messages");
     return NextResponse.json(
       {
         error: "Failed to cleanup messages",
-        details: error instanceof Error ? error.message : "Unknown error",
       },
       { status: 500 },
     );

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { sql } from "drizzle-orm";
 
+import { reportFailure } from "@acme/api/diagnostics";
 import { db } from "@acme/db/client";
 
 /**
@@ -29,7 +30,8 @@ export async function GET() {
       { status: 200 },
     );
   } catch (error) {
-    console.error("Database health check failed:", error);
+    reportFailure("health.database", error);
+    console.error("Database health check failed");
     return NextResponse.json(
       {
         status: "error",

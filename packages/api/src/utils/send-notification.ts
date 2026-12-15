@@ -1,3 +1,5 @@
+import { z } from "zod/v4";
+
 import { and, eq, sql } from "@acme/db";
 import type { db } from "@acme/db/client";
 import {
@@ -8,8 +10,15 @@ import {
 } from "@acme/db/schema";
 
 import { EXPO_PUSH_URL, NOTIFICATION_TYPE } from "../constants";
+import { reportFailure } from "../diagnostics";
 import { Blocking } from "../services/blocking";
 import { MlsReadability } from "../services/mls-readability";
+
+const ticket = z.object({
+  status: z.enum(["ok", "error"]),
+  details: z.object({ error: z.string().optional() }).optional(),
+});
+const pushReply = z.object({ data: z.union([ticket, z.tuple([ticket])]) });
 
 interface NotificationPayload {
   to: string; // Expo push token
@@ -47,26 +56,32 @@ export async function sendPushNotification(
       body: JSON.stringify(message),
     });
 
-    const data = (await response.json()) as {
-      data?: { status?: string; details?: { error?: string } }[];
-    };
-
-    // Check if Expo rejected the token as invalid
-    // Expo returns errors like "DeviceNotRegistered" or "InvalidCredentials"
-    const firstResult = data.data?.[0];
-    if (
-      firstResult?.status === "error" &&
-      (firstResult.details?.error === "DeviceNotRegistered" ||
-        firstResult.details?.error === "InvalidCredentials")
-    ) {
-      console.log(`Invalid push token detected: ${payload.to}`);
-      return { success: false, isInvalidToken: true, data };
+    if (!response.ok) {
+      reportFailure("push.response", undefined, { status: response.status });
+      return { success: false };
     }
-
-    return { success: true, data };
+    const data: unknown = await response.json();
+    const reply = pushReply.safeParse(data);
+    if (!reply.success) {
+      reportFailure("push.response");
+      return { success: false };
+    }
+    const result = Array.isArray(reply.data.data)
+      ? reply.data.data[0]
+      : reply.data.data;
+    if (result.status === "ok") return { success: true, data };
+    // InvalidCredentials is a provider configuration problem. The device is still valid.
+    if (result.details?.error === "DeviceNotRegistered")
+      return { success: false, isInvalidToken: true };
+    reportFailure(
+      result.details?.error === "InvalidCredentials"
+        ? "push.credentials"
+        : "push.response",
+    );
+    return { success: false };
   } catch (error) {
-    console.error("Error sending push notification:", error);
-    return { success: false, error };
+    reportFailure("push.transport", error);
+    return { success: false };
   }
 }
 
@@ -94,7 +109,6 @@ export async function sendNotificationToUser(
   const userTokens = registered.filter((t) => forDevice(t.deviceId));
 
   if (userTokens.length === 0) {
-    console.log(`No push tokens found for user ${userId}`);
     return { success: false, reason: "no_tokens" };
   }
 
@@ -131,10 +145,13 @@ export async function sendNotificationToUser(
     );
   }
 
+  const sent = results.filter(
+    (r) => r.status === "fulfilled" && r.value.success,
+  ).length;
   return {
-    success: true,
-    sent: results.filter((r) => r.status === "fulfilled").length,
-    failed: results.filter((r) => r.status === "rejected").length,
+    success: sent > 0,
+    sent,
+    failed: results.length - sent,
     invalidTokensRemoved: invalidTokens.length,
   };
 }
@@ -177,7 +194,6 @@ export async function notifyNewMessage(
   });
 
   if (!recipient?.notifyOnMessages) {
-    console.log(`User ${recipientId} has message notifications disabled`);
     return { success: false, reason: "disabled" };
   }
 
@@ -271,9 +287,6 @@ export async function notifyFriendRequest(
   });
 
   if (!recipient?.notifyOnFriendActivity) {
-    console.log(
-      `User ${recipientId} has friend activity notifications disabled`,
-    );
     return { success: false, reason: "disabled" };
   }
 
@@ -306,9 +319,6 @@ export async function notifyFriendAccept(
   });
 
   if (!recipient?.notifyOnFriendActivity) {
-    console.log(
-      `User ${recipientId} has friend activity notifications disabled`,
-    );
     return { success: false, reason: "disabled" };
   }
 

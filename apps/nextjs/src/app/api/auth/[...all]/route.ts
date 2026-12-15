@@ -1,4 +1,5 @@
 import { auth } from "~/auth/server";
+import { reportResponse } from "~/lib/report-response";
 
-export const GET = auth.handler;
-export const POST = auth.handler;
+export const GET = reportResponse("auth", auth.handler);
+export const POST = reportResponse("auth", auth.handler);

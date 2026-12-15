@@ -9,6 +9,7 @@
     },
     "./safety-cleanup": "./src/services/safety-cleanup.ts",
     "./preview-scope": "./src/uploadthing/preview-scope.ts",
+    "./diagnostics": "./src/diagnostics.ts",
     "./env": "./src/env.ts"
   },
   "license": "MIT",
@@ -23,6 +24,7 @@
     "@acme/db": "workspace:*",
     "@acme/validators": "workspace:*",
     "@discordjs/rest": "^2.6.0",
+    "@sentry/core": "11.27.0",
     "@t3-oss/env-nextjs": "^0.13.8",
     "@trpc/server": "catalog:",
     "@upstash/ratelimit": "^2.0.7",
