@@ -941,7 +941,7 @@ final class AppModel {
   #endif
 }
 
-/// Clears delivered notifications (after blocking, or once whisps were seen).
+/// Clears all delivered notifications after blocking.
 enum UNUserNotificationCenterBridge {
   @MainActor static func removeDelivered() {
     UNUserNotificationCenter.current().removeAllDeliveredNotifications()

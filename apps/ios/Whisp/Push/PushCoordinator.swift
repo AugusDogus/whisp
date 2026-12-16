@@ -114,6 +114,33 @@ final class PushCoordinator: NSObject {
     }
   }
 
+  /// Remove every copy of this alert without waiting on Notification Center during playback.
+  func dismissViewed(_ deliveryId: String) {
+    UNUserNotificationCenter.current().getDeliveredNotifications { @Sendable notifications in
+      let ids = Self.viewedIdentifiers(in: notifications.map(\.request), deliveryId: deliveryId)
+      if !ids.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids) }
+    }
+  }
+
+  nonisolated static func viewedIdentifiers(in requests: [UNNotificationRequest], deliveryId: String) -> [String] {
+    guard !deliveryId.isEmpty else { return [] }
+    return requests.compactMap { request in
+      let data = messageData(request.content.userInfo)
+      guard data["type"] as? String == "message", data["deliveryId"] as? String == deliveryId else { return nil }
+      return request.identifier
+    }
+  }
+
+  /// Group navigation only carries the group ID. Read the delivery from the original Expo payload.
+  private nonisolated static func messageData(_ info: [AnyHashable: Any]) -> [AnyHashable: Any] {
+    if info["type"] != nil { return info }
+    if let body = info["body"] as? [AnyHashable: Any] { return body }
+    if let text = info["body"] as? String,
+      let body = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [AnyHashable: Any]
+    { return body }
+    return info
+  }
+
   fileprivate func handle(payload: String?, opened: Bool) async {
     guard let payload, let target = parseNotification(payload: payload) else { return }
     guard let model else { return }

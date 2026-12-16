@@ -47,6 +47,7 @@ final class ViewerModel {
   private(set) var progress: Double = 0
 
   @ObservationIgnored private let core: any WhispCoreProtocol
+  private let onClaimed: (@MainActor (String) -> Void)?
   @ObservationIgnored private var opened: OpenedWhisp?
   /// Opens in flight, by queue position.
   @ObservationIgnored private var loads: [Int: Task<Void, Never>] = [:]
@@ -62,9 +63,10 @@ final class ViewerModel {
   /// Whether a video took the audio session, so it is handed back.
   @ObservationIgnored private var playsAudio = false
 
-  init(request: ViewerRequest, core: any WhispCoreProtocol) {
+  init(request: ViewerRequest, core: any WhispCoreProtocol, onClaimed: (@MainActor (String) -> Void)? = nil) {
     self.request = request
     self.core = core
+    self.onClaimed = onClaimed
   }
 
   var current: ViewerEntry { request.entries[index] }
@@ -259,6 +261,8 @@ final class ViewerModel {
       show(.failed(nil, FailureCopy.open(error, claiming: true), .viewerFailure(error, claiming: true)))
       return
     }
+    // A successful claim consumes the delivery even if the viewer closed while waiting.
+    onClaimed?(whisp.deliveryId)
     guard !isClosed, position == index else { return await release(whisp) }
     show(loaded)
   }
