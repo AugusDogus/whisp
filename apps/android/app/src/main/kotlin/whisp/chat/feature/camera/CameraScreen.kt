@@ -305,7 +305,6 @@ fun CameraRoute(
     val demo = remember { DemoMode.camera(context.applicationContext) }
     val cameraAvailability by controller.availability.collectAsStateWithLifecycle()
     val availability = if (demo != null) CameraAvailability.Ready else cameraAvailability
-    val surfaceRequest by controller.surfaceRequest.collectAsStateWithLifecycle()
     val zoom by controller.zoom.collectAsStateWithLifecycle()
     // Pinching across half ratios ticks, like detents.
     var lastZoomStep by remember { mutableStateOf<Int?>(null) }
@@ -558,7 +557,7 @@ fun CameraRoute(
         viewfinder = {
             // Nothing runs behind the chrome until the page is live (LocalCameraLive).
             if (LocalCameraLive.current) demo?.Viewfinder(Modifier.fillMaxSize())
-            if (demo == null && LocalCameraLive.current) surfaceRequest?.let { request ->
+            if (demo == null && LocalCameraLive.current) {
                 // CameraX's PreviewView, not CameraXViewfinder: its SurfaceView holds the
                 // frames, so the viewfinder can be copied for whisp codes (ViewfinderCodes.kt).
                 // CameraXViewfinder draws into a child SurfaceControl that PixelCopy can't read.
@@ -568,7 +567,11 @@ fun CameraRoute(
                         scaleType = PreviewView.ScaleType.FILL_CENTER
                     }
                 }
-                LaunchedEffect(previewView, request) { previewView.surfaceProvider.onSurfaceRequested(request) }
+                DisposableEffect(controller, previewView) {
+                    val surface = previewView.surfaceProvider
+                    controller.attachViewfinder(surface)
+                    onDispose { controller.detachViewfinder(surface) }
+                }
                 Box(Modifier.fillMaxSize()) {
                     AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
                     Box(
