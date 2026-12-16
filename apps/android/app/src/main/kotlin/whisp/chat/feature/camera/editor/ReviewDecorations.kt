@@ -3,6 +3,7 @@ package whisp.chat.feature.camera.editor
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -11,6 +12,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,6 +95,10 @@ internal fun BoxScope.ReviewDecorations(
     }
     val delete = stringResource(R.string.markup_delete_emote)
     val emotes = review.markup.marks.indices.filter { review.markup.marks[it] is BitmapEmote }
+    for (index in emotes) {
+        val upgrade = (review.markup.marks[index] as? BitmapEmote)?.upgrade ?: continue
+        key(upgrade) { LaunchedEffect(upgrade) { upgrade.resolve() } }
+    }
     val accessibility = if (!enabled) emptyList() else emotes.mapIndexed { n, index ->
         val label = stringResource(R.string.markup_emote_actions, n + 1)
         CustomAccessibilityAction("$delete ($label)") { remove = index; true }
@@ -109,9 +116,10 @@ internal fun BoxScope.ReviewDecorations(
                     var layer = review.hit(down.position, bounds)
                     if (layer != null) down.consume()
                     var changed = false
-                    var multiTouch = false
+                    var resumeAt: Offset? = null
                     var pan = Offset.Zero
                     var scale = 1f
+                    var rotation = 0f
                     var transformed: Anchor? = null
                     try {
                         do {
@@ -121,29 +129,41 @@ internal fun BoxScope.ReviewDecorations(
                             val pressed = event.changes.filter { it.pressed }
                             val pinch = pressed.size >= 2
                             if (pinch) {
-                                if ((!multiTouch && !changed) || layer == null) {
+                                if (!changed || layer == null) {
                                     // The first finger may touch a neighbor. Prefer the midpoint
                                     // when the pinch starts, but keep an established drag locked.
                                     val center = pressed.fold(Offset.Zero) { sum, pointer -> sum + pointer.position } / pressed.size.toFloat()
                                     layer = review.hit(center, bounds) ?: layer
                                 }
-                                multiTouch = true
+                                resumeAt = null
                                 trash.phase = EmoteTrash.Phase.Hidden
                             }
                             val target = layer ?: continue
                             event.changes.forEach { it.consume() }
-                            if (multiTouch && !pinch) continue
+                            // Rebase on the remaining finger. A lift alone must never arm trash.
+                            if (!pinch && event.changes.size > 1) {
+                                resumeAt = pressed.singleOrNull()?.position
+                                continue
+                            }
+                            val resume = resumeAt
+                            if (resume != null) {
+                                val finger = pressed.singleOrNull() ?: continue
+                                if ((finger.position - resume).getDistance() <= viewConfiguration.touchSlop) continue
+                                resumeAt = null
+                                pan += finger.previousPosition - resume
+                            }
                             pan += event.calculatePan()
                             scale *= event.calculateZoom()
+                            if (pinch) rotation += event.calculateRotation()
                             if (changed || pinch || pan.getDistance() > viewConfiguration.touchSlop) {
                                 changed = true
                                 val fraction = Offset(pan.x / bounds.width, pan.y / bounds.height)
                                 val next = when (target) {
-                                    is Layer.Emote -> target.emote.moved(fraction, scale, bounds)
-                                    is Layer.Words -> target.anchor.transformed(fraction, scale)
+                                    is Layer.Emote -> target.emote.moved(fraction, scale, bounds, rotation)
+                                    is Layer.Words -> target.anchor.transformed(fraction, scale, rotation)
                                 }
                                 transformed = next
-                                val shown = if (target is Layer.Emote && !multiTouch) {
+                                val shown = if (target is Layer.Emote && !pinch) {
                                     val before = trash.phase
                                     val attracted = trash.preview(event.changes.first().position, next, bounds, density)
                                     if (before != trash.phase && trash.phase == EmoteTrash.Phase.Snapped) haptics.threshold()

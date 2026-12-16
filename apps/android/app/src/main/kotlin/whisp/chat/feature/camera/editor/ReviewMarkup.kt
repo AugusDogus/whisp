@@ -1,5 +1,7 @@
 package whisp.chat.feature.camera.editor
 
+import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -52,6 +54,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.withRotation
 import androidx.core.graphics.withTranslation
 import whisp.chat.R
 import whisp.chat.feature.camera.Caption
@@ -64,11 +67,14 @@ import whisp.chat.feature.camera.ReviewLayout
 import whisp.chat.feature.camera.ToolButton
 import whisp.chat.feature.camera.Mark
 import whisp.chat.feature.camera.PreparedMark
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 internal fun EmoteButton(onAdd: (Mark) -> Unit) {
-    val openPicker = rememberEmotePicker { onAdd(BitmapEmote(it)) }
+    val openPicker = rememberEmotePicker(onAdd)
     IconButton(onClick = openPicker, shapes = IconButtonDefaults.shapes()) {
         Icon(Icons.Rounded.AddReaction, stringResource(R.string.markup_emotes))
     }
@@ -143,12 +149,13 @@ internal fun TextStyles(caption: Caption, actions: CaptionActions) {
     }
 }
 
-internal data class Anchor(val center: Offset = Offset(0.5f, 0.5f), val scale: Float = 1f) {
+internal data class Anchor(val center: Offset = Offset(0.5f, 0.5f), val scale: Float = 1f, val degrees: Float = 0f) {
     fun scaledBy(factor: Float) = (scale * factor).coerceIn(0.3f, 4f)
 
-    fun transformed(delta: Offset, factor: Float) = Anchor(
+    fun transformed(delta: Offset, factor: Float, rotation: Float = 0f) = Anchor(
         Offset((center.x + delta.x).coerceIn(0f, 1f), (center.y + delta.y).coerceIn(0f, 1f)),
         scaledBy(factor),
+        (degrees + rotation) % 360f,
     )
 
     fun bounds(size: Size, width: Float, height: Float): RectF {
@@ -158,9 +165,29 @@ internal data class Anchor(val center: Offset = Offset(0.5f, 0.5f), val scale: F
     }
 }
 
+private fun Offset.inLocalAxes(degrees: Float): Offset {
+    if (degrees == 0f) return this
+    val radians = Math.toRadians(degrees.toDouble())
+    val c = cos(radians).toFloat()
+    val s = sin(radians).toFloat()
+    return Offset(x * c + y * s, y * c - x * s)
+}
+
 /** 7TV bitmaps are shared with the picker. Positions are fractions of the review, never bitmap pixels. */
-internal data class BitmapEmote(val emote: Emote, val anchor: Anchor = Anchor()) : Mark {
-    override val durationMs get() = emote.durationMs
+internal data class BitmapEmote(
+    val emote: Emote,
+    val anchor: Anchor = Anchor(),
+    val upgrade: EmoteUpgrade? = null,
+) : Mark {
+    private val current get() = upgrade?.resolved ?: emote
+    override val durationMs get() = current.durationMs
+    val animated get() = upgrade?.item?.animated ?: emote.animated
+
+    suspend fun forExport(): BitmapEmote {
+        val source = upgrade ?: return this
+        val complete = source.resolve() ?: throw java.io.IOException("Could not load the emote animation")
+        return copy(emote = complete, upgrade = null)
+    }
 
     private fun dimensions(size: Size, scale: Float): Size {
         val bitmap = emote.frame(0)
@@ -168,33 +195,45 @@ internal data class BitmapEmote(val emote: Emote, val anchor: Anchor = Anchor())
         return Size(bitmap.width * factor, bitmap.height * factor)
     }
 
-    // Keep a small grip on each edge, including after a pinch or a window resize.
-    private fun visibleCenter(point: Offset, extent: Size, size: Size): Offset {
+    // Keep the nearest canvas point inside the actual rotated emote, even at a corner.
+    private fun Anchor.visibleCenter(size: Size, extent: Size = dimensions(size, scale)): Offset {
+        val edge = Offset(center.x.coerceIn(0f, 1f), center.y.coerceIn(0f, 1f))
+        if (edge == center) return center
+        val outside = center - edge
+        val local = Offset(outside.x * size.width, outside.y * size.height).inLocalAxes(degrees)
         fun overhang(length: Float) = length / 2 - minOf(length / 4, size.minDimension * 0.04f)
-        val x = overhang(extent.width) / size.width
-        val y = overhang(extent.height) / size.height
-        return Offset(point.x.coerceIn(-x, 1f + x), point.y.coerceIn(-y, 1f + y))
+        val excess = maxOf(1f, abs(local.x) / overhang(extent.width), abs(local.y) / overhang(extent.height))
+        return edge + outside / excess
     }
 
-    fun moved(delta: Offset, factor: Float, size: Size): Anchor {
-        val scale = anchor.scaledBy(factor)
-        val start = visibleCenter(anchor.center, dimensions(size, anchor.scale), size)
-        return Anchor(visibleCenter(start + delta, dimensions(size, scale), size), scale)
+    fun moved(delta: Offset, factor: Float, size: Size, rotation: Float = 0f): Anchor {
+        val next = Anchor(anchor.visibleCenter(size) + delta, anchor.scaledBy(factor), (anchor.degrees + rotation) % 360f)
+        return next.copy(center = next.visibleCenter(size))
     }
 
     override fun prepare(size: Size): PreparedMark {
-        val bitmap = emote.frame(0)
         val extent = dimensions(size, anchor.scale)
-        val center = visibleCenter(anchor.center, extent, size)
+        val center = anchor.visibleCenter(size, extent)
         val x = center.x * size.width
         val y = center.y * size.height
         val bounds = RectF(x - extent.width / 2, y - extent.height / 2, x + extent.width / 2, y + extent.height / 2)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val angle = anchor.degrees
+        val coverage = RectF(bounds)
+        if (angle != 0f) Matrix().apply { setRotate(angle, x, y) }.mapRect(coverage)
+        fun draw(canvas: Canvas, time: Long) {
+            val bitmap = current.frame(time)
+            if (angle == 0f) canvas.drawBitmap(bitmap, null, bounds, paint)
+            else canvas.withRotation(angle, x, y) { drawBitmap(bitmap, null, bounds, paint) }
+        }
         return PreparedMark(
-            draw = { it.drawBitmap(bitmap, null, bounds, paint) },
-            drawAt = { canvas, time -> canvas.drawBitmap(emote.frame(time), null, bounds, paint) },
-            touches = { bounds.contains(it.x, it.y) },
-            bounds = RectF(bounds).apply { inset(-1f, -1f) },
+            draw = { draw(it, 0) },
+            drawAt = ::draw,
+            touches = {
+                val local = (it - Offset(x, y)).inLocalAxes(angle)
+                abs(local.x) <= extent.width / 2 && abs(local.y) <= extent.height / 2
+            },
+            bounds = coverage.apply { inset(-1f, -1f) },
         )
     }
 }
@@ -225,16 +264,26 @@ internal data class LetterStyle(
         val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, wrapWidth)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
             .build()
-        val fit = minOf(1f, size.height * 0.94f / layout.height.coerceAtLeast(1))
-        val bounds = anchor.bounds(size, layout.width * fit, layout.height * fit)
+        // Fit the rotated layout to the canvas without changing its line breaks.
+        val angle = anchor.degrees
+        val coverage = RectF(0f, 0f, layout.width.toFloat(), layout.height.toFloat())
+        if (angle != 0f) Matrix().apply { setRotate(angle) }.mapRect(coverage)
+        val fit = minOf(1f, size.width / coverage.width(), size.height * 0.94f / coverage.height())
+        val bounds = anchor.bounds(size, coverage.width() * fit, coverage.height() * fit)
+        val center = Offset(bounds.centerX(), bounds.centerY())
         return PreparedMark(
             draw = { canvas ->
-                canvas.withTranslation(bounds.left, bounds.top) {
+                canvas.withTranslation(center.x, center.y) {
+                    rotate(angle)
                     scale(fit, fit)
+                    translate(-layout.width / 2f, -layout.height / 2f)
                     layout.draw(this)
                 }
             },
-            touches = { bounds.contains(it.x, it.y) },
+            touches = {
+                val local = (it - center).inLocalAxes(angle)
+                abs(local.x) <= layout.width * fit / 2 && abs(local.y) <= layout.height * fit / 2
+            },
             // The text shadow reaches past the layout.
             bounds = RectF(bounds).apply { inset(-paint.textSize * 0.25f, -paint.textSize * 0.25f) },
         )

@@ -147,9 +147,7 @@ struct CameraScreen: View {
       }
     }
     .sheet(isPresented: $choosingEmote) {
-      SevenTVPicker { image in
-        markup.stamps.append(Stamp(content: .emote(image)))
-      }
+      SevenTVPicker { markup.stamps.append($0) }
     }
     .sendGatePrompt(model.sendGate, isActive: picking == nil)
     .onChange(of: camera.capture?.id) { _, _ in

@@ -546,7 +546,9 @@ On phones, Draw and Text replace the tools in the arc. A round Done button takes
 
 As the keyboard rises, the text controls flatten into a row above it and the keyboard takes over Done. When the keyboard closes, the row curves back into place and the round button returns beneath it. Finishing a caption restores the review tools. Hiding the keyboard while still editing keeps the text tools and Done.
 
-Tap Emotes between Draw and Save to browse or search 7TV. Drag styled text and emotes to move them. Pinch an item to resize it. The standard caption remains a full-width band. Edits appear in the send preview and are flattened into the saved or sent media.
+Tap Emotes between Draw and Save to browse or search 7TV. The grid loads more as you scroll and fills each row until results run out. Tap a visible emote to place it immediately. You can edit the preview while the higher-resolution image loads.
+
+Drag styled text and emotes to move them. Pinch to resize and twist two fingers to rotate. Both gestures work together. Keep either finger down to continue moving. The standard caption remains a full-width band. Edits appear in the send preview and are flattened into the saved or sent media.
 
 Drag an emote past any edge to crop it. A small part stays in reach. During a one-finger drag, the tools hide and a trash can takes the place of Send. The emote pulls toward the can, then snaps in with one haptic as the can grows and turns red. Release to remove it or pull away to keep it. Cancelling or pinching never deletes an emote.
 

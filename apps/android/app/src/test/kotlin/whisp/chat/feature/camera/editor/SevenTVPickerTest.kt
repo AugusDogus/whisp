@@ -1,7 +1,9 @@
 package whisp.chat.feature.camera.editor
 
 import android.app.Application
+import android.graphics.Bitmap
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -33,6 +35,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -62,7 +65,9 @@ private class HeldTransfers {
     private fun key(request: Request): String {
         val body = request.body ?: return request.url.toString()
         val text = Buffer().also(body::writeTo).readUtf8()
-        return "search:" + JSONObject(text).getJSONObject("variables").getString("query")
+        val variables = JSONObject(text).getJSONObject("variables")
+        val page = variables.getInt("page")
+        return "search:" + variables.getString("query") + if (page == 1) "" else ":$page"
     }
 }
 
@@ -90,8 +95,8 @@ class SevenTVPickerTest {
         SevenTV.clearAllCaches()
     }
 
-    private fun catalog() = """
-        {"data":{"emotes":{"search":{"pageCount":1,"items":[${
+    private fun catalog(pageCount: Int = 1) = """
+        {"data":{"emotes":{"search":{"pageCount":$pageCount,"items":[${
         ids.joinToString(",") { id ->
             """{"id":"$id","defaultName":"Cat $id","deleted":false,
                "flags":{"animated":false,"publicListed":true,"private":false,"nsfw":false}}"""
@@ -104,12 +109,66 @@ class SevenTVPickerTest {
 
     private fun animatedPreview(id: String) = "https://cdn.7tv.app/emote/$id/1x.gif"
 
-    private fun openPicker() {
+    private fun openPicker(onPick: (BitmapEmote) -> Unit = {}) {
         compose.setContent {
-            val open = rememberEmotePicker(onPick = {})
+            val open = rememberEmotePicker(onPick)
             LaunchedEffect(Unit) { open() }
         }
         compose.waitUntil(10_000) { "search:" in transfers.started }
+    }
+
+    @Test
+    fun incompleteRowsCarryForwardUntilTheLastPage() {
+        assertEquals(30, gridCount(32, 5, hasMore = true))
+        assertEquals(60, gridCount(64, 5, hasMore = true))
+        assertEquals(64, gridCount(64, 5, hasMore = false))
+        assertEquals(63, gridCount(64, 9, hasMore = true))
+    }
+
+    @Test
+    fun tapPlacesPreviewBeforeFullTransferAndUpgradeKeepsEdits() {
+        fun pixels(size: Int) = ByteArrayOutputStream().also {
+            Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+        var picked: BitmapEmote? = null
+        openPicker { picked = it }
+        val id = ids.first()
+        val item = SevenTV.CatalogEmote(id, "Cat $id", false)
+        transfers.answer("search:", catalog())
+        transfers.answer(preview(id), pixels(16))
+        compose.waitUntil(5_000) { SevenTV.cachedPreview(item) != null }
+        compose.onNodeWithText("Cat $id").performClick()
+        val placed = compose.runOnIdle { requireNotNull(picked) }
+        compose.onNodeWithText("Search 7TV").assertDoesNotExist()
+        assertEquals(16, placed.emote.frame(0).width)
+        val full = item.renditions.first()
+        assertTrue(full !in transfers.started)
+        runBlocking {
+            withTimeout(5_000) {
+                val load = async { placed.upgrade?.resolve() }
+                while (full !in transfers.started) yield()
+                val moved = placed.copy(anchor = Anchor(Offset(0.2f, 0.3f), 2f))
+                val exporting = async(start = CoroutineStart.UNDISPATCHED) { moved.forExport() }
+                transfers.answer(full, pixels(64))
+                val exported = exporting.await()
+                assertEquals(moved.anchor, exported.anchor)
+                assertEquals(64, exported.emote.frame(0).width)
+                assertEquals(load.await(), exported.emote)
+                assertEquals(1, transfers.started.count { it == full })
+            }
+        }
+    }
+
+    @Test
+    fun shortAndDuplicatePagesKeepLoadingUntilTheGridFillsOrResultsEnd() {
+        openPicker()
+        transfers.answer("search:", catalog(3))
+        compose.waitUntil(5_000) { "search::2" in transfers.started }
+        transfers.answer("search::2", catalog(3))
+        compose.waitUntil(5_000) { "search::3" in transfers.started }
+        transfers.answer("search::3", catalog(3))
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Cat ${ids.first()}").fetchSemanticsNodes().size == 1 }
+        compose.runOnIdle { assertEquals(3, transfers.started.count { it.startsWith("search:") }) }
     }
 
     @Test

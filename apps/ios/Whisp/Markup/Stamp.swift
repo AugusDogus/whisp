@@ -24,6 +24,19 @@ struct Stamp: Equatable, Identifiable, Sendable {
   var content: Content
   var center: CGPoint
   var scale: CGFloat
+  private(set) var rotation: CGFloat = 0
+  private(set) var pending: SevenTV.CatalogEmote?
+
+  init(emote: SevenTV.CatalogEmote, preview: Emote, client: SevenTV = .shared) {
+    let full = client.cachedImage(for: emote)
+    self.init(content: .emote(full ?? preview))
+    if full == nil { pending = emote }
+  }
+
+  mutating func finishUpgrade(_ full: Emote?) {
+    if let full { content = .emote(full) }
+    pending = nil
+  }
 
   init(id: UUID = UUID(), content: Content, center: CGPoint = CGPoint(x: 0.5, y: 0.5), scale: CGFloat = 1) {
     self.id = id
@@ -103,59 +116,80 @@ struct Stamp: Equatable, Identifiable, Sendable {
     let factor = limitedScale(scale, canvas: canvas, base: base)
     let width = base.width * factor, height = base.height * factor
     if case .emote = content {
-      // Leave a small grip even when a pinch ends over a corner.
-      func origin(_ coordinate: CGFloat, _ length: CGFloat, _ limit: CGFloat) -> CGFloat {
-        let grip = min(length / 4, min(canvas.width, canvas.height) * 0.04)
-        return min(limit - grip, max(grip - length, coordinate * limit - length / 2))
+      // Keep the closest canvas point inside the rotated image, even at a corner.
+      let x = center.x * canvas.width, y = center.y * canvas.height
+      let edge = CGPoint(x: min(canvas.width, max(0, x)), y: min(canvas.height, max(0, y)))
+      let outside = CGPoint(x: x - edge.x, y: y - edge.y)
+      let local = outside.applying(CGAffineTransform(rotationAngle: -rotation))
+      func overhang(_ length: CGFloat) -> CGFloat {
+        max(.leastNonzeroMagnitude, length / 2 - min(length / 4, min(canvas.width, canvas.height) * 0.04))
       }
+      let excess = max(1, abs(local.x) / overhang(width), abs(local.y) / overhang(height))
       return CGRect(
-        x: origin(center.x, width, canvas.width), y: origin(center.y, height, canvas.height), width: width, height: height)
+        x: edge.x + outside.x / excess - width / 2, y: edge.y + outside.y / excess - height / 2,
+        width: width, height: height)
     }
-    return CGRect(
-      x: min(canvas.width - width, max(0, canvas.width * center.x - width / 2)),
-      y: min(canvas.height - height, max(0, canvas.height * center.y - height / 2)),
-      width: width, height: height)
+    // Fit the rotated text without rewrapping it or permanently changing its scale.
+    let coverage = CGRect(x: 0, y: 0, width: width, height: height)
+      .applying(CGAffineTransform(rotationAngle: rotation))
+    let fit = min(1, canvas.width / max(1, coverage.width), canvas.height / max(1, coverage.height))
+    let halfWidth = coverage.width * fit / 2, halfHeight = coverage.height * fit / 2
+    let x = min(canvas.width - halfWidth, max(halfWidth, canvas.width * center.x))
+    let y = min(canvas.height - halfHeight, max(halfHeight, canvas.height * center.y))
+    return CGRect(x: x - width * fit / 2, y: y - height * fit / 2, width: width * fit, height: height * fit)
   }
 
-  func adjusted(by delta: CGSize = .zero, magnification: CGFloat = 1, canvas: CGSize) -> Stamp {
+  func paintedBounds(in canvas: CGSize) -> CGRect {
+    let rect = frame(in: canvas)
+    guard rotation != 0 else { return rect }
+    return rect.offsetBy(dx: -rect.midX, dy: -rect.midY)
+      .applying(CGAffineTransform(rotationAngle: rotation))
+      .offsetBy(dx: rect.midX, dy: rect.midY)
+  }
+
+  func hit(_ point: CGPoint, in canvas: CGSize, pinching: Bool) -> Bool {
+    let rect = frame(in: canvas)
+    let local = CGPoint(x: point.x - rect.midX, y: point.y - rect.midY)
+      .applying(CGAffineTransform(rotationAngle: -rotation))
+    let width = pinching ? rect.width + 36 : max(44, rect.width)
+    let height = pinching ? rect.height + 36 : max(44, rect.height)
+    return abs(local.x) <= width / 2 && abs(local.y) <= height / 2
+  }
+
+  func adjusted(by delta: CGSize = .zero, magnification: CGFloat = 1, rotation turn: CGFloat = 0, canvas: CGSize) -> Stamp {
     guard canvas.width > 0, canvas.height > 0 else { return self }
     var next = self
     let old = frame(in: canvas)
     next.center = CGPoint(x: (old.midX + delta.width) / canvas.width, y: (old.midY + delta.height) / canvas.height)
     next.scale = limitedScale(scale * magnification, canvas: canvas, base: baseSize(in: canvas))
+    next.rotation = (rotation + turn).truncatingRemainder(dividingBy: 2 * .pi)
     let result = next.frame(in: canvas)
     next.center = CGPoint(x: result.midX / canvas.width, y: result.midY / canvas.height)
     return next
   }
 
   func draw(in canvas: CGSize, at time: TimeInterval = 0) {
+    guard let context = UIGraphicsGetCurrentContext() else { return }
+    let frame = frame(in: canvas)
+    context.saveGState()
+    defer { context.restoreGState() }
+    context.translateBy(x: frame.midX, y: frame.midY)
+    context.rotate(by: rotation)
+    let local = CGRect(x: -frame.width / 2, y: -frame.height / 2, width: frame.width, height: frame.height)
     switch content {
     case .emote(let image):
-      let frame = frame(in: canvas)
       let uiImage = image.frame(at: time)
-      if let cgImage = uiImage.cgImage, let context = UIGraphicsGetCurrentContext() {
-        context.saveGState()
-        context.translateBy(x: frame.minX, y: frame.maxY)
+      if let cgImage = uiImage.cgImage {
         context.scaleBy(x: 1, y: -1)
-        context.draw(cgImage, in: CGRect(origin: .zero, size: frame.size))
-        context.restoreGState()
+        context.draw(cgImage, in: local)
       } else {
-        uiImage.draw(in: frame)
+        uiImage.draw(in: local)
       }
     case .text(let text, let style, let ink):
-      guard let context = UIGraphicsGetCurrentContext() else { return }
       let cached = cachedLayout(text, style: style, ink: ink, canvas: canvas)
       let base = cached.baseSize
       guard base.width > 0, base.height > 0 else { return }
-      let factor = limitedScale(scale, canvas: canvas, base: base)
-      let width = base.width * factor, height = base.height * factor
-      let frame = CGRect(
-        x: min(canvas.width - width, max(0, canvas.width * center.x - width / 2)),
-        y: min(canvas.height - height, max(0, canvas.height * center.y - height / 2)),
-        width: width, height: height)
-      context.saveGState()
-      defer { context.restoreGState() }
-      context.translateBy(x: frame.minX, y: frame.minY)
+      context.translateBy(x: local.minX, y: local.minY)
       context.scaleBy(x: frame.width / base.width, y: frame.height / base.height)
       context.setShadow(offset: CGSize(width: 0, height: 1), blur: 4, color: UIColor.black.cgColor)
       cached.attributed.draw(
@@ -165,14 +199,24 @@ struct Stamp: Equatable, Identifiable, Sendable {
 }
 
 extension MarkupEditor {
+  // Look up the current placement after the load. Never restore a deleted emote
+  // or replace a new position with the one that was on screen when it started.
+  func upgrade(_ id: UUID, client: SevenTV = .shared) async {
+    guard let item = stamps.first(where: { $0.id == id })?.pending else { return }
+    let full = try? await client.image(item)
+    guard !Task.isCancelled, let index = stamps.firstIndex(where: { $0.id == id }) else { return }
+    stamps[index].finishUpgrade(full)
+  }
+
   /// Only a completed drag can remove an emote. The attraction never changes
   /// the committed position or size when the user pulls away.
-  func finishDrag(_ id: UUID, delta: CGSize, trash: EmoteTrash, canvas: CGSize) {
+  func finishDrag(_ id: UUID, delta: CGSize, magnification: CGFloat = 1, rotation: CGFloat = 0,
+    trash: EmoteTrash, canvas: CGSize) {
     guard let index = stamps.firstIndex(where: { $0.id == id }) else { return }
     if stamps[index].isEmote && trash == .snapped {
       stamps.remove(at: index)
     } else {
-      stamps[index] = stamps[index].adjusted(by: delta, canvas: canvas)
+      stamps[index] = stamps[index].adjusted(by: delta, magnification: magnification, rotation: rotation, canvas: canvas)
     }
   }
 
@@ -277,14 +321,6 @@ enum EmoteTrash: Equatable {
   }
 }
 
-private struct StampDrag {
-  let id: UUID
-  let delta: CGSize
-  let distance: CGFloat
-  let trash: EmoteTrash
-  let pinching: Bool
-}
-
 /// Catch pinches on the full review area. Both fingers can land outside a
 /// small emote as long as their midpoint is on it.
 struct StampLayer: View {
@@ -293,12 +329,11 @@ struct StampLayer: View {
   let editing: UUID?
   let edit: (Stamp) -> Void
   let tapEmpty: (CGPoint) -> Void
-  @GestureState private var drag: StampDrag?
-  @GestureState private var pinch: (id: UUID, factor: CGFloat)?
+  @State private var drag: StampMovement?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var origin: CGPoint = .zero
 
-  private var trash: EmoteTrash { pinch == nil ? drag?.trash ?? .hidden : .hidden }
+  private var trash: EmoteTrash { drag?.trash ?? .hidden }
 
   private var bin: CGPoint? {
     editor.sendCenter.map { CGPoint(x: $0.x - origin.x, y: $0.y - origin.y) }
@@ -306,10 +341,9 @@ struct StampLayer: View {
 
   var body: some View {
     let visible = editor.stamps.filter { $0.id != editing }.map { stamp in
-      let free = stamp.adjusted(
-        by: drag?.id == stamp.id ? drag?.delta ?? .zero : .zero,
-        magnification: pinch?.id == stamp.id ? pinch?.factor ?? 1 : 1, canvas: canvas)
-      guard let drag, drag.id == stamp.id, let bin else { return free }
+      guard let drag, drag.id == stamp.id else { return stamp }
+      let free = stamp.adjusted(by: drag.delta, magnification: drag.magnification, rotation: drag.rotation, canvas: canvas)
+      guard let bin else { return free }
       return trash.preview(free, distance: drag.distance, target: bin, canvas: canvas)
     }
     // Group consecutive static and animated stamps into z-ordered runs so static text
@@ -341,6 +375,7 @@ struct StampLayer: View {
       if editing == nil {
         ForEach(visible) { stamp in
           target(stamp)
+            .task(id: stamp.id) { await editor.upgrade(stamp.id) }
         }
       }
     }
@@ -361,7 +396,7 @@ struct StampLayer: View {
       }
     }
     .onGeometryChange(for: CGPoint.self, of: { $0.frame(in: .global).origin }) { origin = $0 }
-    .simultaneousGesture(magnify, isEnabled: editing == nil)
+    .gesture(StampGesture(editor: editor, canvas: canvas, origin: origin, enabled: editing == nil, movement: $drag))
     .onChange(of: trash) { _, phase in editor.draggingEmote = phase != .hidden }
     .onDisappear { editor.draggingEmote = false }
     .sensoryFeedback(.impact(weight: .medium), trigger: trash) { _, phase in phase == .snapped }
@@ -374,53 +409,16 @@ struct StampLayer: View {
       .frame(width: max(44, frame.width), height: max(44, frame.height))
       .contentShape(.rect)
       .onTapGesture { if case .text = stamp.content { edit(stamp) } }
-      .gesture(
-        DragGesture(minimumDistance: 4, coordinateSpace: .global)
-          .updating($drag) { value, state, _ in
-            let pinching = pinch != nil || state?.pinching == true
-            let distance = distanceToTrash(value.location, stamp: stamp, pinching: pinching)
-            let phase = distance.map { (state?.trash ?? .hidden).moved(distance: $0) } ?? .hidden
-            state = StampDrag(
-              id: stamp.id, delta: value.translation, distance: distance ?? 0, trash: phase, pinching: pinching)
-          }
-          .onEnded { value in
-            let distance = distanceToTrash(value.location, stamp: stamp, pinching: pinch != nil || drag?.pinching == true)
-            let phase = distance.map { trash.moved(distance: $0) } ?? .hidden
-            editor.finishDrag(stamp.id, delta: value.translation, trash: phase, canvas: canvas)
-          })
       .accessibilityElement()
       .accessibilityLabel(stamp.label)
       .accessibilityAddTraits(stamp.isEmote ? .isImage : .isButton)
-      .accessibilityHint(stamp.isEmote ? "Drag to move or drop on trash to remove. Pinch to resize." : "Drag to move. Pinch to resize.")
+      .accessibilityHint(stamp.isEmote ? "Drag to move or drop on trash to remove. Pinch to resize and twist to rotate." : "Drag to move. Pinch to resize and twist to rotate.")
       .accessibilityAction(named: "Delete") { remove(stamp.id) }
       .accessibilityAdjustableAction { direction in
         resize(stamp.id, magnification: direction == .increment ? 1.2 : 1 / 1.2)
       }
+      .rotationEffect(.radians(stamp.rotation))
       .position(x: frame.midX, y: frame.midY)
-  }
-
-  private func distanceToTrash(_ point: CGPoint, stamp: Stamp, pinching: Bool) -> CGFloat? {
-    guard stamp.isEmote, !pinching, let center = editor.sendCenter else { return nil }
-    return hypot(point.x - center.x, point.y - center.y)
-  }
-
-  private var magnify: some Gesture {
-    MagnifyGesture()
-      .updating($pinch) { gesture, state, _ in
-        if let id = state?.id ?? target(at: gesture.startAnchor) {
-          state = (id, gesture.magnification)
-        }
-      }
-      .onEnded { gesture in
-        if let id = target(at: gesture.startAnchor) { resize(id, magnification: gesture.magnification) }
-      }
-  }
-
-  private func target(at anchor: UnitPoint) -> UUID? {
-    let point = CGPoint(x: anchor.x * canvas.width, y: anchor.y * canvas.height)
-    return editor.stamps.last(where: {
-      $0.frame(in: canvas).insetBy(dx: -18, dy: -18).contains(point)
-    })?.id
   }
 
   private func resize(_ id: UUID, magnification: CGFloat) {
@@ -440,7 +438,7 @@ private struct AnimatedStamp: View {
   let canvas: CGSize
 
   var body: some View {
-    let frame = stamp.frame(in: canvas)
+    let frame = stamp.paintedBounds(in: canvas)
     TimelineView(.animation(minimumInterval: 1 / 30)) { tick in
       Canvas { context, size in
         context.withCGContext { cg in

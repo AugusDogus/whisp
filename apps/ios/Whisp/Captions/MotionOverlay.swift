@@ -19,20 +19,19 @@ struct MotionOverlay: Sendable {
     }
 
     let emote: Emote
-    let rect: CGRect
+    let placement: CGAffineTransform
     private let last = Mutex<Placed?>(nil)
 
-    init(emote: Emote, rect: CGRect) {
+    init(emote: Emote, placement: CGAffineTransform) {
       self.emote = emote
-      self.rect = rect
+      self.placement = placement
     }
 
     func image(at time: TimeInterval) -> CIImage? {
       let frame = emote.frame(at: time)
       if let cached = last.withLock({ $0?.frame === frame ? $0?.image : nil }) { return cached }
       guard let cg = frame.cgImage else { return nil }
-      let transform = CGAffineTransform(translationX: rect.minX, y: rect.minY)
-        .scaledBy(x: rect.width / CGFloat(cg.width), y: rect.height / CGFloat(cg.height))
+      let transform = placement.scaledBy(x: 1 / CGFloat(cg.width), y: 1 / CGFloat(cg.height))
       let ci = CIImage(cgImage: cg).transformed(by: transform)
       last.withLock { $0 = Placed(frame: frame, image: ci) }
       return ci
@@ -80,9 +79,13 @@ struct MotionOverlay: Sendable {
       try flush([])
       longest = max(longest, emote.duration)
       let rect = stamp.frame(in: canvas)
-      let dst = CGRect(
-        x: rect.minX * sx, y: size.height - rect.maxY * sy, width: rect.width * sx, height: rect.height * sy)
-      result.append(.animated(AnimatedCache(emote: emote, rect: dst)))
+      // Core Image's y axis points up. Rotate in canvas coordinates before scaling to pixels.
+      let placement = CGAffineTransform(translationX: rect.midX * sx, y: size.height - rect.midY * sy)
+        .scaledBy(x: sx, y: sy)
+        .rotated(by: -stamp.rotation)
+        .scaledBy(x: rect.width, y: rect.height)
+        .translatedBy(x: -0.5, y: -0.5)
+      result.append(.animated(AnimatedCache(emote: emote, placement: placement)))
     }
     try flush(captions)
     layers = result

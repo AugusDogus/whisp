@@ -153,7 +153,7 @@ internal fun RadialReviewTools(
     sendButton: @Composable () -> Unit,
 ) {
     val saved = gallerySave == GallerySave.Saved
-    val openPicker = rememberEmotePicker { onEmote(BitmapEmote(it)) }
+    val openPicker = rememberEmotePicker(onEmote)
     val select: (Tool) -> Unit = {
         when (it) {
             Tool.Text -> onText()

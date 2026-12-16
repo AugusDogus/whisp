@@ -112,7 +112,7 @@ enum Markup: Equatable, Sendable {
       let reach = stroke.width(in: canvas) / 2 + 1
       return stroke.path(in: canvas).boundingBoxOfPath.insetBy(dx: -reach, dy: -reach)
     case .stamp(let stamp):
-      return stamp.frame(in: canvas).insetBy(dx: -8, dy: -8)
+      return stamp.paintedBounds(in: canvas).insetBy(dx: -8, dy: -8)
     }
   }
 

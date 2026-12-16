@@ -11,7 +11,16 @@ struct CaptureEdits: Sendable {
   let markup: [Markup]
 
   func render(_ capture: Capture, for target: ExportTarget) async throws -> Capture {
-    try await CaptionRenderer.render(capture, captions: captions, canvas: canvas, markup: markup, for: target)
+    // A quick send can freeze the edits before the review's upgrade finishes.
+    // Join that same load and keep the complete preview if the CDN is offline.
+    var resolved = markup
+    for index in resolved.indices {
+      guard case .stamp(var stamp) = resolved[index], let item = stamp.pending else { continue }
+      stamp.finishUpgrade(try? await SevenTV.shared.image(item))
+      try Task.checkCancellation()
+      resolved[index] = .stamp(stamp)
+    }
+    return try await CaptionRenderer.render(capture, captions: captions, canvas: canvas, markup: resolved, for: target)
   }
 
   /// Render directly at thumbnail resolution, including a video's first frame.

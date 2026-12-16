@@ -75,8 +75,10 @@
       let (gate, open) = AsyncStream<Void>.makeStream()
       async let first = flights.load("tile", work: work(runs, gate: gate))
       async let second = flights.load("tile", work: work(runs, gate: gate))
-      while flights.running == 0 || runs.started.withLock({ $0 }) == 0 { await Task.yield() }
-      open.yield()
+      // A single yield can leave a late second load waiting forever. Finish the
+      // stream even on timeout so a broken coalescer fails the test promptly.
+      #expect(await eventually { flights.waiterCount(for: "tile") == 2 })
+      open.finish()
       #expect(try await first == 7)
       #expect(try await second == 7)
       #expect(runs.started.withLock { $0 } == 1)
@@ -110,11 +112,9 @@
       let leaving = Task { try await flights.load("tile", work: work(runs, gate: gate)) }
       while runs.started.withLock({ $0 }) == 0 { await Task.yield() }
       let staying = Task { try await flights.load("tile", work: work(runs, gate: gate)) }
-      while flights.running == 0 { await Task.yield() }
-      // Let the second caller join before the first leaves.
-      try await Task.sleep(for: .milliseconds(20))
+      #expect(await eventually { flights.waiterCount(for: "tile") == 2 })
       leaving.cancel()
-      open.yield()
+      open.finish()
       #expect(try await staying.value == 7)
       #expect(runs.started.withLock { $0 } == 1)
       #expect(runs.cancelled.withLock { $0 } == 0)
@@ -160,10 +160,8 @@
       let leaving = Task { try await flights.load("tile", work: work) }
       while !shared.started.withLock({ $0 }) { await Task.yield() }
       let staying = Task { try await flights.load("tile", work: work) }
-      // Let the second caller join before the first leaves.
-      try await Task.sleep(for: .milliseconds(20))
+      #expect(await eventually { flights.waiterCount(for: "tile") == 2 })
       leaving.cancel()
-      try await Task.sleep(for: .milliseconds(20))
       shared.finish.withLock { $0 = true }
       #expect(try await staying.value == 7)
       #expect(shared.stopped.withLock { $0 } == false)
@@ -243,7 +241,7 @@
     }
 
     /// Waits up to five seconds for `condition`.
-    private func eventually(_ condition: () -> Bool) async -> Bool {
+    private func eventually(_ condition: @Sendable () -> Bool) async -> Bool {
       let deadline = ContinuousClock.now + .seconds(5)
       while !condition() {
         guard ContinuousClock.now < deadline else { return false }
@@ -255,6 +253,42 @@
     private func client(_ held: HeldTransfers) -> (SevenTV, URL) {
       let dir = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
       return (SevenTV(diskDirectory: dir, transfer: held.transfer), dir)
+    }
+
+    @Test @MainActor func gridCarriesIncompleteRowsUntilTheFinalPage() {
+      #expect(SevenTVPicker.gridCount(32, columns: 5, hasMore: true) == 30)
+      #expect(SevenTVPicker.gridCount(64, columns: 5, hasMore: true) == 60)
+      #expect(SevenTVPicker.gridCount(64, columns: 5, hasMore: false) == 64)
+      #expect(SevenTVPicker.gridCount(64, columns: 9, hasMore: true) == 63)
+    }
+
+    @Test @MainActor func aTapPlacesThePreviewImmediatelyAndALateUpgradePreservesEdits() async throws {
+      let held = HeldTransfers()
+      let (client, dir) = client(held)
+      defer { try? FileManager.default.removeItem(at: dir) }
+      let bytes = try #require(Data(base64Encoded:
+        "UklGRoQAAABXRUJQVlA4WAoAAAACAAAABwAABwAAQU5JTQYAAAD/////AABBTk1GJgAAAAAAAAAAAAcAAAcAAMgAAABWUDhMDgAAAC8HwAEABxAR/Q9ERP8DQU5NRioAAAAAAAAAAAAHAAAHAACQAQAAVlA4TBEAAAAvB8ABAAfQ//73v/+BiOh/AAA="))
+      let preview = try Emote.decode(bytes)
+      let item = try #require(page([item(id, animated: true)]).emotes.first)
+      let first = Stamp(emote: item, preview: preview, client: client)
+      let second = Stamp(emote: item, preview: preview, client: client)
+      let editor = MarkupEditor()
+      editor.stamps = [first, second]
+      #expect(first.content == .emote(preview) && held.started.isEmpty)
+      let load = Task { await editor.upgrade(first.id, client: client) }
+      let removed = Task { await editor.upgrade(second.id, client: client) }
+      #expect(await eventually { held.started == [item.url.absoluteString] })
+      editor.stamps.removeLast()
+      editor.stamps[0].scale = 2
+      editor.stamps[0].center = CGPoint(x: 0.25, y: 0.75)
+      held.answer(item.url.absoluteString, with: bytes)
+      await load.value
+      await removed.value
+      let full = try #require(client.cachedImage(for: item))
+      #expect(editor.stamps.count == 1 && full !== preview)
+      #expect(editor.stamps[0].content == .emote(full))
+      #expect(editor.stamps[0].scale == 2 && editor.stamps[0].center == CGPoint(x: 0.25, y: 0.75))
+      #expect(editor.stamps[0].pending == nil)
     }
 
     @Test func aSearchEveryCallerLeftCancelsItsRequestAndALaterSearchStartsAgain() async throws {

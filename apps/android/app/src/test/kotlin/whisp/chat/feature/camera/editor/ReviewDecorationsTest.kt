@@ -151,6 +151,53 @@ class ReviewDecorationsTest {
     }
 
     @Test
+    @Config(qualifiers = "w400dp-h800dp") // Keep the lower end of the word clear of the toolbar.
+    fun textTwistsWithAPinchAndKeepsItsAngleThroughEditingAndExport() {
+        var captions by mutableStateOf(Captions(items = listOf(Caption(1, "MMMMMM", 0.5f, LetterStyle()))))
+        review(
+            MediaKind.PHOTO,
+            captions = { captions },
+            captionActions = CaptionActions(
+                onStyle = { id, style -> captions = captions.style(id, style) },
+                onEdit = { captions = captions.edit(it) },
+                onText = { id, text -> captions = captions.setText(id, text) },
+                onDone = { captions = captions.finishEditing() },
+            ),
+        )
+        compose.onRoot().performTouchInput {
+            down(0, center - Offset(32f, 0f))
+            down(1, center + Offset(32f, 0f))
+            moveTo(0, center - Offset(0f, 40f))
+            moveTo(1, center + Offset(0f, 40f))
+            up(0)
+            up(1)
+        }
+        compose.runOnIdle {
+            val style = requireNotNull(captions.items.single().style as? LetterStyle)
+            assertEquals(90f, style.anchor.degrees, 0.01f)
+            assertEquals(1.25f, style.anchor.scale, 0.01f)
+            val prepared = style.prepare("MMMMMM", Size(400f, 800f))
+            assertTrue(prepared.touches(Offset(200f, 470f)))
+            assertTrue(!prepared.touches(Offset(270f, 400f)))
+        }
+        compose.onRoot().performTouchInput { click(center + Offset(0f, width * 0.15f)) }
+        compose.runOnIdle { assertEquals(1, captions.editingId) }
+        compose.onNode(hasSetTextAction()).performTextInput("M")
+        compose.onNodeWithContentDescription("Done editing caption").performClick()
+        compose.runOnIdle {
+            assertEquals("MMMMMMM", captions.items.single().text)
+            val overlay = ReviewOverlay(captions, emptyList())
+            val photo = Bitmap.createBitmap(400, 800, Bitmap.Config.ARGB_8888)
+            overlay.drawOn(photo)
+            val clip = requireNotNull(overlay.videoFrame(VideoSize(400, 800)))
+            for (frame in listOf(photo, clip)) {
+                assertTrue((460..500).any { y -> android.graphics.Color.red(frame.getPixel(200, y)) > 200 })
+                assertEquals(0, frame.getPixel(270, 400))
+            }
+        }
+    }
+
+    @Test
     fun pinchTargetsTextAtMidpointEvenWhenFirstFingerLandsOnEmote() {
         val image = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888)
         val emote = BitmapEmote(Emote(image), Anchor(Offset(0.25f, 0.5f)))
@@ -241,6 +288,78 @@ class ReviewDecorationsTest {
     }
 
     @Test
+    fun eitherFingerCanKeepDraggingAfterAPinchAndEnterTrash() {
+        val image = Emote(Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888))
+        val original = Markup(listOf(BitmapEmote(image)))
+        var artwork by mutableStateOf(original)
+        review(MediaKind.PHOTO, markup = { artwork }, onMarkup = { artwork = it })
+        val send = compose.onNodeWithContentDescription("Send to")
+        val destination = send.fetchSemanticsNode().boundsInRoot.center
+        val root = compose.onRoot()
+        root.performTouchInput {
+            down(0, center - Offset(40f, 0f))
+            down(1, center + Offset(40f, 0f))
+            moveTo(0, center - Offset(80f, 0f))
+            moveTo(1, center + Offset(80f, 0f))
+            up(0)
+            moveTo(1, center + Offset(80f, -90f))
+            up(1)
+        }
+        compose.runOnIdle {
+            val placed = (artwork.marks.single() as BitmapEmote).anchor
+            assertEquals(2f, placed.scale, 0.01f)
+            assertEquals(0.5f, placed.center.x, 0.01f)
+            assertTrue(placed.center.y < 0.4f)
+            assertEquals(original.marks, artwork.undo().marks)
+        }
+        root.performTouchInput {
+            down(0, center - Offset(10f, 90f))
+            down(1, center + Offset(10f, -90f))
+            moveTo(1, center + Offset(20f, -90f))
+            up(1)
+            moveTo(0, destination)
+        }
+        compose.onNodeWithContentDescription("Release to remove emote").assertExists()
+        root.performTouchInput { up(0) }
+        compose.runOnIdle { assertTrue(artwork.marks.isEmpty()) }
+    }
+
+    @Test
+    fun twistingWhileResizingRotatesTheHitAreaPhotoAndVideoTogether() {
+        val bitmap = Bitmap.createBitmap(80, 20, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(android.graphics.Color.BLUE)
+        val original = Markup(listOf(BitmapEmote(Emote(bitmap))))
+        var artwork by mutableStateOf(original)
+        review(MediaKind.PHOTO, markup = { artwork }, onMarkup = { artwork = it })
+        compose.onRoot().performTouchInput {
+            down(0, center - Offset(32f, 0f))
+            down(1, center + Offset(32f, 0f))
+            moveTo(0, center - Offset(0f, 48f))
+            moveTo(1, center + Offset(0f, 48f))
+            up(1)
+            up(0)
+        }
+        compose.runOnIdle {
+            val emote = artwork.marks.single() as BitmapEmote
+            assertEquals(1.5f, emote.anchor.scale, 0.01f)
+            assertEquals(90f, emote.anchor.degrees, 0.01f)
+            val prepared = emote.prepare(Size(400f, 800f))
+            assertTrue(prepared.touches(Offset(200f, 458f)))
+            assertTrue(!prepared.touches(Offset(258f, 400f)))
+            assertTrue(requireNotNull(prepared.bounds).contains(200f, 458f))
+            val overlay = ReviewOverlay(Captions(), artwork.marks)
+            val photo = Bitmap.createBitmap(400, 800, Bitmap.Config.ARGB_8888)
+            overlay.drawOn(photo)
+            val clip = requireNotNull(overlay.videoFrame(VideoSize(400, 800)))
+            for (frame in listOf(photo, clip)) {
+                assertEquals(android.graphics.Color.BLUE, frame.getPixel(200, 458))
+                assertEquals(0, frame.getPixel(258, 400))
+            }
+            assertEquals(original.marks, artwork.undo().marks)
+        }
+    }
+
+    @Test
     fun edgeDragCropsEmoteInBothExportsAndCanBeDraggedBack() {
         val bitmap = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(android.graphics.Color.BLUE)
@@ -261,6 +380,17 @@ class ReviewDecorationsTest {
         compose.runOnIdle {
             assertEquals(0.5f, (artwork.marks.single() as BitmapEmote).anchor.center.x, 0.01f)
         }
+    }
+
+    @Test
+    fun tiltedEmoteKeepsAReachableGripInTheCorner() {
+        val mark = BitmapEmote(Emote(Bitmap.createBitmap(80, 16, Bitmap.Config.ARGB_8888)))
+        val size = Size(400f, 800f)
+        val corner = mark.moved(Offset(-2f, -2f), 1f, size, rotation = -45f)
+        val tilted = mark.copy(anchor = corner)
+        assertTrue(tilted.prepare(size).touches(Offset(1f, 1f)))
+        val moved = tilted.moved(Offset(0.5f, 0.5f), 1f, size)
+        assertEquals(-45f, moved.degrees, 0.01f)
     }
 
     @Test
