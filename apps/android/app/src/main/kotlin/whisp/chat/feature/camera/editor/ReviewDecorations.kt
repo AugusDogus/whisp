@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.toSize
 import whisp.chat.R
 import whisp.chat.feature.camera.CameraActions
 import whisp.chat.feature.camera.CaptureStage
+import whisp.chat.ui.components.rememberWhispHaptics
 
 private sealed interface Layer {
     val anchor: Anchor
@@ -76,12 +78,18 @@ private fun CaptureStage.Review.hit(position: Offset, size: Size): Layer? {
 internal fun BoxScope.ReviewDecorations(
     review: CaptureStage.Review,
     actions: CameraActions,
+    trash: EmoteTrash,
     enabled: Boolean,
     content: @Composable BoxScope.(CaptureStage.Review) -> Unit,
 ) {
     var preview by remember { mutableStateOf<CaptureStage.Review?>(null) }
     var remove by remember { mutableStateOf<Int?>(null) }
     val latest by rememberUpdatedState(actions)
+    val haptics = rememberWhispHaptics()
+    fun deleteEmote(index: Int) {
+        val marks = review.markup.marks.filterIndexed { i, _ -> i != index }
+        latest.onMarkup(review.media, review.markup.edit(marks))
+    }
     val delete = stringResource(R.string.markup_delete_emote)
     val emotes = review.markup.marks.indices.filter { review.markup.marks[it] is BitmapEmote }
     val accessibility = if (!enabled) emptyList() else emotes.mapIndexed { n, index ->
@@ -91,6 +99,7 @@ internal fun BoxScope.ReviewDecorations(
     val interactive = enabled && (emotes.isNotEmpty() || review.captions.items.any { it.style != null })
     Box(
         Modifier.fillMaxSize()
+            .onGloballyPositioned(trash::placeCanvas)
             .semantics { if (accessibility.isNotEmpty()) customActions = accessibility }
             .pointerInput(interactive, review.markup, review.captions) {
                 if (!interactive) return@pointerInput
@@ -107,6 +116,8 @@ internal fun BoxScope.ReviewDecorations(
                     try {
                         do {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
+                            // Compose delivers cancellation as an already-consumed up.
+                            if (event.changes.any { it.isConsumed }) return@awaitEachGesture
                             val pressed = event.changes.filter { it.pressed }
                             val pinch = pressed.size >= 2
                             if (pinch) {
@@ -117,6 +128,7 @@ internal fun BoxScope.ReviewDecorations(
                                     layer = review.hit(center, bounds) ?: layer
                                 }
                                 multiTouch = true
+                                trash.phase = EmoteTrash.Phase.Hidden
                             }
                             val target = layer ?: continue
                             event.changes.forEach { it.consume() }
@@ -126,25 +138,37 @@ internal fun BoxScope.ReviewDecorations(
                             if (changed || pinch || pan.getDistance() > viewConfiguration.touchSlop) {
                                 changed = true
                                 val fraction = Offset(pan.x / bounds.width, pan.y / bounds.height)
-                                val next = target.anchor.transformed(fraction, scale)
+                                val next = when (target) {
+                                    is Layer.Emote -> target.emote.moved(fraction, scale, bounds)
+                                    is Layer.Words -> target.anchor.transformed(fraction, scale)
+                                }
                                 transformed = next
-                                preview = target.preview(review, next)
+                                val shown = if (target is Layer.Emote && !multiTouch) {
+                                    val before = trash.phase
+                                    val attracted = trash.preview(event.changes.first().position, next, bounds, density)
+                                    if (before != trash.phase && trash.phase == EmoteTrash.Phase.Snapped) haptics.threshold()
+                                    attracted
+                                } else next
+                                preview = target.preview(review, shown)
                             }
                         } while (event.changes.any { it.pressed })
                         val target = layer ?: return@awaitEachGesture
                         val next = transformed
-                        if (next != null) target.commit(latest, review, next)
-                        else when (target) {
-                            is Layer.Words -> latest.captions.onEdit(target.id)
-                            is Layer.Emote -> remove = target.index
+                        when {
+                            target is Layer.Emote && trash.phase == EmoteTrash.Phase.Snapped -> deleteEmote(target.index)
+                            next != null -> target.commit(latest, review, next)
+                            target is Layer.Words -> latest.captions.onEdit(target.id)
+                            target is Layer.Emote -> remove = target.index
                         }
                     } finally {
+                        trash.phase = EmoteTrash.Phase.Hidden
                         preview = null
                     }
                 }
             },
     ) {
         content(preview ?: review)
+        trash.Target()
     }
     remove?.let { index ->
         AlertDialog(
@@ -152,8 +176,7 @@ internal fun BoxScope.ReviewDecorations(
             title = { Text(stringResource(R.string.markup_delete_emote_title)) },
             confirmButton = {
                 TextButton(onClick = {
-                    val marks = review.markup.marks.filterIndexed { i, _ -> i != index }
-                    actions.onMarkup(review.media, review.markup.edit(marks))
+                    deleteEmote(index)
                     remove = null
                 }) { Text(delete) }
             },

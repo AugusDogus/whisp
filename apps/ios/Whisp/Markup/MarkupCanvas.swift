@@ -17,6 +17,8 @@ import SwiftUI
   var ink = Markup.Ink.white
   var weight = Markup.Weight.medium
   var stamps: [Stamp] = []
+  var sendCenter: CGPoint?
+  var draggingEmote = false
 
   var export: [Markup] {
     history.items + stamps.map(Markup.stamp)

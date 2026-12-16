@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import whisp.chat.ui.theme.LocalReduceMotion
 import whisp.chat.dev.DemoMode
+import whisp.chat.feature.camera.editor.EmoteTrash
 import whisp.chat.feature.camera.editor.ReviewDecorations
 import whisp.chat.feature.camera.editor.RadialReviewTools
 import whisp.chat.feature.camera.editor.ReviewRecipient
@@ -151,6 +152,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -721,8 +723,9 @@ fun CameraScreen(
                                 LaunchedEffect(shown.media, aspect) { actions.onCaptionViewport(aspect) }
                             }
                             val editingCaption = shown.captions.editingId != null
+                            val trash = remember(shown.media) { EmoteTrash() }
                             key(shown.media) {
-                                ReviewDecorations(shown, actions, enabled = !drawing && !editingCaption && !shown.picker.busy) { preview ->
+                                ReviewDecorations(shown, actions, trash, enabled = !drawing && !editingCaption && !shown.picker.busy) { preview ->
                                     MarkupCanvas(
                                         markup = preview.markup,
                                         editing = drawing,
@@ -778,7 +781,7 @@ fun CameraScreen(
                             // The target is cleared once queued; the button keeps its name while it confirms.
                             var shownTarget by remember { mutableStateOf(target) }
                             if (target != null) shownTarget = target
-                            if (!drawing && !editingCaption) ReviewControls(
+                            if (!drawing && !editingCaption && trash.phase == EmoteTrash.Phase.Hidden) ReviewControls(
                                 target = shownTarget,
                                 discard = {
                                     DiscardButton(shown.media.kind) {
@@ -812,7 +815,7 @@ fun CameraScreen(
                                     shownTarget = null
                                     actions.onClearTarget()
                                 },
-                                fabModifier = primaryCta,
+                                fabModifier = primaryCta.onGloballyPositioned(trash::placeSend),
                             )
                     }
                 } else {

@@ -3,11 +3,16 @@ package whisp.chat.feature.camera.editor
 import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -55,6 +60,13 @@ import java.io.File
 class ReviewDecorationsTest {
     @get:Rule val compose = createComposeRule()
 
+    private var snaps = 0
+    private val haptics = object : HapticFeedback {
+        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+            if (hapticFeedbackType == HapticFeedbackType.GestureThresholdActivate) snaps++
+        }
+    }
+
     private fun review(
         kind: MediaKind,
         markup: () -> Markup = { Markup() },
@@ -63,20 +75,22 @@ class ReviewDecorationsTest {
         captionActions: CaptionActions = CaptionActions(),
     ) {
         compose.setContent {
-            CameraScreen(
-                stage = CaptureStage.Review(CapturedMedia(File("/capture"), kind), markup = markup(), captions = captions()),
-                account = Account("me", "Avery", null, "avery"),
-                target = null,
-                hearth = Hearth(),
-                lens = Lens.Back,
-                flash = FlashMode.Off,
-                availability = CameraAvailability.Ready,
-                shutter = ShutterState.Idle,
-                snackbarHostState = SnackbarHostState(),
-                actions = CameraActions(onMarkup = { _, edit -> onMarkup(edit) }, captions = captionActions),
-                viewfinder = { FakeViewfinder() },
-                reviewMedia = { FakeViewfinder() },
-            )
+            CompositionLocalProvider(LocalHapticFeedback provides haptics) {
+                CameraScreen(
+                    stage = CaptureStage.Review(CapturedMedia(File("/capture"), kind), markup = markup(), captions = captions()),
+                    account = Account("me", "Avery", null, "avery"),
+                    target = null,
+                    hearth = Hearth(),
+                    lens = Lens.Back,
+                    flash = FlashMode.Off,
+                    availability = CameraAvailability.Ready,
+                    shutter = ShutterState.Idle,
+                    snackbarHostState = SnackbarHostState(),
+                    actions = CameraActions(onMarkup = { _, edit -> onMarkup(edit) }, captions = captionActions),
+                    viewfinder = { FakeViewfinder() },
+                    reviewMedia = { FakeViewfinder() },
+                )
+            }
         }
     }
 
@@ -173,7 +187,97 @@ class ReviewDecorationsTest {
     }
 
     @Test
-    fun draggingAndPinchingAEmoteClampItsOwnScaleAndPosition() {
+    fun draggingToSendSnapsAndDeletesJustTheGrabbedEmoteInOneEdit() {
+        val image = Emote(Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888))
+        val other = BitmapEmote(image, Anchor(Offset(0.2f, 0.2f)))
+        val original = Markup(listOf(other, BitmapEmote(image)))
+        var artwork by mutableStateOf(original)
+        review(MediaKind.PHOTO, markup = { artwork }, onMarkup = { artwork = it })
+        val send = compose.onNodeWithContentDescription("Send to")
+        val trash = compose.onNodeWithContentDescription("Release to remove emote")
+        val destination = send.fetchSemanticsNode().boundsInRoot.center
+        val root = compose.onRoot()
+        trash.assertDoesNotExist()
+        root.performTouchInput { down(center); moveTo(destination + Offset(10f, 0f)); moveTo(destination) }
+        trash.assertExists()
+        send.assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(original, artwork)
+            assertEquals(1, snaps)
+        }
+        root.performTouchInput { moveTo(center) }
+        trash.assertDoesNotExist()
+        compose.onNodeWithContentDescription("Drag here to remove emote").assertExists()
+        root.performTouchInput { moveTo(destination); up() }
+        send.assertExists()
+        trash.assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(2, snaps)
+            assertEquals(listOf(other), artwork.marks)
+            assertEquals(original.marks, artwork.undo().marks)
+        }
+    }
+
+    @Test
+    fun cancellingOrPinchingOutOfTrashKeepsTheEmote() {
+        val image = Emote(Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888))
+        val original = Markup(listOf(BitmapEmote(image)))
+        var artwork by mutableStateOf(original)
+        review(MediaKind.VIDEO, markup = { artwork }, onMarkup = { artwork = it })
+        val send = compose.onNodeWithContentDescription("Send to")
+        val destination = send.fetchSemanticsNode().boundsInRoot.center
+        val root = compose.onRoot()
+        root.performTouchInput { down(center); moveTo(destination) }
+        compose.onNodeWithContentDescription("Release to remove emote").assertExists()
+        root.performTouchInput { cancel() }
+        send.assertExists()
+        compose.runOnIdle { assertEquals(original, artwork) }
+        root.performTouchInput { down(0, center); moveTo(0, destination) }
+        compose.onNodeWithContentDescription("Release to remove emote").assertExists()
+        root.performTouchInput { down(1, destination + Offset(30f, 0f)) }
+        send.assertExists()
+        root.performTouchInput { up(1); up(0) }
+        compose.runOnIdle { assertEquals(1, artwork.marks.size) }
+    }
+
+    @Test
+    fun edgeDragCropsEmoteInBothExportsAndCanBeDraggedBack() {
+        val bitmap = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(android.graphics.Color.BLUE)
+        var artwork by mutableStateOf(Markup(listOf(BitmapEmote(Emote(bitmap)))))
+        review(MediaKind.VIDEO, markup = { artwork }, onMarkup = { artwork = it })
+        compose.onRoot().performTouchInput { swipe(center, Offset(1f, center.y)) }
+        compose.runOnIdle {
+            val overlay = ReviewOverlay(Captions(), artwork.marks)
+            val photo = Bitmap.createBitmap(400, 800, Bitmap.Config.ARGB_8888)
+            overlay.drawOn(photo)
+            val clip = requireNotNull(overlay.videoFrame(VideoSize(400, 800)))
+            for (frame in listOf(photo, clip)) {
+                assertEquals(android.graphics.Color.BLUE, frame.getPixel(10, 400))
+                assertEquals(0, frame.getPixel(70, 400))
+            }
+        }
+        compose.onRoot().performTouchInput { swipe(Offset(1f, center.y), center) }
+        compose.runOnIdle {
+            assertEquals(0.5f, (artwork.marks.single() as BitmapEmote).anchor.center.x, 0.01f)
+        }
+    }
+
+    @Test
+    fun anEmoteCanCrossBothEdgesAndStayReachableAfterRotation() {
+        val image = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888)
+        val emote = BitmapEmote(Emote(image))
+        val portrait = Size(400f, 800f)
+        val corner = emote.moved(Offset(-2f, -2f), 2f, portrait)
+        assertTrue(corner.center.x < 0 && corner.center.y < 0)
+        val placed = emote.copy(anchor = corner)
+        assertTrue(placed.prepare(portrait).touches(Offset(5f, 5f)))
+        assertTrue(placed.prepare(Size(800f, 400f)).touches(Offset(5f, 5f)))
+        assertTrue(placed.moved(Offset(0.5f, 0.5f), 1f, portrait).center.x > 0f)
+    }
+
+    @Test
+    fun styledTextAnchorStaysInTheCanvasAndScaleIsBounded() {
         val moved = Anchor().transformed(Offset(-0.1f, 0.2f), 2f)
         assertEquals(Offset(0.4f, 0.7f), moved.center)
         assertEquals(2f, moved.scale)

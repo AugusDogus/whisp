@@ -385,15 +385,47 @@ import UIKit
       #expect(editor.stamps.isEmpty)
     }
 
-    @Test func bitmapEmotesRescaleAndStayInTheVisibleFrame() async throws {
+    @Test func trashPullsThenSnapsAndOnlyRemovesTheGrabbedEmoteOnRelease() throws {
+      let editor = MarkupEditor()
+      let bitmap = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 50)).image { _ in }
+      let emote = Stamp(content: .emote(Emote(still: bitmap)))
+      let other = Stamp(content: emote.content)
+      editor.stamps = [other, emote]
+      let bin = CGPoint(x: 195, y: 680)
+      let near = EmoteTrash.hidden.moved(distance: 70)
+      #expect(near == .dragging)
+      let preview = near.preview(emote, distance: 70, target: bin, canvas: canvas)
+      #expect(preview.center.y > emote.center.y && preview.center.y < bin.y / canvas.height)
+      let snapped = near.moved(distance: 53)
+      #expect(snapped == .snapped)
+      #expect(snapped.moved(distance: 70) == .snapped)
+      let small = snapped.preview(emote, distance: 53, target: bin, canvas: canvas)
+      #expect(small.scale < emote.scale)
+      #expect(abs(small.frame(in: canvas).midY - bin.y) < 0.001)
+      #expect(editor.stamps == [other, emote])
+      let pulledAway = snapped.moved(distance: 80)
+      #expect(pulledAway == .dragging)
+      editor.finishDrag(emote.id, delta: CGSize(width: 10, height: 210), trash: pulledAway, canvas: canvas)
+      let kept = try #require(editor.stamps.last)
+      #expect(kept.id == emote.id && kept.scale == 1)
+      #expect(kept.frame(in: canvas).midY == 600)
+      editor.finishDrag(emote.id, delta: CGSize(width: -10, height: 80), trash: snapped, canvas: canvas)
+      #expect(editor.stamps == [other])
+    }
+
+    @Test func bitmapEmotesRescaleAndCropAtTheEdgesInPreviewAndExport() async throws {
       let editor = MarkupEditor()
       let bitmap = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 50)).image { context in
         UIColor.white.setFill()
         context.fill(CGRect(x: 0, y: 0, width: 100, height: 50))
       }
       let emote = Stamp(content: .emote(Emote(still: bitmap)))
-      let moved = emote.adjusted(by: CGSize(width: -900, height: -900), magnification: 2, canvas: canvas)
-      #expect(moved.frame(in: canvas).minX == 0)
+      let moved = emote.adjusted(by: CGSize(width: -195, height: -390), magnification: 2, canvas: canvas)
+      #expect(moved.frame(in: canvas).midX == 0)
+      #expect(moved.frame(in: canvas).midY == 0)
+      let far = moved.adjusted(by: CGSize(width: -900, height: -900), canvas: canvas)
+      #expect(far.frame(in: canvas).maxX > 0 && far.frame(in: canvas).maxY > 0)
+      #expect(far.frame(in: canvas).midX < 0 && far.frame(in: canvas).midY < 0)
       #expect(moved.frame(in: canvas).width == moved.frame(in: canvas).height * 2)
       #expect(moved.frame(in: canvas).width == emote.frame(in: canvas).width * 2)
       editor.stamps = [moved]
@@ -411,8 +443,8 @@ import UIKit
       let photo = try await edits.render(Capture(fileURL: source, media: .photo(black)), for: .library)
       defer { CaptureStore.remove(photo.fileURL) }
       let result = try #require(UIImage(contentsOfFile: photo.fileURL.path)?.cgImage)
-      #expect(try brightness(result, x: result.width / 4, y: result.height / 10) > 0.95)
-      #expect(try brightness(result, x: result.width * 3 / 4, y: result.height / 10) < 0.05)
+      #expect(try brightness(result, x: result.width / 8, y: result.height / 24) > 0.95)
+      #expect(try brightness(result, x: result.width / 3, y: result.height / 24) < 0.05)
     }
   #endif
 

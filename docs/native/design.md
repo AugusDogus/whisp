@@ -548,6 +548,8 @@ As the keyboard rises, the text controls flatten into a row above it and the key
 
 Tap Emotes between Draw and Save to browse or search 7TV. Drag styled text and emotes to move them. Pinch an item to resize it. The standard caption remains a full-width band. Edits appear in the send preview and are flattened into the saved or sent media.
 
+Drag an emote past any edge to crop it. A small part stays in reach. During a one-finger drag, the tools hide and a trash can takes the place of Send. The emote pulls toward the can, then snaps in with one haptic as the can grows and turns red. Release to remove it or pull away to keep it. Cancelling or pinching never deletes an emote.
+
 On the first foreground launch, whisp loads the public 7TV catalog and up to 16 popular previews in the background after startup. It attempts this once per install. Taking a photo or video never triggers it. If the phone was offline or cached files were evicted, opening Emotes loads missing previews on demand.
 
 The picker sends typed searches to 7TV only while open. It filters out private, unlisted, deleted and NSFW-flagged entries and caches decoded frames in memory. The device cache holds public emote files and the default popular page for up to seven days since last use. Typed queries stay out of disk storage. It sends no whisp credentials or captured media to 7TV. See [7TV’s terms](https://7tv.app/tos) and [privacy policy](https://7tv.app/privacy).
