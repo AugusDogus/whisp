@@ -3,7 +3,10 @@
 <p align="center">Ephemeral messages and photos for your closest friends.</p>
 
 <p align="center">
-  <img src="docs/screenshots/overview.webp" alt="whisp friends, camera, and profile screens with sample accounts" width="900" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.webp" />
+    <img src="docs/screenshots/overview.webp" alt="whisp on iOS showing Friends, a sunset with rotated text and the semicircle editing tools, and Profile" width="900" />
+  </picture>
 </p>
 
 <p align="center">
