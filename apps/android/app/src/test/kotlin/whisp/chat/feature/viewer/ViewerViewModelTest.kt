@@ -47,6 +47,22 @@ class ViewerViewModelTest {
     private fun TestScope.viewModel(vararg ids: String) =
         ViewerViewModel(core, ids.toList(), applicationScope = this)
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `only claimed deliveries dismiss their notifications even when the next one opens ahead`() = runTest(main.dispatcher) {
+        val viewed = mutableListOf<String>()
+        val vm = ViewerViewModel(core, listOf("d1", "d2"), this) { viewed += it }
+        advanceUntilIdle()
+        vm.onDisplayed("d1")
+        advanceUntilIdle()
+        assertEquals("d2", vm.upNext.value?.deliveryId)
+        assertEquals(listOf("d1"), viewed)
+        core.onConfirmUnviewed = { throw CoreException.Network("offline") }
+        vm.next()
+        advanceUntilIdle()
+        assertEquals(listOf("d1"), viewed)
+    }
+
     @Test
     fun `a whisp that fails to open is recorded without its diagnostic text or ids`() = runTest(main.dispatcher) {
         // (A ProtocolFailure's text comes from the native core, which JVM tests cannot load.)

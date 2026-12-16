@@ -141,6 +141,7 @@ import whisp.chat.media.MediaStoreGallery
 import whisp.chat.migration.MigrationNotice
 import whisp.chat.observability.Screen
 import whisp.chat.observability.TrackScreen
+import whisp.chat.push.WhispNotifications
 import whisp.chat.push.routesFor
 import whisp.chat.ui.components.StatusPane
 import whisp.chat.ui.components.icon
@@ -699,7 +700,10 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             entry<Route.Viewer>(metadata = ViewerTransitions) { route ->
                 ViewerRoute(
                     viewModel = viewModel {
-                        ViewerViewModel(container.core, route.items.map { it.deliveryId }, container.applicationScope)
+                        val app = context.applicationContext
+                        ViewerViewModel(container.core, route.items.map { it.deliveryId }, container.applicationScope) { id ->
+                            WhispNotifications.dismissViewed(app, id)
+                        }
                     },
                     items = route.items,
                     safety = viewModel { UserSafetyViewModel(container.core) },

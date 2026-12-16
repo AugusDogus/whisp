@@ -2,6 +2,7 @@ package whisp.chat.push
 
 import android.Manifest
 import android.app.Application
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import androidx.compose.ui.graphics.toArgb
@@ -19,6 +20,36 @@ import whisp.chat.ui.theme.WhispSignal
 @Config(sdk = [35], application = Application::class)
 class WhispNotificationsTest {
     private val context = ApplicationProvider.getApplicationContext<Application>()
+
+    @Test
+    fun `viewing a delivery removes only its own alert and preserves a newer one from the same friend`() {
+        shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        WhispNotifications.createChannels(context)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        fun titles() = manager.activeNotifications.map { it.notification.extras.getString(Notification.EXTRA_TITLE) }.toSet()
+        WhispNotifications.show(context, NotificationTarget.Whisp("a", "old"), "Old", null, "{}")
+        WhispNotifications.show(context, NotificationTarget.Whisp("a", "new"), "New", null, "{}")
+        WhispNotifications.show(context, NotificationTarget.Whisp("b", "other"), "Other", null, "{}")
+        WhispNotifications.show(context, NotificationTarget.FriendAccepted, "Friend", null, "{}")
+        WhispNotifications.dismissViewed(context, "old")
+        WhispNotifications.show(context, NotificationTarget.Whisp("a", "old"), "Late duplicate", null, "{}")
+        assertEquals(setOf("New", "Other", "Friend"), titles())
+        WhispNotifications.dismissViewed(context, "new")
+        assertEquals(setOf("Other", "Friend"), titles())
+    }
+
+    @Test
+    fun `a group alert takes its delivery from the Expo body`() {
+        shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        WhispNotifications.createChannels(context)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val payload = """{"body":"{\"type\":\"message\",\"groupId\":\"g\",\"deliveryId\":\"group-item\"}"}"""
+        WhispNotifications.show(context, NotificationTarget.GroupWhisp("g"), "Group", null, payload)
+        WhispNotifications.dismissViewed(context, "different")
+        assertEquals(1, manager.activeNotifications.size)
+        WhispNotifications.dismissViewed(context, "group-item")
+        assertEquals(0, manager.activeNotifications.size)
+    }
 
     @Test
     fun `notifications use the violet signal accent`() {

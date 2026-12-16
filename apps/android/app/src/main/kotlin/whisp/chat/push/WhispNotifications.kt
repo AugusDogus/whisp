@@ -9,10 +9,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.util.LruCache
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import org.json.JSONException
 import org.json.JSONObject
 import whisp.chat.MainActivity
 import whisp.chat.R
@@ -24,6 +26,24 @@ object WhispNotifications {
     const val CHANNEL_MESSAGES = "whisp-messages"
     const val CHANNEL_FRIENDS = "whisp-friends"
     const val EXTRA_PAYLOAD = "whisp.notification.payload"
+
+    private const val EXTRA_DELIVERY = "whisp.notification.delivery"
+
+    // FCM can land just after the viewer wins the claim. Keep only recent ids in memory.
+    private val viewed = LruCache<String, Unit>(128)
+
+    /** Serialize with show so a new alert can't replace the one we're about to cancel. */
+    @Synchronized
+    fun dismissViewed(context: Context, deliveryId: String) {
+        viewed.put(deliveryId, Unit)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        for (posted in manager.activeNotifications) {
+            val notification = posted.notification
+            if (notification.channelId == CHANNEL_MESSAGES && notification.extras.getString(EXTRA_DELIVERY) == deliveryId) {
+                manager.cancel(posted.tag, posted.id)
+            }
+        }
+    }
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -38,12 +58,19 @@ object WhispNotifications {
     }
 
     /** Shows a push. Title and text are whatever the server wrote; whisp media never is. */
+    @Synchronized
     fun show(context: Context, target: NotificationTarget, title: String?, text: String?, payload: String) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             return
         }
+        val deliveryId = when (target) {
+            is NotificationTarget.Whisp -> target.deliveryId
+            is NotificationTarget.GroupWhisp -> groupDeliveryId(payload)
+            is NotificationTarget.FriendRequest, NotificationTarget.FriendAccepted -> null
+        }
+        if (deliveryId != null && viewed.get(deliveryId) != null) return
         val channel = when (target) {
             is NotificationTarget.Whisp, is NotificationTarget.GroupWhisp -> CHANNEL_MESSAGES
             is NotificationTarget.FriendRequest, NotificationTarget.FriendAccepted -> CHANNEL_FRIENDS
@@ -61,6 +88,7 @@ object WhispNotifications {
             .setContentText(text ?: context.getString(R.string.notification_new_whisp))
             .setCategory(if (channel == CHANNEL_MESSAGES) NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_SOCIAL)
             .setAutoCancel(true)
+            .apply { if (deliveryId != null) extras.putString(EXTRA_DELIVERY, deliveryId) }
             .setContentIntent(tap)
             .build()
         try {
@@ -68,6 +96,19 @@ object WhispNotifications {
         } catch (_: SecurityException) {
             // Permission revoked between the check and now: nothing to show.
         }
+    }
+
+    // Group navigation needs only groupId. Expo also sends deliveryId in its JSON body.
+    private fun groupDeliveryId(payload: String): String? = try {
+        val data = JSONObject(payload)
+        val body = when (val raw = data.opt("body")) {
+            is String -> JSONObject(raw)
+            is JSONObject -> raw
+            else -> data
+        }
+        (body.opt("deliveryId") as? String)?.takeIf { it.isNotEmpty() }
+    } catch (_: JSONException) {
+        null
     }
 
     /** Whisps from one sender or group replace each other instead of stacking. */

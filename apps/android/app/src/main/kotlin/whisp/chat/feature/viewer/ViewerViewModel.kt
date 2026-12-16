@@ -59,6 +59,7 @@ class ViewerViewModel(
     private val deliveryIds: List<String>,
     /** Acknowledge and release must finish even after this view model is cleared. */
     private val applicationScope: CoroutineScope,
+    private val onViewed: (String) -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow<ViewerUiState>(ViewerUiState.Opening(ViewerPosition(0, deliveryIds.size)))
     val state: StateFlow<ViewerUiState> = _state.asStateFlow()
@@ -172,6 +173,9 @@ class ViewerViewModel(
             } catch (e: CoreException) {
                 e
             }
+            // The claim removes this delivery from the inbox even if the viewer
+            // closes before the first frame. Notification work must not delay it.
+            if (failure == null) applicationScope.launch { onViewed(id) }
             withContext(Dispatchers.Main) {
                 claiming = false
                 if (_state.value == ViewerUiState.Closed || at != index || id in released) {
