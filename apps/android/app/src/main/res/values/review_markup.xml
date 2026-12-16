@@ -9,4 +9,6 @@
     <string name="markup_delete_emote">Remove emote</string>
     <string name="markup_delete_emote_title">Remove this emote?</string>
     <string name="markup_emote_actions">Emote %1$d</string>
+    <string name="emote_trash_drag">Drag here to remove emote</string>
+    <string name="emote_trash_release">Release to remove emote</string>
 </resources>

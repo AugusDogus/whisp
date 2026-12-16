@@ -144,9 +144,11 @@ internal fun TextStyles(caption: Caption, actions: CaptionActions) {
 }
 
 internal data class Anchor(val center: Offset = Offset(0.5f, 0.5f), val scale: Float = 1f) {
+    fun scaledBy(factor: Float) = (scale * factor).coerceIn(0.3f, 4f)
+
     fun transformed(delta: Offset, factor: Float) = Anchor(
         Offset((center.x + delta.x).coerceIn(0f, 1f), (center.y + delta.y).coerceIn(0f, 1f)),
-        (scale * factor).coerceIn(0.3f, 4f),
+        scaledBy(factor),
     )
 
     fun bounds(size: Size, width: Float, height: Float): RectF {
@@ -160,11 +162,33 @@ internal data class Anchor(val center: Offset = Offset(0.5f, 0.5f), val scale: F
 internal data class BitmapEmote(val emote: Emote, val anchor: Anchor = Anchor()) : Mark {
     override val durationMs get() = emote.durationMs
 
+    private fun dimensions(size: Size, scale: Float): Size {
+        val bitmap = emote.frame(0)
+        val factor = size.minDimension * 0.24f * scale / maxOf(bitmap.width, bitmap.height)
+        return Size(bitmap.width * factor, bitmap.height * factor)
+    }
+
+    // Keep a small grip on each edge, including after a pinch or a window resize.
+    private fun visibleCenter(point: Offset, extent: Size, size: Size): Offset {
+        fun overhang(length: Float) = length / 2 - minOf(length / 4, size.minDimension * 0.04f)
+        val x = overhang(extent.width) / size.width
+        val y = overhang(extent.height) / size.height
+        return Offset(point.x.coerceIn(-x, 1f + x), point.y.coerceIn(-y, 1f + y))
+    }
+
+    fun moved(delta: Offset, factor: Float, size: Size): Anchor {
+        val scale = anchor.scaledBy(factor)
+        val start = visibleCenter(anchor.center, dimensions(size, anchor.scale), size)
+        return Anchor(visibleCenter(start + delta, dimensions(size, scale), size), scale)
+    }
+
     override fun prepare(size: Size): PreparedMark {
         val bitmap = emote.frame(0)
-        val length = size.minDimension * 0.24f * anchor.scale
-        val scale = length / maxOf(bitmap.width, bitmap.height)
-        val bounds = anchor.bounds(size, bitmap.width * scale, bitmap.height * scale)
+        val extent = dimensions(size, anchor.scale)
+        val center = visibleCenter(anchor.center, extent, size)
+        val x = center.x * size.width
+        val y = center.y * size.height
+        val bounds = RectF(x - extent.width / 2, y - extent.height / 2, x + extent.width / 2, y + extent.height / 2)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         return PreparedMark(
             draw = { it.drawBitmap(bitmap, null, bounds, paint) },

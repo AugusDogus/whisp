@@ -32,6 +32,11 @@ struct Stamp: Equatable, Identifiable, Sendable {
     self.scale = scale
   }
 
+  var isEmote: Bool {
+    if case .emote = content { return true }
+    return false
+  }
+
   var duration: TimeInterval {
     if case .emote(let image) = content { return image.duration }
     return 0
@@ -97,6 +102,15 @@ struct Stamp: Equatable, Identifiable, Sendable {
     let base = baseSize(in: canvas)
     let factor = limitedScale(scale, canvas: canvas, base: base)
     let width = base.width * factor, height = base.height * factor
+    if case .emote = content {
+      // Leave a small grip even when a pinch ends over a corner.
+      func origin(_ coordinate: CGFloat, _ length: CGFloat, _ limit: CGFloat) -> CGFloat {
+        let grip = min(length / 4, min(canvas.width, canvas.height) * 0.04)
+        return min(limit - grip, max(grip - length, coordinate * limit - length / 2))
+      }
+      return CGRect(
+        x: origin(center.x, width, canvas.width), y: origin(center.y, height, canvas.height), width: width, height: height)
+    }
     return CGRect(
       x: min(canvas.width - width, max(0, canvas.width * center.x - width / 2)),
       y: min(canvas.height - height, max(0, canvas.height * center.y - height / 2)),
@@ -151,6 +165,17 @@ struct Stamp: Equatable, Identifiable, Sendable {
 }
 
 extension MarkupEditor {
+  /// Only a completed drag can remove an emote. The attraction never changes
+  /// the committed position or size when the user pulls away.
+  func finishDrag(_ id: UUID, delta: CGSize, trash: EmoteTrash, canvas: CGSize) {
+    guard let index = stamps.firstIndex(where: { $0.id == id }) else { return }
+    if stamps[index].isEmote && trash == .snapped {
+      stamps.remove(at: index)
+    } else {
+      stamps[index] = stamps[index].adjusted(by: delta, canvas: canvas)
+    }
+  }
+
   /// While editing, a floating text item keeps its identity in the caption
   /// field. Converting it to a band or deleting its last character removes it.
   func finishText(_ caption: Caption) {
@@ -232,6 +257,34 @@ struct TextStyleControls: View {
   }
 }
 
+/// The finger controls entry and escape, independent of the attracted preview.
+enum EmoteTrash: Equatable {
+  case hidden, dragging, snapped
+
+  func moved(distance: CGFloat) -> Self {
+    distance <= (self == .snapped ? 78 : 54) ? .snapped : .dragging
+  }
+
+  func preview(_ free: Stamp, distance: CGFloat, target: CGPoint, canvas: CGSize) -> Stamp {
+    guard self != .hidden, canvas.width > 0, canvas.height > 0 else { return free }
+    let pull = min(1, max(0, (96 - distance) / 42))
+    let fraction = self == .snapped ? 1 : 0.5 * pull * pull
+    var next = free
+    next.center.x += (target.x / canvas.width - next.center.x) * fraction
+    next.center.y += (target.y / canvas.height - next.center.y) * fraction
+    if self == .snapped { next.scale = 0.3 }
+    return next
+  }
+}
+
+private struct StampDrag {
+  let id: UUID
+  let delta: CGSize
+  let distance: CGFloat
+  let trash: EmoteTrash
+  let pinching: Bool
+}
+
 /// Catch pinches on the full review area. Both fingers can land outside a
 /// small emote as long as their midpoint is on it.
 struct StampLayer: View {
@@ -240,24 +293,31 @@ struct StampLayer: View {
   let editing: UUID?
   let edit: (Stamp) -> Void
   let tapEmpty: (CGPoint) -> Void
-  @GestureState private var drag: (id: UUID, delta: CGSize)?
+  @GestureState private var drag: StampDrag?
   @GestureState private var pinch: (id: UUID, factor: CGFloat)?
-  @State private var selected: UUID?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var origin: CGPoint = .zero
+
+  private var trash: EmoteTrash { pinch == nil ? drag?.trash ?? .hidden : .hidden }
+
+  private var bin: CGPoint? {
+    editor.sendCenter.map { CGPoint(x: $0.x - origin.x, y: $0.y - origin.y) }
+  }
 
   var body: some View {
     let visible = editor.stamps.filter { $0.id != editing }.map { stamp in
-      stamp.adjusted(
+      let free = stamp.adjusted(
         by: drag?.id == stamp.id ? drag?.delta ?? .zero : .zero,
         magnification: pinch?.id == stamp.id ? pinch?.factor ?? 1 : 1, canvas: canvas)
+      guard let drag, drag.id == stamp.id, let bin else { return free }
+      return trash.preview(free, distance: drag.distance, target: bin, canvas: canvas)
     }
     // Group consecutive static and animated stamps into z-ordered runs so static text
     // stamps never redraw at 30Hz while an animated emote plays on screen.
     let runs = StampRun.split(visible)
     ZStack(alignment: .topLeading) {
       Color.clear.contentShape(.rect)
-        .onTapGesture { point in
-          if selected != nil { selected = nil } else { tapEmpty(point) }
-        }
+        .onTapGesture { point in tapEmpty(point) }
         .accessibilityHidden(true)
       ForEach(runs) { run in
         if run.animated {
@@ -284,41 +344,64 @@ struct StampLayer: View {
         }
       }
     }
+    .overlay(alignment: .topLeading) {
+      if trash != .hidden, let bin {
+        let snapped = trash == .snapped
+        Image(systemName: snapped ? "trash.fill" : "trash")
+          .font(.system(size: 24, weight: .semibold))
+          .foregroundStyle(.white)
+          .frame(width: 64, height: 64)
+          .background(snapped ? Color(red: 0.81, green: 0.15, blue: 0.2) : .black.opacity(0.72), in: .circle)
+          .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 1))
+          .scaleEffect(snapped ? 1.16 : 1)
+          .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: snapped)
+          .position(bin)
+          .accessibilityLabel(snapped ? "Release to remove emote" : "Drag here to remove emote")
+          .allowsHitTesting(false)
+      }
+    }
+    .onGeometryChange(for: CGPoint.self, of: { $0.frame(in: .global).origin }) { origin = $0 }
     .simultaneousGesture(magnify, isEnabled: editing == nil)
-    .onChange(of: editing) { selected = nil }
+    .onChange(of: trash) { _, phase in editor.draggingEmote = phase != .hidden }
+    .onDisappear { editor.draggingEmote = false }
+    .sensoryFeedback(.impact(weight: .medium), trigger: trash) { _, phase in phase == .snapped }
   }
 
   @ViewBuilder
   private func target(_ stamp: Stamp) -> some View {
     let frame = stamp.frame(in: canvas)
-    let isSelected = selected == stamp.id && drag == nil && pinch == nil
     Color.clear
       .frame(width: max(44, frame.width), height: max(44, frame.height))
       .contentShape(.rect)
-      .overlay { if isSelected { RoundedRectangle(cornerRadius: 8).stroke(.white, lineWidth: 1) } }
-      .onTapGesture {
-        switch stamp.content {
-        case .text: edit(stamp)
-        case .emote: selected = isSelected ? nil : stamp.id
-        }
-      }
+      .onTapGesture { if case .text = stamp.content { edit(stamp) } }
       .gesture(
         DragGesture(minimumDistance: 4, coordinateSpace: .global)
-          .updating($drag) { value, state, _ in state = (stamp.id, value.translation) }
-          .onEnded { value in adjust(stamp.id, by: value.translation) })
+          .updating($drag) { value, state, _ in
+            let pinching = pinch != nil || state?.pinching == true
+            let distance = distanceToTrash(value.location, stamp: stamp, pinching: pinching)
+            let phase = distance.map { (state?.trash ?? .hidden).moved(distance: $0) } ?? .hidden
+            state = StampDrag(
+              id: stamp.id, delta: value.translation, distance: distance ?? 0, trash: phase, pinching: pinching)
+          }
+          .onEnded { value in
+            let distance = distanceToTrash(value.location, stamp: stamp, pinching: pinch != nil || drag?.pinching == true)
+            let phase = distance.map { trash.moved(distance: $0) } ?? .hidden
+            editor.finishDrag(stamp.id, delta: value.translation, trash: phase, canvas: canvas)
+          })
       .accessibilityElement()
       .accessibilityLabel(stamp.label)
-      .accessibilityAddTraits(.isButton)
-      .accessibilityHint("Drag to move. Pinch to resize.")
+      .accessibilityAddTraits(stamp.isEmote ? .isImage : .isButton)
+      .accessibilityHint(stamp.isEmote ? "Drag to move or drop on trash to remove. Pinch to resize." : "Drag to move. Pinch to resize.")
       .accessibilityAction(named: "Delete") { remove(stamp.id) }
       .accessibilityAdjustableAction { direction in
-        adjust(stamp.id, magnification: direction == .increment ? 1.2 : 1 / 1.2)
+        resize(stamp.id, magnification: direction == .increment ? 1.2 : 1 / 1.2)
       }
       .position(x: frame.midX, y: frame.midY)
-    if isSelected {
-      GlassIconButton(systemImage: "trash", label: "Delete emote", size: 44) { remove(stamp.id) }
-        .position(x: min(canvas.width - 26, frame.maxX), y: max(80, frame.minY))
-    }
+  }
+
+  private func distanceToTrash(_ point: CGPoint, stamp: Stamp, pinching: Bool) -> CGFloat? {
+    guard stamp.isEmote, !pinching, let center = editor.sendCenter else { return nil }
+    return hypot(point.x - center.x, point.y - center.y)
   }
 
   private var magnify: some Gesture {
@@ -329,7 +412,7 @@ struct StampLayer: View {
         }
       }
       .onEnded { gesture in
-        if let id = target(at: gesture.startAnchor) { adjust(id, magnification: gesture.magnification) }
+        if let id = target(at: gesture.startAnchor) { resize(id, magnification: gesture.magnification) }
       }
   }
 
@@ -340,14 +423,13 @@ struct StampLayer: View {
     })?.id
   }
 
-  private func adjust(_ id: UUID, by delta: CGSize = .zero, magnification: CGFloat = 1) {
+  private func resize(_ id: UUID, magnification: CGFloat) {
     guard let index = editor.stamps.firstIndex(where: { $0.id == id }) else { return }
-    editor.stamps[index] = editor.stamps[index].adjusted(by: delta, magnification: magnification, canvas: canvas)
+    editor.stamps[index] = editor.stamps[index].adjusted(magnification: magnification, canvas: canvas)
   }
 
   private func remove(_ id: UUID) {
     editor.stamps.removeAll { $0.id == id }
-    selected = nil
   }
 }
 

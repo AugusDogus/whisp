@@ -105,6 +105,9 @@ struct CameraScreen: View {
         MarkupControls(editor: markup, useArc: usesEditorArc)
       } else {
         controls
+          .opacity(markup.draggingEmote ? 0 : 1)
+          .allowsHitTesting(!markup.draggingEmote)
+          .accessibilityHidden(markup.draggingEmote)
       }
     }
     // The arc handles keyboard lift and curvature in one animation.
@@ -939,6 +942,10 @@ struct CameraScreen: View {
     .glassEffect(.regular.tint(Theme.mediaAction).interactive(), in: .capsule)
     .disabled(isPreparing)
     .accessibilityLabel(sendTitle)
+    .onGeometryChange(for: CGPoint.self, of: { proxy in
+      let frame = proxy.frame(in: .global)
+      return CGPoint(x: frame.midX, y: frame.midY)
+    }) { markup.sendCenter = $0 }
     .glassEffectID("primary", in: glass)
   }
 
