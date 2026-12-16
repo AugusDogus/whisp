@@ -31,6 +31,7 @@ import whisp.chat.data.friendSnapshots
 import whisp.chat.core.Friend
 import whisp.chat.core.GroupSummary
 import whisp.chat.core.InboxItem
+import whisp.chat.feature.camera.editor.BitmapEmote
 import whisp.chat.feature.viewer.ViewerItem
 import whisp.chat.feature.friends.FriendCodeReader
 import whisp.chat.feature.send.FriendsState
@@ -143,7 +144,7 @@ sealed interface CaptureStage {
                 captions.viewportAspect == other.captions.viewportAspect && markup.marks == other.markup.marks
 
         val exportKind: MediaKind
-            get() = if (markup.marks.any { it.durationMs > 0 }) MediaKind.VIDEO else media.kind
+            get() = if (markup.marks.any { if (it is BitmapEmote) it.animated else it.durationMs > 0 }) MediaKind.VIDEO else media.kind
     }
 }
 
@@ -272,7 +273,8 @@ class CameraViewModel(
         val captions = review.captions.finishEditing()
         val copy = captures.newFile(review.exportKind)
         try {
-            captionBurner.burn(media, captions, review.markup.marks, copy, target)
+            val marks = review.markup.marks.map { if (it is BitmapEmote) it.forExport() else it }
+            captionBurner.burn(media, captions, marks, copy, target)
             return use(copy)
         } finally {
             captures.delete(copy)

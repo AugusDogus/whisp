@@ -217,6 +217,12 @@ import UIKit
       #expect(emote.frame(at: 0.1) === emote.frame(at: 0.7))
       #expect(emote.frame(at: 0.1) !== emote.frame(at: 0.25))
       let stamp = Stamp(content: .emote(emote), center: CGPoint(x: 0.5, y: 0.25))
+      let diamond = stamp.adjusted(rotation: .pi / 4, canvas: canvas)
+      let overlay = try MotionOverlay(captions: [], canvas: canvas, size: canvas, markup: [.stamp(diamond)])
+      let black = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: canvas))
+      let turned = try #require(CIContext().createCGImage(overlay.composite(over: black, at: 0.3), from: black.extent))
+      #expect(try brightness(turned, x: 255, y: 195) > 0.8)
+      #expect(try brightness(turned, x: 242, y: 242) < 0.1)
       let edits = CaptureEdits(canvas: canvas, captions: [], markup: [.stamp(stamp)])
       let image = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 320)).image { context in
         UIColor.gray.setFill()
@@ -383,6 +389,77 @@ import UIKit
       caption.style = nil
       editor.finishText(caption)
       #expect(editor.stamps.isEmpty)
+    }
+
+    @Test func pinchCanContinueWithEitherFingerAndOnlyMovingRearmsTrash() {
+      let bin = CGPoint(x: 195, y: 680)
+      for x in [140.0, 250.0] {
+        var motion = StampMovement(id: UUID(), start: center)
+        motion.rebase(at: center, span: CGVector(dx: 55, dy: 0))
+        motion.move(to: center, span: CGVector(dx: 0, dy: 110), bin: bin)
+        let remaining = CGPoint(x: x, y: 390)
+        motion.rebase(at: remaining)
+        #expect(motion.magnification == 2 && motion.delta == .zero)
+        #expect(motion.trash == .hidden)
+        motion.move(to: CGPoint(x: x, y: 430), bin: bin)
+        #expect(motion.delta == CGSize(width: 0, height: 40))
+        #expect(motion.magnification == 2 && motion.trash == .dragging)
+        #expect(abs(motion.rotation - .pi / 2) < 0.001)
+        motion.move(to: bin, bin: bin)
+        #expect(motion.trash == .snapped)
+        motion.rebase(at: bin, span: CGVector(dx: 30, dy: 0))
+        motion.rebase(at: bin)
+        motion.move(to: bin, bin: bin)
+        #expect(motion.trash == .hidden)
+        #expect(abs(motion.rotation - .pi / 2) < 0.001)
+      }
+    }
+
+    @Test func twistRotatesStyledTextThroughEditingAndExport() throws {
+      let editor = MarkupEditor()
+      var caption = Caption(text: "MMMMMM", y: 0.5)
+      caption.style = .bold
+      editor.finishText(caption)
+      editor.finishDrag(caption.id, delta: .zero, magnification: 1.25, rotation: .pi / 2,
+        trash: .hidden, canvas: canvas)
+      caption.text += "M"
+      editor.finishText(caption)
+      let turned = try #require(editor.stamps.first)
+      #expect(turned.rotation == .pi / 2 && turned.scale == 1.25)
+      #expect(turned.hit(CGPoint(x: 195, y: 460), in: canvas, pinching: false))
+      #expect(!turned.hit(CGPoint(x: 265, y: 390), in: canvas, pinching: false))
+      let overlay = try MotionOverlay(captions: [], canvas: canvas, size: canvas, markup: editor.export)
+      let black = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: canvas))
+      let image = try #require(CIContext().createCGImage(overlay.composite(over: black, at: 0), from: black.extent))
+      let painted = try (450...490).contains { try brightness(image, x: 195, y: $0) > 0.8 }
+      #expect(painted)
+      #expect(try brightness(image, x: 265, y: 390) < 0.1)
+      let edge = turned.adjusted(by: CGSize(width: 500, height: -500), rotation: .pi / 4, canvas: canvas)
+      let bounds = edge.paintedBounds(in: canvas)
+      #expect(bounds.minY >= -0.001 && bounds.maxX <= canvas.width + 0.001)
+    }
+
+    @Test func twistRotatesTheImageAndHitTargetAndKeepsCornersReachable() throws {
+      let bitmap = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 20)).image { context in
+        UIColor.white.setFill()
+        context.fill(CGRect(x: 50, y: 0, width: 50, height: 20))
+      }
+      let editor = MarkupEditor()
+      let original = Stamp(content: .emote(Emote(still: bitmap)))
+      editor.stamps = [original]
+      editor.finishDrag(original.id, delta: .zero, rotation: .pi / 2, trash: .hidden, canvas: canvas)
+      let turned = try #require(editor.stamps.first)
+      let below = CGPoint(x: 195, y: 430)
+      #expect(turned.hit(below, in: canvas, pinching: false))
+      #expect(!turned.hit(CGPoint(x: 235, y: 390), in: canvas, pinching: false))
+      #expect(Markup.stamp(turned).bounds(in: canvas).contains(below))
+      let overlay = try MotionOverlay(captions: [], canvas: canvas, size: canvas, markup: [.stamp(turned)])
+      let black = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: canvas))
+      let image = try #require(CIContext().createCGImage(overlay.composite(over: black, at: 0), from: black.extent))
+      #expect(try brightness(image, x: 195, y: 430) > 0.95)
+      #expect(try brightness(image, x: 195, y: 350) < 0.05)
+      let corner = turned.adjusted(by: CGSize(width: -900, height: -900), rotation: .pi / 4, canvas: canvas)
+      #expect(corner.hit(.zero, in: canvas, pinching: false))
     }
 
     @Test func trashPullsThenSnapsAndOnlyRemovesTheGrabbedEmoteOnRelease() throws {

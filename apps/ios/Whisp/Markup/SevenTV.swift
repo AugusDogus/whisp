@@ -77,7 +77,7 @@ final class SevenTV: @unchecked Sendable {
     Task.detached(priority: .background) { [disk] in disk.pruneIfNeeded() }
   }
 
-  struct CatalogEmote: Identifiable, Sendable {
+  struct CatalogEmote: Identifiable, Equatable, Sendable {
     let id: String
     let name: String
     let url: URL
@@ -449,6 +449,11 @@ final class SharedFlights<Key: Hashable & Sendable, Value: Sendable>: Sendable {
 
   /// Loads currently running, for tests.
   var running: Int { flights.withLock { $0.running.count } }
+  #if DEBUG
+    func waiterCount(for key: Key) -> Int {
+      flights.withLock { $0.running[key]?.waiters ?? 0 }
+    }
+  #endif
 
   func load(_ key: Key, work: @escaping @Sendable () async throws -> Value) async throws -> Value {
     let waiter = Waiter()
@@ -716,15 +721,15 @@ private final class SevenTVDiskCache: @unchecked Sendable {
 }
 
 struct SevenTVPicker: View {
-  let onPick: (Emote) -> Void
+  let onPick: (Stamp) -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var query = ""
 
   var body: some View {
     NavigationStack {
       let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-      Results(query: term) { image in
-        onPick(image)
+      Results(query: term) { stamp in
+        onPick(stamp)
         dismiss()
       }
       .id(term)
@@ -738,16 +743,21 @@ struct SevenTVPicker: View {
     }
   }
 
+  static func gridCount(_ available: Int, columns: Int, hasMore: Bool) -> Int {
+    hasMore ? available - available % columns : available
+  }
+
   private struct Results: View {
     let query: String
-    let pick: (Emote) -> Void
+    let pick: (Stamp) -> Void
     @State private var emotes: [SevenTV.CatalogEmote]
+    @State private var columns = 4
     @State private var page = 1
     @State private var retry = 0
     @State private var phase: Phase
     private enum Phase { case loading, failed, more, end }
 
-    init(query: String, pick: @escaping (Emote) -> Void) {
+    init(query: String, pick: @escaping (Stamp) -> Void) {
       self.query = query
       self.pick = pick
       if let cached = SevenTV.shared.cachedSearch(query, page: 1) {
@@ -766,24 +776,37 @@ struct SevenTVPicker: View {
             .font(.footnote).foregroundStyle(.secondary)
           // Animated tiles tick only their own image, and only while on screen; the grid
           // and still tiles never re-evaluate on a frame tick.
-          LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 8)], spacing: 14) {
-            ForEach(emotes) { emote in
+          let count = SevenTVPicker.gridCount(emotes.count, columns: columns, hasMore: phase == .more || phase == .loading)
+          LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 14) {
+            ForEach(emotes.prefix(count)) { emote in
               Tile(emote: emote, pick: pick)
             }
           }
+          .onGeometryChange(for: Int.self, of: { max(1, Int(($0.size.width + 8) / 82)) }) { columns = $0 }
           switch phase {
           case .loading: ProgressView().accessibilityLabel("Finding emotes")
           case .failed:
             Text("Couldn’t reach 7TV. Your edits are still here.")
             Button("Try Again") { retry += 1 }
-          case .more:
-            Button("Show More") { page += 1 }
-              .buttonStyle(.bordered)
+          case .more: EmptyView()
           case .end:
             if emotes.isEmpty { ContentUnavailableView.search(text: query) }
           }
         }
         .padding()
+        .overlay(alignment: .bottom) {
+          // A fresh sentinel per page also fills short, filtered and duplicate pages.
+          if phase == .more {
+            Color.clear.frame(height: 190)
+              .allowsHitTesting(false)
+              .onScrollVisibilityChange(threshold: 0.01) { visible in
+                guard visible, phase == .more else { return }
+                phase = .loading
+                page += 1
+              }
+              .id(page)
+          }
+        }
       }
       .scrollDismissesKeyboard(.immediately)
       .task(id: [page, retry]) {
@@ -816,21 +839,16 @@ struct SevenTVPicker: View {
 
   private struct Tile: View {
     let emote: SevenTV.CatalogEmote
-    let pick: (Emote) -> Void
+    let pick: (Stamp) -> Void
     @State private var image: Emote?
     @State private var failed = false
     @State private var retry = 0
-    @State private var picking = false
 
     var body: some View {
       let shown = image ?? SevenTV.shared.cachedPreview(for: emote)
       Button {
-        if shown != nil {
-          if let full = SevenTV.shared.cachedImage(for: emote) {
-            pick(full)
-          } else if !picking {
-            picking = true
-          }
+        if let shown {
+          pick(Stamp(emote: emote, preview: shown))
         } else {
           retry += 1
         }
@@ -856,15 +874,7 @@ struct SevenTVPicker: View {
         }
       }
       .buttonStyle(.plain)
-      .overlay { if picking { ProgressView().allowsHitTesting(false) } }
-      .disabled(picking || (shown == nil && !failed))
-      .task(id: picking) {
-        guard picking, let shown else { return }
-        let chosen = (try? await SevenTV.shared.image(emote)) ?? shown
-        guard !Task.isCancelled else { return }
-        picking = false
-        pick(chosen)
-      }
+      .disabled(shown == nil && !failed)
       .accessibilityLabel(failed ? "Retry \(emote.name)" : emote.name)
       .task(id: retry) {
         if let cached = SevenTV.shared.cachedPreview(for: emote) {

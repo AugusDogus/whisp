@@ -57,7 +57,7 @@ internal class EmoteTrash {
         val snapped = distance <= if (phase == Phase.Snapped) 78f else 54f
         phase = if (snapped) Phase.Snapped else Phase.Dragging
         val destination = Offset(bin.x / size.width, bin.y / size.height)
-        if (snapped) return Anchor(destination, 0.3f)
+        if (snapped) return free.copy(center = destination, scale = 0.3f)
         val pull = ((96f - distance) / 42f).coerceIn(0f, 1f)
         return free.copy(center = lerp(free.center, destination, 0.5f * pull * pull))
     }

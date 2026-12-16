@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -20,7 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -550,7 +552,7 @@ internal object SevenTV {
  * until the picker closes or its popular results leave; their previews prefetch in [Results].
  */
 @Composable
-internal fun rememberEmotePicker(onPick: (Emote) -> Unit): () -> Unit {
+internal fun rememberEmotePicker(onPick: (BitmapEmote) -> Unit): () -> Unit {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var opening by remember { mutableStateOf<Deferred<SevenTV.Page?>?>(null) }
@@ -584,7 +586,7 @@ private suspend fun awaitOpening(popular: Deferred<SevenTV.Page?>): SevenTV.Page
 }
 
 @Composable
-private fun SevenTVPicker(popular: Deferred<SevenTV.Page?>, onPick: (Emote) -> Unit, onDismiss: () -> Unit) {
+private fun SevenTVPicker(popular: Deferred<SevenTV.Page?>, onPick: (BitmapEmote) -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -618,7 +620,7 @@ private fun SevenTVPicker(popular: Deferred<SevenTV.Page?>, onPick: (Emote) -> U
 private enum class Phase { Loading, Failed, More, End }
 
 @Composable
-private fun Results(query: String, popular: Deferred<SevenTV.Page?>, onPick: (Emote) -> Unit) {
+private fun Results(query: String, popular: Deferred<SevenTV.Page?>, onPick: (BitmapEmote) -> Unit) {
     val initial = remember(query) { SevenTV.cachedSearch(query, 1) }
     var page by remember { mutableIntStateOf(1) }
     var retry by remember { mutableIntStateOf(0) }
@@ -665,25 +667,58 @@ private fun Results(query: String, popular: Deferred<SevenTV.Page?>, onPick: (Em
             launch(Dispatchers.IO) { SevenTV.prefetchPreviews(result.emotes.take(SevenTV.PREVIEW_COUNT)) }
         }
     }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(74.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        items(emotes, key = { it.id }) { Tile(it, clock = { clockMs }, onPick = onPick) }
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                when (phase) {
-                    Phase.Loading -> LoadingIndicator()
-                    Phase.Failed -> {
-                        Text(stringResource(R.string.seven_tv_failure))
-                        TextButton(onClick = { retry++ }) { Text(stringResource(R.string.seven_tv_retry)) }
+    BoxWithConstraints {
+        val columns = ((maxWidth + 8.dp) / 82.dp).toInt().coerceAtLeast(1)
+        val count = gridCount(emotes.size, columns, phase == Phase.More || phase == Phase.Loading)
+        val grid = rememberLazyGridState()
+        // Carry incomplete rows forward. Fetch again while the viewport still
+        // reaches the last two rows, even after a filtered or duplicate page.
+        LaunchedEffect(phase, count, columns, page) {
+            if (phase != Phase.More) return@LaunchedEffect
+            snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+                .first { it >= count - 2 * columns || count == 0 }
+            phase = Phase.Loading
+            page++
+        }
+        LazyVerticalGrid(
+            state = grid,
+            columns = GridCells.Fixed(columns),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(count, key = { emotes[it].id }) { Tile(emotes[it], clock = { clockMs }, onPick = onPick) }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    when (phase) {
+                        Phase.Loading -> LoadingIndicator()
+                        Phase.Failed -> {
+                            Text(stringResource(R.string.seven_tv_failure))
+                            TextButton(onClick = { retry++ }) { Text(stringResource(R.string.seven_tv_retry)) }
+                        }
+                        Phase.More -> Unit
+                        Phase.End -> if (emotes.isEmpty()) Text(stringResource(R.string.seven_tv_empty))
                     }
-                    Phase.More -> TextButton(onClick = { page++ }) { Text(stringResource(R.string.seven_tv_more)) }
-                    Phase.End -> if (emotes.isEmpty()) Text(stringResource(R.string.seven_tv_empty))
                 }
             }
         }
+    }
+}
+
+internal fun gridCount(available: Int, columns: Int, hasMore: Boolean): Int =
+    if (hasMore) available - available % columns else available
+
+/** The review owns the load, so closing the picker never cancels a selection.
+ * Moving, resizing and undo share the result without editing the markup history. */
+internal class EmoteUpgrade(val item: SevenTV.CatalogEmote, private val tile: TileImage) {
+    var resolved by mutableStateOf<Emote?>(null)
+        private set
+
+    suspend fun resolve(): Emote? {
+        resolved?.let { return it }
+        val full = SevenTV.image(item)
+        val complete = tile.placement(full) ?: SevenTV.preview(item)
+        if (complete != null) resolved = complete
+        return complete
     }
 }
 
@@ -692,7 +727,7 @@ internal sealed interface TileImage {
     data object Loading : TileImage
     data object Failed : TileImage
 
-    /** An animated emote's first frame while the rest loads: shown, never placed. */
+    /** An animated emote's first frame is temporary and never used for export. */
     data class FirstFrame(val still: Emote) : TileImage
 
     /** A complete preview: animated emotes keep every frame. */
@@ -705,18 +740,16 @@ internal sealed interface TileImage {
             Loading, Failed -> null
         }
 
-    /** What a tap places once the full image is [full] (null when it failed), or null for nothing. */
+    /** Only complete animations are eligible for export. */
     fun placement(full: Emote?): Emote? = full ?: (this as? Ready)?.preview
 }
 
 @Composable
-private fun Tile(emote: SevenTV.CatalogEmote, clock: () -> Long, onPick: (Emote) -> Unit) {
+private fun Tile(emote: SevenTV.CatalogEmote, clock: () -> Long, onPick: (BitmapEmote) -> Unit) {
     var image by remember(emote.id) {
         mutableStateOf<TileImage>(SevenTV.cachedPreview(emote)?.let(TileImage::Ready) ?: TileImage.Loading)
     }
     var retry by remember(emote.id) { mutableIntStateOf(0) }
-    var picking by remember(emote.id) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     LaunchedEffect(emote.id, retry) {
         if (image is TileImage.Ready) return@LaunchedEffect
         if (image is TileImage.Failed) image = TileImage.Loading
@@ -729,38 +762,20 @@ private fun Tile(emote: SevenTV.CatalogEmote, clock: () -> Long, onPick: (Emote)
     val placeholderColor = MaterialTheme.colorScheme.surfaceContainerHighest
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clickable(role = Role.Button, enabled = image != TileImage.Loading && !picking) {
+        modifier = Modifier.clickable(role = Role.Button, enabled = image != TileImage.Loading) {
             if (image == TileImage.Failed) {
                 retry++
                 return@clickable
             }
             val cached = SevenTV.cachedImage(emote)
-            if (cached != null) {
-                onPick(cached)
-                return@clickable
-            }
-            picking = true
-            scope.launch {
-                val full = SevenTV.image(emote)
-                // The preview may have finished while the full image loaded.
-                val placed = image.placement(full)
-                picking = false
-                // Only a still was ready and the full image failed: offer a retry, place nothing.
-                if (placed != null) {
-                    onPick(placed)
-                } else {
-                    Observability.record(TelemetryRecord.mediaFailure("place emote"))
-                    image = TileImage.Failed
-                }
-            }
+            val shown = cached ?: image.shown ?: return@clickable
+            onPick(BitmapEmote(shown, upgrade = if (cached == null) EmoteUpgrade(emote, image) else null))
         },
     ) {
         Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
             val current = image.shown
             val failed = image == TileImage.Failed
-            if (picking) {
-                LoadingIndicator()
-            } else if (current != null) {
+            if (current != null) {
                 // Draw-only frame updates: reading `clock()` here invalidates draw, never composition.
                 Canvas(Modifier.size(64.dp)) {
                     val img = current.imageBitmap(if (current.animated) clock() else 0L)
