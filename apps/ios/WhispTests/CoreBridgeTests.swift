@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import Testing
+import UserNotifications
 import WhispCore
 
 @testable import Whisp
@@ -222,6 +223,28 @@ import WhispCore
 }
 
 @Suite struct PushSettingsTests {
+  @Test func onlyAlertsForTheClaimedDeliveryAreRemoved() {
+    func alert(_ id: String, _ data: [AnyHashable: Any]) -> UNNotificationRequest {
+      let content = UNMutableNotificationContent()
+      content.userInfo = data
+      return UNNotificationRequest(identifier: id, content: content, trigger: nil)
+    }
+    let message = ["type": "message", "senderId": "u1", "deliveryId": "d1"]
+    let requests = [
+      alert("direct", ["body": message]),
+      alert("duplicate", message),
+      alert("newer", ["body": ["type": "message", "senderId": "u1", "deliveryId": "d2"]]),
+      alert("group", ["body": #"{"type":"message","groupId":"g1","deliveryId":"d3"}"#]),
+      alert("group-newer", ["body": ["type": "message", "groupId": "g1", "deliveryId": "d4"]]),
+      alert("social", ["body": ["type": "friend_request", "deliveryId": "d1"]]),
+      alert("legacy", ["body": ["type": "message", "senderId": "u1"]]),
+      alert("malformed", ["body": "{"]),
+    ]
+    #expect(PushCoordinator.viewedIdentifiers(in: requests, deliveryId: "d1") == ["direct", "duplicate"])
+    #expect(PushCoordinator.viewedIdentifiers(in: requests, deliveryId: "d3") == ["group"])
+    #expect(PushCoordinator.viewedIdentifiers(in: requests, deliveryId: "unknown").isEmpty)
+  }
+
   @Test func readsPushSettings() throws {
     let settings = try BuildSettings.parse(infoDictionary: [
       "WhispAPIBaseURL": "https://a.example", "WhispEASProjectID": "9D685BE4-A82E-4A29-885F-4FBB76FB008C",

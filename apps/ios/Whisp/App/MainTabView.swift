@@ -7,6 +7,7 @@ import WhispCore
 struct MainTabView: View {
   @Environment(AppModel.self) private var model
   @Environment(Router.self) private var router
+  @Environment(\.push) private var push
   @Namespace private var viewerNamespace
   @Environment(\.horizontalSizeClass) private var sizeClass
   @Environment(\.colorScheme) private var colorScheme
@@ -91,7 +92,7 @@ struct MainTabView: View {
         Task { await model.refresh() }
       }
     ) { request in
-      let viewer = ViewerScreen(model: ViewerModel(request: request, core: model.core))
+      let viewer = ViewerScreen(model: ViewerModel(request: request, core: model.core, onClaimed: push?.dismissViewed))
       if let source = router.viewerSource {
         viewer.navigationTransition(.zoom(sourceID: source, in: viewerNamespace))
       } else {

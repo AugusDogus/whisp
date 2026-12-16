@@ -429,11 +429,12 @@ import WhispCore
   /// waits on it; opening ahead marks nothing read.
   @Test func theNextWhispOpensAheadAndShowsAtOnce() async throws {
     let core = GatedOpenCore()
+    var dismissed: [String] = []
     let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
     let inbox = PreviewData.inbox()
     let viewer = ViewerModel(
       request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
-      core: core)
+      core: core, onClaimed: { dismissed.append($0) })
 
     let first = Task { await viewer.open() }
     try await waitUntil { core.pendingOpens == ["d-1"] }
@@ -444,6 +445,7 @@ import WhispCore
     core.resolve("d-2")
     try await Task.sleep(for: .milliseconds(50))
     #expect(core.acknowledged == ["d-1"], "opening ahead marks nothing read")
+    #expect(dismissed == ["d-1"], "the next whisp keeps its alert until claimed")
 
     let advancing = Task { await viewer.advance() }
     try await waitUntil { viewer.index == 1 }
@@ -452,6 +454,7 @@ import WhispCore
       return
     }
     #expect(await advancing.value)
+    #expect(dismissed == ["d-1", "d-2"])
     await viewer.close()
     #expect(Set(core.released) == ["d-1", "d-2"])
   }
@@ -484,9 +487,11 @@ import WhispCore
 
   @Test func firstWhispLostToAnotherDeviceNeverAppears() async throws {
     let core = GatedOpenCore()
+    var dismissed: [String] = []
     let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
     let viewer = ViewerModel(
-      request: ViewerRequest(ViewerEntry(item: PreviewData.inbox()[0], sender: maya), []), core: core)
+      request: ViewerRequest(ViewerEntry(item: PreviewData.inbox()[0], sender: maya), []), core: core,
+      onClaimed: { dismissed.append($0) })
     let opening = Task { await viewer.open() }
     try await waitUntil { core.pendingOpens == ["d-1"] }
     core.viewedElsewhere.withLock { _ = $0.insert("d-1") }
@@ -495,6 +500,27 @@ import WhispCore
     #expect(viewer.phase == .failed(FailureCopy.alreadyOpened))
     #expect(core.released == ["d-1"])
     #expect(core.acknowledged.isEmpty)
+    #expect(dismissed.isEmpty)
+  }
+
+  @Test func closingDuringASuccessfulClaimStillDismissesTheAlert() async throws {
+    let (gate, continuation) = AsyncStream<Void>.makeStream()
+    let core = GatedOpenCore { for await _ in gate {} }
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    var dismissed: [String] = []
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: PreviewData.inbox()[0], sender: maya)), core: core,
+      onClaimed: { dismissed.append($0) })
+    let opening = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    try await waitUntil { viewer.isClaiming }
+    await viewer.close()
+    #expect(dismissed.isEmpty)
+    continuation.finish()
+    await opening.value
+    #expect(dismissed == ["d-1"])
+    #expect(core.released == ["d-1"])
   }
 
   @Test func aSecondTapWhileClaimingCannotSkipTheWhisp() async throws {
