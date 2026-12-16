@@ -6,6 +6,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import androidx.annotation.VisibleForTesting
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
@@ -14,7 +15,6 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.MirrorMode
 import androidx.camera.core.Preview
 import androidx.camera.core.MeteringPoint
-import androidx.camera.core.SurfaceRequest
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.video.FileOutputOptions
@@ -106,9 +106,6 @@ sealed interface RecordingResult {
  * media) lives in the view model.
  */
 class CameraController(private val context: Context) {
-    private val _surfaceRequest = MutableStateFlow<SurfaceRequest?>(null)
-    val surfaceRequest: StateFlow<SurfaceRequest?> = _surfaceRequest.asStateFlow()
-
     private val _zoom = MutableStateFlow<ZoomState?>(null)
     val zoom: StateFlow<ZoomState?> = _zoom.asStateFlow()
 
@@ -120,8 +117,9 @@ class CameraController(private val context: Context) {
     private val _availability = MutableStateFlow<CameraAvailability>(CameraAvailability.Starting)
     val availability: StateFlow<CameraAvailability> = _availability.asStateFlow()
 
-    private val preview = Preview.Builder().build()
-    private val surfaceProvider = Preview.SurfaceProvider { request -> _surfaceRequest.value = request }
+    @VisibleForTesting
+    internal val preview = Preview.Builder().build()
+    private val viewfinders = mutableListOf<Preview.SurfaceProvider>()
     private val imageCapture = ImageCapture.Builder()
         .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
         .build()
@@ -143,13 +141,28 @@ class CameraController(private val context: Context) {
     private var flash = FlashMode.Off
     private var recording: Recording? = null
 
+    /**
+     * A SurfaceRequest is single-use. Register each new viewfinder directly with
+     * CameraX so leaving review gets a fresh request without reopening the lens.
+     * During navigation the newest view owns the preview until it leaves.
+     */
+    internal fun attachViewfinder(surface: Preview.SurfaceProvider) {
+        viewfinders.add(surface)
+        preview.setSurfaceProvider(surface)
+    }
+
+    internal fun detachViewfinder(surface: Preview.SurfaceProvider) {
+        val active = viewfinders.lastOrNull() === surface
+        viewfinders.remove(surface)
+        if (active) preview.setSurfaceProvider(viewfinders.lastOrNull())
+    }
+
     /** Binds until cancelled. Relaunch to switch [lens]. */
     suspend fun bind(owner: LifecycleOwner, lens: Lens) {
         binders++
         try {
             if (camera != null && boundOwner === owner && boundLens == lens) {
                 // Another screen is still bound during a navigation transition.
-                preview.setSurfaceProvider(surfaceProvider)
                 _availability.value = CameraAvailability.Ready
             } else {
                 open(owner, lens)
@@ -159,10 +172,7 @@ class CameraController(private val context: Context) {
             binders--
             recording?.stop()
             recording = null
-            if (binders == 0) {
-                preview.setSurfaceProvider(null)
-                release()
-            }
+            if (binders == 0) release()
         }
     }
 
@@ -173,7 +183,6 @@ class CameraController(private val context: Context) {
         camera = null
         boundOwner = null
         _zoom.value = null
-        _surfaceRequest.value = null
         _availability.update { it.released() }
     }
 
@@ -202,7 +211,6 @@ class CameraController(private val context: Context) {
         this.provider = provider
         try {
             release()
-            preview.setSurfaceProvider(surfaceProvider)
             camera = try {
                 provider.bindToLifecycle(owner, selector, preview, imageCapture, videoCapture)
             } catch (e: IllegalArgumentException) {
