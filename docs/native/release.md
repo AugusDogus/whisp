@@ -102,8 +102,8 @@ gh workflow run release.yml -f platforms=ios # or android
 | Job              | Runner   | What it does                                                                                                                                    |
 | ---------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `prepare`        | Ubuntu   | Reads the version, build number and EAS project ID (`tooling/ci/release-version.sh`).                                                           |
-| `ios-build`      | macOS 26 | Checks the build number against App Store Connect, archives a signed Release build, exports `Whisp.ipa`, verifies it, stores it with its dSYMs. |
-| `ios-upload`     | macOS 26 | Downloads that `.ipa` and uploads it to App Store Connect for TestFlight (`fastlane ios upload`).                                               |
+| `ios-build`      | xcode-27 | Checks the build number against App Store Connect, archives a signed Release build, exports `Whisp.ipa`, verifies it, stores it with its dSYMs. |
+| `ios-upload`     | xcode-27 | Downloads that `.ipa` and uploads it to App Store Connect for TestFlight (`fastlane ios upload`).                                               |
 | `ios-distribute` | Ubuntu   | Waits for the exact TestFlight build to process, links it to Public Beta and submits it for external beta review.                               |
 | `android-build`  | Ubuntu   | Checks the version code against Play, builds the signed `.aab` with push configured, verifies the signature, stores it with `mapping.txt`.      |
 | `android-upload` | Ubuntu   | Downloads that `.aab` and releases it on the Play **beta** (open testing) track with its R8 mapping (`fastlane android upload`).                |
@@ -195,6 +195,11 @@ offer the build and verify the installed version and normal launch afterward.
 
 ## iOS
 
+TestFlight builds use Xcode 27.2. To prevent ITMS-90725, CI checks that
+`DTSDKName` in the unsigned PR archive and the exported `.ipa` identifies the
+iOS 27 SDK or later. The deployment target stays at iOS 26.0. The simulator
+suite uses Xcode 26.3 to preserve its existing screenshot references.
+
 ### Signing and push
 
 - Membership in the Apple Developer team that owns `whisp.chat`. It must be the
@@ -218,7 +223,7 @@ offer the build and verify the installed version and normal launch afterward.
 ### Building locally
 
 ```sh
-export DEVELOPER_DIR=/Applications/Xcode-26.3.0.app/Contents/Developer
+export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
 packages/whisp-core/scripts/build-apple.sh      # release xcframework (gitignored)
 cd apps/ios && xcodegen generate
 

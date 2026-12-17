@@ -45,7 +45,7 @@ env:
   RUST_TOOLCHAIN: "1.96.1"
   CARGO_NDK_VERSION: "4.1.2"
   NDK_VERSION: "27.1.12297006"
-  XCODE_VERSION: "26.3"
+  XCODE_VERSION: "27.2"
   RUBY_VERSION: "3.4"
   # Build number = BUILD_NUMBER_OFFSET + this workflow's run number, for both
   # stores. The offset puts native builds above every number the Expo app used
@@ -101,7 +101,7 @@ jobs:
   ios-build:
     needs: prepare
     if: needs.prepare.outputs.platforms == 'both' || needs.prepare.outputs.platforms == 'ios'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 90
     environment: release
     env:
@@ -260,7 +260,7 @@ jobs:
 
   ios-upload:
     needs: [prepare, ios-build]
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     environment: release
     env:

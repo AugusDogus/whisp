@@ -8,7 +8,8 @@
 #   export <xcarchive> <dir>   Exports <dir>/Whisp.ipa for App Store Connect, signed
 #                              with TEAM_ID, PROFILE_NAME and SIGNING_IDENTITY.
 #   verify <ipa>               Fails unless the .ipa is whisp.chat at VERSION
-#                              (BUILD_NUMBER), signed for production push, pointed at
+#                              (BUILD_NUMBER), built with the iOS 27 SDK or newer,
+#                              signed for production push, pointed at
 #                              WHISP_RELEASE_API_BASE_URL, with Sentry and PostHog keys.
 #   cleanup                    Deletes the keychain and the installed profile.
 set -euo pipefail
@@ -129,6 +130,7 @@ verify() {
   [[ -f "$info" ]] || fail "$ipa has no Payload/Whisp.app/Info.plist."
 
   local problems=()
+  python3 "$(dirname "$0")/ios-sdk.py" <"$info" || problems+=("unsupported build SDK")
   check() {
     local key="$1" expected="$2" actual
     actual="$(plist_value "$info" "$key" || true)"
