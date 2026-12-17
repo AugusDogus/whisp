@@ -3,7 +3,8 @@ require "json"
 
 module StoreTitles
   APP = "whisp.chat"
-  TITLE = "whisp"
+  APPLE_TITLE = "whisp: ephemeral messaging"
+  PLAY_TITLE = "whisp"
 
   module_function
 
@@ -17,12 +18,13 @@ module StoreTitles
     raise "No App Store localizations for #{APP}" if locales.empty?
 
     locales.each do |item|
-      next if item.name == TITLE
+      next if item.name == APPLE_TITLE
 
       puts "Updating App Store name for #{item.locale} (#{info.state})"
-      item.update(attributes: { name: TITLE })
+      item.update(attributes: { name: APPLE_TITLE })
     end
-    verify("App Store", locales.map(&:locale), info.get_app_info_localizations.to_h { |item| [item.locale, item.name] })
+    current = info.get_app_info_localizations.to_h { |item| [item.locale, item.name] }
+    verify("App Store", APPLE_TITLE, locales.map(&:locale), current)
   end
 
   def play(service)
@@ -32,11 +34,11 @@ module StoreTitles
     listings = service.list_edit_listings(APP, edit).listings
     raise "No Play listings for #{APP}" if listings.nil? || listings.empty?
 
-    changes = listings.reject { |item| item.title == TITLE }
+    changes = listings.reject { |item| item.title == PLAY_TITLE }
     unless changes.empty?
       changes.each do |item|
         puts "Updating Google Play title for #{item.language}"
-        title = Google::Apis::AndroidpublisherV3::Listing.new(title: TITLE)
+        title = Google::Apis::AndroidpublisherV3::Listing.new(title: PLAY_TITLE)
         service.patch_edit_listing(APP, edit, item.language, title)
       end
       commit_play(service, edit)
@@ -44,7 +46,7 @@ module StoreTitles
       edit = service.insert_edit(APP).id
     end
     current = service.list_edit_listings(APP, edit).listings
-    verify("Google Play", listings.map(&:language), current.to_h { |item| [item.language, item.title] })
+    verify("Google Play", PLAY_TITLE, listings.map(&:language), current.to_h { |item| [item.language, item.title] })
   ensure
     service.delete_edit(APP, edit) if edit
   end
@@ -69,11 +71,11 @@ module StoreTitles
     error.message
   end
 
-  def verify(store, locales, current)
-    unless current == locales.to_h { |locale| [locale, TITLE] }
+  def verify(store, title, locales, current)
+    unless current == locales.to_h { |locale| [locale, title] }
       raise "#{store} did not confirm the title for every locale. Check the store console."
     end
-    puts "#{store} confirmed '#{TITLE}' for #{locales.join(', ')}."
+    puts "#{store} confirmed '#{title}' for #{locales.join(', ')}."
   end
 end
 

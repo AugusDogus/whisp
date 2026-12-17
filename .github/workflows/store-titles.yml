@@ -1,4 +1,4 @@
-name: Set store titles to whisp
+name: Update whisp store titles
 
 # Explicit metadata update only. Keep store edits separate from binary releases.
 on:
