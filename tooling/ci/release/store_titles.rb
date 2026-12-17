@@ -1,4 +1,6 @@
 # Run manually from store-titles.yml. Only patch names in existing localizations.
+require "json"
+
 module StoreTitles
   APP = "whisp.chat"
   TITLE = "whisp"
@@ -37,8 +39,7 @@ module StoreTitles
         title = Google::Apis::AndroidpublisherV3::Listing.new(title: TITLE)
         service.patch_edit_listing(APP, edit, item.language, title)
       end
-      # The default commit behavior cancels any review already in progress.
-      service.commit_edit(APP, edit, changes_in_review_behavior: "ERROR_IF_IN_REVIEW")
+      commit_play(service, edit)
       edit = nil
       edit = service.insert_edit(APP).id
     end
@@ -46,6 +47,26 @@ module StoreTitles
     verify("Google Play", listings.map(&:language), current.to_h { |item| [item.language, item.title] })
   ensure
     service.delete_edit(APP, edit) if edit
+  end
+
+  def commit_play(service, edit)
+    # Keep any active review intact, including when Play requires a draft.
+    options = { changes_in_review_behavior: "ERROR_IF_IN_REVIEW" }
+    service.commit_edit(APP, edit, **options)
+  rescue Google::Apis::ClientError => error
+    raise unless play_message(error).include?("Please set the query parameter changesNotSentForReview to true")
+
+    service.commit_edit(APP, edit, **options, changes_not_sent_for_review: true)
+    puts "Google Play saved the title but requires manual review submission in Play Console."
+  end
+
+  # The client can report only "Invalid request" for a response without details.
+  def play_message(error)
+    body = JSON.parse(error.body.to_s)
+    message = body["error"]["message"] if body.is_a?(Hash) && body["error"].is_a?(Hash)
+    message.is_a?(String) ? message : error.message
+  rescue JSON::ParserError
+    error.message
   end
 
   def verify(store, locales, current)
@@ -74,7 +95,11 @@ if $PROGRAM_NAME == __FILE__
       json_key_io: StringIO.new(ENV.fetch("PLAY_SERVICE_ACCOUNT_JSON")),
       scope: Google::Apis::AndroidpublisherV3::AUTH_ANDROIDPUBLISHER
     )
-    StoreTitles.play(service)
+    begin
+      StoreTitles.play(service)
+    rescue Google::Apis::ClientError => error
+      abort "Google Play (HTTP #{error.status_code}): #{StoreTitles.play_message(error)}"
+    end
   else
     abort "Usage: ruby store_titles.rb apple|play"
   end

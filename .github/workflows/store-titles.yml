@@ -3,6 +3,12 @@ name: Set store titles to whisp
 # Explicit metadata update only. Keep store edits separate from binary releases.
 on:
   workflow_dispatch:
+    inputs:
+      store:
+        description: Store to update
+        type: choice
+        options: [both, play, apple]
+        default: both
 
 permissions:
   contents: read
@@ -31,13 +37,14 @@ jobs:
           working-directory: tooling/ci/release
           bundler-cache: true
       - name: Set the App Store name
+        if: inputs.store != 'play'
         env:
           APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
           APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
         run: bundle exec ruby store_titles.rb apple
       - name: Set the Google Play title
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && inputs.store != 'apple' }}
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: bundle exec ruby store_titles.rb play
