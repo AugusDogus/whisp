@@ -37,9 +37,13 @@ object WhispNotifications {
     fun dismissViewed(context: Context, deliveryId: String) {
         viewed.put(deliveryId, Unit)
         val manager = context.getSystemService(NotificationManager::class.java)
+        // Expo's Android tag survives Firebase auto-display, including on the fallback channel.
+        val firebaseTag = "whisp.delivery:$deliveryId"
         for (posted in manager.activeNotifications) {
             val notification = posted.notification
-            if (notification.channelId == CHANNEL_MESSAGES && notification.extras.getString(EXTRA_DELIVERY) == deliveryId) {
+            val shownByApp = notification.channelId == CHANNEL_MESSAGES &&
+                notification.extras.getString(EXTRA_DELIVERY) == deliveryId
+            if (posted.tag == firebaseTag || shownByApp) {
                 manager.cancel(posted.tag, posted.id)
             }
         }
