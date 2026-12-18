@@ -23,6 +23,10 @@ The server goes first, always.
    a later migration, merged only after this API deployment is live.
    Apply `0014_view_claim.sql` before deploying the API that reads the new
    nullable `message_delivery.viewClaim` column.
+   Apply `0017_friend_history.sql` before deploying `friends.history`. Its
+   triggers count direct deliveries and record the first read. The backfill
+   includes only deliveries still stored from the current friendship. The
+   90-day window applies to receipts. Media cleanup stays unchanged.
 2. **API.** The Vercel production deployment of `apps/nextjs` that contains the
    post-quantum `mls.*` procedures. Confirm it is live before going on:
    `/api/health` and `/api/health/db` answer, `mls.capabilities` answers (not 404) with both ciphersuites, `mls.lastResortKey` accepts `ciphersuite`, and

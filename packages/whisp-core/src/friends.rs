@@ -8,6 +8,49 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::SystemTime};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, uniffi::Enum)]
+#[serde(rename_all = "lowercase")]
+pub enum HistoryFilter {
+    All,
+    Sent,
+    Received,
+}
+
+/// Direct deliveries, newest first. History never contains media or download URLs.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FriendHistoryPage {
+    pub sent: u32,
+    pub received: u32,
+    pub entries: Vec<FriendHistoryEntry>,
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FriendHistoryEntry {
+    pub id: String,
+    pub sent_by_me: bool,
+    pub sent_at: SystemTime,
+    pub opened_at: Option<SystemTime>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryPage {
+    sent: u32,
+    received: u32,
+    entries: Vec<HistoryRow>,
+    next_cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryRow {
+    id: String,
+    sent_by_me: bool,
+    sent_at: i64,
+    opened_at: Option<i64>,
+}
+
 /// A friend row: profile, streak, and the latest exchange with this friend.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Friend {
@@ -231,6 +274,43 @@ pub(crate) struct OkResponse {
 
 #[whisp_core_macros::export]
 impl WhispCore {
+    /// Pass the preceding page's cursor to load older receipts in the 90-day window.
+    pub async fn friend_history(
+        &self,
+        friend_id: String,
+        filter: HistoryFilter,
+        cursor: Option<String>,
+    ) -> Result<FriendHistoryPage, CoreError> {
+        let epoch = self.account_epoch();
+        let session = self.active_session().await?;
+        let response = self
+            .api
+            .query::<HistoryPage>(
+                &session.cookie,
+                "friends.history",
+                Some(json!({"friendId": friend_id, "filter": filter, "cursor": cursor})),
+            )
+            .await;
+        let page = self.authorized(&session, response).await?;
+        self.in_account(epoch, "friend history", || {
+            Ok(FriendHistoryPage {
+                sent: page.sent,
+                received: page.received,
+                entries: page
+                    .entries
+                    .into_iter()
+                    .map(|row| FriendHistoryEntry {
+                        id: row.id,
+                        sent_by_me: row.sent_by_me,
+                        sent_at: crate::timestamp::system_time(row.sent_at),
+                        opened_at: row.opened_at.map(crate::timestamp::system_time),
+                    })
+                    .collect(),
+                next_cursor: page.next_cursor,
+            })
+        })
+    }
+
     /// Fetches `friends.list`, publishes the friend rows to `subscribe_friends`
     /// listeners, and returns them (server order).
     pub async fn friends(&self) -> Result<Vec<Friend>, CoreError> {

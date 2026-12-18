@@ -12,6 +12,23 @@
 
     static let account = Account(id: "u-me", name: "Alex Rivera", imageUrl: nil, discordUsername: "alexr")
 
+    static func history() -> FriendHistoryPage {
+      let today = Calendar.current.startOfDay(for: clock)
+      func entry(_ minute: Int, sent: Bool, opened: Int?) -> FriendHistoryEntry {
+        FriendHistoryEntry(
+          id: String(minute), sentByMe: sent, sentAt: today.addingTimeInterval(Double(minute * 60)),
+          openedAt: opened.map { today.addingTimeInterval(Double($0 * 60)) })
+      }
+      return FriendHistoryPage(
+        sent: 142, received: 128,
+        entries: [
+          entry(702, sent: false, opened: nil), entry(694, sent: true, opened: 697),
+          entry(609, sent: false, opened: 612), entry(544, sent: true, opened: nil),
+          entry(-115, sent: true, opened: 487), entry(-134, sent: false, opened: -118),
+          entry(-327, sent: true, opened: -321), entry(-339, sent: false, opened: -331),
+        ], nextCursor: nil)
+    }
+
     static func friends(now: Date = AppClock.now) -> [Friend] {
       [
         Friend(

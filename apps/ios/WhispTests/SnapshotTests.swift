@@ -43,6 +43,24 @@ import WhispCore
     return model
   }
 
+  @Test func friendHistory() async throws {
+    let url = AvatarFixtures.url("lotus")
+    AvatarImages.shared.insert(try AvatarFixtures.image("lotus"), for: url)
+    let friend = Friend(id: "u-maya", name: "Maya Chen", imageUrl: url.absoluteString, streak: 12, unreadCount: 1)
+    let cases: [(String, UIUserInterfaceStyle, HistoryFilter)] = [
+      ("friend-history", .light, .all), ("friend-history-dark", .dark, .all),
+      ("friend-history-sent", .dark, .sent), ("friend-history-received", .light, .received),
+    ]
+    for (name, style, filter) in cases {
+      try await render(name, style: style, capturing: .whenStill) {
+        Color(.systemBackground)
+          .sheet(isPresented: .constant(true)) {
+            FriendHistory(friend: friend, filter: filter).environment(makeModel(PreviewCore(latency: .zero)))
+          }
+      }
+    }
+  }
+
   @Test func signIn() async throws {
     try await render("sign-in") {
       let model = signedOut()

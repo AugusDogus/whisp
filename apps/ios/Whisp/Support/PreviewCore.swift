@@ -188,6 +188,12 @@
 
     // MARK: Friends
 
+    func friendHistory(friendId: String, filter: HistoryFilter, cursor: String?) async throws -> FriendHistoryPage {
+      try await network("friend_history")
+      let page = PreviewData.history()
+      return page.filtered(by: filter)
+    }
+
     func friends() async throws -> [Friend] {
       try await network("friends")
       publish(.friends)

@@ -2,12 +2,14 @@ import { and, inArray, isNotNull, isNull, lt } from "@acme/db";
 import type { db } from "@acme/db/client";
 import {
   FileDeletion,
+  FriendReceipt,
   Message,
   MessageDelivery,
   MlsDraft,
 } from "@acme/db/schema";
 
 import { FileDeletions } from "./file-deletions";
+import { historyWindowMs } from "./friend-history";
 
 export const MessageRetention = {
   // Called inside the retention transaction, before any storage-provider requests.
@@ -15,6 +17,11 @@ export const MessageRetention = {
     database: Pick<typeof db, "select" | "insert" | "delete">,
     now: Date,
   ) {
+    await database
+      .delete(FriendReceipt)
+      .where(
+        lt(FriendReceipt.sentAt, new Date(now.getTime() - historyWindowMs)),
+      );
     const softExpired = and(
       isNotNull(Message.deletedAt),
       lt(Message.deletedAt, new Date(now.getTime() - 30 * 86400_000)),
