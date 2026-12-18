@@ -113,6 +113,12 @@ data class TelemetryRecord(
                     kind = "Unauthorized"; delivery = Delivery.BREADCRUMB; level = Level.WARNING
                 }
                 is CoreException.Network -> {
+                    // Only the core's fixed transport categories may leave the device.
+                    when (error.reason) {
+                        "the connection failed" -> data["transport"] = "connect"
+                        "the request timed out" -> data["transport"] = "timeout"
+                        "the request failed" -> data["transport"] = "request"
+                    }
                     kind = "Network"; delivery = Delivery.BREADCRUMB; level = Level.WARNING
                 }
                 is CoreException.Server -> {

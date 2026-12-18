@@ -18,6 +18,15 @@ import whisp.chat.observability.TelemetryRecord.Delivery.EVENT
 
 class TelemetryRecordTest {
     @Test
+    fun `network tags only use known transport categories`() {
+        val known = TelemetryRecord.actionFailure(CoreException.Network("the connection failed"), "beginSignIn")
+        assertEquals("connect", known.data["transport"])
+        val unknown = TelemetryRecord.actionFailure(CoreException.Network("private"), "beginSignIn")
+        assertFalse("transport" in unknown.data)
+        assertFalse(unknown.toString().contains("private"))
+    }
+
+    @Test
     fun `direct action outages are reported once per burst`() {
         val offline = CoreException.Network("private")
         val failure = TelemetryRecord.actionFailure(offline, "sign in")

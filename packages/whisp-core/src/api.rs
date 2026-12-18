@@ -162,7 +162,21 @@ impl Api {
         if !cookie.is_empty() {
             request = request.header(header::COOKIE, cookie);
         }
-        let response = send(request).await?;
+        // A tap just after resuming can beat network reconnection. Retry once
+        // only if we failed to connect, before sending the OAuth state request.
+        let response = if endpoint == "sign-in/social"
+            && let Some(retry) = request.try_clone()
+        {
+            match request.send().await {
+                Err(error) if error.is_connect() && !error.is_timeout() => {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    retry.send().await.map_err(network)?
+                }
+                result => result.map_err(network)?,
+            }
+        } else {
+            send(request).await?
+        };
         let cookies: Vec<&str> = response
             .headers()
             .get_all(header::SET_COOKIE)
@@ -761,6 +775,60 @@ mod tests {
                 reason: "the request failed".into()
             })
         );
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn sign_in_recovers_from_a_failed_first_lookup_before_sending_the_post() {
+        struct RecoveringDns {
+            address: std::net::SocketAddr,
+            attempts: AtomicUsize,
+        }
+        impl reqwest::dns::Resolve for RecoveringDns {
+            fn resolve(&self, _: reqwest::dns::Name) -> reqwest::dns::Resolving {
+                let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
+                let address = self.address;
+                Box::pin(async move {
+                    if attempt == 0 {
+                        return Err(std::io::Error::from(std::io::ErrorKind::NotConnected).into());
+                    }
+                    let addresses: reqwest::dns::Addrs = Box::new(std::iter::once(address));
+                    Ok(addresses)
+                })
+            }
+        }
+        let server = crate::test_server::MockServer::start(|_| {
+            crate::test_server::Response::json(200, &Value::Null)
+        });
+        let resolver = Arc::new(RecoveringDns {
+            address: server
+                .base_url
+                .trim_start_matches("http://")
+                .parse()
+                .unwrap(),
+            attempts: AtomicUsize::new(0),
+        });
+        let api = Api::new("http://whisp.test", "native-android", "whisp", true);
+        client(&api.client, |builder| {
+            builder.no_proxy().dns_resolver(resolver.clone())
+        })
+        .unwrap();
+        api.auth_post("", "sign-in/social", Value::Null)
+            .await
+            .unwrap();
+        assert_eq!(resolver.attempts.load(Ordering::SeqCst), 2);
+        assert_eq!(server.requests().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn sign_in_is_never_replayed_after_the_server_received_it() {
+        let (base_url, requests) = closing_keep_alive_server();
+        let api = Api::new(&base_url, "native-android", "whisp", true);
+        assert_eq!(api.query::<i64>("", "first", None).await, Ok(1));
+        assert!(matches!(
+            api.auth_post("", "sign-in/social", Value::Null).await,
+            Err(CoreError::Network { .. })
+        ));
         assert_eq!(requests.load(Ordering::SeqCst), 2);
     }
 
