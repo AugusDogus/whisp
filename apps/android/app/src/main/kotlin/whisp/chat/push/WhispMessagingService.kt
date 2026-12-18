@@ -9,9 +9,8 @@ import whisp.chat.core.parseNotification
 import whisp.chat.data.CoreOutcome
 
 /**
- * FCM entry point. Expo's push service delivers data messages: `title`, `message`,
- * and the server's data as a JSON string under `body`. whisp-core parses that into
- * a typed target; anything it does not recognize is ignored.
+ * Handles foreground and data-only pushes. Firebase displays background notification
+ * messages itself, using the delivery tag set by the API.
  */
 class WhispMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {

@@ -1,6 +1,8 @@
 /* eslint-disable unicorn/no-array-sort -- This package targets ES2022; the sorted array is local. */
 import { expect, spyOn, test } from "bun:test";
+import { z } from "zod/v4";
 
+import { eq } from "@acme/db";
 import * as schema from "@acme/db/schema";
 
 import { createSafetyTestDatabase } from "../services/safety-test-fixture";
@@ -10,11 +12,11 @@ const database = await createSafetyTestDatabase();
 const signatureKey = Buffer.alloc(32, 1).toString("base64");
 
 async function pushedTo(send: () => Promise<unknown>) {
-  const tokens: string[] = [];
+  const pushes: unknown[] = [];
   const fetchMock = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-        tokens.push((JSON.parse(String(init?.body)) as { to: string }).to);
+        pushes.push(JSON.parse(String(init?.body)));
         return Response.json({ data: [{ status: "ok" }] });
       },
       { preconnect: globalThis.fetch.preconnect },
@@ -25,7 +27,16 @@ async function pushedTo(send: () => Promise<unknown>) {
   } finally {
     fetchMock.mockRestore();
   }
-  return tokens.sort();
+  return pushes
+    .map((push) => {
+      const message = z.object({ to: z.string() }).parse(push);
+      expect(push).toMatchObject({
+        tag: "whisp.delivery:delivery",
+        data: { type: "message", deliveryId: "delivery" },
+      });
+      return message.to;
+    })
+    .sort();
 }
 
 /** bob has an old phone (in the conversation), a new phone, and an Expo install. */
@@ -110,10 +121,6 @@ test("a new whisp notifies only devices that can open it, and a reshare notifies
         "Alice",
         "00000000-0000-4000-8000-00000000000f",
         undefined,
-        undefined,
-        "delivery",
-        undefined,
-        undefined,
         reached,
       ),
     );
@@ -125,4 +132,10 @@ test("a new whisp notifies only devices that can open it, and a reshare notifies
   expect(
     await notify(new Set(["00000000-0000-4000-8000-0000000000b2"])),
   ).toEqual(["ExponentPushToken[new]"]);
+
+  await database
+    .update(schema.MessageDelivery)
+    .set({ readAt: new Date() })
+    .where(eq(schema.MessageDelivery.id, "delivery"));
+  expect(await notify()).toEqual([]);
 });

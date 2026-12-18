@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-import { and, eq, sql } from "@acme/db";
+import { and, eq, isNull, sql } from "@acme/db";
 import type { db } from "@acme/db/client";
 import {
   FriendRequest,
@@ -43,6 +43,13 @@ export async function sendPushNotification(
     title: payload.title,
     body: payload.body,
     data: payload.data,
+    // Expo forwards this Android-only tag to FCM. Background alerts bypass
+    // WhispMessagingService, so their extras don't contain our delivery ID.
+    tag:
+      payload.data?.type === NOTIFICATION_TYPE.MESSAGE &&
+      typeof payload.data.deliveryId === "string"
+        ? `whisp.delivery:${payload.data.deliveryId}`
+        : undefined,
   };
 
   try {
@@ -162,10 +169,6 @@ export async function notifyNewMessage(
   senderId: string,
   senderName: string,
   messageId: string,
-  _fileUrl?: string,
-  _mimeType?: string,
-  deliveryId?: string,
-  _thumbhash?: string,
   group?: { groupId: string; groupName: string },
   /**
    * Only these encryption devices, which just received the whisp's key
@@ -183,6 +186,7 @@ export async function notifyNewMessage(
       and(
         eq(MessageDelivery.messageId, messageId),
         eq(MessageDelivery.recipientId, recipientId),
+        isNull(MessageDelivery.readAt),
       ),
     );
   if (!delivery) return { success: false, reason: "unavailable" };
@@ -206,7 +210,7 @@ export async function notifyNewMessage(
     type: NOTIFICATION_TYPE.MESSAGE,
     messageId,
     senderId,
-    deliveryId,
+    deliveryId: delivery.id,
   };
   if (group) {
     data.groupId = group.groupId;

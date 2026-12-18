@@ -89,10 +89,6 @@ export const MlsDelivery = {
           draft.senderId,
           sender.name,
           draft.id,
-          undefined,
-          undefined,
-          delivery.id,
-          undefined,
           draft.groupId
             ? { groupId: draft.groupId, groupName: "your group" }
             : undefined,

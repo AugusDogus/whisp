@@ -274,7 +274,6 @@ export const MlsResharing = {
     const rows = await database
       .select({
         draft: MlsDraft,
-        deliveryId: MessageDelivery.id,
         recipientId: MessageDelivery.recipientId,
       })
       .from(MlsDraft)
@@ -300,10 +299,6 @@ export const MlsResharing = {
         draft.senderId,
         sender.name,
         draft.id,
-        undefined,
-        undefined,
-        row.deliveryId,
-        undefined,
         draft.groupId
           ? { groupId: draft.groupId, groupName: "your group" }
           : undefined,

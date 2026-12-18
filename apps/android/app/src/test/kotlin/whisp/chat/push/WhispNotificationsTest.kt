@@ -5,9 +5,12 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.os.Bundle
 import androidx.compose.ui.graphics.toArgb
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.firebase.messaging.CommonNotificationBuilder
+import com.google.firebase.messaging.NotificationParams
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,6 +23,32 @@ import whisp.chat.ui.theme.WhispSignal
 @Config(sdk = [35], application = Application::class)
 class WhispNotificationsTest {
     private val context = ApplicationProvider.getApplicationContext<Application>()
+
+    @Test
+    fun `viewing a whisp clears its Firebase background alert without touching other deliveries`() {
+        shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        WhispNotifications.createChannels(context)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        // Firebase uses id 0 and a tag, without the app's custom notification extras.
+        fun post(tag: String?): String {
+            val params = Bundle().apply {
+                putString("gcm.n.e", "1")
+                putString("gcm.n.title", "New whisp")
+                if (tag != null) putString("gcm.n.tag", tag)
+            }
+            val alert = CommonNotificationBuilder.createNotificationInfo(
+                context, context, NotificationParams(params), WhispNotifications.CHANNEL_MESSAGES, Bundle(),
+            )
+            manager.notify(alert.tag, alert.id, alert.notificationBuilder.build())
+            return alert.tag
+        }
+        post("whisp.delivery:seen")
+        post("whisp.delivery:seen-later")
+        val legacyTag = post(null)
+        assertEquals(3, manager.activeNotifications.size)
+        WhispNotifications.dismissViewed(context, "seen")
+        assertEquals(setOf("whisp.delivery:seen-later", legacyTag), manager.activeNotifications.map { it.tag }.toSet())
+    }
 
     @Test
     fun `viewing a delivery removes only its own alert and preserves a newer one from the same friend`() {
