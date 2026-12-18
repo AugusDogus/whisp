@@ -26,6 +26,8 @@ import UIKit
   init(directory: URL) {
     self.directory = directory
     memory.countLimit = 300
+    // Includes full-width banners, whose decoded size can dwarf a face.
+    memory.totalCostLimit = 32 * 1024 * 1024
     let configuration = URLSessionConfiguration.default
     // This cache is the only one: no second copy in the URL cache.
     configuration.urlCache = nil
@@ -59,7 +61,7 @@ import UIKit
     let image = await task.value
     guard generation == self.generation else { return image }
     loading[url] = nil
-    if let image { memory.setObject(image, forKey: url as NSURL) }
+    if let image { insert(image, for: url) }
     return image
   }
 
@@ -100,19 +102,24 @@ import UIKit
 
   /// The bytes of an image already loaded to disk (an animated banner's
   /// frames), or nil when it is not there.
-  func storedData(for url: URL) -> Data? {
-    try? Data(contentsOf: file(for: url))
+  func storedData(for url: URL) async -> Data? {
+    let file = file(for: url)
+    let generation = generation
+    let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: file) }.value
+    guard generation == self.generation, !Task.isCancelled else { return nil }
+    return data
   }
 
   /// Puts a photo in memory, as a load would.
   func insert(_ image: UIImage, for url: URL) {
-    memory.setObject(image, forKey: url as NSURL)
+    let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+    memory.setObject(image, forKey: url as NSURL, cost: cost)
   }
 
   private func refresh(_ url: URL, file: URL, session: URLSession) async {
     let generation = generation
     if let image = await fetch(url, to: file, session: session, generation: generation), generation == self.generation {
-      memory.setObject(image, forKey: url as NSURL)
+      insert(image, for: url)
     }
   }
 
@@ -195,7 +202,7 @@ struct CachedImage<Content: View, Placeholder: View>: View {
     .task(id: url) {
       if let image = await AvatarImages.shared.image(for: url) { loaded = (url, image) }
       guard !reduceMotion, !isStill, url.query?.contains("animated=true") == true,
-        let data = AvatarImages.shared.storedData(for: url)
+        let data = await AvatarImages.shared.storedData(for: url)
       else { return }
       let stop = AnimationStop()
       let status = CGAnimateImageDataWithBlock(data as CFData, nil) { _, image, halt in
