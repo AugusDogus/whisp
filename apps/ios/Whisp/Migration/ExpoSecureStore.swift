@@ -15,8 +15,15 @@ import WhispCore
 /// live under `app:no-auth` (and possibly `app`). `app:auth` is never read:
 /// reading it would show a Face ID prompt.
 struct ExpoSecureStore: Sendable {
-  enum Failure: Error, LocalizedError, Equatable {
+  enum Failure: CustomNSError, LocalizedError, Equatable {
     case keychain(operation: String, status: OSStatus)
+
+    // Preserve the Keychain status when telemetry bridges the error to NSError.
+    var errorCode: Int {
+      switch self {
+      case .keychain(_, let status): Int(status)
+      }
+    }
 
     var errorDescription: String? {
       switch self {
