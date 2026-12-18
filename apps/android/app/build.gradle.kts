@@ -142,6 +142,10 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".dev"
+            // Discord must return to whisp dev even when the store app owns whisp://.
+            val authScheme = "whisp-preview"
+            buildConfigField("String", "AUTH_CALLBACK_SCHEME", "\"$authScheme\"")
+            manifestPlaceholders["authCallbackScheme"] = authScheme
             buildConfigField("String", "API_BASE_URL", "\"$debugApiBaseUrl\"")
             buildConfigField("boolean", "ALLOW_CLEARTEXT_API", "true")
             resValue("string", "app_name", "whisp dev")

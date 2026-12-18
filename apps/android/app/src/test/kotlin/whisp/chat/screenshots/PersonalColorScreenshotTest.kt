@@ -15,6 +15,12 @@ import coil3.memory.MemoryCache
 import coil3.test.FakeImageLoaderEngine
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import whisp.chat.core.FriendHistoryEntry
+import whisp.chat.core.FriendHistoryPage
+import whisp.chat.core.HistoryFilter
+import whisp.chat.feature.friends.FriendHistoryContent
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -214,6 +220,29 @@ class PersonalColorScreenshotTest {
     @Test fun darkFriendsDark() = friendsDark(Me.Dark)
     @Test fun darkProfileLight() = profileLight(Me.Dark)
     @Test fun darkCamera() = camera(Me.Dark)
+
+    @Test fun friendHistoryLight() = history("history_light", false, HistoryFilter.ALL)
+    @Test fun friendHistoryDark() = history("history_dark", true, HistoryFilter.ALL)
+    @Test fun friendHistorySent() = history("history_sent", true, HistoryFilter.SENT)
+    @Test fun friendHistoryReceived() = history("history_received", false, HistoryFilter.RECEIVED)
+
+    private fun history(name: String, dark: Boolean, filter: HistoryFilter) = capture(Me.Gray, name, dark) {
+        val today = LocalDate.of(2026, 12, 5)
+        val start = today.atStartOfDay(ZoneId.systemDefault()).toInstant()
+        fun entry(minute: Int, sent: Boolean, opened: Int?) = FriendHistoryEntry(
+            minute.toString(), sent, start.plusSeconds(minute * 60L), opened?.let { start.plusSeconds(it * 60L) },
+        )
+        val entries = listOf(
+            entry(702, false, null), entry(694, true, 697), entry(609, false, 612), entry(544, true, null),
+            entry(-115, true, 487), entry(-134, false, -118), entry(-327, true, -321), entry(-339, false, -331),
+        )
+        val visible = entries.filter { filter == HistoryFilter.ALL || it.sentByMe == (filter == HistoryFilter.SENT) }
+        FriendHistoryContent(
+            People.first().copy(name = "Maya Chen"), FriendHistoryPage(142u, 128u, visible, null),
+            filter = filter, onSelect = {},
+            loading = false, error = null, onNext = {}, onDismiss = {}, today = today,
+        )
+    }
 
     private companion object {
         val Now: Instant = Instant.parse("2026-12-05T12:00:00Z")

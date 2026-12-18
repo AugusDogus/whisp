@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Settings
@@ -88,6 +89,8 @@ data class FriendsNavigation(
 )
 
 private sealed interface FriendsSheet {
+    data class History(val friend: Friend) : FriendsSheet
+
     data class FriendMenu(val friend: Friend) : FriendsSheet
 
     data class ConfirmRemove(val friend: Friend) : FriendsSheet
@@ -116,7 +119,7 @@ fun FriendsRoute(
     val resources = LocalResources.current
     val context = LocalContext.current
     var sheet by remember { mutableStateOf<FriendsSheet?>(null) }
-    val friendProfileOpen = sheet is FriendsSheet.FriendMenu
+    val friendProfileOpen = sheet is FriendsSheet.FriendMenu || sheet is FriendsSheet.History
     LaunchedEffect(friendProfileOpen) { onFriendProfileChange(friendProfileOpen) }
     // Leaving the friends list (to the viewer, camera) with the sheet open.
     DisposableEffect(Unit) { onDispose { onFriendProfileChange(false) } }
@@ -191,6 +194,7 @@ fun FriendsRoute(
         notices = migrationNotices,
     )
     when (val current = sheet) {
+        is FriendsSheet.History -> FriendHistorySheet(current.friend, viewModel::history, onDismiss = { sheet = null })
         is FriendsSheet.FriendMenu -> FriendMenu(
             friend = current.friend,
             encryption = produceState<ConversationEncryption?>(null, current.friend.id) {
@@ -210,6 +214,7 @@ fun FriendsRoute(
                 sheet = null
                 navigation.onSendTo(current.friend)
             },
+            onHistory = { sheet = FriendsSheet.History(current.friend) },
             onProfile = {
                 sheet = null
                 navigation.onProfile(current.friend)
@@ -290,6 +295,7 @@ private fun FriendMenu(
     onDismiss: () -> Unit,
     onView: (() -> Unit)?,
     onSend: () -> Unit,
+    onHistory: () -> Unit,
     onProfile: () -> Unit,
     onRetry: (() -> Unit)?,
     onDiscord: (() -> Unit)?,
@@ -318,6 +324,7 @@ private fun FriendMenu(
             HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             onView?.let { SheetAction(Icons.Rounded.Visibility, stringResource(R.string.friends_view_whisps), it) }
             SheetAction(Icons.Rounded.PhotoCamera, stringResource(R.string.friends_send_whisp), onSend)
+            SheetAction(Icons.Rounded.History, stringResource(R.string.friends_history), onHistory)
             SheetAction(Icons.Rounded.AccountCircle, stringResource(R.string.friends_profile), onProfile)
             onDiscord?.let { SheetAction(Icons.AutoMirrored.Rounded.OpenInNew, stringResource(R.string.friends_discord_profile), it) }
             onRetry?.let { SheetAction(Icons.Rounded.Refresh, stringResource(R.string.friends_retry_sending), it) }

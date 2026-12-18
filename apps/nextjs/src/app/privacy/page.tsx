@@ -87,6 +87,13 @@ export default function PrivacyPage() {
                 immediately after the recipient views it. We do not analyze,
                 scan, or use this content for any other purpose.
               </p>
+              <p className="mt-3">
+                For direct whisps, we keep a history of who sent each whisp,
+                when it was sent and when it was opened for 90 days from
+                sending. History contains no photos or videos. We keep sent and
+                received totals for the duration of the friendship. Removing or
+                blocking a friend clears this history and the totals.
+              </p>
             </section>
 
             <section>

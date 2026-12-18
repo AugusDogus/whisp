@@ -102,12 +102,14 @@ enum FriendsSheet: Identifiable, Hashable {
   case addFriend(username: String)
   case createGroup
   case profile(Person)
+  case history(Friend)
 
   var id: String {
     switch self {
     case .addFriends: "add-friends"
     case .addFriend(let username): "add-friend-\(username)"
     case .createGroup: "create-group"
+    case .history(let friend): "history-\(friend.id)"
     case .profile(let person): "profile-\(person.id)"
     }
   }
