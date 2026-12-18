@@ -59,6 +59,13 @@ private func items(_ secureItems: LegacySecureItems) -> [String: String] {
 }
 
 @Suite struct ExpoSecureStoreTests {
+  @Test func cleanupReportsTheActualKeychainStatusWithoutItsDescription() {
+    let error = ExpoSecureStore.Failure.keychain(operation: "delete", status: errSecNotAvailable)
+    let record = TelemetryRecord.error(error, during: "import previous app")
+    #expect(record.data["code"] == String(errSecNotAvailable))
+    #expect(!String(describing: record).contains(error.localizedDescription))
+  }
+
   @Test func readsItemsInExpoFormatPreferringCurrentOverLegacy() throws {
     let fixture = ExpoKeychainFixture()
     defer { fixture.cleanUp() }

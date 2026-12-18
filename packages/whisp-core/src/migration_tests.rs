@@ -318,6 +318,23 @@ async fn imports_identity_session_and_queued_send_that_the_core_then_uses() {
 }
 
 #[test]
+fn verification_defers_cleanup_until_the_legacy_keychain_unlocks() {
+    let mut fixture = Fixture::new();
+    fixture.sign_in_expo(0);
+    let expo = fixture.expo_account(USER, false);
+    imported(fixture.run(LAUNCH_A));
+    let items = std::mem::replace(&mut fixture.install.secure_items, LegacySecureItems::Locked);
+    assert_eq!(fixture.run(LAUNCH_B), LegacyImportOutcome::Locked);
+    assert!(expo.dir.exists());
+    fixture.install.secure_items = items;
+    assert!(matches!(
+        fixture.run(LAUNCH_B),
+        LegacyImportOutcome::Verified { .. }
+    ));
+    assert!(!expo.dir.exists());
+}
+
+#[test]
 fn a_later_launch_verifies_then_retires_the_expo_copy() {
     let mut fixture = Fixture::new();
     fixture.sign_in_expo(0);

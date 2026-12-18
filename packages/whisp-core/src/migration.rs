@@ -519,6 +519,11 @@ fn verify_and_retire(
     install: &LegacyInstall,
     report: LegacyImportReport,
 ) -> Result<LegacyImportOutcome, CoreError> {
+    // A background launch may have access to the new device keys while
+    // the old Keychain items still require an unlock. Defer both cleanups.
+    if matches!(install.secure_items, LegacySecureItems::Locked) {
+        return Ok(LegacyImportOutcome::Locked);
+    }
     let legacy = LegacyPaths::new(install);
     let mut retain = Vec::new();
     for account in &report.accounts {

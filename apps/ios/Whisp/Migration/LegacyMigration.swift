@@ -1,5 +1,6 @@
 import Foundation
 import os
+import Security
 import UIKit
 import WhispCore
 
@@ -54,7 +55,13 @@ final class LegacyMigration {
     let legacy = await Task.detached { install.read() }.value
     let outcome = try await importer.run(install: legacy)
     guard case .verified(_, let retained) = outcome else { return outcome }
-    try await Task.detached { try install.retire(retaining: Set(retained)) }.value
+    do {
+      try await Task.detached { try install.retire(retaining: Set(retained)) }.value
+    } catch ExpoSecureStore.Failure.keychain(_, errSecInteractionNotAllowed) {
+      // The phone locked after verification. Cleanup is idempotent and the
+      // import marker must stay pending until it succeeds after unlock.
+      return .locked
+    }
     try await importer.finish()
     return outcome
   }
