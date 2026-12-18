@@ -95,7 +95,14 @@ struct TelemetryRecord: Equatable, Sendable {
       (kind, delivery, level) = ("NotSignedIn", .breadcrumb, .info)
     case .Unauthorized:
       (kind, delivery, level) = ("Unauthorized", .breadcrumb, .warning)
-    case .Network:
+    case .Network(let reason):
+      // Only the core's fixed transport categories may leave the device.
+      switch reason {
+      case "the connection failed": data["transport"] = "connect"
+      case "the request timed out": data["transport"] = "timeout"
+      case "the request failed": data["transport"] = "request"
+      default: break
+      }
       (kind, delivery, level) = ("Network", .breadcrumb, .warning)
     case .Server(let operation, let status, _, let failure):
       data["operation"] = operationName(operation)

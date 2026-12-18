@@ -59,6 +59,14 @@ import WhispCore
 }
 
 @Suite struct TelemetryRecordTests {
+  @Test func networkTagsOnlyUseKnownTransportCategories() {
+    let known = TelemetryRecord.actionFailure(CoreError.Network(reason: "the connection failed"), during: "sign in")
+    #expect(known.data["transport"] == "connect")
+    let unknown = TelemetryRecord.actionFailure(CoreError.Network(reason: "private"), during: "sign in")
+    #expect(unknown.data["transport"] == nil)
+    #expect(!String(describing: unknown).contains("private"))
+  }
+
   @Test func actionOutagesAreReportedOncePerBurst() {
     let offline = CoreError.Network(reason: "private")
     let failure = TelemetryRecord.actionFailure(offline, during: "sign in")
