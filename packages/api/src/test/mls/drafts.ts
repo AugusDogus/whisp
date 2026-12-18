@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { eq } from "@acme/db";
 import * as schema from "@acme/db/schema";
 
+import { friendHistory } from "../../services/friend-history";
 import { validateDraft } from "../../services/mls";
 import {
   db,
@@ -24,9 +25,15 @@ export function registerDraftTests() {
     const deliveryId = crypto.randomUUID();
     const tablet = crypto.randomUUID();
     await receiver.register({ deviceId: tablet, signatureKey });
+    const messageId = crypto.randomUUID();
+    await db.insert(schema.Message).values({
+      id: messageId,
+      senderId: "alice",
+      fileUrl: "private",
+    });
     await db.insert(schema.MessageDelivery).values({
       id: deliveryId,
-      messageId: crypto.randomUUID(),
+      messageId,
       recipientId: "bob",
     });
     const phoneView = {
@@ -48,6 +55,8 @@ export function registerDraftTests() {
     for (const view of [phoneView, tabletView]) {
       expect(await receiver.delivery(view)).toEqual({ kind: "legacy" });
     }
+    const history = () => friendHistory(db, "alice", { friendId: "bob" });
+    expect((await history()).entries[0]?.openedAt).toBeNull();
     const results = await Promise.allSettled([
       receiver.claimView(phoneView),
       receiver.claimView(tabletView),
@@ -60,7 +69,11 @@ export function registerDraftTests() {
         ? ([phoneView, tabletView] as const)
         : ([tabletView, phoneView] as const);
     // Only a lost response for this device and this attempt can be retried.
+    const claimed = await history();
+    expect(claimed.sent).toBe(1);
+    expect(claimed.entries[0]?.openedAt).toBeNumber();
     expect(await receiver.claimView(winner)).toEqual({ claimed: true });
+    expect(await history()).toEqual(claimed);
     for (const view of [
       loser,
       { ...winner, deviceId: loser.deviceId },

@@ -136,6 +136,39 @@ export const Friendship = sqliteTable(
   ],
 );
 
+// Kept separately from message storage so neither media nor MLS records live
+// longer for history. Both tables are scoped to the current friendship.
+export const FriendTotals = sqliteTable("friend_totals", (t) => ({
+  friendshipId: t
+    .text()
+    .primaryKey()
+    .references(() => Friendship.id, { onDelete: "cascade" }),
+  sentA: t.integer().notNull(),
+  sentB: t.integer().notNull(),
+}));
+
+export const FriendReceipt = sqliteTable(
+  "friend_receipt",
+  (t) => ({
+    deliveryId: t.text().primaryKey(),
+    friendshipId: t
+      .text()
+      .notNull()
+      .references(() => Friendship.id, { onDelete: "cascade" }),
+    fromA: t.integer({ mode: "boolean" }).notNull(),
+    sentAt: t.integer({ mode: "timestamp" }).notNull(),
+    openedAt: t.integer({ mode: "timestamp" }),
+  }),
+  (table) => [
+    index("friend_receipt_page_idx").on(
+      table.friendshipId,
+      table.sentAt,
+      table.deliveryId,
+    ),
+    index("friend_receipt_expiry_idx").on(table.sentAt),
+  ],
+);
+
 export const Group = sqliteTable("group", (t) => ({
   id: t
     .text()

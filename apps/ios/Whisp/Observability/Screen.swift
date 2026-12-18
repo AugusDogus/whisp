@@ -96,7 +96,7 @@ struct ScreenState: Equatable, Sendable {
       switch friendsSheet {
       case .addFriends, .addFriend: return .addFriends
       case .createGroup: return .createGroup
-      case .profile: return .friendProfile
+      case .profile, .history: return .friendProfile
       case nil: break
       }
       switch friendsRoute {

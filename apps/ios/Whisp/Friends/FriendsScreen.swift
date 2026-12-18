@@ -84,6 +84,7 @@ struct FriendsScreen: View {
       case .addFriends: AddFriendsSheet()
       case .addFriend(let username): AddFriendsSheet(initialQuery: username)
       case .createGroup: CreateGroupSheet()
+      case .history(let friend): FriendHistory(friend: friend)
       case .profile(let person): FriendProfileSheet(person: person)
       }
     }
@@ -495,6 +496,9 @@ struct FriendsScreen: View {
     }
     if row.isFriend {
       Button("Send whisp", systemImage: "camera") { router.compose(to: .friends([friend.id])) }
+      Button("History", systemImage: "clock.arrow.circlepath") {
+        router.friendsSheet = .history(friend)
+      }
       Button("Profile", systemImage: "person.crop.circle") {
         router.friendsSheet = .profile(Person(friend))
       }
@@ -523,6 +527,7 @@ struct FriendsScreen: View {
     }
     if row.isFriend {
       Button("Send whisp") { router.compose(to: .friends([friend.id])) }
+      Button("History") { router.friendsSheet = .history(friend) }
       Button("Profile") { router.friendsSheet = .profile(Person(friend)) }
     }
     if FriendStatus(friend).isPaused {

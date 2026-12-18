@@ -12,6 +12,7 @@ import {
 import { FRIEND_REQUEST_STATUS } from "../constants";
 import { Blocking } from "../services/blocking";
 import { ContentAccess } from "../services/content-access";
+import { friendHistory, historyInput } from "../services/friend-history";
 import { FriendRequests } from "../services/friend-requests";
 import { getFriendsWithDiscordIds } from "../services/member";
 import {
@@ -29,6 +30,12 @@ import {
 import { deriveDisplayedStreakState } from "../utils/streak-state";
 
 export const friendsRouter = {
+  history: protectedProcedure
+    .input(historyInput)
+    .query(({ ctx, input }) =>
+      friendHistory(ctx.db, ctx.session.user.id, input),
+    ),
+
   searchUsers: protectedProcedure
     .input(z.object({ query: z.string().trim().min(1).max(64) }))
     .query(async ({ ctx, input }) => {

@@ -468,3 +468,39 @@ async fn the_friends_list_names_this_installs_encryption_device_once_it_exists()
     );
     assert_eq!(requests[1].input(), json!({ "deviceId": device_id }));
 }
+
+#[tokio::test]
+async fn friend_history_preserves_direction_receipts_and_pagination() {
+    let server = MockServer::start(|request| {
+        assert_eq!(request.path, "/api/trpc/friends.history");
+        assert_eq!(
+            request.input(),
+            json!({"friendId": "bea", "filter":"all", "cursor":"42:d"})
+        );
+        Response::trpc(
+            json!({"sent":71, "received":20, "nextCursor":"41:b",
+            "entries":[{"id":"c","sentByMe":true,"sentAt":42000,"openedAt":null},
+                       {"id":"b","sentByMe":false,"sentAt":41000,"openedAt":51000}]}),
+            None,
+        )
+    });
+    let root = tempfile::tempdir().expect("temp dir");
+    let (_store, core) = signed_in(&server, root.path());
+    let page = core
+        .friend_history("bea".into(), crate::HistoryFilter::All, Some("42:d".into()))
+        .await
+        .expect("history");
+    assert_eq!((page.sent, page.received), (71, 20));
+    assert_eq!(page.next_cursor.as_deref(), Some("41:b"));
+    assert!(page.entries[0].sent_by_me);
+    assert_eq!(page.entries[0].opened_at, None);
+    assert!(!page.entries[1].sent_by_me);
+    assert_eq!(
+        page.entries[1].sent_at,
+        crate::timestamp::system_time(41000)
+    );
+    assert_eq!(
+        page.entries[1].opened_at,
+        Some(crate::timestamp::system_time(51000))
+    );
+}

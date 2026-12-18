@@ -10,6 +10,7 @@ import whisp.chat.core.DeviceInfo
 import whisp.chat.core.DiscordProfile
 import whisp.chat.core.EncryptionResetPreview
 import whisp.chat.core.Friend
+import whisp.chat.core.FriendHistoryPage
 import whisp.chat.core.FriendRequest
 import whisp.chat.core.FriendRequestsListener
 import whisp.chat.core.FriendsListener
@@ -18,6 +19,7 @@ import whisp.chat.core.GroupInboxListener
 import whisp.chat.core.GroupSendRequest
 import whisp.chat.core.GroupSummary
 import whisp.chat.core.GroupsListener
+import whisp.chat.core.HistoryFilter
 import whisp.chat.core.InboxCounts
 import whisp.chat.core.InboxCountsListener
 import whisp.chat.core.InboxItem
@@ -208,6 +210,9 @@ open class FakeCore : WhispCoreInterface {
     }
 
     // Friends
+
+    override suspend fun friendHistory(friendId: String, filter: HistoryFilter, cursor: String?): FriendHistoryPage =
+        error("unexpected friendHistory")
 
     override suspend fun friends(): List<Friend> = onFriends()
 
