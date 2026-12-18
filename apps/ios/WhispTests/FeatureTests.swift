@@ -850,8 +850,10 @@ import WhispCore
     let camera = CameraModel(source: .sample)
     await camera.start()
 
-    let starting = Task { try await camera.startRecording() }
-    await Task.yield()
+    // Run up to the sample camera's first suspension, then release on the
+    // same actor before the start can resume.
+    let starting = Task.immediate { try await camera.startRecording() }
+    try #require(camera.isCapturing && !camera.isRecording)
     await camera.stopRecording()
     try await starting.value
 
