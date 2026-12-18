@@ -69,6 +69,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
   func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
     if case .ready(let runtime) = launch { runtime.push?.didFailToRegister(error) }
   }
+
+  func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
+    Observability.breadcrumb("memory warning")
+  }
 }
 
 extension EnvironmentValues {

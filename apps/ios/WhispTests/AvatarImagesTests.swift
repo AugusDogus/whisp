@@ -114,6 +114,10 @@ import WhispCore
     #expect(relaunched.cached(source) == nil)
     let image = try #require(await relaunched.image(for: source))
     #expect(image.size == CGSize(width: 64, height: 64))
+    let bytes = try #require(await relaunched.storedData(for: source))
+    #expect(UIImage(data: bytes)?.size == image.size)
+    relaunched.removeAll()
+    #expect(await relaunched.storedData(for: source) == nil)
   }
 
   /// A photo that cannot be loaded leaves the monogram and caches nothing.
