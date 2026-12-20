@@ -101,6 +101,32 @@ import WhispCore
 }
 
 @Suite @MainActor struct GroupAndRoutingTests {
+  @Test func historyCanPeekCancelOpenAndReturnWithoutAdvancingToCamera() async throws {
+    let router = Router()
+    router.tab = .friends
+    let person = try #require(PreviewData.friends().first)
+    let history = router.history
+    try #require(history.begin(person))
+    history.track(0.4)
+    #expect(history.progress == 0.4)
+    #expect(!history.isOpen)
+    #expect(router.swipeDestination(from: .friends, forward: true) == nil)
+    history.settle(open: false, animated: false)
+    try await waitUntil { history.friend == nil }
+    #expect(router.swipeDestination(from: .friends, forward: true) == .camera)
+
+    history.open(person, animated: false)
+    #expect(history.friend == person)
+    try #require(history.begin(nil))
+    history.track(0.25)
+    #expect(history.progress == 0.75)
+    history.settle(open: false, animated: false)
+    try await waitUntil { history.friend == nil }
+    #expect(router.tab == .friends)
+    #expect(router.viewer == nil)
+    #expect(router.target == nil)
+  }
+
   @Test func interactiveTabSwipeCanCancelThenFinishOnTheSameScreen() async throws {
     let model = PreviewEnvironment.signedIn.makeModel()
     let router = model.router

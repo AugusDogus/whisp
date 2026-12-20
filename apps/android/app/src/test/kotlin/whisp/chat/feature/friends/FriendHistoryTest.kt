@@ -45,7 +45,7 @@ class FriendHistoryTest {
         var dismissed = false
         compose.setContent {
             WhispTheme(reduceMotion = true) {
-                FriendHistorySheet(
+                FriendHistoryScreen(
                     person, onDismiss = { dismissed = true },
                     load = { id, _, cursor ->
                         calls.add(id to cursor)
@@ -64,7 +64,7 @@ class FriendHistoryTest {
         compose.onNodeWithText("Unopened", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Opened ", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Show older whisps").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Dismiss").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
         compose.runOnIdle {
             assertTrue(dismissed)
             assertEquals(listOf("test" to null, "test" to "older", "test" to "older"), calls)
@@ -78,7 +78,7 @@ class FriendHistoryTest {
         val calls = mutableListOf<HistoryFilter>()
         compose.setContent {
             WhispTheme(reduceMotion = true) {
-                FriendHistorySheet(person, onDismiss = {}, load = { _, filter, _ ->
+                FriendHistoryScreen(person, onDismiss = {}, load = { _, filter, _ ->
                     calls.add(filter)
                     CoreOutcome.Success(FriendHistoryPage(3u, 4u, rows, null))
                 })
@@ -102,7 +102,7 @@ class FriendHistoryTest {
         val calls = mutableListOf<Pair<HistoryFilter, String?>>()
         compose.setContent {
             WhispTheme(reduceMotion = true) {
-                FriendHistorySheet(person, onDismiss = {}, load = { _, filter, cursor ->
+                FriendHistoryScreen(person, onDismiss = {}, load = { _, filter, cursor ->
                     calls.add(filter to cursor)
                     val rows = listOf(FriendHistoryEntry(cursor ?: "first", filter == HistoryFilter.SENT, now, null))
                     CoreOutcome.Success(FriendHistoryPage(3u, 4u, rows, if (cursor == null) filter.name else null))
@@ -125,7 +125,7 @@ class FriendHistoryTest {
     fun totalsRemainAfterReceiptsExpire() {
         compose.setContent {
             WhispTheme(reduceMotion = true) {
-                FriendHistorySheet(
+                FriendHistoryScreen(
                     person, onDismiss = {},
                     load = { _, _, _ -> CoreOutcome.Success(FriendHistoryPage(23u, 15u, emptyList(), null)) },
                 )

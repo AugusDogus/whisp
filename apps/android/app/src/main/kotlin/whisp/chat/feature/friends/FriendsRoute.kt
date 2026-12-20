@@ -89,8 +89,6 @@ data class FriendsNavigation(
 )
 
 private sealed interface FriendsSheet {
-    data class History(val friend: Friend) : FriendsSheet
-
     data class FriendMenu(val friend: Friend) : FriendsSheet
 
     data class ConfirmRemove(val friend: Friend) : FriendsSheet
@@ -119,7 +117,8 @@ fun FriendsRoute(
     val resources = LocalResources.current
     val context = LocalContext.current
     var sheet by remember { mutableStateOf<FriendsSheet?>(null) }
-    val friendProfileOpen = sheet is FriendsSheet.FriendMenu || sheet is FriendsSheet.History
+    val history = LocalHistoryNavigation.current
+    val friendProfileOpen = sheet is FriendsSheet.FriendMenu || history?.isOpen == true
     LaunchedEffect(friendProfileOpen) { onFriendProfileChange(friendProfileOpen) }
     // Leaving the friends list (to the viewer, camera) with the sheet open.
     DisposableEffect(Unit) { onDispose { onFriendProfileChange(false) } }
@@ -181,7 +180,6 @@ fun FriendsRoute(
             onOpenStranger = openStranger,
             onSendTo = navigation.onSendTo,
             onFriendMenu = { sheet = FriendsSheet.FriendMenu(it) },
-            onHistory = { sheet = FriendsSheet.History(it) },
             onOpenGroup = navigation.onOpenGroup,
             onGroupMenu = { sheet = FriendsSheet.GroupMenu(it) },
             onSendToGroup = navigation.onSendToGroup,
@@ -195,7 +193,6 @@ fun FriendsRoute(
         notices = migrationNotices,
     )
     when (val current = sheet) {
-        is FriendsSheet.History -> FriendHistorySheet(current.friend, viewModel::history, onDismiss = { sheet = null })
         is FriendsSheet.FriendMenu -> FriendMenu(
             friend = current.friend,
             encryption = produceState<ConversationEncryption?>(null, current.friend.id) {
@@ -215,7 +212,10 @@ fun FriendsRoute(
                 sheet = null
                 navigation.onSendTo(current.friend)
             },
-            onHistory = { sheet = FriendsSheet.History(current.friend) },
+            onHistory = {
+                sheet = null
+                history?.open(current.friend)
+            },
             onProfile = {
                 sheet = null
                 navigation.onProfile(current.friend)

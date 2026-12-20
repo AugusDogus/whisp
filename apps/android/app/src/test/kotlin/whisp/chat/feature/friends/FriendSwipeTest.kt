@@ -6,8 +6,11 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -21,6 +24,8 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import whisp.chat.core.Account
 import whisp.chat.core.Friend
+import whisp.chat.core.FriendHistoryPage
+import whisp.chat.data.CoreOutcome
 import whisp.chat.ui.app.HomePager
 import whisp.chat.ui.app.TopLevel
 import whisp.chat.ui.theme.WhispTheme
@@ -35,23 +40,26 @@ class FriendSwipeTest {
     private val calls = mutableListOf<String>()
     private lateinit var pager: PagerState
 
-    private fun showFriends(count: Int = 3) {
+    private fun showFriends(count: Int = 3, still: Boolean = true) {
         val friends = (1..count).map { Friend("u$it", "friend $it", null, 0u, unreadCount = if (it == 1) 1u else 0u) }
         val actions = FriendsActions(
-            onHistory = { calls.add("history ${it.id}") },
             onFriendMenu = { calls.add("menu ${it.id}") },
             onOpenWhisps = { friend, _ -> calls.add("open ${friend.id}") },
             onSendTo = { calls.add("send ${it.id}") },
         )
         compose.setContent {
-            WhispTheme(reduceMotion = true) {
+            WhispTheme(reduceMotion = still) {
                 pager = rememberPagerState { TopLevel.entries.size }
-                HomePager(pager, swipeable = true, onBack = null) { tab ->
-                    if (tab == TopLevel.Friends) {
-                        FriendsScreen(
-                            FriendsUiState(friends = friends, loading = false), Account("me", "Avery", null, "avery"),
-                            SnackbarHostState(), actions, now = Instant.EPOCH,
-                        )
+                HistoryPages(enabled = pager.settledPage == TopLevel.Friends.ordinal, load = { id, _, _ ->
+                    CoreOutcome.Success(FriendHistoryPage(if (id == "u1") 12u else 3u, 5u, emptyList(), null))
+                }) {
+                    HomePager(pager, swipeable = true, onBack = null) { tab ->
+                        if (tab == TopLevel.Friends) {
+                            FriendsScreen(
+                                FriendsUiState(friends = friends, loading = false), Account("me", "Avery", null, "avery"),
+                                SnackbarHostState(), actions, now = Instant.EPOCH,
+                            )
+                        }
                     }
                 }
             }
@@ -64,14 +72,39 @@ class FriendSwipeTest {
         val row = compose.onNodeWithText("friend 1")
         row.performTouchInput { swipeRight() }
         compose.runOnIdle {
-            assertEquals(listOf("history u1"), calls)
+            assertEquals(emptyList<String>(), calls)
             assertEquals(TopLevel.Friends.ordinal, pager.settledPage)
         }
-        row.performTouchInput { swipeLeft() }
+        compose.onNodeWithText("12 sent · 5 received").assertIsDisplayed()
+        compose.onRoot().performTouchInput { swipeLeft() }
+        compose.onNodeWithContentDescription("Back").assertDoesNotExist()
+        row.assertIsDisplayed().performTouchInput { swipeLeft() }
         compose.runOnIdle {
             assertEquals(TopLevel.Camera.ordinal, pager.settledPage)
-            assertEquals(listOf("history u1"), calls)
+            assertEquals(emptyList<String>(), calls)
         }
+    }
+
+    @Test
+    fun aPeekMovesTheWholeListThenReturnsToTheSamePlace() {
+        showFriends(still = false)
+        val first = compose.onNodeWithText("friend 1")
+        val second = compose.onNodeWithText("friend 2")
+        val before = second.fetchSemanticsNode().positionInRoot
+        first.performTouchInput {
+            down(centerLeft)
+            moveTo(center)
+        }
+        val during = second.fetchSemanticsNode().positionInRoot
+        org.junit.Assert.assertTrue(during.x - before.x > 100f)
+        compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+        compose.onRoot().performTouchInput {
+            moveTo(Offset(16f, requireNotNull(currentPosition()).y))
+            up()
+        }
+        compose.onNodeWithContentDescription("Back").assertDoesNotExist()
+        assertEquals(before, second.fetchSemanticsNode().positionInRoot)
+        compose.runOnIdle { assertEquals(emptyList<String>(), calls) }
     }
 
     @Test
@@ -105,6 +138,7 @@ class FriendSwipeTest {
             moveTo(centerLeft)
             up()
         }
+        compose.onNodeWithContentDescription("Back").assertDoesNotExist()
         row.performTouchInput { longClick() }
         compose.runOnIdle { assertEquals(listOf("menu u2"), calls) }
     }

@@ -12,18 +12,19 @@ extension FriendHistoryPage {
   }
 }
 
-/// The sheet owns its receipts. Closing it drops all three filters' pages.
+/// The page owns its receipts. Closing it drops all three filters' pages.
 struct FriendHistory: View {
   let friend: Friend
   @Environment(AppModel.self) private var model
-  @Environment(\.dismiss) private var dismiss
+  let dismiss: () -> Void
   @State private var pages: [HistoryFilter: FriendHistoryPage] = [:]
   @State private var filter: HistoryFilter
   @State private var problem: Problem?
   @State private var request = 0
   @State private var loading = true
 
-  init(friend: Friend, filter: HistoryFilter = .all) {
+  init(friend: Friend, filter: HistoryFilter = .all, dismiss: @escaping () -> Void) {
+    self.dismiss = dismiss
     self.friend = friend
     _filter = State(initialValue: filter)
   }
@@ -62,8 +63,8 @@ struct FriendHistory: View {
     }
     .padding(.horizontal, 18)
     .frame(maxWidth: 580)
-    .presentationBackground(Color(.systemBackground))
-    .presentationDragIndicator(.visible)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(Color(.systemBackground).ignoresSafeArea())
     .task(id: request) { await load() }
   }
 
@@ -139,11 +140,11 @@ struct FriendHistory: View {
         }
       }
       Spacer(minLength: 0)
-      Button("Close", systemImage: "xmark") { dismiss() }
+      Button("Back to Friends", systemImage: "chevron.forward", action: dismiss)
         .labelStyle(.iconOnly).controlSize(.large).buttonStyle(.glass).buttonBorderShape(.circle)
         .foregroundStyle(.primary).frame(minWidth: 44, minHeight: 44)
     }
-    .padding(.leading, 4).padding(.top, 26).padding(.bottom, 20)
+    .padding(.leading, 4).padding(.top, 12).padding(.bottom, 20)
   }
 
   private func day(_ date: Date) -> some View {

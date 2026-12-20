@@ -100,6 +100,7 @@ struct MainTabView: View {
       }
     }
     .sensoryFeedback(.selection, trigger: router.tab)
+    .modifier(HistoryPages(navigation: router.history))
   }
 }
 

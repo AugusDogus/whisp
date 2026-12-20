@@ -135,7 +135,6 @@ data class FriendsActions(
     val onOpenStranger: (String, String?, String) -> Unit = { _, _, _ -> },
     val onSendTo: (Friend) -> Unit = {},
     val onFriendMenu: (Friend) -> Unit = {},
-    val onHistory: (Friend) -> Unit = {},
     val onOpenGroup: (GroupSummary) -> Unit = {},
     val onGroupMenu: (GroupSummary) -> Unit = {},
     val onSendToGroup: (GroupSummary) -> Unit = {},

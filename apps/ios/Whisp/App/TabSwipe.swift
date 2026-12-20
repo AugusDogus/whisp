@@ -1,4 +1,5 @@
 import SwiftUI
+import WhispCore
 
 /// Attached only to the root lists and viewfinder, outside the shutter controls.
 struct TabSwipe: ViewModifier {
@@ -61,6 +62,7 @@ private struct PagePan: UIGestureRecognizerRepresentable {
 
   func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
     let pan = UIPanGestureRecognizer()
+    context.coordinator.friendsLeading = page == .friends ? (direction == .leftToRight ? 1 : -1) : nil
     pan.isEnabled = enabled
     pan.maximumNumberOfTouches = 1
     pan.delegate = context.coordinator
@@ -68,6 +70,7 @@ private struct PagePan: UIGestureRecognizerRepresentable {
   }
 
   func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
+    context.coordinator.friendsLeading = page == .friends ? (direction == .leftToRight ? 1 : -1) : nil
     pan.isEnabled = enabled
   }
 
@@ -108,6 +111,7 @@ private struct PagePan: UIGestureRecognizerRepresentable {
   }
 
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    var friendsLeading: CGFloat?
     var slide: TabSlide?
     private weak var cachedTabs: UITabBarController?
 
@@ -126,6 +130,7 @@ private struct PagePan: UIGestureRecognizerRepresentable {
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
       guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
       let velocity = pan.velocity(in: nil)
+      if let friendsLeading, velocity.x * friendsLeading > 0 { return false }
       return abs(velocity.x) > abs(velocity.y) * 1.5
     }
 
@@ -266,5 +271,150 @@ final class TabSlide: UIPercentDrivenInteractiveTransition, UITabBarControllerDe
       self.animator = nil
     }
     return animator
+  }
+}
+
+/// History is adjacent to Friends only for the person the swipe started on.
+/// Keep the page alive until the return animation finishes, including a cancelled peek.
+@MainActor @Observable
+final class HistoryNavigation {
+  private(set) var friend: Friend?
+  private(set) var isOpen = false
+  private(set) var progress: CGFloat = 0
+  private var settling = false
+
+  func reset() {
+    friend = nil
+    progress = 0
+    isOpen = false
+    settling = false
+  }
+
+  func open(_ person: Friend, animated: Bool) {
+    guard friend == nil else { return }
+    withAnimation(animated ? .snappy(duration: PageDrag.duration) : nil) {
+      friend = person
+      progress = 1
+      isOpen = true
+    }
+  }
+
+  func begin(_ person: Friend?) -> Bool {
+    guard !settling else { return false }
+    if let person {
+      guard friend == nil else { return false }
+      friend = person
+    } else if !isOpen { return false }
+    return true
+  }
+
+  func track(_ fraction: CGFloat) {
+    progress = isOpen ? 1 - fraction : fraction
+  }
+
+  func settle(open: Bool, animated: Bool) {
+    guard let person = friend else { return }
+    settling = true
+    isOpen = open
+    withAnimation(animated ? .smooth(duration: 0.26) : nil, completionCriteria: .removed) {
+      progress = open ? 1 : 0
+    } completion: {
+      guard self.friend?.id == person.id, self.isOpen == open else { return }
+      self.settling = false
+      if !open { self.reset() }
+    }
+  }
+}
+
+struct HistoryPages: ViewModifier {
+  let navigation: HistoryNavigation
+  @Environment(\.layoutDirection) private var direction
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  func body(content: Content) -> some View {
+    GeometryReader { geometry in
+      let width = geometry.size.width * (direction == .leftToRight ? 1 : -1)
+      content
+        .accessibilityHidden(navigation.isOpen)
+        .offset(x: navigation.progress * width)
+      if let friend = navigation.friend {
+        FriendHistory(friend: friend) { navigation.settle(open: false, animated: !reduceMotion) }
+          .id(friend.id)
+          .modifier(HistorySwipe(friend: nil, returning: true))
+          .accessibilityAction(.escape) { navigation.settle(open: false, animated: !reduceMotion) }
+          .offset(x: (navigation.progress - 1) * width)
+          .transition(.move(edge: .leading))
+      }
+    }
+  }
+}
+
+struct HistorySwipe: ViewModifier {
+  let friend: Friend?
+  var returning = false
+  @Environment(Router.self) private var router
+  @Environment(\.layoutDirection) private var direction
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  func body(content: Content) -> some View {
+    if friend != nil || returning {
+      content.gesture(HistoryPan(
+        friend: friend, router: router, left: returning == (direction == .leftToRight), reduceMotion: reduceMotion))
+    } else {
+      content
+    }
+  }
+}
+
+private struct HistoryPan: UIGestureRecognizerRepresentable {
+  let friend: Friend?
+  let router: Router
+  let left: Bool
+  let reduceMotion: Bool
+
+  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    var left = false
+    var drag: PageDrag?
+
+    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+      guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
+      let velocity = pan.velocity(in: nil)
+      return (left ? -velocity.x : velocity.x) > abs(velocity.y) * 1.5
+    }
+  }
+
+  func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+  func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+    let pan = UIPanGestureRecognizer()
+    pan.maximumNumberOfTouches = 1
+    pan.delegate = context.coordinator
+    context.coordinator.left = left
+    return pan
+  }
+
+  func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
+    context.coordinator.left = left
+  }
+
+  func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+    let history = router.history
+    if pan.state == .began {
+      guard let width = pan.view?.window?.bounds.width, width > 0,
+        router.tab == .friends, router.viewer == nil, router.friendsSheet == nil,
+        history.begin(friend) else { return }
+      context.coordinator.drag = PageDrag(width: width, left: left)
+    }
+    guard let drag = context.coordinator.drag, history.friend != nil else { return }
+    let x = pan.translation(in: nil).x
+    switch pan.state {
+    case .began, .changed:
+      if !reduceMotion { history.track(drag.progress(x)) }
+    case .ended, .failed, .cancelled:
+      context.coordinator.drag = nil
+      let commit = pan.state == .ended && drag.commits(translation: x, velocity: pan.velocity(in: nil).x)
+      history.settle(open: commit != (friend == nil), animated: !reduceMotion)
+    default: break
+    }
   }
 }

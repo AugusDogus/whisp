@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,17 +23,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,7 +71,7 @@ import whisp.chat.ui.components.WhispTile
 import whisp.chat.ui.theme.WhispTheme
 
 @Composable
-internal fun FriendHistorySheet(
+internal fun FriendHistoryScreen(
     friend: Friend,
     load: suspend (String, HistoryFilter, String?) -> CoreOutcome<FriendHistoryPage>,
     onDismiss: () -> Unit,
@@ -105,30 +103,23 @@ internal fun FriendHistorySheet(
         }
         loading = false
     }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = null,
-    ) {
-        FriendHistoryContent(
-            friend, pages[filter], loading, error, onDismiss = onDismiss,
-            filter = filter, totals = pages[filter] ?: pages.values.firstOrNull(),
-            onSelect = { selection ->
-                if (selection != filter) {
-                    filter = selection
-                    loading = pages[selection] == null
-                    error = null
-                    request++
-                }
-            },
-            onNext = {
-                loading = true
+    FriendHistoryContent(
+        friend, pages[filter], loading, error, onDismiss = onDismiss,
+        filter = filter, totals = pages[filter] ?: pages.values.firstOrNull(),
+        onSelect = { selection ->
+            if (selection != filter) {
+                filter = selection
+                loading = pages[selection] == null
                 error = null
                 request++
-            },
-        )
-    }
+            }
+        },
+        onNext = {
+            loading = true
+            error = null
+            request++
+        },
+    )
 }
 
 @Composable
@@ -147,8 +138,7 @@ internal fun FriendHistoryContent(
     val zone = ZoneId.systemDefault()
     val entries = page?.entries.orEmpty()
     Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.navigationBarsPadding().padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.padding(top = 12.dp).size(36.dp, 4.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape))
+        Column(Modifier.safeDrawingPadding().padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             HistoryHeader(friend, totals, onDismiss)
             DirectionPicker(filter, onSelect)
             androidx.compose.runtime.key(filter) {
@@ -217,7 +207,7 @@ private fun HistoryHeader(friend: Friend, totals: FriendHistoryPage?, onDismiss:
             }
         }
         FilledTonalIconButton(onClick = onDismiss) {
-            Icon(Icons.Rounded.Close, stringResource(R.string.action_dismiss), Modifier.size(20.dp))
+            Icon(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.action_back), Modifier.size(20.dp))
         }
     }
 }
