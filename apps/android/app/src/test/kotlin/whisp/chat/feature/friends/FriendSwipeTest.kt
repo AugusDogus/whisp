@@ -1,0 +1,111 @@
+package whisp.chat.feature.friends
+
+import android.app.Application
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import whisp.chat.core.Account
+import whisp.chat.core.Friend
+import whisp.chat.ui.app.HomePager
+import whisp.chat.ui.app.TopLevel
+import whisp.chat.ui.theme.WhispTheme
+import java.time.Instant
+
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [35], application = Application::class, qualifiers = "w411dp-h891dp-xxhdpi")
+class FriendSwipeTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val calls = mutableListOf<String>()
+    private lateinit var pager: PagerState
+
+    private fun showFriends(count: Int = 3) {
+        val friends = (1..count).map { Friend("u$it", "friend $it", null, 0u, unreadCount = if (it == 1) 1u else 0u) }
+        val actions = FriendsActions(
+            onHistory = { calls.add("history ${it.id}") },
+            onFriendMenu = { calls.add("menu ${it.id}") },
+            onOpenWhisps = { friend, _ -> calls.add("open ${friend.id}") },
+            onSendTo = { calls.add("send ${it.id}") },
+        )
+        compose.setContent {
+            WhispTheme(reduceMotion = true) {
+                pager = rememberPagerState { TopLevel.entries.size }
+                HomePager(pager, swipeable = true, onBack = null) { tab ->
+                    if (tab == TopLevel.Friends) {
+                        FriendsScreen(
+                            FriendsUiState(friends = friends, loading = false), Account("me", "Avery", null, "avery"),
+                            SnackbarHostState(), actions, now = Instant.EPOCH,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun rightOpensHistoryWithoutViewingAndLeftStillPagesToCamera() {
+        showFriends()
+        val row = compose.onNodeWithText("friend 1")
+        row.performTouchInput { swipeRight() }
+        compose.runOnIdle {
+            assertEquals(listOf("history u1"), calls)
+            assertEquals(TopLevel.Friends.ordinal, pager.settledPage)
+        }
+        row.performTouchInput { swipeLeft() }
+        compose.runOnIdle {
+            assertEquals(TopLevel.Camera.ordinal, pager.settledPage)
+            assertEquals(listOf("history u1"), calls)
+        }
+    }
+
+    @Test
+    fun verticalDragScrollsWithoutOpeningHistory() {
+        showFriends(count = 20)
+        val row = compose.onNodeWithText("friend 1")
+        row.performTouchInput { swipe(center, center + Offset(width * .1f, -height * 4f)) }
+        row.assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(TopLevel.Friends.ordinal, pager.settledPage)
+            assertEquals(emptyList<String>(), calls)
+        }
+    }
+
+    @Test
+    fun tapsStillOpenUnreadOrStartASend() {
+        showFriends()
+        compose.onNodeWithText("friend 1").performTouchInput { click() }
+        compose.onNodeWithText("friend 2").performTouchInput { click() }
+        compose.runOnIdle { assertEquals(listOf("open u1", "send u2"), calls) }
+    }
+
+    @Test
+    fun shortAndReversedSwipesCancelAndLongPressStillOpensMenu() {
+        showFriends()
+        val row = compose.onNodeWithText("friend 2")
+        row.performTouchInput { swipe(center, center + Offset(width * .1f, 0f)) }
+        row.performTouchInput {
+            down(centerLeft)
+            moveTo(center)
+            moveTo(centerLeft)
+            up()
+        }
+        row.performTouchInput { longClick() }
+        compose.runOnIdle { assertEquals(listOf("menu u2"), calls) }
+    }
+}
