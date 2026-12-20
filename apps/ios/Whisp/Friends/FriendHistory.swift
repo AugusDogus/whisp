@@ -173,22 +173,31 @@ private struct HistoryReceipt: View {
 
   private var unseen: Bool { !entry.sentByMe && entry.openedAt == nil }
 
-  private var symbol: String {
-    if entry.sentByMe { return entry.openedAt == nil ? "paperplane.fill" : "paperplane" }
-    return unseen ? "square.fill" : "square"
+  private var unopened: Bool { entry.openedAt == nil }
+
+  private var glyphBackground: Color {
+    if unseen { return Theme.signal }
+    return unopened ? Theme.primary : Color.primary.opacity(0.06)
+  }
+
+  private var glyphInk: Color {
+    if unseen { return .white }
+    return unopened ? Theme.onPrimary : Theme.ash
   }
 
   var body: some View {
     HStack(spacing: 12) {
-      Image(systemName: symbol)
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(unseen ? Theme.signalInk : Theme.primary)
+      Image(systemName: unopened ? "envelope.fill" : "envelope.open")
+        .font(.body.weight(.medium))
+        .foregroundStyle(glyphInk)
         .frame(width: 36, height: 36)
-        .background(unseen ? Theme.signal.opacity(0.14) : Color.primary.opacity(0.06), in: .circle)
+        .background(glyphBackground, in: .circle)
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 3) {
         Text(entry.sentByMe ? "Sent" : "Received").font(.subheadline.weight(.semibold))
-        status.font(.footnote).foregroundStyle(unseen ? Theme.signalInk : Theme.ash)
+        status
+          .font(.footnote.weight(unopened ? .semibold : .regular))
+          .foregroundStyle(unseen ? Theme.signalInk : unopened ? Theme.primary : Theme.ash)
       }
       Spacer(minLength: 0)
       Text(entry.sentAt, style: .time).font(.footnote).foregroundStyle(Theme.ash).monospacedDigit()

@@ -21,8 +21,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.outlined.Drafts
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
@@ -67,7 +67,6 @@ import whisp.chat.data.CoreOutcome
 import whisp.chat.data.UiError
 import whisp.chat.data.message
 import whisp.chat.ui.components.Avatar
-import whisp.chat.ui.components.WhispTile
 import whisp.chat.ui.theme.WhispTheme
 
 @Composable
@@ -265,7 +264,12 @@ private fun Receipt(entry: FriendHistoryEntry, zone: ZoneId, first: Boolean, las
     val opened = entry.openedAt
     val unseen = !entry.sentByMe && opened == null
     val colors = MaterialTheme.colorScheme
-    val ink = if (unseen) WhispTheme.signalInk else colors.onSurface
+    val brand = WhispTheme.brand
+    val (background, glyph) = when {
+        unseen -> brand.signal to brand.onSignal
+        opened == null -> colors.primary to colors.onPrimary
+        else -> colors.onSurface.copy(alpha = 0.06f) to colors.onSurfaceVariant
+    }
     val context = LocalContext.current
     val time = remember(context) { DateFormat.getTimeFormat(context) }
     val status = if (opened == null) {
@@ -286,22 +290,27 @@ private fun Receipt(entry: FriendHistoryEntry, zone: ZoneId, first: Boolean, las
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
-                Modifier.size(36.dp).background(ink.copy(alpha = if (unseen) 0.14f else 0.06f), CircleShape),
+                Modifier.size(36.dp).background(background, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                if (entry.sentByMe) {
-                    val icon = if (opened == null) Icons.AutoMirrored.Rounded.Send else Icons.AutoMirrored.Outlined.Send
-                    Icon(icon, null, Modifier.size(18.dp), tint = ink)
-                } else {
-                    WhispTile(null, seen = opened != null, tint = ink, size = 18.dp)
-                }
+                val icon = if (opened == null) Icons.Rounded.Email else Icons.Outlined.Drafts
+                Icon(icon, null, Modifier.size(20.dp), tint = glyph)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     stringResource(if (entry.sentByMe) R.string.activity_sent else R.string.activity_received),
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
                 )
-                Text(status, style = MaterialTheme.typography.bodySmall, color = if (unseen) ink else colors.onSurfaceVariant)
+                Text(
+                    status,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = if (opened == null) FontWeight.SemiBold else FontWeight.Normal,
+                    color = when {
+                        unseen -> WhispTheme.signalInk
+                        opened == null -> colors.onSurface
+                        else -> colors.onSurfaceVariant
+                    },
+                )
             }
             Text(
                 time.format(Date.from(entry.sentAt)), style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
