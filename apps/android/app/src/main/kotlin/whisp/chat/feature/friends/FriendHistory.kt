@@ -1,6 +1,7 @@
 package whisp.chat.feature.friends
 
 import android.text.format.DateFormat
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.heightIn
@@ -21,8 +22,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Drafts
-import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
@@ -43,6 +42,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -259,17 +263,34 @@ private fun DayLabel(date: LocalDate, today: LocalDate) {
     }
 }
 
+// Both silhouettes use the same 28-unit view box as the iOS receipts.
+private val sentGlyph = PathParser().parsePathString(
+    "M4.1 4.9 Q3.1 2.1 6 3.2 L24 12.65 Q26.5 14 24 15.35 L6 24.8 " +
+        "Q3.1 25.9 4.1 23.1 L8.2 15.2 Q8.8 14 8.2 12.8 Z",
+).toPath()
+private val receivedGlyph = PathParser().parsePathString(
+    "M14 2.1 Q15.95 2.1 17.75 3.9 L24.1 10.25 Q27.85 14 24.1 17.75 L17.75 24.1 " +
+        "Q14 27.85 10.25 24.1 L3.9 17.75 Q0.15 14 3.9 10.25 L10.25 3.9 Q12.05 2.1 14 2.1 Z",
+).toPath()
+private val receiptOutline = Stroke(width = 2.85f, join = StrokeJoin.Round)
+
+@Composable
+private fun ReceiptGlyph(entry: FriendHistoryEntry) {
+    val glyph = if (entry.sentByMe) sentGlyph else receivedGlyph
+    val ink = WhispTheme.brand.signal
+    Canvas(Modifier.size(36.dp).padding(5.dp)) {
+        scale(size.minDimension / 28f, pivot = Offset.Zero) {
+            if (entry.openedAt == null) drawPath(glyph, ink)
+            drawPath(glyph, ink, style = receiptOutline)
+        }
+    }
+}
+
 @Composable
 private fun Receipt(entry: FriendHistoryEntry, zone: ZoneId, first: Boolean, last: Boolean) {
     val opened = entry.openedAt
     val unseen = !entry.sentByMe && opened == null
     val colors = MaterialTheme.colorScheme
-    val brand = WhispTheme.brand
-    val (background, glyph) = when {
-        unseen -> brand.signal to brand.onSignal
-        opened == null -> colors.primary to colors.onPrimary
-        else -> colors.onSurface.copy(alpha = 0.06f) to colors.onSurfaceVariant
-    }
     val context = LocalContext.current
     val time = remember(context) { DateFormat.getTimeFormat(context) }
     val status = if (opened == null) {
@@ -289,13 +310,7 @@ private fun Receipt(entry: FriendHistoryEntry, zone: ZoneId, first: Boolean, las
             Modifier.fillMaxWidth().heightIn(min = 62.dp).semantics(mergeDescendants = true) {}.padding(vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                Modifier.size(36.dp).background(background, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                val icon = if (opened == null) Icons.Rounded.Email else Icons.Outlined.Drafts
-                Icon(icon, null, Modifier.size(20.dp), tint = glyph)
-            }
+            ReceiptGlyph(entry)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     stringResource(if (entry.sentByMe) R.string.activity_sent else R.string.activity_received),
