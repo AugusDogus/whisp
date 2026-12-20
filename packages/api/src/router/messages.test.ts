@@ -11,7 +11,11 @@ const database = await createSafetyTestDatabase();
 const t = initTRPC
   .context<{ db: typeof database; session: { user: { id: string } } }>()
   .create();
-mock.module("../trpc", () => ({ protectedProcedure: t.procedure }));
+// Bun keeps the first mock's export names when other router suites load.
+mock.module("../trpc", () => ({
+  protectedProcedure: t.procedure,
+  sharingProcedure: t.procedure,
+}));
 const { messagesRouter } = await import("./messages");
 afterAll(() => mock.restore());
 
