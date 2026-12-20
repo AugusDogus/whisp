@@ -181,6 +181,7 @@ fun FriendsRoute(
             onOpenStranger = openStranger,
             onSendTo = navigation.onSendTo,
             onFriendMenu = { sheet = FriendsSheet.FriendMenu(it) },
+            onHistory = { sheet = FriendsSheet.History(it) },
             onOpenGroup = navigation.onOpenGroup,
             onGroupMenu = { sheet = FriendsSheet.GroupMenu(it) },
             onSendToGroup = navigation.onSendToGroup,

@@ -4,7 +4,7 @@ import WhispCore
 /// Home: a hearth that warms with what's waiting, a New rail of everyone with
 /// unread whisps, then groups and friends with their latest activity.
 /// Tapping someone with new whisps opens them; tapping anyone else starts a
-/// reply on the camera. Swipe right to send, long-press for more.
+/// reply on the camera. Swipe right on a friend for History, long-press for more.
 struct FriendsScreen: View {
   @Environment(AppModel.self) private var model
   @Environment(Router.self) private var router
@@ -314,8 +314,12 @@ struct FriendsScreen: View {
               model.select(row.friend, source: "row-\(row.id)")
             }
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
-              Button("Send whisp", systemImage: "camera.fill") { router.compose(to: .friends([row.id])) }
-                .tint(Theme.graphite)
+              if row.isFriend {
+                historyAction(row.friend).tint(Theme.graphite)
+              } else {
+                Button("Send whisp", systemImage: "camera.fill") { router.compose(to: .friends([row.id])) }
+                  .tint(Theme.graphite)
+              }
             }
             .swipeActions(edge: .trailing) {
               if sizeClass == .regular {
@@ -487,6 +491,12 @@ struct FriendsScreen: View {
     .accessibilityHint("Opens Add Friends")
   }
 
+  private func historyAction(_ friend: Friend) -> some View {
+    Button("History", systemImage: "clock.arrow.circlepath") {
+      router.friendsSheet = .history(friend)
+    }
+  }
+
   @ViewBuilder
   private func friendMenu(_ row: FriendRows.Row) -> some View {
     let friend = row.friend
@@ -496,9 +506,7 @@ struct FriendsScreen: View {
     }
     if row.isFriend {
       Button("Send whisp", systemImage: "camera") { router.compose(to: .friends([friend.id])) }
-      Button("History", systemImage: "clock.arrow.circlepath") {
-        router.friendsSheet = .history(friend)
-      }
+      historyAction(friend)
       Button("Profile", systemImage: "person.crop.circle") {
         router.friendsSheet = .profile(Person(friend))
       }

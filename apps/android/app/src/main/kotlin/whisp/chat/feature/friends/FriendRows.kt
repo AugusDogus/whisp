@@ -253,7 +253,7 @@ private fun RailItem.open(actions: FriendsActions) = when (this) {
 
 /**
  * A friend: their face in its ring, name and streak, and the status line. Tap to
- * open or send, long-press for more; horizontal swipes belong to the home pager.
+ * open or send, swipe right for History, long-press for more.
  */
 @Composable
 fun FriendRow(
@@ -269,6 +269,7 @@ fun FriendRow(
     val shapes = ListItemDefaults.segmentedShapes(index = index, count = count)
     val sendLabel = stringResource(R.string.friends_swipe_send)
     val moreLabel = stringResource(R.string.friends_more_actions)
+    val historyLabel = stringResource(R.string.friends_history)
     val retryLabel = stringResource(R.string.friends_retry_send, friend.name)
     // A paused send owns the row's tap (its status line says "Tap to retry").
     val open = {
@@ -278,10 +279,12 @@ fun FriendRow(
             else -> actions.onSendTo(friend)
         }
     }
-    Box(
+    HistorySwipe(
+        onHistory = { actions.onHistory(friend) },
         modifier = modifier.semantics {
             customActions = buildList {
                 add(CustomAccessibilityAction(sendLabel) { actions.onSendTo(friend); true })
+                add(CustomAccessibilityAction(historyLabel) { actions.onHistory(friend); true })
                 if (ring == AvatarRing.Paused) add(CustomAccessibilityAction(retryLabel) { actions.onRetryFriend(friend); true })
                 add(CustomAccessibilityAction(moreLabel) { actions.onFriendMenu(friend); true })
             }
