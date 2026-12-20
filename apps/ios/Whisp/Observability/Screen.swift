@@ -48,6 +48,7 @@ struct ScreenState: Equatable, Sendable {
   var friendsRoute: FriendsRoute? = nil
   var profileRoute: ProfileRoute? = nil
   var friendsSheet: FriendsSheet? = nil
+  var historyOpen = false
   var viewerOpen = false
   var hasCapture = false
 
@@ -64,6 +65,7 @@ struct ScreenState: Equatable, Sendable {
     friendsRoute = router.friendsPath.last
     profileRoute = router.profilePath.last
     friendsSheet = router.friendsSheet
+    historyOpen = router.history.isOpen
     viewerOpen = router.viewer != nil
     hasCapture = model.camera.capture != nil
   }
@@ -93,10 +95,11 @@ struct ScreenState: Equatable, Sendable {
     case .camera:
       return hasCapture ? .media : .camera
     case .friends:
+      if historyOpen { return .friendProfile }
       switch friendsSheet {
       case .addFriends, .addFriend: return .addFriends
       case .createGroup: return .createGroup
-      case .profile, .history: return .friendProfile
+      case .profile: return .friendProfile
       case nil: break
       }
       switch friendsRoute {

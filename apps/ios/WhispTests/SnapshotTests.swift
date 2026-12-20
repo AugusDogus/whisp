@@ -53,10 +53,8 @@ import WhispCore
     ]
     for (name, style, filter) in cases {
       try await render(name, style: style, capturing: .whenStill) {
-        Color(.systemBackground)
-          .sheet(isPresented: .constant(true)) {
-            FriendHistory(friend: friend, filter: filter).environment(makeModel(PreviewCore(latency: .zero)))
-          }
+        FriendHistory(friend: friend, filter: filter, dismiss: {})
+          .environment(makeModel(PreviewCore(latency: .zero)))
       }
     }
   }

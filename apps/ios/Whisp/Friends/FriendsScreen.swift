@@ -84,7 +84,6 @@ struct FriendsScreen: View {
       case .addFriends: AddFriendsSheet()
       case .addFriend(let username): AddFriendsSheet(initialQuery: username)
       case .createGroup: CreateGroupSheet()
-      case .history(let friend): FriendHistory(friend: friend)
       case .profile(let person): FriendProfileSheet(person: person)
       }
     }
@@ -313,10 +312,9 @@ struct FriendsScreen: View {
             FriendRowView(friend: row.friend, retry: { retry(row.friend) }) {
               model.select(row.friend, source: "row-\(row.id)")
             }
+            .modifier(HistorySwipe(friend: row.isFriend ? row.friend : nil))
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
-              if row.isFriend {
-                historyAction(row.friend).tint(Theme.graphite)
-              } else {
+              if !row.isFriend {
                 Button("Send whisp", systemImage: "camera.fill") { router.compose(to: .friends([row.id])) }
                   .tint(Theme.graphite)
               }
@@ -330,6 +328,7 @@ struct FriendsScreen: View {
             .contextMenu { friendMenu(row) } preview: { FriendPreviewCard(friend: row.friend) }
             .accessibilityActions {
               if row.isFriend {
+                historyAction(row.friend)
                 Button("Send whisp") { router.compose(to: .friends([row.id])) }
               }
               Button("More") { more = row }
@@ -493,7 +492,7 @@ struct FriendsScreen: View {
 
   private func historyAction(_ friend: Friend) -> some View {
     Button("History", systemImage: "clock.arrow.circlepath") {
-      router.friendsSheet = .history(friend)
+      router.history.open(friend, animated: !isStill)
     }
   }
 
@@ -535,7 +534,7 @@ struct FriendsScreen: View {
     }
     if row.isFriend {
       Button("Send whisp") { router.compose(to: .friends([friend.id])) }
-      Button("History") { router.friendsSheet = .history(friend) }
+      Button("History") { router.history.open(friend, animated: !isStill) }
       Button("Profile") { router.friendsSheet = .profile(Person(friend)) }
     }
     if FriendStatus(friend).isPaused {

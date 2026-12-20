@@ -101,6 +101,8 @@ import whisp.chat.feature.friends.FriendProfileRoute
 import whisp.chat.feature.friends.FriendProfileViewModel
 import whisp.chat.feature.friends.FriendsNavigation
 import whisp.chat.feature.friends.FriendsRoute
+import whisp.chat.feature.friends.HistoryPages
+import whisp.chat.data.CoreOutcome
 import whisp.chat.feature.friends.FriendsViewModel
 import whisp.chat.feature.groups.GroupRoute
 import whisp.chat.feature.groups.GroupSettingsRoute
@@ -409,6 +411,10 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             null
         }
     }
+    HistoryPages(
+        enabled = top == Route.Friends,
+        load = { id, filter, cursor -> CoreOutcome.action("friendHistory") { container.core.friendHistory(id, filter, cursor) } },
+    ) {
     NavigationShell(
         selected = navigator.topLevel,
         selectedTab = selectedTabProvider,
@@ -714,6 +720,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             }
         },
     )
+    }
     }
     }
     }

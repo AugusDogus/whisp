@@ -16,7 +16,6 @@ import whisp.chat.core.ConversationTarget
 import whisp.chat.core.Friend
 import whisp.chat.core.FriendActivity
 import whisp.chat.core.GroupSummary
-import whisp.chat.core.HistoryFilter
 import whisp.chat.core.InboxItem
 import whisp.chat.core.MediaKind
 import java.time.Instant
@@ -283,9 +282,6 @@ class FriendsViewModel(
     }
 
     fun dismissSend(jobId: String) = act { core.dismissSend(jobId) }
-
-    suspend fun history(friendId: String, filter: HistoryFilter, cursor: String?) =
-        CoreOutcome.action("friendHistory") { core.friendHistory(friendId, filter, cursor) }
 
     /**
      * How the direct conversation with [friendId] is protected, for the friend menu;

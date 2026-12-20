@@ -804,6 +804,7 @@ final class AppModel {
       Observability.record(error, during: "refresh for notification")
     }
     router.viewer = nil
+    router.history.reset()
     router.friendsSheet = nil
     router.tab = .friends
     switch target {
@@ -835,6 +836,7 @@ final class AppModel {
 
   /// Add Friends searching for `username`.
   func showFriendLink(_ username: String) {
+    router.history.reset()
     router.viewer = nil
     router.friendsPath = []
     router.tab = .friends

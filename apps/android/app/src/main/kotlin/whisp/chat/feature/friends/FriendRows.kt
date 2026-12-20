@@ -279,12 +279,12 @@ fun FriendRow(
             else -> actions.onSendTo(friend)
         }
     }
-    HistorySwipe(
-        onHistory = { actions.onHistory(friend) },
-        modifier = modifier.semantics {
+    val history = LocalHistoryNavigation.current
+    Box(
+        modifier = modifier.historySwipe(history, friend).semantics {
             customActions = buildList {
                 add(CustomAccessibilityAction(sendLabel) { actions.onSendTo(friend); true })
-                add(CustomAccessibilityAction(historyLabel) { actions.onHistory(friend); true })
+                if (history != null) add(CustomAccessibilityAction(historyLabel) { history.open(friend); true })
                 if (ring == AvatarRing.Paused) add(CustomAccessibilityAction(retryLabel) { actions.onRetryFriend(friend); true })
                 add(CustomAccessibilityAction(moreLabel) { actions.onFriendMenu(friend); true })
             }

@@ -102,14 +102,12 @@ enum FriendsSheet: Identifiable, Hashable {
   case addFriend(username: String)
   case createGroup
   case profile(Person)
-  case history(Friend)
 
   var id: String {
     switch self {
     case .addFriends: "add-friends"
     case .addFriend(let username): "add-friend-\(username)"
     case .createGroup: "create-group"
-    case .history(let friend): "history-\(friend.id)"
     case .profile(let person): "profile-\(person.id)"
     }
   }
@@ -131,6 +129,7 @@ final class Router {
   }
   var friendsPath: [FriendsRoute] = []
   var profilePath: [ProfileRoute] = []
+  let history = HistoryNavigation()
   var friendsSheet: FriendsSheet?
   var viewer: ViewerRequest?
   /// The avatar the viewer zooms out of (`viewerNamespace`), or nil for the
@@ -147,7 +146,7 @@ final class Router {
 
   /// Only the three root pages participate. A push keeps its own back gesture.
   func swipeDestination(from page: AppTab, forward: Bool) -> AppTab? {
-    guard tab == page, viewer == nil, !isViewerUp, friendsSheet == nil else { return nil }
+    guard tab == page, viewer == nil, !isViewerUp, friendsSheet == nil, history.friend == nil else { return nil }
     if page == .friends, !friendsPath.isEmpty { return nil }
     if page == .profile, !profilePath.isEmpty { return nil }
     return page.adjacent(forward: forward)
@@ -159,6 +158,7 @@ final class Router {
     swipeTarget = nil
     friendsPath = []
     profilePath = []
+    history.reset()
     friendsSheet = nil
     viewer = nil
     viewerSource = nil
@@ -178,6 +178,7 @@ final class Router {
   func compose(to target: SendTarget) {
     self.target = target
     viewer = nil
+    history.reset()
     friendsSheet = nil
     tab = .camera
   }
