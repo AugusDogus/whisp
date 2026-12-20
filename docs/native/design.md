@@ -63,7 +63,7 @@ Rejected for now (with reasons):
 The ember palette above was replaced. The user's decisions, which this spec follows:
 
 - **whisp is monochrome.** Brand neutrals with a faint cool violet tint (oklch hue 285.9, chroma about 0.005) for every surface; primary buttons are ink (near-black in light, near-white in dark). The user called it "clean af". No orange anywhere except the burn, which keeps real fire colors. No per-friend colors.
-- **One accent**, only for "waiting for you" marks (unread rings, count badges, the New rail, the "New whisp" glyph and text, the aimed camera) and a few small necessary accents. Videos use the same accent; the play glyph tells a video apart.
+- **One accent** for "waiting for you" marks (unread rings, count badges, the New rail, the "New whisp" glyph and text, the aimed camera) and History receipt icons. Videos use the same accent. The play glyph tells a video apart.
 - **One source of truth per app** for the accent (`Accent.current` on iOS, `rememberSignalHue` on Android). **The accent is the signed-in user's own color**: their Discord accent color, else their own avatar's dominant color, else whisp violet; near-gray falls back to violet, and error-red hues move to the nearer edge. Android's Material You wallpaper accent stays in code behind a stored preference, not the default and with no UI. A tone mapper keeps the contrast floors (3:1 marks, AA text) in light and dark. Section 2 has the rule.
 - **Less accent in dark.** Dark Android read as "too much purple": in dark, rings are thinner, halos faint and accent text only where it says something (status words, not times or header counts). Unread stays obvious through the ring, the turn and the count badge. iOS follows the same rule.
 - **Sign in**: the mark, the wordmark and an ink (not Discord blurple) button, with no tagline, encryption claim or glow (section 5.2).
@@ -74,7 +74,7 @@ The ember palette above was replaced. The user's decisions, which this spec foll
 
 ## 1. Principles
 
-1. **A whisp waits, then burns.** It carries the accent while it waits, it opens with a deliberate reveal, and it burns out once seen (ash). Every ring, glyph, badge and transition follows that grammar, and nothing else in the UI takes the accent.
+1. **A whisp waits, then burns.** It carries the accent while it waits, it opens with a deliberate reveal, and it burns out once seen (ash). History keeps the accent on the remaining outline (section 3.1).
 2. **Each platform shows off its own language.** iOS is light and glass: rings that shimmer, symbols that animate, content that zooms out of the face that sent it. Android is shape and spring: cookies that turn, shapes that morph, a bloom out of a shape. The two apps share a grammar, not a look.
 3. **The loop is short and thumb-sized.** Snap, send, open and reply each take one tap in the bottom third of the screen.
 4. **Every state is designed.** Loading, empty, failed, paused, needs update, partial delivery, already opened: each has a hero, a sentence and at most one action. Nothing is a dead end.
@@ -86,7 +86,7 @@ The ember palette above was replaced. The user's decisions, which this spec foll
 
 ## 2. Tokens
 
-**Your color (both platforms).** whisp shows one accent, and it is the signed-in person's own. Surfaces and actions stay brand monochrome; only the "waiting for you" family takes it (unread rings, halos and badges, the New rail, "New whisp" and "New video" ink, the unread glyph, the aimed camera's ring, the tab badge). Photos and videos share it; the play glyph tells a video apart. The source, in order:
+**Your color (both platforms).** whisp shows one accent, and it is the signed-in person's own. Surfaces and actions stay brand monochrome. History receipt icons and the "waiting for you" family use the accent (unread rings, halos and badges, the New rail, "New whisp" and "New video" ink, the unread glyph, the aimed camera's ring, the tab badge). Photos and videos share it. The play glyph tells a video apart. The source, in order:
 
 1. the Discord accent (banner color, `DiscordCosmetics.accentColor`), if set;
 2. otherwise the dominant color of your own avatar, picked as Material You picks a wallpaper seed (quantize the circle a face shows, then Material Color Utilities' `Score`; Android uses `com.materialkolor`, iOS a small port in `AvatarColor.swift` and `Hct.swift`), as Discord derives a default banner color;
@@ -209,6 +209,8 @@ Ambient motion must be frozen in tests, or goldens flake.
 ## 3. Components (build once, use everywhere)
 
 ### 3.1 Status grammar (both)
+
+History uses the personal accent for every receipt. A right-facing arrow means sent and a rounded diamond means received. Both stay solid until opened, then become outlines. The text gives direction and opening time. The Friends list keeps the following rules.
 
 Filled and tinted means unseen. Hollow and ash means seen. The shape of the glyph differs, not just its color.
 

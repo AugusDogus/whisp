@@ -166,6 +166,49 @@ struct FriendHistory: View {
   }
 }
 
+/// Direction is the silhouette. Opening a whisp removes only the fill.
+private struct ReceiptGlyph: View {
+  let entry: FriendHistoryEntry
+
+  private static let sent = Path { path in
+    path.move(to: CGPoint(x: 4.1, y: 4.9))
+    path.addQuadCurve(to: CGPoint(x: 6, y: 3.2), control: CGPoint(x: 3.1, y: 2.1))
+    path.addLine(to: CGPoint(x: 24, y: 12.65))
+    path.addQuadCurve(to: CGPoint(x: 24, y: 15.35), control: CGPoint(x: 26.5, y: 14))
+    path.addLine(to: CGPoint(x: 6, y: 24.8))
+    path.addQuadCurve(to: CGPoint(x: 4.1, y: 23.1), control: CGPoint(x: 3.1, y: 25.9))
+    path.addLine(to: CGPoint(x: 8.2, y: 15.2))
+    path.addQuadCurve(to: CGPoint(x: 8.2, y: 12.8), control: CGPoint(x: 8.8, y: 14))
+    path.closeSubpath()
+  }
+
+  private static let received = Path { path in
+    path.move(to: CGPoint(x: 14, y: 2.1))
+    path.addQuadCurve(to: CGPoint(x: 17.75, y: 3.9), control: CGPoint(x: 15.95, y: 2.1))
+    path.addLine(to: CGPoint(x: 24.1, y: 10.25))
+    path.addQuadCurve(to: CGPoint(x: 24.1, y: 17.75), control: CGPoint(x: 27.85, y: 14))
+    path.addLine(to: CGPoint(x: 17.75, y: 24.1))
+    path.addQuadCurve(to: CGPoint(x: 10.25, y: 24.1), control: CGPoint(x: 14, y: 27.85))
+    path.addLine(to: CGPoint(x: 3.9, y: 17.75))
+    path.addQuadCurve(to: CGPoint(x: 3.9, y: 10.25), control: CGPoint(x: 0.15, y: 14))
+    path.addLine(to: CGPoint(x: 10.25, y: 3.9))
+    path.addQuadCurve(to: CGPoint(x: 14, y: 2.1), control: CGPoint(x: 12.05, y: 2.1))
+    path.closeSubpath()
+  }
+
+  var body: some View {
+    let path = entry.sentByMe ? Self.sent : Self.received
+    let ink = GraphicsContext.Shading.color(Theme.signal)
+    Canvas { context, size in
+      context.scaleBy(x: size.width / 28, y: size.height / 28)
+      if entry.openedAt == nil { context.fill(path, with: ink) }
+      context.stroke(path, with: ink, style: StrokeStyle(lineWidth: 2.85, lineJoin: .round))
+    }
+    .frame(width: 26, height: 26)
+    .accessibilityHidden(true)
+  }
+}
+
 private struct HistoryReceipt: View {
   let entry: FriendHistoryEntry
   let first: Bool
@@ -175,24 +218,9 @@ private struct HistoryReceipt: View {
 
   private var unopened: Bool { entry.openedAt == nil }
 
-  private var glyphBackground: Color {
-    if unseen { return Theme.signal }
-    return unopened ? Theme.primary : Color.primary.opacity(0.06)
-  }
-
-  private var glyphInk: Color {
-    if unseen { return .white }
-    return unopened ? Theme.onPrimary : Theme.ash
-  }
-
   var body: some View {
     HStack(spacing: 12) {
-      Image(systemName: unopened ? "envelope.fill" : "envelope.open")
-        .font(.body.weight(.medium))
-        .foregroundStyle(glyphInk)
-        .frame(width: 36, height: 36)
-        .background(glyphBackground, in: .circle)
-        .accessibilityHidden(true)
+      ReceiptGlyph(entry: entry).frame(width: 36, height: 36)
       VStack(alignment: .leading, spacing: 3) {
         Text(entry.sentByMe ? "Sent" : "Received").font(.subheadline.weight(.semibold))
         status

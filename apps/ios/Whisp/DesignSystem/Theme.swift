@@ -6,10 +6,10 @@ import UIKit
 /// follows Dynamic Type, dark mode, and the accessibility display settings.
 ///
 /// whisp is monochrome (brand neutrals at oklch hue 285.9, near-black and
-/// near-white actions) with one accent. The accent means "waiting for you" and
-/// nothing else: unread rings, count badges, the New rail, "New whisp".
-/// Photos and videos share it; the play glyph tells a video apart. Seen and
-/// sent are neutral. Only the burn keeps real fire colors (`Fire`), because it
+/// near-white actions) with one accent. In Friends, the accent means "waiting
+/// for you". History uses it for every receipt and shows opened ones in outline.
+/// Photos and videos share it. The play glyph tells a video apart.
+/// Only the burn keeps real fire colors (`Fire`), because it
 /// is a momentary physical effect.
 enum Theme {
   /// Discord's brand blurple, for links that leave for Discord (white 4.61:1).
