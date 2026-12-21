@@ -210,7 +210,9 @@ Ambient motion must be frozen in tests, or goldens flake.
 
 ### 3.1 Status grammar (both)
 
-History uses the personal accent for every receipt. A right-facing arrow means sent and a rounded diamond means received. Both stay solid until opened, then become outlines. The text gives direction and opening time. The Friends list keeps the following rules.
+History opens at the newest receipt at the bottom. Scroll up for older days. The avatar appears once in the header. Consecutive whisps from the same person share a name and vertical line until the day changes. The line matches the name. The two sender colors sit opposite each other on the OKLCH wheel, a quarter turn from the personal accent. If either would read as error red, the pair rotates together. Times and status text stay neutral. Each row shows the sent time on the right. Opened includes a separate time only when the minute differs.
+
+Every History icon uses the personal accent. A right-facing arrow means sent and a rounded diamond means received. Both stay solid until opened, then become outlines. The Friends list keeps the following rules.
 
 Filled and tinted means unseen. Hollow and ash means seen. The shape of the glyph differs, not just its color.
 

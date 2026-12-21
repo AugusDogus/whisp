@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,7 +41,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
@@ -50,17 +51,21 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.ensureActive
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Date
 import whisp.chat.R
 import whisp.chat.core.Friend
@@ -71,6 +76,8 @@ import whisp.chat.data.CoreOutcome
 import whisp.chat.data.UiError
 import whisp.chat.data.message
 import whisp.chat.ui.components.Avatar
+import whisp.chat.ui.theme.Oklch
+import whisp.chat.ui.theme.SignalHue
 import whisp.chat.ui.theme.WhispTheme
 
 @Composable
@@ -140,15 +147,20 @@ internal fun FriendHistoryContent(
 ) {
     val zone = ZoneId.systemDefault()
     val entries = page?.entries.orEmpty()
+    val ink = WhispTheme.signalInk
+    val senders = remember(ink) { SenderColors.from(ink) }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             HistoryHeader(friend, totals, onDismiss)
             DirectionPicker(filter, onSelect)
             androidx.compose.runtime.key(filter) {
                 LazyColumn(
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+                    // Pages arrive newest first. Anchor entry zero at the bottom as older pages append.
+                    reverseLayout = true,
+                    verticalArrangement = if (entries.isEmpty()) Arrangement.Top else Arrangement.Bottom,
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxSize(),
                 ) {
                     if (page != null && entries.isEmpty()) item {
                         val message = when (filter) {
@@ -160,13 +172,15 @@ internal fun FriendHistoryContent(
                     }
                     itemsIndexed(entries, key = { _, entry -> entry.id }) { i, entry ->
                         val day = entry.sentAt.atZone(zone).toLocalDate()
-                        val first = entries.getOrNull(i - 1)?.sentAt?.atZone(zone)?.toLocalDate() != day
-                        val last = entries.getOrNull(i + 1)?.sentAt?.atZone(zone)?.toLocalDate() != day
-                        if (first) DayLabel(day, today)
-                        Receipt(entry, zone, first, last)
+                        val older = entries.getOrNull(i + 1)
+                        val startsDay = older?.sentAt?.atZone(zone)?.toLocalDate() != day
+                        Column {
+                            if (startsDay) DayLabel(day, today)
+                            Receipt(entry, zone, friend.name, senders, showSender = startsDay || older?.sentByMe != entry.sentByMe)
+                        }
                     }
                     item {
-                        Column(Modifier.padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             when {
                                 loading -> CircularProgressIndicator()
                                 error != null -> {
@@ -243,23 +257,34 @@ private fun DirectionPicker(filter: HistoryFilter, onSelect: (HistoryFilter) -> 
 
 @Composable
 private fun DayLabel(date: LocalDate, today: LocalDate) {
+    val label = when (date) {
+        today -> stringResource(R.string.history_today)
+        today.minusDays(1) -> stringResource(R.string.history_yesterday)
+        else -> date.format(DateTimeFormatter.ofPattern("EEEE"))
+    }
     Row(
-        Modifier.fillMaxWidth().padding(start = 3.dp, end = 3.dp, top = 18.dp, bottom = 10.dp)
-            .semantics(mergeDescendants = true) { heading() },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
+        Modifier.fillMaxWidth().padding(top = 18.dp).semantics(mergeDescendants = true) { heading() },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        HorizontalDivider(Modifier.weight(1f))
         Text(
-            when (date) {
-                today -> stringResource(R.string.history_today)
-                today.minusDays(1) -> stringResource(R.string.history_yesterday)
-                else -> date.format(DateTimeFormatter.ofPattern("EEEE"))
-            },
-            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-        )
-        Text(
-            date.format(DateTimeFormatter.ofPattern("MMM d")), style = MaterialTheme.typography.bodySmall,
+            stringResource(R.string.history_day, label, date.format(DateTimeFormatter.ofPattern("MMM d"))),
+            style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        HorizontalDivider(Modifier.weight(1f))
+    }
+}
+
+private data class SenderColors(val you: Color, val friend: Color) {
+    companion object {
+        // Rotate the text ink to preserve its contrast. Move the pair together if one would read as an error.
+        fun from(ink: Color): SenderColors {
+            val hue = Oklch.of(ink).h
+            val you = (hue + 270f) % 360f
+            val turn = if (you % 180f in SignalHue.ERROR_RED) 54f - you % 180f - 90f else -90f
+            return SenderColors(Oklch.turn(ink, turn), Oklch.turn(ink, turn + 180f))
+        }
     }
 }
 
@@ -278,7 +303,7 @@ private val receiptOutline = Stroke(width = 2.85f, join = StrokeJoin.Round)
 private fun ReceiptGlyph(entry: FriendHistoryEntry) {
     val glyph = if (entry.sentByMe) sentGlyph else receivedGlyph
     val ink = WhispTheme.brand.signal
-    Canvas(Modifier.size(36.dp).padding(5.dp)) {
+    Canvas(Modifier.size(18.dp)) {
         scale(size.minDimension / 28f, pivot = Offset.Zero) {
             if (entry.openedAt == null) drawPath(glyph, ink)
             drawPath(glyph, ink, style = receiptOutline)
@@ -287,51 +312,54 @@ private fun ReceiptGlyph(entry: FriendHistoryEntry) {
 }
 
 @Composable
-private fun Receipt(entry: FriendHistoryEntry, zone: ZoneId, first: Boolean, last: Boolean) {
+private fun Receipt(entry: FriendHistoryEntry, zone: ZoneId, friendName: String, senders: SenderColors, showSender: Boolean) {
     val opened = entry.openedAt
-    val unseen = !entry.sentByMe && opened == null
+    val sender = if (entry.sentByMe) stringResource(R.string.history_you) else friendName
+    val tint = if (entry.sentByMe) senders.you else senders.friend
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val time = remember(context) { DateFormat.getTimeFormat(context) }
+    val sent = time.format(Date.from(entry.sentAt))
     val status = if (opened == null) {
         stringResource(R.string.history_unopened)
+    } else if (opened.truncatedTo(ChronoUnit.MINUTES) == entry.sentAt.truncatedTo(ChronoUnit.MINUTES)) {
+        stringResource(R.string.activity_opened)
     } else {
         val date = opened.atZone(zone).toLocalDate()
         val prefix = if (date == entry.sentAt.atZone(zone).toLocalDate()) "" else date.format(DateTimeFormatter.ofPattern("MMM d, "))
         stringResource(R.string.history_opened, prefix + time.format(Date.from(opened)))
     }
-    val top = if (first) 22.dp else 0.dp
-    val bottom = if (last) 22.dp else 0.dp
+    val description = stringResource(R.string.history_receipt, sender, sent, status)
     Column(
-        Modifier.background(colors.surfaceContainer, RoundedCornerShape(top, top, bottom, bottom))
-            .padding(horizontal = 14.dp),
+        Modifier.fillMaxWidth().padding(top = if (showSender) 18.dp else 0.dp).semantics(mergeDescendants = true) {
+            contentDescription = description
+        },
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
+        if (showSender) {
+            Text(
+                sender, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelLarge, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = tint,
+            )
+        }
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 62.dp).semantics(mergeDescendants = true) {}.padding(vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.drawBehind {
+                val width = 1.5.dp.toPx()
+                val x = if (layoutDirection == LayoutDirection.Ltr) width / 2 else size.width - width / 2
+                drawLine(tint, Offset(x, 0f), Offset(x, size.height), width)
+            }.padding(start = 11.dp, top = if (showSender) 3.dp else 9.dp, bottom = 3.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ReceiptGlyph(entry)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    stringResource(if (entry.sentByMe) R.string.activity_sent else R.string.activity_received),
-                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    status,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = if (opened == null) FontWeight.SemiBold else FontWeight.Normal,
-                    color = when {
-                        unseen -> WhispTheme.signalInk
-                        opened == null -> colors.onSurface
-                        else -> colors.onSurfaceVariant
-                    },
-                )
-            }
             Text(
-                time.format(Date.from(entry.sentAt)), style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                status, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (opened == null) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (opened == null) colors.onSurface else colors.onSurfaceVariant,
+            )
+            Text(
+                sent, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                 color = colors.onSurfaceVariant,
             )
         }
-        if (!last) HorizontalDivider(Modifier.padding(start = 48.dp), thickness = 0.5.dp)
     }
 }
