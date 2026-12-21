@@ -121,7 +121,7 @@ import WhispCore
 
   /// Opening a whisp while the Expo import is still pending.
   @Test func viewerFinishingUpdate() async throws {
-    try await render("viewer-finishing-update") {
+    try await render("viewer-finishing-update", capturing: .whenStill) {
       let item = PreviewData.inbox()[0]
       let request = ViewerRequest(ViewerEntry(item: item, sender: Person(id: "u-maya", name: "Maya Chen", imageURL: nil)))
       return ViewerScreen(model: ViewerModel(request: request, core: PendingImportCore())).previewEnvironment(.signedIn)
