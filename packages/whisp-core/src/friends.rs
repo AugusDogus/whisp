@@ -8,88 +8,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::SystemTime};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, uniffi::Enum)]
-#[serde(rename_all = "lowercase")]
-pub enum HistoryFilter {
-    All,
-    Sent,
-    Received,
-}
-
-/// Direct deliveries, newest first. History never contains media or download URLs.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct FriendHistoryPage {
-    pub sent: u32,
-    pub received: u32,
-    pub entries: Vec<FriendHistoryEntry>,
-    pub next_cursor: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct FriendHistoryEntry {
-    pub id: String,
-    pub sent_by_me: bool,
-    pub sent_at: SystemTime,
-    pub opened_at: Option<SystemTime>,
-    /// None for older deliveries and when this device has no verified copy.
-    #[uniffi(default)]
-    pub media_kind: Option<MediaKind>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct HistoryPage {
-    sent: u32,
-    received: u32,
-    entries: Vec<HistoryRow>,
-    next_cursor: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Marker {
-    id: String,
-    sent_by_me: bool,
-    envelope: Option<whisp_mls::history::Envelope>,
-}
-
-impl Marker {
-    fn kind(
-        &self,
-        reader: &whisp_mls::history::Reader,
-        root: &str,
-        device: &crate::device::Device,
-        friend: &str,
-    ) -> Option<MediaKind> {
-        let (sender, recipient) = if self.sent_by_me {
-            (device.user_id.as_str(), friend)
-        } else {
-            (friend, device.user_id.as_str())
-        };
-        let receipt = whisp_mls::history::Receipt {
-            delivery: &self.id,
-            sender,
-            recipient,
-        };
-        let kind = reader
-            .open(root, &device.device_id, &receipt, self.envelope.as_ref()?)
-            .ok()?;
-        Some(if kind.video() {
-            MediaKind::Video
-        } else {
-            MediaKind::Photo
-        })
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct HistoryRow {
-    #[serde(flatten)]
-    marker: Marker,
-    sent_at: i64,
-    opened_at: Option<i64>,
-}
+mod timeline;
+use timeline::Marker;
+pub use timeline::{FriendHistoryEntry, FriendHistoryPage, HistoryFilter};
 
 /// A friend row: profile, streak, and the latest exchange with this friend.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -325,54 +246,6 @@ pub(crate) struct OkResponse {
 
 #[whisp_core_macros::export]
 impl WhispCore {
-    /// Pass the preceding page's cursor to load older receipts in the 90-day window.
-    pub async fn friend_history(
-        &self,
-        friend_id: String,
-        filter: HistoryFilter,
-        cursor: Option<String>,
-    ) -> Result<FriendHistoryPage, CoreError> {
-        let epoch = self.account_epoch();
-        let session = self.active_session().await?;
-        let mut input = self
-            .device_input(&session)
-            .await
-            .unwrap_or_else(|| json!({}));
-        input["friendId"] = json!(friend_id);
-        input["filter"] = json!(filter);
-        input["cursor"] = json!(cursor);
-        let response = self
-            .api
-            .query::<HistoryPage>(&session.cookie, "friends.history", Some(input))
-            .await;
-        let page = self.authorized(&session, response).await?;
-        let (mut entries, markers): (Vec<_>, Vec<_>) = page
-            .entries
-            .into_iter()
-            .map(|row| {
-                let entry = FriendHistoryEntry {
-                    id: row.marker.id.clone(),
-                    media_kind: None,
-                    sent_by_me: row.marker.sent_by_me,
-                    sent_at: crate::timestamp::system_time(row.sent_at),
-                    opened_at: row.opened_at.map(crate::timestamp::system_time),
-                };
-                (entry, Some((friend_id.clone(), row.marker)))
-            })
-            .unzip();
-        for (index, kind) in self.verified_markers(&session, markers).await {
-            entries[index].media_kind = Some(kind);
-        }
-        self.in_account(epoch, "friend history", || {
-            Ok(FriendHistoryPage {
-                sent: page.sent,
-                received: page.received,
-                entries,
-                next_cursor: page.next_cursor,
-            })
-        })
-    }
-
     /// Fetches `friends.list`, publishes the friend rows to `subscribe_friends`
     /// listeners, and returns them (server order).
     pub async fn friends(&self) -> Result<Vec<Friend>, CoreError> {
@@ -534,9 +407,15 @@ impl WhispCore {
         let device = self.device_input(&session).await;
         let rows = self
             .api
-            .query::<Vec<FriendResponse>>(&session.cookie, "friends.list", device)
+            .query::<Vec<FriendResponse>>(
+                &session.cookie,
+                "friends.list",
+                self.friend_input(device.clone()),
+            )
             .await;
-        let rows = self.resolve_friend_rows(&session, rows).await?;
+        let rows = self
+            .resolve_friend_rows(&session, rows, device.as_ref(), epoch, mark)
+            .await?;
         self.update_lists(epoch, "friends refresh", || {
             let forgets = self.forgotten_since(mark)?;
             self.store_friend_rows(
@@ -549,11 +428,25 @@ impl WhispCore {
         .await
     }
 
+    // Include the initial copies in the cold Friends response. Subsequent
+    // refreshes need only references plus any new deliveries.
+    pub(crate) fn friend_input(&self, mut input: Option<Value>) -> Option<Value> {
+        if let Some(device) = &mut input
+            && self.history_cache.lock().is_ok_and(|c| c.has_markers())
+        {
+            device["referencesOnly"] = json!(true);
+        }
+        input
+    }
+
     /// Both the inbox poll and the Friends screen publish this same snapshot.
     pub(crate) async fn resolve_friend_rows(
         &self,
         session: &crate::session::ActiveSession,
         response: Result<Vec<FriendResponse>, CoreError>,
+        device: Option<&Value>,
+        epoch: u64,
+        mark: usize,
     ) -> Result<Vec<FriendRow>, CoreError> {
         let mut rows = self.authorized(session, response).await?;
         let markers = rows
@@ -565,41 +458,13 @@ impl WhispCore {
                     .map(|marker| (response.row.id.clone(), marker))
             })
             .collect();
-        for (index, kind) in self.verified_markers(session, markers).await {
+        for (index, kind) in self
+            .resolve_markers(session, markers, device, epoch, mark)
+            .await?
+        {
             rows[index].row.receipt_kind = Some(kind);
         }
         Ok(rows.into_iter().map(|response| response.row).collect())
-    }
-
-    /// Display-only. A locked key store or damaged marker must never prevent
-    /// delivery, list refresh or viewing times. Keep indices local to this batch.
-    async fn verified_markers(
-        &self,
-        session: &crate::session::ActiveSession,
-        markers: Vec<Option<(String, Marker)>>,
-    ) -> Vec<(usize, MediaKind)> {
-        if !markers.iter().flatten().any(|(_, m)| m.envelope.is_some()) {
-            return Vec::new();
-        }
-        let Ok(device) = self
-            .device(session, crate::device::DeviceAccess::Existing)
-            .await
-        else {
-            return Vec::new();
-        };
-        device
-            .read_history(move |reader, root, device| {
-                markers
-                    .into_iter()
-                    .enumerate()
-                    .filter_map(|(index, pair)| {
-                        let (friend, marker) = pair?;
-                        Some((index, marker.kind(reader, root, device, &friend)?))
-                    })
-                    .collect()
-            })
-            .await
-            .unwrap_or_default()
     }
 
     async fn friends_mutation(&self, path: &str, input: Value) -> Result<OkResponse, CoreError> {
@@ -629,6 +494,10 @@ impl WhispCore {
 
     /// Drops one friend from the cached rows and republishes.
     pub(crate) fn forget_friend_rows(&self, friend_id: &str) -> Result<(), CoreError> {
+        self.history_cache
+            .lock()
+            .map_err(|_| poisoned())?
+            .forget(friend_id);
         if let Some(rows) = self.friend_rows.lock().map_err(|_| poisoned())?.as_mut() {
             rows.retain(|row| row.id != friend_id);
         }
@@ -637,6 +506,10 @@ impl WhispCore {
     }
 
     pub(crate) fn store_friend_rows(&self, rows: Vec<FriendRow>) -> Result<(), CoreError> {
+        self.history_cache
+            .lock()
+            .map_err(|_| poisoned())?
+            .retain_friends(&rows.iter().map(|row| row.id.as_str()).collect());
         *self.friend_rows.lock().map_err(|_| poisoned())? = Some(rows);
         Ok(())
     }

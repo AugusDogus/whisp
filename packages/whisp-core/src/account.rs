@@ -172,6 +172,9 @@ impl WhispCore {
                 Ok(())
             })
             .await?;
+            if let Ok(mut history) = self.history_cache.lock() {
+                *history = Default::default();
+            }
             if let Ok(mut registered) = self.registered.lock() {
                 registered.retain(|(user, _)| user != &session.account.id);
             }
