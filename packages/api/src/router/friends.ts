@@ -12,7 +12,11 @@ import {
 import { FRIEND_REQUEST_STATUS } from "../constants";
 import { Blocking } from "../services/blocking";
 import { ContentAccess } from "../services/content-access";
-import { friendHistory, historyInput } from "../services/friend-history";
+import {
+  friendHistory,
+  historyInput,
+  receiptEnvelopes,
+} from "../services/friend-history";
 import { FriendRequests } from "../services/friend-requests";
 import { getFriendsWithDiscordIds } from "../services/member";
 import {
@@ -168,6 +172,7 @@ export const friendsRouter = {
           return [
             friendId,
             {
+              friendshipId: r.id,
               streak: streakState.streak,
               shouldShowStreak: streakState.shouldShowStreak,
               bothSentToday: streakState.bothSentToday,
@@ -199,6 +204,7 @@ export const friendsRouter = {
         lastSentMessageMap,
         lastReceivedMessageMap,
         encryptionDevices,
+        receipts,
       ] = await Promise.all([
         getFriendsWithDiscordIds(ctx.db, friendIds),
         getPendingSentDeliveries(ctx.db, me, friendIdsWhereSentLast),
@@ -213,7 +219,19 @@ export const friendsRouter = {
               isNull(MlsDevice.revokedAt),
             ),
           ),
+        input?.deviceId
+          ? receiptEnvelopes(
+              ctx.db,
+              me,
+              input.deviceId,
+              { friendships: rows.map((row) => row.id) },
+              now,
+            )
+          : [],
       ]);
+      const latestByFriendship = new Map(
+        receipts.map(({ friendshipId, ...receipt }) => [friendshipId, receipt]),
+      );
       // Independent reads, so they overlap.
       const [sentDelivery, hidden] = await Promise.all([
         // The last whisp I sent each friend, when none of their devices can
@@ -248,6 +266,10 @@ export const friendsRouter = {
 
       return friends.map((u) => {
         const streakInfo = friendshipMap.get(u.id);
+        const latest =
+          streakInfo && !hidden.has(u.id)
+            ? latestByFriendship.get(streakInfo.friendshipId)
+            : undefined;
         const lastSentOpened = deriveLastSentOpened(
           u.id,
           friendIdsWhereSentLast,
@@ -276,6 +298,10 @@ export const friendsRouter = {
             : (streakInfo?.partnerLastActivity ?? null),
           lastSentOpened,
           lastSentDelivery: sentDelivery.get(u.id) ?? null,
+          ...(latest &&
+          latest.sentByMe === friendIdsWhereSentLast.includes(u.id)
+            ? { lastReceipt: latest }
+            : {}),
           lastMimeType: lastMessage?.mimeType ?? null,
           lastMessageId: lastMessage?.messageId ?? null,
           encryptionReady: encryptionReady.has(u.id),

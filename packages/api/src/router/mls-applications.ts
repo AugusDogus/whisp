@@ -19,6 +19,7 @@ import {
 } from "../services/mls";
 import { MlsResharing } from "../services/mls-reshare";
 import { retainedMlsMessages } from "../services/mls-retention";
+import { stagedCopies, receiptCopies } from "../services/receipt-copies";
 import { protectedProcedure } from "../trpc";
 
 const ciphertext = z
@@ -36,6 +37,7 @@ export const mlsApplicationsRouter = {
         draftId: z.uuid(),
         epoch: z.number().int().nonnegative(),
         ciphertext,
+        receiptCopies: receiptCopies.optional(),
         // Publish a sent whisp's key again (`MlsResharing`).
         reshare: z.boolean().optional(),
       }),
@@ -213,6 +215,11 @@ export const mlsApplicationsRouter = {
           draftId: draft.id,
           conversationId: conversation.id,
           members: roster,
+          receiptCopies: stagedCopies(
+            input.receiptCopies,
+            roster,
+            !draft.groupId && !input.reshare && Boolean(draft.receiptIds),
+          ),
         });
         await tx
           .insert(MlsApplicationAttempt)

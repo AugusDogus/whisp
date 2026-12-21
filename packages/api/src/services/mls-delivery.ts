@@ -1,6 +1,12 @@
 import { eq } from "@acme/db";
 import type { db } from "@acme/db/client";
-import { Message, MessageDelivery, MlsDraft } from "@acme/db/schema";
+import {
+  Message,
+  MessageDelivery,
+  MlsDraft,
+  MlsDraftConversation,
+  FriendReceiptCopy,
+} from "@acme/db/schema";
 
 import {
   notifyNewMessage,
@@ -10,11 +16,16 @@ import { updateStreaks } from "../utils/update-streak";
 import { validateDraft, type MlsDatabase } from "./mls";
 
 type Draft = typeof MlsDraft.$inferSelect;
-type Delivery = typeof MessageDelivery.$inferInsert & { recipientId: string };
+type Delivery = typeof MessageDelivery.$inferInsert & {
+  id: string;
+  recipientId: string;
+};
 
 function deliveriesFor(draft: Draft, recipients: string[]): Delivery[] {
   return recipients.map((recipientId) => ({
-    id: crypto.randomUUID(),
+    id:
+      draft.receiptIds?.[draft.recipients.indexOf(recipientId)] ??
+      crypto.randomUUID(),
     messageId: draft.id,
     recipientId,
     groupId: draft.groupId,
@@ -51,9 +62,26 @@ export const MlsDelivery = {
       tx.insert(MessageDelivery).values(deliveries),
       tx
         .update(MlsDraft)
-        .set({ completedAt: new Date() })
+        .set({ completedAt: new Date(), receiptIds: null })
         .where(eq(MlsDraft.id, draft.id)),
     ]);
+    // Delivery insertion creates the parent receipt. Move the staged copies
+    // into its lifetime in this same transaction, including partial sends.
+    const copies = deliveries.flatMap((d) =>
+      (draft.copies.get(d.recipientId) ?? []).map((c) => ({
+        ...c,
+        deliveryId: d.id,
+        senderDeviceId: draft.senderDeviceId,
+      })),
+    );
+    if (copies.length) {
+      for (let i = 0; i < copies.length; i += 100)
+        await tx.insert(FriendReceiptCopy).values(copies.slice(i, i + 100));
+      await tx
+        .update(MlsDraftConversation)
+        .set({ receiptCopies: null })
+        .where(eq(MlsDraftConversation.draftId, draft.id));
+    }
     return { draft, deliveries, skipped: draft.pendingRecipients };
   },
 

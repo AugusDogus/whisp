@@ -35,6 +35,11 @@ import {
 import { MlsReadability } from "../services/mls-readability";
 import { MlsResharing } from "../services/mls-reshare";
 import { retainedMlsMessages } from "../services/mls-retention";
+import {
+  stagedCopies,
+  receiptCopies,
+  receiptKey,
+} from "../services/receipt-copies";
 import { protectedProcedure } from "../trpc";
 
 const id = z.uuid();
@@ -161,6 +166,7 @@ export const mlsConversationsRouter = {
           deviceId: id,
           draftId: id.optional(),
           signatureKey: signatureKey.optional(),
+          receiptKey: receiptKey.optional(),
           recipients: z.array(z.string().min(1)).min(1).max(100).optional(),
           groupId: z.string().min(1).optional(),
         })
@@ -175,6 +181,7 @@ export const mlsConversationsRouter = {
           await registerMlsDevice(tx, ctx.session.user.id, {
             deviceId: input.deviceId,
             signatureKey: input.signatureKey,
+            receiptKey: input.receiptKey,
           });
         const prepared = await prepareMlsDraft(tx, ctx.session.user.id, input);
         return {
@@ -433,6 +440,7 @@ export const mlsConversationsRouter = {
           )
           .max(200),
         ciphertext: wire,
+        receiptCopies: receiptCopies.optional(),
         reshare: z.boolean().optional(),
       }),
     )
@@ -610,6 +618,11 @@ export const mlsConversationsRouter = {
           draftId: draft.id,
           conversationId: conversation.id,
           members: roster,
+          receiptCopies: stagedCopies(
+            input.receiptCopies,
+            roster,
+            !draft.groupId && !input.reshare && Boolean(draft.receiptIds),
+          ),
         });
         const events: (typeof MlsEvent.$inferInsert)[] = input.commits.map(
           (entry, index) => ({

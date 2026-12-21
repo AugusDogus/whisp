@@ -7,6 +7,7 @@ import {
   MlsDraftConversation,
   MlsKeyPackage,
   type MlsCiphersuiteCode,
+  type ReceiptPublicKey,
   type MlsDowngrade,
 } from "@acme/db/schema";
 
@@ -29,6 +30,7 @@ import {
   MLS_ONE_TIME_CLAIMS_PER_DAY,
   recentOneTimeClaims,
 } from "./mls-operation";
+import { receiptTargets } from "./receipt-copies";
 
 type Conversation = typeof MlsConversation.$inferSelect;
 
@@ -116,6 +118,7 @@ export async function prepareMlsDraft(
     deviceId: string;
     draftId?: string;
     recipients?: string[];
+    receiptKey?: ReceiptPublicKey;
     groupId?: string;
   },
 ) {
@@ -301,6 +304,12 @@ export async function prepareMlsDraft(
     ),
   );
   if (creating.length) await tx.insert(MlsConversation).values(creating);
+  // Reserve the delivery IDs once, before signing. Retries keep their binding.
+  const receiptIds = draft
+    ? draft.receiptIds
+    : input.receiptKey && !input.groupId
+      ? recipients.map(() => crypto.randomUUID())
+      : null;
   if (draft) {
     if (
       JSON.stringify(draft.conversationIds) !== JSON.stringify(conversationIds)
@@ -314,6 +323,7 @@ export async function prepareMlsDraft(
       id: draftId,
       senderId: me,
       senderDeviceId: input.deviceId,
+      receiptIds,
       recipients,
       groupId: input.groupId,
       conversationIds,
@@ -321,14 +331,22 @@ export async function prepareMlsDraft(
     });
   }
   // `encryption` is separate so older clients keep parsing `conversations`.
+  const conversations = await conversationReadiness(tx, me, {
+    deviceId: input.deviceId,
+    conversationIds,
+    published: new Set(published.map((entry) => entry.conversationId)),
+    group: Boolean(input.groupId),
+  });
   return {
     draftId,
-    conversations: await conversationReadiness(tx, me, {
-      deviceId: input.deviceId,
-      conversationIds,
-      published: new Set(published.map((entry) => entry.conversationId)),
-      group: Boolean(input.groupId),
-    }),
+    conversations: conversations.map((c) =>
+      receiptIds && c.recipientId
+        ? { ...c, receiptId: receiptIds[recipients.indexOf(c.recipientId)] }
+        : c,
+    ),
+    ...(receiptIds
+      ? { receiptTargets: await receiptTargets(tx, [me, ...recipients]) }
+      : {}),
     encryption,
   };
 }

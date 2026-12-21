@@ -157,6 +157,14 @@ await client.executeMultiple(
     new URL("../../../../db/drizzle/0017_friend_history.sql", import.meta.url),
   ).text(),
 );
+await client.executeMultiple(
+  await Bun.file(
+    new URL(
+      "../../../../db/drizzle/0018_encrypted_receipts.sql",
+      import.meta.url,
+    ),
+  ).text(),
+);
 beforeEach(async () => {
   metrics.keyCleanup = "";
   await client.executeMultiple(
