@@ -156,6 +156,8 @@ export async function friendHistory(
 }
 
 // Friends reads just the latest receipt per friendship via friend_receipt_page_idx.
+export const latestReceiptId = sql<string>`(select r.deliveryId from friend_receipt r where r.friendshipId = ${Friendship.id} order by r.sentAt desc, r.deliveryId desc limit 1)`;
+
 // Select the latest *before* joining copies so a missing marker never borrows
 // the previous whisp's type. Only the requesting account's active device can read.
 export async function receiptEnvelopes(
@@ -181,7 +183,7 @@ export async function receiptEnvelopes(
       ? scope.deliveries
       : database
           .select({
-            id: sql<string>`(select r.deliveryId from friend_receipt r where r.friendshipId = ${Friendship.id} order by r.sentAt desc, r.deliveryId desc limit 1)`,
+            id: latestReceiptId,
           })
           .from(Friendship)
           .where(inArray(Friendship.id, scope.friendships));

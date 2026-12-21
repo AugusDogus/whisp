@@ -4,11 +4,7 @@ import { drizzle } from "drizzle-orm/libsql";
 
 import * as schema from "@acme/db/schema";
 
-import {
-  getLastReceivedMessages,
-  getLastSentMessages,
-  getPendingSentDeliveries,
-} from "./message-status";
+import { getLastReceivedMessages, getLastSentMessages } from "./message-status";
 
 const client = createClient({ url: ":memory:" });
 let queries = 0;
@@ -18,14 +14,27 @@ const database = drizzle({
   logger: { logQuery: () => queries++ },
 });
 await client.executeMultiple(`
-  CREATE TABLE message (id TEXT PRIMARY KEY, senderId TEXT, mimeType TEXT);
+  CREATE TABLE friendship (id TEXT PRIMARY KEY, userIdA TEXT, userIdB TEXT, createdAt INTEGER);
+  CREATE TABLE message (id TEXT PRIMARY KEY, senderId TEXT, mimeType TEXT, createdAt INTEGER DEFAULT (unixepoch()), groupId TEXT);
   CREATE TABLE message_delivery (id TEXT PRIMARY KEY, messageId TEXT, recipientId TEXT, groupId TEXT, createdAt INTEGER, readAt INTEGER);
-  INSERT INTO message VALUES
+  INSERT INTO friendship VALUES
+    ('f', 'me', 'friend', 0), ('o', 'me', 'other', 0), ('m', 'many', 'me', 0),
+    ('r', 'me', 'read-only', 0), ('g', 'me', 'group-only', 0),
+    ('s', 'me', 'foreign-only', 0), ('x', 'me', 'orphan-only', 0);
+`);
+await client.executeMultiple(
+  await Bun.file(
+    new URL("../../../db/drizzle/0017_friend_history.sql", import.meta.url),
+  ).text(),
+);
+await client.executeMultiple(`
+  INSERT INTO message (id, senderId, mimeType) VALUES
     ('old-photo', 'me', 'image/jpeg'),
     ('sent-encrypted', 'me', 'application/vnd.whisp.mls.v1'),
     ('received-encrypted', 'friend', 'application/vnd.whisp.mls.v1'),
     ('group-video', 'me', 'video/mp4'),
     ('other-recipient', 'me', 'image/jpeg');
+  UPDATE message SET createdAt = createdAt - 1 WHERE id = 'received-encrypted';
   INSERT INTO message_delivery VALUES
     ('a', 'old-photo', 'friend', NULL, 1, NULL),
     ('b', 'sent-encrypted', 'friend', NULL, 2, NULL),
@@ -42,6 +51,7 @@ test("sent status identifies the exact latest direct message without leaking ano
         "friend",
         {
           messageId: "sent-encrypted",
+          opened: false,
           mimeType: "application/vnd.whisp.mls.v1",
         },
       ],
@@ -63,9 +73,9 @@ test("received status identifies the latest direct message from the requested fr
   );
 });
 
-test("pending sent status uses one query and excludes read, group, and other-sender deliveries", async () => {
+test("sent status batches reads and excludes groups, orphans and other senders", async () => {
   await client.executeMultiple(`
-    INSERT INTO message VALUES ('read', 'me', 'image/jpeg'), ('foreign', 'stranger', 'image/jpeg');
+    INSERT INTO message (id, senderId, mimeType) VALUES ('read', 'me', 'image/jpeg'), ('foreign', 'stranger', 'image/jpeg');
     INSERT INTO message_delivery VALUES
       ('read-delivery', 'read', 'read-only', NULL, 6, 7),
       ('foreign-delivery', 'foreign', 'foreign-only', NULL, 6, NULL),
@@ -74,26 +84,42 @@ test("pending sent status uses one query and excludes read, group, and other-sen
   `);
   queries = 0;
   expect(
-    await getPendingSentDeliveries(database, "me", [
+    await getLastSentMessages(database, "me", [
       "friend",
       "read-only",
       "foreign-only",
       "group-only",
       "orphan-only",
     ]),
-  ).toEqual(new Set(["friend"]));
+  ).toEqual(
+    new Map([
+      [
+        "friend",
+        {
+          messageId: "sent-encrypted",
+          mimeType: "application/vnd.whisp.mls.v1",
+          opened: false,
+        },
+      ],
+      [
+        "read-only",
+        { messageId: "read", mimeType: "image/jpeg", opened: true },
+      ],
+    ]),
+  );
   expect(queries).toBe(1);
   queries = 0;
-  expect(await getPendingSentDeliveries(database, "me", [])).toEqual(new Set());
+  expect(await getLastSentMessages(database, "me", [])).toEqual(new Map());
   expect(queries).toBe(0);
 });
 
 test("latest sent and received lookups pick the newest delivery per friend regardless of insertion order", async () => {
   await client.executeMultiple(`
-    INSERT INTO message VALUES
+    INSERT INTO message (id, senderId, mimeType) VALUES
       ('many-1', 'me', 'image/jpeg'), ('many-2', 'me', 'video/mp4'),
       ('many-3', 'me', 'image/jpeg'), ('from-many-1', 'many', 'image/jpeg'),
       ('from-many-2', 'many', 'video/mp4');
+    UPDATE message SET createdAt = createdAt - 1 WHERE senderId = 'many' OR id = 'many-1';
     INSERT INTO message_delivery VALUES
       ('m1', 'many-1', 'many', NULL, 10, NULL),
       ('m3', 'many-3', 'many', NULL, 12, 13),
@@ -104,11 +130,12 @@ test("latest sent and received lookups pick the newest delivery per friend regar
   queries = 0;
   expect(await getLastSentMessages(database, "me", ["many", "friend"])).toEqual(
     new Map([
-      ["many", { messageId: "many-3", mimeType: "image/jpeg" }],
+      ["many", { messageId: "many-3", mimeType: "image/jpeg", opened: true }],
       [
         "friend",
         {
           messageId: "sent-encrypted",
+          opened: false,
           mimeType: "application/vnd.whisp.mls.v1",
         },
       ],

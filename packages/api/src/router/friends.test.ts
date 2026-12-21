@@ -3,8 +3,10 @@ import { initTRPC } from "@trpc/server";
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { drizzle } from "drizzle-orm/libsql";
 
-import { sql } from "@acme/db";
+import { eq, sql } from "@acme/db";
 import * as schema from "@acme/db/schema";
+
+import { createSafetyTestDatabase } from "../services/safety-test-fixture";
 
 const client = createClient({ url: "file::memory:" });
 let queries = 0;
@@ -201,4 +203,89 @@ test("incoming requests include only pending senders for this account in one que
     },
   ]);
   expect(queries).toBe(1);
+});
+
+describe("outgoing friend status", async () => {
+  const database = await createSafetyTestDatabase();
+  const friends = t.router(friendsRouter).createCaller({
+    db: database,
+    session: { user: { id: "bob" } },
+  });
+  const sent = new Date(Math.floor(Date.now() / 1000) * 1000);
+  const old = new Date(sent.getTime() - 14 * 86400_000);
+  beforeEach(async () => {
+    await database
+      .update(schema.Friendship)
+      .set({ lastActivityTimestampB: sent })
+      .where(eq(schema.Friendship.userIdB, "bob"));
+    for (const [id, createdAt] of [
+      ["older", old],
+      ["newer", sent],
+    ] as const) {
+      await database.insert(schema.Message).values({
+        id,
+        senderId: "bob",
+        createdAt,
+        fileUrl: "private",
+        mimeType: "image/jpeg",
+      });
+      await database.insert(schema.MessageDelivery).values({
+        id,
+        messageId: id,
+        recipientId: "alice",
+        createdAt,
+      });
+    }
+  });
+
+  test("an older unopened whisp cannot mask a newer open, even after media cleanup", async () => {
+    const opened = new Date(sent.getTime() + 60_000);
+    await database
+      .update(schema.MessageDelivery)
+      .set({ readAt: opened })
+      .where(eq(schema.MessageDelivery.id, "newer"));
+    expect(
+      (await friends.history({ friendId: "alice" })).entries,
+    ).toMatchObject([
+      { id: "newer", openedAt: opened.getTime() },
+      { id: "older", openedAt: null },
+    ]);
+    expect(
+      await friends.list({
+        deviceId: crypto.randomUUID(),
+        referencesOnly: true,
+      }),
+    ).toMatchObject([
+      {
+        lastSentOpened: true,
+        lastActivityTimestamp: sent,
+        lastMessageId: "newer",
+      },
+    ]);
+    await database
+      .delete(schema.MessageDelivery)
+      .where(eq(schema.MessageDelivery.id, "newer"));
+    expect(await friends.list()).toMatchObject([
+      {
+        lastSentOpened: true,
+        lastActivityTimestamp: sent,
+        lastMessageId: null,
+        lastMimeType: null,
+      },
+    ]);
+  });
+
+  test("opening the older whisp leaves the latest send unopened", async () => {
+    await database
+      .update(schema.MessageDelivery)
+      .set({ readAt: sent })
+      .where(eq(schema.MessageDelivery.id, "older"));
+    expect(await friends.list()).toMatchObject([
+      {
+        lastSentOpened: false,
+        lastActivityTimestamp: sent,
+        lastMessageId: "newer",
+      },
+    ]);
+  });
 });

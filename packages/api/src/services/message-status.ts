@@ -1,92 +1,65 @@
-import { and, eq, inArray, isNull, sql } from "@acme/db";
+import { and, eq, inArray, isNull, or, sql } from "@acme/db";
 import type { db } from "@acme/db/client";
-import { Message, MessageDelivery } from "@acme/db/schema";
+import {
+  FriendReceipt,
+  Friendship,
+  Message,
+  MessageDelivery,
+} from "@acme/db/schema";
 
-/**
- * For each friend where I sent the last message, check whether
- * they have unread deliveries of messages I sent.
- * Returns a Set of friend IDs that still have pending (unread) deliveries from me.
- */
-export async function getPendingSentDeliveries(
-  dbClient: typeof db,
-  me: string,
-  friendIds: string[],
-): Promise<Set<string>> {
-  const result = new Set<string>();
-  if (friendIds.length === 0) return result;
+import { latestReceiptId } from "./friend-history";
 
-  const unreadDeliveriesToFriends = await dbClient
-    .selectDistinct({ recipientId: MessageDelivery.recipientId })
-    .from(MessageDelivery)
-    .innerJoin(Message, eq(Message.id, MessageDelivery.messageId))
-    .where(
-      and(
-        inArray(MessageDelivery.recipientId, friendIds),
-        isNull(MessageDelivery.groupId),
-        isNull(MessageDelivery.readAt),
-        eq(Message.senderId, me),
-      ),
-    );
-
-  for (const delivery of unreadDeliveriesToFriends) {
-    result.add(delivery.recipientId);
-  }
-
-  return result;
-}
-
-/**
- * For each friend where I sent the last message, find the mimeType of the
- * most recent message I sent to them.
- */
+// Receipts outlive opened media. Only look up the message for the same
+// delivery, otherwise an older unread whisp could supply its ID or type.
 export async function getLastSentMessages(
   dbClient: typeof db,
   me: string,
   friendIds: string[],
-): Promise<Map<string, { messageId: string; mimeType: string | null }>> {
-  const mimeMap = new Map<
+) {
+  const result = new Map<
     string,
-    { messageId: string; mimeType: string | null }
+    {
+      messageId: string | null;
+      mimeType: string | null;
+      opened: boolean;
+    }
   >();
-  if (friendIds.length === 0) return mimeMap;
+  if (friendIds.length === 0) return result;
 
-  // Only each friend's newest delivery leaves the database.
-  const ranked = dbClient
+  const rows = await dbClient
     .select({
-      recipientId: MessageDelivery.recipientId,
-      messageId: MessageDelivery.messageId,
+      userIdA: Friendship.userIdA,
+      userIdB: Friendship.userIdB,
+      openedAt: FriendReceipt.openedAt,
+      messageId: Message.id,
       mimeType: Message.mimeType,
-      rank: sql<number>`row_number() over (partition by ${MessageDelivery.recipientId} order by ${MessageDelivery.createdAt} desc, ${MessageDelivery.id} desc)`.as(
-        "rank",
-      ),
     })
-    .from(MessageDelivery)
-    .innerJoin(Message, eq(Message.id, MessageDelivery.messageId))
+    .from(Friendship)
+    .innerJoin(FriendReceipt, eq(FriendReceipt.deliveryId, latestReceiptId))
+    .leftJoin(MessageDelivery, eq(MessageDelivery.id, FriendReceipt.deliveryId))
+    .leftJoin(Message, eq(Message.id, MessageDelivery.messageId))
     .where(
-      and(
-        inArray(MessageDelivery.recipientId, friendIds),
-        isNull(MessageDelivery.groupId),
-        eq(Message.senderId, me),
+      or(
+        and(
+          eq(Friendship.userIdA, me),
+          inArray(Friendship.userIdB, friendIds),
+          eq(FriendReceipt.fromA, true),
+        ),
+        and(
+          eq(Friendship.userIdB, me),
+          inArray(Friendship.userIdA, friendIds),
+          eq(FriendReceipt.fromA, false),
+        ),
       ),
-    )
-    .as("ranked");
-  const latest = await dbClient
-    .select({
-      recipientId: ranked.recipientId,
-      messageId: ranked.messageId,
-      mimeType: ranked.mimeType,
-    })
-    .from(ranked)
-    .where(eq(ranked.rank, 1));
-
-  for (const delivery of latest) {
-    mimeMap.set(delivery.recipientId, {
-      messageId: delivery.messageId,
-      mimeType: delivery.mimeType,
+    );
+  for (const row of rows) {
+    result.set(row.userIdA === me ? row.userIdB : row.userIdA, {
+      messageId: row.messageId,
+      mimeType: row.mimeType,
+      opened: row.openedAt !== null,
     });
   }
-
-  return mimeMap;
+  return result;
 }
 
 /**
@@ -137,19 +110,4 @@ export async function getLastReceivedMessages(
   }
 
   return mimeMap;
-}
-
-/**
- * Derive the `lastSentOpened` status for a friend:
- *   false = I sent last and they haven't opened yet
- *   true  = I sent last and they opened it
- *   null  = they sent last, or no activity
- */
-export function deriveLastSentOpened(
-  friendId: string,
-  sentLastFriendIds: string[],
-  hasPendingSentTo: Set<string>,
-): boolean | null {
-  if (!sentLastFriendIds.includes(friendId)) return null;
-  return !hasPendingSentTo.has(friendId);
 }
