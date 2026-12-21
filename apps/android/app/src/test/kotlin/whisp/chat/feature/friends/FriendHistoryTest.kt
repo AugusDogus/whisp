@@ -8,10 +8,12 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.Instant
 import org.junit.Assert.assertEquals
@@ -76,8 +78,21 @@ class FriendHistoryTest {
         compose.onAllNodes(hasContentDescription("You, ", substring = true)).assertCountEquals(2)
         val details = compose.onNodeWithText("Sent ", substring = true)
         details.assertDoesNotExist()
-        compose.onNodeWithText("Opened").performClick()
+        val receipt = compose.onNodeWithText("Opened")
+        val sender = compose.onNodeWithText("You", useUnmergedTree = true)
+        val bounds = receipt.getUnclippedBoundsInRoot()
+        val label = sender.getUnclippedBoundsInRoot()
+        with(compose.density) {
+            assertEquals(10.dp.roundToPx(), (label.left - bounds.left).roundToPx())
+            assertEquals(8.dp.roundToPx(), (label.top - bounds.top).roundToPx())
+        }
+        receipt.performClick()
         details.assertIsDisplayed()
+        val expanded = receipt.getUnclippedBoundsInRoot()
+        assertEquals(label.left, sender.getUnclippedBoundsInRoot().left)
+        with(compose.density) {
+            assertEquals(8.dp.roundToPx(), (sender.getUnclippedBoundsInRoot().top - expanded.top).roundToPx())
+        }
         compose.onNodeWithText(" · Opened ", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Unopened").performClick()
         details.assertIsDisplayed()
