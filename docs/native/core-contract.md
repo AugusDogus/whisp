@@ -891,7 +891,7 @@ The sender sees the same truth. `friends.list` reports `lastSentDelivery`
 when none of the friend's current devices can open the last whisp you sent
 them: `waiting` while the sending device is active on the native app, which
 shares the key on its next foreground (the row shows
-`Sending(state: Delivering)`, "Sending…"), and `undeliverable` once that device
+`Sending(state: Delivering)`, "Sending"), and `undeliverable` once that device
 was reset or removed, or for an Expo send (`SendFailed(NotDelivered)`, "Not
 delivered").
 

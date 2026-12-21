@@ -210,25 +210,27 @@ Ambient motion must be frozen in tests, or goldens flake.
 
 ### 3.1 Status grammar (both)
 
+Keep static progress labels free of ellipses. Use the animated indicator to show activity.
+
 History opens at the newest receipt at the bottom. Scroll up for older days. The avatar appears once in the header. The filter button reveals All, Sent and Received. Hiding the filters returns to All.
 
 Consecutive whisps from the same person share a name, the first sent time and a vertical line until the day changes. The line matches the name. The two sender colors sit opposite each other on the OKLCH wheel, a quarter turn from the personal accent. If either would read as error red, the pair rotates together. Times and status text stay neutral. Tap a receipt to see its sent time and, if opened, its opening time. Tap again to collapse it. Only one receipt expands at a time.
 
 Friends and History share the same personal accent and shapes. A right-facing arrow means sent and a rounded diamond means received. Both stay solid until opened, then become outlines. Group sends stay solid and say "Sent" because groups do not report opens. A play mark inside either shape indicates a verified video. Tap a History receipt to see Photo or Video alongside the times. Older receipts and those without a verified type keep a plain shape and show only the times.
 
-| Status (`FriendStatus` / `FriendActivity`) | iOS symbol                                                           | Android icon                     | Tint            | Text (existing)                             |
-| ------------------------------------------ | -------------------------------------------------------------------- | -------------------------------- | --------------- | ------------------------------------------- |
-| received, unread, photo                    | solid diamond                                                        | solid diamond                    | accent          | "New whisp"                                 |
-| received, unread, video                    | diamond with play cutout                                             | diamond with play cutout         | accent          | "New video"                                 |
-| received, seen                             | outlined diamond                                                     | outlined diamond                 | accent          | "Received"                                  |
-| sent, unopened                             | solid arrow                                                          | solid arrow                      | accent          | "Sent"                                      |
-| sent, opened                               | outlined arrow                                                       | outlined arrow                   | accent          | "Opened"                                    |
-| sending (uploading)                        | `arrow.up.circle.dotted` + `.symbolEffect(.variableColor.iterative)` | `LoadingIndicator` 18dp (exists) | `primary` (ink) | "Sending..." (keep existing ellipsis glyph) |
-| sending (retrying)                         | same, no effect                                                      | `LoadingIndicator`               | ash             | "Waiting to retry..."                       |
-| paused (`blocked`)                         | `pause.circle`                                                       | `Rounded.PauseCircle`            | ash             | "Send paused · Tap to retry"                |
-| failed                                     | `exclamationmark.circle.fill`                                        | `Rounded.Error`                  | red / `error`   | "Failed to send"                            |
-| needs update                               | `arrow.down.circle`                                                  | `Rounded.Download`               | ash             | "Needs to update whisp"                     |
-| idle                                       | none                                                                 | none                             |                 | "Tap to send a whisp"                       |
+| Status (`FriendStatus` / `FriendActivity`) | iOS symbol                                                           | Android icon                     | Tint            | Text (existing)              |
+| ------------------------------------------ | -------------------------------------------------------------------- | -------------------------------- | --------------- | ---------------------------- |
+| received, unread, photo                    | solid diamond                                                        | solid diamond                    | accent          | "New whisp"                  |
+| received, unread, video                    | diamond with play cutout                                             | diamond with play cutout         | accent          | "New video"                  |
+| received, seen                             | outlined diamond                                                     | outlined diamond                 | accent          | "Received"                   |
+| sent, unopened                             | solid arrow                                                          | solid arrow                      | accent          | "Sent"                       |
+| sent, opened                               | outlined arrow                                                       | outlined arrow                   | accent          | "Opened"                     |
+| sending (uploading)                        | `arrow.up.circle.dotted` + `.symbolEffect(.variableColor.iterative)` | `LoadingIndicator` 18dp (exists) | `primary` (ink) | "Sending"                    |
+| sending (retrying)                         | same, no effect                                                      | `LoadingIndicator`               | ash             | "Waiting to retry"           |
+| paused (`blocked`)                         | `pause.circle`                                                       | `Rounded.PauseCircle`            | ash             | "Send paused · Tap to retry" |
+| failed                                     | `exclamationmark.circle.fill`                                        | `Rounded.Error`                  | red / `error`   | "Failed to send"             |
+| needs update                               | `arrow.down.circle`                                                  | `Rounded.Download`               | ash             | "Needs to update whisp"      |
+| idle                                       | none                                                                 | none                             |                 | "Tap to send a whisp"        |
 
 Unread text uses the accent. Sent, opened and received text and timestamps use ash. For videos, the play mark is cut out when new and filled when seen.
 

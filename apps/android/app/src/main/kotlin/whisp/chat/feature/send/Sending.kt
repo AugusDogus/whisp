@@ -273,7 +273,7 @@ private fun recipientsOf(item: OutboxItem, state: SendingUiState): String {
     return RecipientNames.text(resources, names)
 }
 
-/** Where a send stands, in the shared grammar: "Sending…", "Waiting to retry…", "Delivered", failure copy. */
+/** Where a send stands, in the shared grammar: "Sending", "Waiting to retry", "Delivered", failure copy. */
 fun OutboxItem.statusText(resources: Resources, nameOf: (String) -> String?): String = when (val status = status) {
     is OutboxStatus.Sending -> status.lastFailure?.let { FailureCopy.send(resources, it, paused = false) }
         ?: resources.getString(if (status.lastError != null) R.string.outbox_retrying else R.string.activity_sending)
