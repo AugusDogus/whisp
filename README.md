@@ -4,8 +4,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.webp" />
-    <img src="docs/screenshots/overview.webp" alt="whisp on iOS showing Friends, a sunset with rotated text and the semicircle editing tools, and Profile" width="900" />
+    <source media="(max-width: 640px)" srcset="docs/screenshots/overview-mobile.webp" />
+    <img src="docs/screenshots/overview.webp" alt="whisp for Android showing view-once photos, drawing tools, sharing with friends, read receipts, and end-to-end encryption" width="900" />
   </picture>
 </p>
 
