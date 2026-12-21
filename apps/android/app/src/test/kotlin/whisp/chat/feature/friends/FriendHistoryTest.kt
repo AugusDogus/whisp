@@ -52,14 +52,14 @@ class FriendHistoryTest {
             }
         }
         val latest = compose.onNode(hasText("Maya Chen") and hasText("Unopened")).assertIsDisplayed()
-        val previous = compose.onAllNodes(hasText("Opened ", substring = true))
+        val previous = compose.onAllNodes(hasText("Opened"))
         val newestY = latest.fetchSemanticsNode().boundsInRoot.top
         assertTrue(previous.fetchSemanticsNodes().any { it.boundsInRoot.bottom in 1f..newestY })
         compose.onNodeWithText("Last 90 days").assertDoesNotExist()
     }
 
     @Test
-    fun consecutiveWhispsShareTheNameAndKeepOneTimeForSameMinuteOpens() {
+    fun consecutiveWhispsShareAHeadingAndOnlyTheTappedReceiptShowsTimes() {
         val now = Instant.parse("2026-12-05T12:01:00Z")
         val rows = listOf(
             FriendHistoryEntry("latest", true, now, null),
@@ -74,8 +74,16 @@ class FriendHistoryTest {
         }
         compose.onAllNodes(hasText("You"), useUnmergedTree = true).assertCountEquals(1)
         compose.onAllNodes(hasContentDescription("You, ", substring = true)).assertCountEquals(2)
-        compose.onNodeWithText("Opened").assertIsDisplayed()
-        compose.onNodeWithText("Unopened").assertIsDisplayed()
+        val details = compose.onNodeWithText("Sent ", substring = true)
+        details.assertDoesNotExist()
+        compose.onNodeWithText("Opened").performClick()
+        details.assertIsDisplayed()
+        compose.onNodeWithText(" · Opened ", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Unopened").performClick()
+        details.assertIsDisplayed()
+        compose.onNodeWithText(" · Opened ", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Unopened").performClick()
+        details.assertDoesNotExist()
     }
 
     @Test
@@ -104,8 +112,8 @@ class FriendHistoryTest {
         compose.onNodeWithText("Unopened", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Try again").performScrollTo().performClick()
         compose.onNodeWithText("Unopened", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("Opened ", substring = true).performScrollTo().assertIsDisplayed()
-        val opened = compose.onNodeWithText("Opened ", substring = true).fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithText("Opened").performScrollTo().assertIsDisplayed()
+        val opened = compose.onNodeWithText("Opened").fetchSemanticsNode().boundsInRoot
         val unopened = compose.onNodeWithText("Unopened").fetchSemanticsNode().boundsInRoot
         assertTrue(opened.bottom <= unopened.top)
         val day = compose.onNodeWithText("Today,", substring = true).fetchSemanticsNode().boundsInRoot
@@ -132,13 +140,19 @@ class FriendHistoryTest {
             }
         }
         compose.onNodeWithText("Unopened").assertIsDisplayed()
+        compose.onNodeWithText("Sent").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Show history filters").performClick()
         compose.onNode(hasText("Sent") and hasClickAction()).performClick()
         compose.onNodeWithText("Unopened").assertDoesNotExist()
         compose.onNodeWithText("Opened").assertIsDisplayed()
         compose.onNodeWithText("Received").performClick()
         compose.onNodeWithText("Opened").assertDoesNotExist()
         compose.onNodeWithText("Unopened").assertIsDisplayed()
-        compose.onNodeWithText("All").performClick().assertIsSelected()
+        compose.onNodeWithText("Received").assertIsSelected()
+        compose.onNodeWithContentDescription("Hide history filters").performClick()
+        compose.onNodeWithText("Received").assertDoesNotExist()
+        compose.onNodeWithText("Opened").assertIsDisplayed()
+        compose.onNodeWithText("Unopened").assertIsDisplayed()
         compose.onNodeWithText("3 sent · 4 received").assertIsDisplayed()
         compose.runOnIdle { assertEquals(listOf(HistoryFilter.ALL), calls) }
     }
@@ -156,6 +170,7 @@ class FriendHistoryTest {
                 })
             }
         }
+        compose.onNodeWithContentDescription("Show history filters").performClick()
         compose.onNodeWithText("Sent").performClick()
         compose.onNodeWithText("Show older whisps").performScrollTo().performClick()
         compose.onNodeWithText("All").performClick()

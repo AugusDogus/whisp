@@ -4,6 +4,7 @@ import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -22,10 +23,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,7 +68,6 @@ import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 import java.util.Date
 import whisp.chat.R
 import whisp.chat.core.Friend
@@ -149,10 +151,15 @@ internal fun FriendHistoryContent(
     val entries = page?.entries.orEmpty()
     val ink = WhispTheme.signalInk
     val senders = remember(ink) { SenderColors.from(ink) }
+    var showFilters by remember(friend.id) { mutableStateOf(filter != HistoryFilter.ALL) }
+    var expandedId by remember(friend.id, filter) { mutableStateOf<String?>(null) }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            HistoryHeader(friend, totals, onDismiss)
-            DirectionPicker(filter, onSelect)
+            HistoryHeader(friend, totals, onDismiss, showFilters) {
+                showFilters = !showFilters
+                if (!showFilters && filter != HistoryFilter.ALL) onSelect(HistoryFilter.ALL)
+            }
+            if (showFilters) DirectionPicker(filter, onSelect)
             androidx.compose.runtime.key(filter) {
                 LazyColumn(
                     // Pages arrive newest first. Anchor entry zero at the bottom as older pages append.
@@ -176,7 +183,12 @@ internal fun FriendHistoryContent(
                         val startsDay = older?.sentAt?.atZone(zone)?.toLocalDate() != day
                         Column {
                             if (startsDay) DayLabel(day, today)
-                            Receipt(entry, zone, friend.name, senders, showSender = startsDay || older?.sentByMe != entry.sentByMe)
+                            Receipt(
+                                entry, zone, friend.name, senders,
+                                showSender = startsDay || older?.sentByMe != entry.sentByMe,
+                                expanded = expandedId == entry.id,
+                                onToggle = { expandedId = if (expandedId == entry.id) null else entry.id },
+                            )
                         }
                     }
                     item {
@@ -202,7 +214,9 @@ internal fun FriendHistoryContent(
 }
 
 @Composable
-private fun HistoryHeader(friend: Friend, totals: FriendHistoryPage?, onDismiss: () -> Unit) {
+private fun HistoryHeader(
+    friend: Friend, totals: FriendHistoryPage?, onDismiss: () -> Unit, showFilters: Boolean, onToggleFilters: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -222,6 +236,10 @@ private fun HistoryHeader(friend: Friend, totals: FriendHistoryPage?, onDismiss:
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+        IconButton(onClick = onToggleFilters) {
+            val label = if (showFilters) R.string.history_hide_filters else R.string.history_show_filters
+            Icon(Icons.Rounded.FilterList, stringResource(label))
         }
         FilledTonalIconButton(onClick = onDismiss) {
             Icon(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.action_back), Modifier.size(20.dp))
@@ -312,7 +330,10 @@ private fun ReceiptGlyph(entry: FriendHistoryEntry) {
 }
 
 @Composable
-private fun Receipt(entry: FriendHistoryEntry, zone: ZoneId, friendName: String, senders: SenderColors, showSender: Boolean) {
+private fun Receipt(
+    entry: FriendHistoryEntry, zone: ZoneId, friendName: String, senders: SenderColors,
+    showSender: Boolean, expanded: Boolean, onToggle: () -> Unit,
+) {
     val opened = entry.openedAt
     val sender = if (entry.sentByMe) stringResource(R.string.history_you) else friendName
     val tint = if (entry.sentByMe) senders.you else senders.friend
@@ -320,46 +341,53 @@ private fun Receipt(entry: FriendHistoryEntry, zone: ZoneId, friendName: String,
     val context = LocalContext.current
     val time = remember(context) { DateFormat.getTimeFormat(context) }
     val sent = time.format(Date.from(entry.sentAt))
-    val status = if (opened == null) {
-        stringResource(R.string.history_unopened)
-    } else if (opened.truncatedTo(ChronoUnit.MINUTES) == entry.sentAt.truncatedTo(ChronoUnit.MINUTES)) {
-        stringResource(R.string.activity_opened)
+    val status = stringResource(if (opened == null) R.string.history_unopened else R.string.activity_opened)
+    val details = if (!expanded) null else if (opened == null) {
+        stringResource(R.string.history_sent_at, sent)
     } else {
         val date = opened.atZone(zone).toLocalDate()
         val prefix = if (date == entry.sentAt.atZone(zone).toLocalDate()) "" else date.format(DateTimeFormatter.ofPattern("MMM d, "))
-        stringResource(R.string.history_opened, prefix + time.format(Date.from(opened)))
+        stringResource(R.string.history_opened, sent, prefix + time.format(Date.from(opened)))
     }
     val description = stringResource(R.string.history_receipt, sender, sent, status)
+    val action = stringResource(if (expanded) R.string.history_hide_times else R.string.history_show_times)
     Column(
-        Modifier.fillMaxWidth().padding(top = if (showSender) 18.dp else 0.dp).semantics(mergeDescendants = true) {
-            contentDescription = description
-        },
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        Modifier.fillMaxWidth().padding(top = if (showSender) 9.dp else 0.dp)
+            .clickable(role = Role.Button, onClickLabel = action, onClick = onToggle)
+            .semantics { contentDescription = if (details == null) description else "$sender, $status, $details" },
     ) {
         if (showSender) {
-            Text(
-                sender, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelLarge, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = tint,
-            )
+            Row(Modifier.padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    sender, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = tint,
+                )
+                Text(
+                    sent, style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = colors.onSurfaceVariant,
+                )
+            }
         }
-        Row(
-            Modifier.drawBehind {
-                val width = 1.5.dp.toPx()
+        Column(
+            Modifier.fillMaxWidth().drawBehind {
+                val width = 1.dp.toPx()
                 val x = if (layoutDirection == LayoutDirection.Ltr) width / 2 else size.width - width / 2
                 drawLine(tint, Offset(x, 0f), Offset(x, size.height), width)
-            }.padding(start = 11.dp, top = if (showSender) 3.dp else 9.dp, bottom = 3.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            }.padding(start = 10.dp),
         ) {
-            ReceiptGlyph(entry)
-            Text(
-                status, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (opened == null) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (opened == null) colors.onSurface else colors.onSurfaceVariant,
-            )
-            Text(
-                sent, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                color = colors.onSurfaceVariant,
-            )
+            Row(
+                Modifier.heightIn(min = if (showSender) 32.dp else 48.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ReceiptGlyph(entry)
+                Text(
+                    status, style = MaterialTheme.typography.bodyMedium, fontSize = 15.sp,
+                    fontWeight = if (opened == null) FontWeight.SemiBold else FontWeight.Normal,
+                )
+            }
+            if (details != null) {
+                Text(details, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
         }
     }
 }
