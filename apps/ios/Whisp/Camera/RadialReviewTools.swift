@@ -356,11 +356,15 @@ struct ReviewArc<Recipient: View, Send: View>: View {
     if wide {
       let recipientWidth = min(264, availableWidth - 366)
       HStack(spacing: 10) {
+        if !opened {
+          // Reserve the folded strip's space before the toggle so the recipient keeps the same width.
+          Spacer(minLength: ToolArc(flat: true, progress: 1).width)
+        }
         toggle
         if opened {
           tools.transition(reduceMotion ? .identity : .scale(scale: 0.8, anchor: .leading).combined(with: .opacity))
         }
-        if let recipient { recipient.frame(maxWidth: recipientWidth) }
+        if let recipient { recipient }
         send()
       }
       .frame(maxWidth: recipient == nil ? 356 : 366 + recipientWidth, alignment: .trailing)

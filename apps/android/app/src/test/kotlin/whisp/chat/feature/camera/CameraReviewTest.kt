@@ -147,6 +147,38 @@ class CameraReviewTest {
 
     @Test
     @Config(qualifiers = "w411dp-h891dp")
+    fun shortRecipientFitsItsContentsAndKeepsTheClearButton() {
+        review(MediaKind.PHOTO, SendTarget.Friend("u-maya", "Maya"))
+        val choose = compose.onNodeWithText("Maya").fetchSemanticsNode().boundsInRoot
+        val name = compose.onNodeWithText("Maya", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val clear = compose.onNodeWithContentDescription("Stop sending to them").fetchSemanticsNode().boundsInRoot
+        with(compose.density) {
+            // Avatar and chevron plus their spacing, with no extra space around a short name.
+            assertEquals(70.dp.toPx(), choose.width - name.width, 2f)
+            assertEquals(48.dp.toPx(), clear.width, 1f)
+            assertEquals(48.dp.toPx(), clear.height, 1f)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp")
+    fun longRecipientStaysCappedAndClearable() {
+        val name = "A very long group name that needs more than one line"
+        var cleared = false
+        review(MediaKind.VIDEO, SendTarget.Group("group", name), onClearTarget = { cleared = true })
+        val choose = compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot
+        val clear = compose.onNodeWithContentDescription("Stop sending to them")
+        val bounds = clear.fetchSemanticsNode().boundsInRoot
+        with(compose.density) {
+            assertTrue(bounds.right - choose.left <= 264.dp.toPx() + 1f)
+            assertEquals(48.dp.toPx(), bounds.width, 1f)
+        }
+        clear.performClick()
+        compose.runOnIdle { assertTrue(cleared) }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp")
     fun nameOpensChooserWithoutSendingOrClearing() {
         review(MediaKind.PHOTO, SendTarget.Friend("u-maya", "Maya Chen"),
             onSend = { error("Unexpected send") }, onClearTarget = { error("Unexpected clear") })

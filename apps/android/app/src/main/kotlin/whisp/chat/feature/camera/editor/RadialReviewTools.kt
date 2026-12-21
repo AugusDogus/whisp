@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddReaction
@@ -224,7 +225,7 @@ private fun ToolArc(
                 }
                 if (target != null) {
                     Spacer(Modifier.width(10.dp))
-                    ReviewRecipient(target, enabled, onChoose, onClear, Modifier.width(222.dp))
+                    ReviewRecipient(target, enabled, onChoose, onClear, Modifier.widthIn(max = 222.dp))
                 }
                 Spacer(Modifier.width(10.dp))
                 sendButton()
@@ -288,10 +289,12 @@ internal fun ReviewRecipient(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            Modifier.weight(1f).height(if (compact) 48.dp else 56.dp).clickable(enabled, onClickLabel = choose, role = Role.Button, onClick = onChoose)
+            Modifier.weight(1f, fill = false)
+                .height(if (compact) 48.dp else 56.dp)
+                .clickable(enabled, onClickLabel = choose, role = Role.Button, onClick = onChoose)
                 .padding(start = 10.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             when (target) {
                 is SendTarget.Friend -> Avatar(target.name, target.id, target.imageUrl, size = 26.dp, shape = CircleShape)

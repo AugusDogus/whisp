@@ -1301,7 +1301,7 @@ private fun BoxScope.ReviewControls(
                 target, showTools, onChoose, onClearTarget,
                 Modifier.align(Alignment.TopEnd).padding(end = 8.dp)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-                    .width(minOf(264.dp, maxWidth - 80.dp).coerceAtLeast(0.dp)),
+                    .widthIn(max = minOf(264.dp, maxWidth - 80.dp).coerceAtLeast(0.dp)),
                 compact = true,
             )
         }

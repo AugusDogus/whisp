@@ -198,6 +198,7 @@ import WhispCore
 
   @Test func cameraReviewRadial() async throws {
     try await renderReview("camera-review-arc", PreviewEnvironment.signedIn.makeModel())
+    try await renderLayout(.arc, named: "camera-review-arc-friend", target: .friends(["u-maya"]))
     try await renderLayout(.arc, named: "camera-review-arc-target", target: .friends(["u-maya", "u-theo"]))
     try await renderLayout(.wheel, named: "camera-review-wheel")
   }
