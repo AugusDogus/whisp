@@ -3,6 +3,7 @@ package whisp.chat.feature.camera
 import android.hardware.camera2.CaptureResult
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
@@ -11,6 +12,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PhotoTorchTest {
+    @Test
+    fun `auto allows time for metering from the first lit result even when the torch starts late`() = runTest {
+        val torch = PhotoTorch()
+        torch.frame(CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED, CaptureResult.FLASH_STATE_READY)
+        val events = mutableListOf<String>()
+        val result = async {
+            torch.capture(FlashMode.Auto, { events.add("torch $it") }) {
+                events.add("photo")
+                true
+            }
+        }
+        // The first two FIRED frames still report convergence from the unlit scene.
+        delay(220)
+        torch.frame(CaptureResult.CONTROL_AE_STATE_CONVERGED, CaptureResult.FLASH_STATE_FIRED)
+        delay(67)
+        torch.frame(CaptureResult.CONTROL_AE_STATE_SEARCHING, CaptureResult.FLASH_STATE_FIRED)
+        delay(300)
+        assertEquals(listOf("torch true"), events)
+        torch.frame(CaptureResult.CONTROL_AE_STATE_CONVERGED, CaptureResult.FLASH_STATE_FIRED)
+        assertTrue(result.await())
+        assertEquals(listOf("torch true", "photo", "torch false"), events)
+    }
+
     @Test
     fun `a torch request with READY is not light and FIRED must finish metering`() = runTest {
         // The two Pixel 8 Pro runs began metering after two and three lit frames.
