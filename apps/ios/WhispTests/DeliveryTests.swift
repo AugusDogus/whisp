@@ -24,12 +24,15 @@ import WhispCore
     #expect(FailureCopy.send(.unknown, paused: false) == "This whisp couldn't be sent. Try sending it again.")
   }
 
-  /// The viewer names what failed; the cause follows, with nothing about queued sends.
-  @Test func anOfflineOpenSaysTheWhispCouldNotOpen() {
-    let problem = FailureCopy.open(CoreError.Network(reason: "offline"))
-    #expect(problem.kind == .offline)
-    #expect(problem.title == "Couldn't open this whisp")
-    #expect(problem.message == "Can't reach whisp. Check your connection and try again.")
+  @Test func onlyAnOfflineDownloadCanPromiseTheWhispIsUnopened() {
+    let error = CoreError.Network(reason: "offline")
+    let download = FailureCopy.open(error)
+    #expect(download.kind == .offline)
+    #expect(download.title == "Couldn't load this whisp")
+    #expect(download.message == "It's still unopened. You can try again later from Friends.")
+    let claim = FailureCopy.open(error, claiming: true)
+    #expect(claim.title == "Couldn't open this whisp")
+    #expect(claim.message == "Can't reach whisp. Check your connection and try again.")
   }
 
   /// Screens that aren't about sends (sign-in, startup, devices, the terms

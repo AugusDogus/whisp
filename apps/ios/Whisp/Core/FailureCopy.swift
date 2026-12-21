@@ -79,7 +79,11 @@ enum FailureCopy {
     let problem = Problem(describing: error, report: false)
     switch problem.kind {
     case .offline:
-      // Names what failed, then the cause; queued sends don't apply here.
+      if !claiming {
+        return Problem(
+          kind: .offline, title: "Couldn't load this whisp",
+          message: "It's still unopened. You can try again later from Friends.")
+      }
       return Problem(kind: .offline, title: "Couldn't open this whisp", message: offline)
     case .signedOut, .locked, .finishingUpdate:
       return problem

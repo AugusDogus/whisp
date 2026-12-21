@@ -13,7 +13,6 @@ import whisp.chat.core.CoreException
 import whisp.chat.core.MediaKind
 import whisp.chat.core.OpenedWhisp
 import whisp.chat.core.WhispCoreInterface
-import whisp.chat.data.CoreOutcome
 import whisp.chat.data.UiError
 import whisp.chat.observability.Observability
 import whisp.chat.observability.TelemetryRecord
@@ -31,7 +30,10 @@ sealed interface ViewerUiState {
 
     data class Showing(val whisp: OpenedWhisp, val position: ViewerPosition) : ViewerUiState
 
-    data class Failed(val error: UiError, val position: ViewerPosition) : ViewerUiState
+    // A failed claim may already have reached the server.
+    data class Failed(val error: UiError, val position: ViewerPosition, val claimAttempted: Boolean = false) : ViewerUiState {
+        val canSkipForNow: Boolean get() = !claimAttempted && error.retryable
+    }
 
     /**
      * Decrypted, but the photo could not be decoded or the video could not be played.
@@ -71,6 +73,8 @@ class ViewerViewModel(
 
     private var index = 0
     private var claiming = false
+    // Keep the uncertainty across retries of this delivery.
+    private var claimAttempted = false
     private var failedPlayback: ViewerUiState.Showing? = null
 
     /** Opens that finished for a queue position that was not on screen yet. */
@@ -123,7 +127,8 @@ class ViewerViewModel(
 
     /** Call when [deliveryId]'s media first rendered on screen, even partly faded in. */
     fun onDrawn(deliveryId: String) {
-        drawn += deliveryId
+        val showing = _state.value as? ViewerUiState.Showing ?: return
+        if (showing.whisp.deliveryId == deliveryId) drawn += deliveryId
     }
 
     /**
@@ -133,19 +138,31 @@ class ViewerViewModel(
      */
     fun onDisplayed(deliveryId: String) {
         val showing = _state.value as? ViewerUiState.Showing ?: return
-        if (showing.whisp.deliveryId == deliveryId) acknowledge(deliveryId)
+        if (showing.whisp.deliveryId != deliveryId) return
+        drawn += deliveryId
+        acknowledge(deliveryId)
     }
 
-    /** Tap: release the current whisp and show the next, or close after the last. */
     fun next() {
-        // A rapid second tap must not consume a whisp before its first frame.
-        if (claiming || _state.value == ViewerUiState.Closed) return
+        val current = _state.value as? ViewerUiState.Showing ?: return
+        if (current.whisp.deliveryId in drawn) advance()
+    }
+
+    fun skipFailed() {
+        when (_state.value) {
+            is ViewerUiState.Failed, is ViewerUiState.Unreadable -> advance()
+            else -> Unit
+        }
+    }
+
+    private fun advance() {
         finish(deliveryIds[index])
         if (index + 1 >= deliveryIds.size) {
             _state.value = ViewerUiState.Closed
             return
         }
         index += 1
+        claimAttempted = false
         // A failure opening ahead may have passed (a busy server): open it again now.
         val ready = ahead.remove(index)
         if (ready != null) {
@@ -162,6 +179,7 @@ class ViewerViewModel(
      */
     private fun showConfirmed(whisp: OpenedWhisp) {
         val at = index
+        claimAttempted = true
         claiming = true
         _state.value = ViewerUiState.Opening(position())
         val id = whisp.deliveryId
@@ -183,10 +201,10 @@ class ViewerViewModel(
                     return@withContext
                 }
                 if (failure == null) {
-                    show(CoreOutcome.Success(whisp))
+                    _state.value = ViewerUiState.Showing(whisp, position())
                 } else {
                     Observability.record(TelemetryRecord.viewerFailure(failure, claiming = true))
-                    show(CoreOutcome.Failure(UiError.from(failure)))
+                    fail(failure)
                 }
                 // Only once the tapped whisp is on screen: the screen drops photos neither shown nor next.
                 _upNext.value = null
@@ -222,22 +240,14 @@ class ViewerViewModel(
         load(index)
     }
 
-    /**
-     * Shows [outcome] for the current position. A failure starts opening the next one
-     * right away; a whisp opens the next once it has been acknowledged ([acknowledge]).
-     */
-    private fun show(outcome: CoreOutcome<OpenedWhisp>) {
-        val position = position()
-        _state.value = when (outcome) {
-            is CoreOutcome.Success -> ViewerUiState.Showing(outcome.value, position)
-            is CoreOutcome.Failure -> ViewerUiState.Failed(outcome.error, position)
-        }
-        if (outcome is CoreOutcome.Failure) openAhead()
+    private fun fail(error: CoreException) {
+        _state.value = ViewerUiState.Failed(UiError.from(error), position(), claimAttempted)
+        openAhead()
     }
 
     /** Starts decrypting the whisp after the current one, unless there is none or the viewer closed. */
     private fun openAhead() {
-        if (_state.value != ViewerUiState.Closed && index + 1 < deliveryIds.size) load(index + 1)
+        if (_state.value != ViewerUiState.Closed && index + 1 < deliveryIds.size && index + 1 !in ahead) load(index + 1)
     }
 
     /** Decrypts the whisp at queue position [at], for now or ahead of time. */
@@ -254,7 +264,7 @@ class ViewerViewModel(
                     opening.remove(at)
                     if (at == index && _state.value != ViewerUiState.Closed && id !in released) {
                         Observability.record(TelemetryRecord.viewerFailure(e))
-                        show(CoreOutcome.Failure(UiError.from(e)))
+                        fail(e)
                     }
                 }
                 return@launch

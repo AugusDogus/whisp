@@ -464,30 +464,70 @@ import WhispCore
     #expect(await viewer.advance() == false, "no more whisps")
   }
 
-  /// Tapping during decryption starts the next open while the first is
-  /// still in flight; the late first result must not replace the second.
-  @Test func aLateEarlierOpenDoesNotReplaceTheCurrentWhisp() async throws {
+  @Test func tapsWaitForTheFirstFrameAndNeverQueueAnAdvance() async throws {
     let core = GatedOpenCore()
     let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
     let inbox = PreviewData.inbox()
+    var claimed: [String] = []
     let viewer = ViewerModel(
       request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
-      core: core)
+      core: core, onClaimed: { claimed.append($0) })
 
     let first = Task { await viewer.open() }
     try await waitUntil { core.pendingOpens == ["d-1"] }
-    let advancing = Task { await viewer.advance() }
-    try await waitUntil { core.pendingOpens == ["d-1", "d-2"] }
-    core.resolve("d-2")
-    try await waitUntil { if case .showing = viewer.phase { true } else { false } }
+    #expect(await viewer.advance() == false)
     core.resolve("d-1")
     await first.value
-    #expect(await advancing.value)
-
-    await viewer.didDisplay("d-2")
-    #expect(core.acknowledged == ["d-2"], "only the whisp on screen is marked read")
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    core.resolve("d-2")
+    #expect(await viewer.advance() == false)
+    #expect(claimed == ["d-1"])
+    await viewer.didDisplay("d-1")
+    #expect(await viewer.advance())
+    #expect(claimed == ["d-1", "d-2"])
+    #expect(core.acknowledged == ["d-1"])
     await viewer.close()
-    #expect(Set(core.released) == ["d-1", "d-2"], "both plaintexts are deleted")
+    #expect(Set(core.released) == ["d-1", "d-2"])
+  }
+
+  @Test func anOfflineRetryAfterALostClaimNeverPromisesAnotherView() async throws {
+    let core = GatedOpenCore { throw CoreError.Network(reason: "offline") }
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let viewer = ViewerModel(request: ViewerRequest(ViewerEntry(item: PreviewData.inbox()[0], sender: maya)), core: core)
+    let opening = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.resolve("d-1")
+    await opening.value
+    #expect(!viewer.canSkipForNow)
+    let retry = Task { await viewer.retry() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.fail("d-1")
+    await retry.value
+    #expect(!viewer.canSkipForNow)
+    #expect(viewer.phase == .failed(FailureCopy.open(CoreError.Network(reason: "offline"), claiming: true)))
+    await viewer.close()
+  }
+
+  @Test func failedDownloadRequiresExplicitSkipAndClaimsOnlyTheNextWhisp() async throws {
+    let core = GatedOpenCore()
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    var claimed: [String] = []
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[0], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: core, onClaimed: { claimed.append($0) })
+    let first = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    core.fail("d-1")
+    await first.value
+    #expect(viewer.canSkipForNow)
+    #expect(await viewer.advance() == false)
+    try await waitUntil { core.pendingOpens == ["d-2"] }
+    core.resolve("d-2")
+    #expect(await viewer.skipFailed())
+    #expect(claimed == ["d-2"])
+    #expect(await viewer.skipFailed() == false)
+    await viewer.close()
   }
 
   /// The next whisp decrypts while the current one shows, so a tap never
@@ -538,6 +578,7 @@ import WhispCore
     try await waitUntil { core.pendingOpens == ["d-1"] }
     core.resolve("d-1")
     await first.value
+    await viewer.didDisplay("d-1")
     try await waitUntil { core.pendingOpens == ["d-2"] }
     core.resolve("d-2")
     try await Task.sleep(for: .milliseconds(50))
@@ -546,7 +587,7 @@ import WhispCore
     #expect(await viewer.advance())
     #expect(viewer.phase == .failed(FailureCopy.alreadyOpened))
     await viewer.didDisplay("d-2")
-    #expect(core.acknowledged.isEmpty, "never shown, so never marked read here")
+    #expect(core.acknowledged == ["d-1"], "the second whisp was never shown here")
     #expect(core.released.contains("d-2"), "its plaintext is deleted")
   }
 
@@ -623,6 +664,7 @@ import WhispCore
 
     viewer.videoFailed("d-1")
     #expect(viewer.phase == .failed(FailureCopy.unplayable))
+    #expect(!viewer.canSkipForNow)
     #expect(viewer.canRetry)
     await viewer.didDisplay("d-1")
     #expect(core.acknowledged.isEmpty, "never seen, so never marked read")
@@ -652,6 +694,7 @@ import WhispCore
     try await waitUntil { core.pendingOpens == ["d-1"] }
     core.resolve("d-1")
     await first.value
+    await viewer.didDisplay("d-1")
     try await waitUntil { core.pendingOpens == ["d-2"] }
     core.fail("d-2")
     try await Task.sleep(for: .milliseconds(50))
@@ -688,8 +731,7 @@ import WhispCore
     #expect(core.acknowledged.isEmpty)
   }
 
-  /// A display callback can land after a tap moved on: it marks the whisp
-  /// it came from read, never the one that replaced it.
+  /// A repeated display callback never acknowledges the replacement.
   @Test func aLateDisplayCallbackAcknowledgesTheWhispItCameFrom() async throws {
     let core = GatedOpenCore()
     let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
@@ -702,6 +744,7 @@ import WhispCore
     try await waitUntil { core.pendingOpens == ["d-1"] }
     core.resolve("d-1")
     await first.value
+    await viewer.didDisplay("d-1")
     try await waitUntil { core.pendingOpens == ["d-2"] }
     core.resolve("d-2")
     try await Task.sleep(for: .milliseconds(50))

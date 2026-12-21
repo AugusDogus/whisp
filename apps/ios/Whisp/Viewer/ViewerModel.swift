@@ -53,7 +53,9 @@ final class ViewerModel {
   @ObservationIgnored private var loads: [Int: Task<Void, Never>] = [:]
   /// The next whisp, opened ahead and waiting for its turn.
   @ObservationIgnored private var ahead: (index: Int, loaded: Loaded)?
-  @ObservationIgnored private var acknowledged: Set<String> = []
+  private var acknowledged: Set<String> = []
+  // A lost response may still mean the server consumed this whisp.
+  private var claimAttempted = false
   /// Whisps this viewer put on screen: the only ones a display callback may
   /// mark read, even after the viewer moved on or closed.
   @ObservationIgnored private var shown: Set<String> = []
@@ -71,6 +73,13 @@ final class ViewerModel {
 
   var current: ViewerEntry { request.entries[index] }
   var isLast: Bool { index == request.entries.count - 1 }
+
+  var canTapToAdvance: Bool {
+    guard case .showing = phase else { return false }
+    return acknowledged.contains(current.item.deliveryId)
+  }
+
+  var canSkipForNow: Bool { canRetry && !claimAttempted }
 
   /// A prepared video can retry playback in this viewer. Never retry
   /// for an already opened whisp, one sent before this device was set up
@@ -95,8 +104,10 @@ final class ViewerModel {
         show(.ready(failed, .video(url, duration: failed.durationMs.map { .milliseconds(Int64($0)) })))
         return
       }
+      phase = .opening
       opened = nil
       await release(failed)
+      guard !isClosed else { return }
       released.remove(failed.deliveryId)
     }
     phase = .opening
@@ -135,6 +146,7 @@ final class ViewerModel {
   }
 
   private func decrypt(_ entry: ViewerEntry) async -> Loaded {
+    let attempted = claimAttempted && current.item.deliveryId == entry.item.deliveryId
     do {
       let opened = try await core.openWhisp(deliveryId: entry.item.deliveryId)
       let url = URL(fileURLWithPath: opened.plaintextPath)
@@ -145,7 +157,7 @@ final class ViewerModel {
             opened,
             Problem(
               kind: .failure, title: "Couldn't show this whisp",
-              message: "The photo couldn't be read. It stays unread so you can try again."),
+              message: attempted ? "The photo couldn't be read. Try again." : "The photo couldn't be read. It stays unread so you can try again."),
             .viewerMedia(.photo))
         }
         return .ready(opened, .photo(image))
@@ -153,7 +165,7 @@ final class ViewerModel {
         return .ready(opened, .video(url, duration: opened.durationMs.map { .milliseconds(Int64($0)) }))
       }
     } catch {
-      return .failed(nil, FailureCopy.open(error), .viewerFailure(error))
+      return .failed(nil, FailureCopy.open(error, claiming: attempted), .viewerFailure(error))
     }
   }
 
@@ -223,13 +235,23 @@ final class ViewerModel {
     progress = value
   }
 
-  /// Opening ahead never consumes a whisp. A failed preload can retry
-  /// on demand, and a tap during a download joins that same task.
   func advance() async -> Bool {
+    guard canTapToAdvance else { return false }
+    return await moveToNext()
+  }
+
+  func skipFailed() async -> Bool {
+    guard case .failed = phase else { return false }
+    return await moveToNext()
+  }
+
+  /// A failed preload retries on demand. An unfinished one joins the same task.
+  private func moveToNext() async -> Bool {
     guard !isClosed, !isLast, !isClaiming else { return false }
     let previous = opened
     opened = nil
     index += 1
+    claimAttempted = false
     let position = index
     progress = 0
     phase = .opening
@@ -252,6 +274,7 @@ final class ViewerModel {
       show(loaded)
       return
     }
+    claimAttempted = true
     isClaiming = true
     defer { isClaiming = false }
     do {

@@ -534,6 +534,10 @@
     </plurals>
 
     <!-- Viewer -->
+    <string name="viewer_still_loading">Still loading</string>
+    <string name="viewer_skip_for_now">Skip for now</string>
+    <string name="viewer_download_failed">Couldn\'t load this whisp</string>
+    <string name="viewer_download_failed_body">It\'s still unopened. You can try again later from Friends.</string>
     <string name="viewer_next">Next</string>
     <string name="viewer_position">whisp %1$d of %2$d</string>
     <string name="viewer_video_from">Video from %1$s</string>

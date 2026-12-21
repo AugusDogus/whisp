@@ -45,7 +45,7 @@ From **Ember Loop**:
 1. **Keep Send within thumb reach.** Both platforms group editing and sending at the bottom of the capture review.
 2. The **state ring table**: one ring vocabulary per avatar (unread, sending, paused, sent, failed, needs update), with a single corner-badge priority so dense rows stay readable.
 3. The **Recent** row in the send sheet (streaks at risk first, then streaks, then recent activity).
-4. **No dead ends**: the send sheet's empty state has an Add friends action, the viewer's already-opened and failed states have Next or Close and Reply, and a few-friends footer fills the empty half of Friends.
+4. **No dead ends**: the send sheet's empty state has an Add friends action, viewer failures offer an explicit way to continue or close, and a few-friends footer fills the empty half of Friends.
 5. **Reply from the viewer**: a Reply button in the viewer footer that arms the sender (or group) and returns to the camera.
 6. Fixed **brand tokens on Android** for surfaces and actions, with only the accent following the phone (section 2.2).
 
@@ -655,11 +655,11 @@ iOS:
 1. **Arrival**: `.navigationTransition(.zoom(sourceID:))` from the tapped avatar; default cover when no live source.
 2. **Decrypting** (`.opening`): backdrop is a blurred MeshGradient of the sender's avatar palette (never flat black). Center: the sender's 96pt avatar in an `EmberRing` spinning at 2.6 s/turn with a small `lock.fill` badge. The ring shows progress. VoiceOver announces the sender and decryption.
 3. **Reveal**: the badge magic-replaces `lock.fill` to `lock.open.fill` (250 ms), the avatar shrinks into the header pill, the media goes from `blur(24)` + `scaleEffect(1.04)` to sharp over 450 ms (`Motion.reveal`), `.sensoryFeedback(.impact(flexibility: .soft, intensity: 0.6))`. `didDisplay` timing is unchanged (onAppear of the decoded image).
-4. **Advance**: tap (as today). The outgoing photo burns (3.7) while the next one decrypts beneath; input is never blocked; `.selection` (exists). Video advances with the fallback dissolve.
+4. **Advance**: tap after the first frame. The outgoing photo burns (3.7) while the next one decrypts beneath. Ignore taps until that whisp appears. `.selection` (exists). Video advances with the fallback dissolve.
 5. **Video**: `LoopingVideo` with the active segment filled from playback `progress` (exists); the fuse spark rides its head.
 6. **Reply**: the footer Reply button calls `router.compose(to: .friends([senderId]))` or `.group(groupId)` for group whisps; the cover dismisses and the camera shows the target chip. `.impact(weight: .medium)`.
 7. **Exit**: tapping past the last photo burns it, then the cover zooms back into the source avatar (which no longer has a ring). X and swipe-down dismiss immediately with the zoom (no burn).
-8. **Failed / already viewed / expired**: ProblemCard on the blurred backdrop: hero `flame` with `.symbolEffect(.drawOff)` (already opened) or the FailureCopy symbol; title "Already opened" or existing FailureCopy; buttons Next (if more) or Close, plus Reply. Never a dead end.
+8. **Failed / already viewed / expired**: ProblemCard on the blurred backdrop: hero `flame` with `.symbolEffect(.drawOff)` (already opened) or the FailureCopy symbol; title and actions follow the viewer content contract.
 9. **Report / block**: `···` menu (exists). After blocking, the viewer closes and the friend's row animates out.
 10. iPad: photos `scaledToFit` over a blurred `scaledToFill` copy (radius 60, brightness -0.2), never black letterboxing.
 
@@ -670,10 +670,10 @@ Android:
 - **Reveal (bloom)**: when the first frame draws, the media is clipped by `MorphShape(Morph(Cookie9Sided, Circle), p)` whose scale grows from avatar size to the screen diagonal (`slowSpatialSpec`, about 550 ms), `Confirm`. The decrypt hero stays beneath until the bloom has covered it, so the photo opens out of the face rather than as a dark disk beside it. Animations off: instant.
 - **Progress**: fuse segments; video's active segment is `LinearWavyProgressIndicator`.
 - **Header**: shared avatar, `titleMediumEmphasized` name, relative time, overlay `FilledTonalIconButton` close. Footer: `AssistChip(eye, "Opens once")` and a `FilledTonalButton("Reply")`. Today's header line "Opens once. Tap anywhere to close." moves into the footer chip.
-- **Advance**: tap; photos burn on API 33+ (fallback below), `SegmentTick`. The outgoing photo's decoded bitmap is kept while it is on screen (its plaintext is already released), so the burn always has something to burn. The next whisp is decrypted ahead once the current one is acknowledged; a tap before that opens it normally, and a failure opening ahead is retried by the tap's normal open, which shows Try again if it fails too. Keep the prepared photo available while the online claim runs. Only the winning viewer reveals the photo.
+- **Advance**: tap after the first frame. Photos burn on API 33+ (fallback below), `SegmentTick`. The outgoing photo's decoded bitmap is kept while it is on screen (its plaintext is already released), so the burn always has something to burn. The next whisp is decrypted ahead once the current one is acknowledged; a tap before that opens it normally, and a failure opening ahead is retried by the tap's normal open, which shows Try again if it fails too. Keep the prepared photo available while the online claim runs. Only the winning viewer reveals the photo.
 - **Exit**: tapping past a last whisp that is a photo pops the viewer at once and burns the photo over the screen beneath (the viewer drops its backdrop so the burnt holes show Friends or Camera), then the viewer fades. X, back and Reply leave with a fade and a 0.88 scale. A last whisp that is a video, failed or still opening leaves on the viewer's own backdrop, never a frame of the bare window.
 - **Predictive back**: media scales to 0.88 and rounds to 32dp following the gesture; on commit it shrinks into the shared avatar.
-- **Failed / already viewed** (`viewer_failed`, `viewer_already_viewed`): `StatusPane` with a plain `Circle` hero (a spent whisp), Next or Close, and Reply.
+- **Failed / already viewed** (`viewer_failed`, `viewer_already_viewed`): `StatusPane` with a plain `Circle` hero (a spent whisp) and actions from the viewer content contract.
 
 States: opening, photo, photo with caption, video playing, video buffering, multi-whisp queue (2 of 3), group whisp (header adds "in climbing crew"), failed (offline / unavailable), already viewed, expired, report sheet, block confirm.
 
@@ -684,8 +684,10 @@ AC:
 - R: the photo sharpens from blur (iOS) / blooms out of a cookie (Android) with a haptic.
 - S: fuse segments show the spark at the active segment's head; single photo has no bar.
 - R: tapping to the next photo burns the old one upward with an ember edge; tapping past the last burns then returns into the avatar, whose ring is gone.
-- S: Reply is visible in the bottom third on every whisp and on failure states; tapping it lands on Camera with "To alice".
-- S: already-opened and failed states have Next or Close and Reply.
+- S: show "Still loading" after three seconds. Until the first frame, ignore taps and hide Next, Reply and the tap hint. Close and system dismissal remain available.
+- S: tapping Reply on visible media lands on Camera with "To alice".
+- S: failures ignore background taps. Retryable failures before a claim offer Try again and Skip for now (Close on the last whisp). Other failures offer Next or Close, Reply when available, and Try again when possible. Playback retries reuse the claimed file.
+- R: screen readers offer the same actions as the visible controls. A tap during loading never queues an advance.
 - R: with Reduce Motion, reveal and burn are short fades, nothing spins.
 - VoiceOver R: reveal announces "Photo from alice, whisp 2 of 3".
 
