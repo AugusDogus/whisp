@@ -86,7 +86,7 @@ The ember palette above was replaced. The user's decisions, which this spec foll
 
 ## 2. Tokens
 
-**Your color (both platforms).** whisp shows one accent, and it is the signed-in person's own. Surfaces and actions stay brand monochrome. The accent marks receipts in Friends and History and the "waiting for you" family (unread rings, halos and badges, the New rail, "New whisp" and "New video" ink, the unread glyph, the aimed camera's ring, the tab badge). Photos and videos share it. A play mark identifies incoming videos when the phone knows their type. The app chooses the accent in this order.
+**Your color (both platforms).** whisp shows one accent, and it is the signed-in person's own. Surfaces and actions stay brand monochrome. The accent marks receipts in Friends and History and the "waiting for you" family (unread rings, halos and badges, the New rail, "New whisp" and "New video" ink, the unread glyph, the aimed camera's ring, the tab badge). Photos and videos share it. A play mark identifies sent and received videos when the phone knows their type. The app chooses the accent in this order.
 
 1. the Discord accent (banner color, `DiscordCosmetics.accentColor`), if set;
 2. otherwise the dominant color of your own avatar, picked as Material You picks a wallpaper seed (quantize the circle a face shows, then Material Color Utilities' `Score`; Android uses `com.materialkolor`, iOS a small port in `AvatarColor.swift` and `Hct.swift`), as Discord derives a default banner color;
@@ -214,7 +214,7 @@ History opens at the newest receipt at the bottom. Scroll up for older days. The
 
 Consecutive whisps from the same person share a name, the first sent time and a vertical line until the day changes. The line matches the name. The two sender colors sit opposite each other on the OKLCH wheel, a quarter turn from the personal accent. If either would read as error red, the pair rotates together. Times and status text stay neutral. Tap a receipt to see its sent time and, if opened, its opening time. Tap again to collapse it. Only one receipt expands at a time.
 
-Friends and History share the same personal accent and shapes. A right-facing arrow means sent and a rounded diamond means received. Both stay solid until opened, then become outlines. Group sends stay solid and say "Sent" because groups do not report opens. History has no media type and shows just the arrow or diamond.
+Friends and History share the same personal accent and shapes. A right-facing arrow means sent and a rounded diamond means received. Both stay solid until opened, then become outlines. Group sends stay solid and say "Sent" because groups do not report opens. A play mark inside either shape indicates a verified video. Tap a History receipt to see Photo or Video alongside the times. Older receipts and those without a verified type keep a plain shape and show only the times.
 
 | Status (`FriendStatus` / `FriendActivity`) | iOS symbol                                                           | Android icon                     | Tint            | Text (existing)                             |
 | ------------------------------------------ | -------------------------------------------------------------------- | -------------------------------- | --------------- | ------------------------------------------- |
@@ -230,7 +230,7 @@ Friends and History share the same personal accent and shapes. A right-facing ar
 | needs update                               | `arrow.down.circle`                                                  | `Rounded.Download`               | ash             | "Needs to update whisp"                     |
 | idle                                       | none                                                                 | none                             |                 | "Tap to send a whisp"                       |
 
-Unread text uses the accent. Sent, opened and received text and timestamps use ash. When Friends knows an incoming whisp is a video, a play mark appears inside the diamond, cut out when new and filled when seen.
+Unread text uses the accent. Sent, opened and received text and timestamps use ash. For videos, the play mark is cut out when new and filled when seen.
 
 When a send completes on screen, the arrow bounces up on iOS and the avatar pulses with `SoftBurst` on Android. Both fire the "delivered" haptic (section 8).
 

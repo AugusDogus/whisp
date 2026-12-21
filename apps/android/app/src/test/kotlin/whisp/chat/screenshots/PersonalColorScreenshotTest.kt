@@ -235,11 +235,12 @@ class PersonalColorScreenshotTest {
     private fun history(name: String, dark: Boolean, filter: HistoryFilter) = capture(Me.Gray, name, dark) {
         val today = LocalDate.of(2026, 12, 5)
         val start = today.atStartOfDay(ZoneId.systemDefault()).toInstant()
-        fun entry(minute: Int, sent: Boolean, opened: Int?) = FriendHistoryEntry(
-            minute.toString(), sent, start.plusSeconds(minute * 60L), opened?.let { start.plusSeconds(it * 60L) },
+        fun entry(minute: Int, sent: Boolean, opened: Int?, kind: MediaKind = MediaKind.PHOTO) = FriendHistoryEntry(
+            minute.toString(), sent, start.plusSeconds(minute * 60L), opened?.let { start.plusSeconds(it * 60L) }, kind,
         )
         val entries = listOf(
-            entry(702, false, null), entry(694, true, 697), entry(693, true, 693), entry(609, false, 609), entry(544, true, null),
+            entry(702, false, null, MediaKind.VIDEO), entry(694, true, 697, MediaKind.VIDEO), entry(693, true, 693),
+            entry(609, false, 609, MediaKind.VIDEO), entry(544, true, null, MediaKind.VIDEO),
             entry(-115, true, 487), entry(-134, false, -118), entry(-327, true, -321), entry(-339, false, -331),
         )
         val visible = entries.filter { filter == HistoryFilter.ALL || it.sentByMe == (filter == HistoryFilter.SENT) }

@@ -3,11 +3,12 @@ import WhispCore
 
 /// Friends and History share the same 28-unit shapes and personal accent.
 enum ReceiptGlyph: View, Equatable {
-  case sent(opened: Bool)
+  case sent(opened: Bool, video: Bool)
   case received(unread: Bool, video: Bool)
 
   init(_ entry: FriendHistoryEntry) {
-    self = entry.sentByMe ? .sent(opened: entry.openedAt != nil) : .received(unread: entry.openedAt == nil, video: false)
+    let video = entry.mediaKind == .video
+    self = entry.sentByMe ? .sent(opened: entry.openedAt != nil, video: video) : .received(unread: entry.openedAt == nil, video: video)
   }
 
   private static let arrow = Path { path in
@@ -43,6 +44,18 @@ enum ReceiptGlyph: View, Equatable {
     path.closeSubpath()
   }
 
+  private static let arrowPlay = Path { path in
+    path.move(to: CGPoint(x: 11.6, y: 10))
+    path.addLine(to: CGPoint(x: 18.8, y: 14))
+    path.addLine(to: CGPoint(x: 11.6, y: 18))
+    path.closeSubpath()
+  }
+
+  private static let videoArrow = Path { path in
+    path.addPath(arrow)
+    path.addPath(arrowPlay)
+  }
+
   private static let videoDiamond = Path { path in
     path.addPath(diamond)
     path.addPath(play)
@@ -54,8 +67,12 @@ enum ReceiptGlyph: View, Equatable {
       context.scaleBy(x: size.width / 28, y: size.height / 28)
       let outline = StrokeStyle(lineWidth: 2.85, lineJoin: .round)
       switch self {
-      case .sent(let opened):
-        if !opened { context.fill(Self.arrow, with: ink) }
+      case .sent(let opened, let video):
+        if !opened {
+          context.fill(video ? Self.videoArrow : Self.arrow, with: ink, style: FillStyle(eoFill: true))
+        } else if video {
+          context.fill(Self.arrowPlay, with: ink)
+        }
         context.stroke(Self.arrow, with: ink, style: outline)
       case .received(let unread, let video):
         if unread {
@@ -95,7 +112,7 @@ struct StatusGlyph: View {
 @MainActor extension FriendStatus {
   var receipt: ReceiptGlyph? {
     switch self {
-    case .sent(_, _, let opened): .sent(opened: opened)
+    case .sent(let kind, _, let opened): .sent(opened: opened, video: kind == .video)
     case .received(let kind, _, let unread): .received(unread: unread, video: kind == .video)
     default: nil
     }

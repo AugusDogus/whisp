@@ -67,6 +67,7 @@ import whisp.chat.core.Friend
 import whisp.chat.core.FriendHistoryEntry
 import whisp.chat.core.FriendHistoryPage
 import whisp.chat.core.HistoryFilter
+import whisp.chat.core.MediaKind
 import whisp.chat.data.CoreOutcome
 import whisp.chat.data.UiError
 import whisp.chat.data.message
@@ -313,14 +314,20 @@ private fun Receipt(
     val time = remember(context) { DateFormat.getTimeFormat(context) }
     val sent = time.format(Date.from(entry.sentAt))
     val status = stringResource(if (opened == null) R.string.history_unopened else R.string.activity_opened)
-    val details = if (!expanded) null else if (opened == null) {
+    val kind = when (entry.mediaKind) {
+        MediaKind.PHOTO -> stringResource(R.string.history_photo)
+        MediaKind.VIDEO -> stringResource(R.string.history_video)
+        null -> null
+    }
+    val times = if (!expanded) null else if (opened == null) {
         stringResource(R.string.history_sent_at, sent)
     } else {
         val date = opened.atZone(zone).toLocalDate()
         val prefix = if (date == entry.sentAt.atZone(zone).toLocalDate()) "" else date.format(DateTimeFormatter.ofPattern("MMM d, "))
         stringResource(R.string.history_opened, sent, prefix + time.format(Date.from(opened)))
     }
-    val description = stringResource(R.string.history_receipt, sender, sent, status)
+    val details = if (times != null && kind != null) "$kind · $times" else times
+    val description = stringResource(R.string.history_receipt, sender, sent, if (kind == null) status else "$kind, $status")
     val action = stringResource(if (expanded) R.string.history_hide_times else R.string.history_show_times)
     // The corners at a shared edge must fit inside the inset of the continuous sender line.
     val top = if (showSender) 16.dp else 10.dp
@@ -356,7 +363,11 @@ private fun Receipt(
                 Modifier.heightIn(min = if (showSender) 28.dp else 48.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (entry.sentByMe) SentGlyph(opened = opened != null) else ReceivedGlyph(unread = opened == null)
+                if (entry.sentByMe) {
+                    SentGlyph(opened = opened != null, kind = entry.mediaKind)
+                } else {
+                    ReceivedGlyph(unread = opened == null, kind = entry.mediaKind)
+                }
                 Text(
                     status, style = MaterialTheme.typography.bodyMedium, fontSize = 15.sp,
                     fontWeight = if (opened == null) FontWeight.SemiBold else FontWeight.Normal,

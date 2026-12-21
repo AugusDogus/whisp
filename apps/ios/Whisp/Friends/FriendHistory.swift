@@ -200,6 +200,7 @@ private struct HistoryReceipt: View {
     let unopened = entry.openedAt == nil
     let sent = Text(entry.sentAt, style: .time)
     let status = unopened ? Text("Unopened") : Text("Opened")
+    let summary = kind.map { Text("\($0), \(status)") } ?? status
     Button(action: toggle) {
       VStack(alignment: .leading, spacing: 2) {
         if showSender {
@@ -228,11 +229,24 @@ private struct HistoryReceipt: View {
     }
     .buttonStyle(.plain)
     .padding(.top, showSender ? 9 : 0)
-    .accessibilityLabel(expanded ? Text("\(name), \(status), \(details)") : Text("\(name), \(sent), \(status)"))
+    .accessibilityLabel(expanded ? Text("\(name), \(status), \(details)") : Text("\(name), \(sent), \(summary)"))
     .accessibilityHint(expanded ? Text("Hide times") : Text("Show times"))
   }
 
+  private var kind: Text? {
+    switch entry.mediaKind {
+    case .photo: Text("Photo")
+    case .video: Text("Video")
+    case nil: nil
+    }
+  }
+
   private var details: Text {
+    if let kind { return Text("\(kind) · \(times)") }
+    return times
+  }
+
+  private var times: Text {
     let sent = Text(entry.sentAt, style: .time)
     guard let opened = entry.openedAt else { return Text("Sent \(sent)") }
     let sameDay = Calendar.current.isDate(opened, inSameDayAs: entry.sentAt)

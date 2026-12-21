@@ -500,7 +500,7 @@ fun ActivityLine(
             bold = true,
         )
         is FriendActivity.Sent -> StatusRow(
-            leading = { SentGlyph(opened = activity.opened) },
+            leading = { SentGlyph(opened = activity.opened, kind = activity.mediaKind) },
             text = stringResource(if (activity.opened) R.string.activity_opened else R.string.activity_sent),
             time = activity.at.relativeToNow(now),
             color = ash,
