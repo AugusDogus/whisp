@@ -11,6 +11,7 @@ import WhispCore
     let video = FriendStatus.received(.video, at: .now, unread: true)
     let photo = FriendStatus.received(.photo, at: .now, unread: true)
     #expect(video.textStyle == photo.textStyle)
+    #expect(FriendStatus.sent(.video, at: .now, opened: true).receipt == .sent(opened: true, video: true))
     #expect(video.receipt == .received(unread: true, video: true))
     #expect(photo.receipt == .received(unread: true, video: false))
     #expect(FriendStatus.received(.video, at: .now, unread: false).receipt == .received(unread: false, video: true))
@@ -23,6 +24,10 @@ import WhispCore
         let entry = FriendHistoryEntry(id: "test", sentByMe: outgoing, sentAt: now, openedAt: opened ? now : nil)
         let status: FriendStatus = outgoing ? .sent(.photo, at: now, opened: opened) : .received(.photo, at: now, unread: !opened)
         #expect(status.receipt == ReceiptGlyph(entry))
+        let video = FriendHistoryEntry(id: "video", sentByMe: outgoing, sentAt: now, openedAt: opened ? now : nil, mediaKind: .video)
+        let videoStatus: FriendStatus = outgoing ? .sent(.video, at: now, opened: opened) : .received(.video, at: now, unread: !opened)
+        #expect(videoStatus.receipt == ReceiptGlyph(video))
+        #expect(ReceiptGlyph(video) != ReceiptGlyph(entry))
       }
     }
   }

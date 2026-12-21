@@ -27,6 +27,7 @@ import whisp.chat.core.Friend
 import whisp.chat.core.FriendHistoryEntry
 import whisp.chat.core.FriendHistoryPage
 import whisp.chat.core.HistoryFilter
+import whisp.chat.core.MediaKind
 import whisp.chat.data.CoreOutcome
 import whisp.chat.data.UiError
 import whisp.chat.ui.theme.WhispTheme
@@ -99,6 +100,30 @@ class FriendHistoryTest {
         compose.onNodeWithText(" · Opened ", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Unopened").performClick()
         details.assertDoesNotExist()
+    }
+
+    @Test
+    fun verifiedTypesAreSpokenAndShownOnTapWhileUnknownStaysGeneric() {
+        val now = Instant.now()
+        val rows = listOf(
+            FriendHistoryEntry("video", true, now, now, MediaKind.VIDEO),
+            FriendHistoryEntry("photo", false, now.minusSeconds(60), null, MediaKind.PHOTO),
+            FriendHistoryEntry("legacy", true, now.minusSeconds(120), null),
+        )
+        compose.setContent {
+            WhispTheme(reduceMotion = true) {
+                FriendHistoryScreen(person, load = { _, _, _ ->
+                    CoreOutcome.Success(FriendHistoryPage(2u, 1u, rows, null))
+                })
+            }
+        }
+        compose.onNodeWithContentDescription("Video, Opened", substring = true).performClick()
+        compose.onNodeWithText("Video · Sent ", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Photo, Unopened", substring = true).performClick()
+        compose.onNodeWithText("Photo · Sent ", substring = true).assertIsDisplayed()
+        compose.onNode(hasText("You") and hasText("Unopened")).performClick()
+        compose.onNodeWithText(" · Sent ", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Sent ", substring = true).assertIsDisplayed()
     }
 
     @Test

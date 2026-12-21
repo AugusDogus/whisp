@@ -37,6 +37,8 @@ class FriendGlyphTest {
         val cases = listOf(
             FriendActivity.Sent(MediaKind.PHOTO, now, opened = false) to true,
             FriendActivity.Sent(MediaKind.PHOTO, now, opened = true) to false,
+            FriendActivity.Sent(MediaKind.VIDEO, now, opened = false) to false,
+            FriendActivity.Sent(MediaKind.VIDEO, now, opened = true) to true,
             FriendActivity.Received(MediaKind.PHOTO, now, unread = true) to true,
             FriendActivity.Received(MediaKind.PHOTO, now, unread = false) to false,
             FriendActivity.Received(MediaKind.VIDEO, now, unread = true) to false,

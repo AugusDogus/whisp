@@ -806,7 +806,7 @@ struct GroupRowView: View {
     } else if let at = group.lastMessageAt {
       // Groups report sends but never an opened receipt.
       HStack(spacing: 6) {
-        let glyph: ReceiptGlyph = group.lastSentByMe ? .sent(opened: false) : .received(unread: false, video: false)
+        let glyph: ReceiptGlyph = group.lastSentByMe ? .sent(opened: false, video: false) : .received(unread: false, video: false)
         glyph.frame(width: 18, height: 18)
         Text("\(group.lastSentByMe ? "Sent" : "Received") · \(RelativeTime.short(at))").foregroundStyle(Theme.ash)
       }

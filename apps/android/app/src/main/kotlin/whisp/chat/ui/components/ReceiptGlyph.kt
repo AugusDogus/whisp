@@ -27,6 +27,12 @@ private val receivedGlyph = PathParser().parsePathString(
 private val receiptOutline = Stroke(width = 2.85f, join = StrokeJoin.Round)
 
 private val play = PathParser().parsePathString("M10.5 9 L19.5 14 L10.5 19 Z").toPath()
+private val arrowPlay = PathParser().parsePathString("M11.6 10 L18.8 14 L11.6 18 Z").toPath()
+private val videoArrow = Path().apply {
+    fillType = PathFillType.EvenOdd
+    addPath(sentGlyph)
+    addPath(arrowPlay)
+}
 private val videoDiamond = Path().apply {
     fillType = PathFillType.EvenOdd
     addPath(receivedGlyph)
@@ -34,8 +40,13 @@ private val videoDiamond = Path().apply {
 }
 
 @Composable
-internal fun SentGlyph(opened: Boolean) {
-    ReceiptGlyph(sentGlyph, if (opened) null else sentGlyph)
+internal fun SentGlyph(opened: Boolean, kind: MediaKind? = null) {
+    val fill = when {
+        kind == MediaKind.VIDEO -> if (opened) arrowPlay else videoArrow
+        opened -> null
+        else -> sentGlyph
+    }
+    ReceiptGlyph(sentGlyph, fill)
 }
 
 @Composable
