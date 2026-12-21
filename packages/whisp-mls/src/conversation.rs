@@ -20,9 +20,9 @@ mod suite;
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Member {
-    device_id: String,
-    user_id: String,
-    signature_key: String,
+    pub(crate) device_id: String,
+    pub(crate) user_id: String,
+    pub(crate) signature_key: String,
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -108,7 +108,7 @@ fn save(c: &SendConfig, id: &str, record: &Record) -> Result<(), MlsError> {
         encode_base64(seal_local(json, c.storage_key.clone())?),
     )
 }
-fn pin(c: &SendConfig, roster: &[Member]) -> Result<(), MlsError> {
+pub(crate) fn pin(root: &str, roster: &[Member]) -> Result<(), MlsError> {
     // Conversations publish in parallel and share pins (the sender's own other
     // devices are in every conversation). Check-then-write stays atomic, so a
     // conflicting key can never be pinned by a concurrent conversation.
@@ -127,7 +127,7 @@ fn pin(c: &SendConfig, roster: &[Member]) -> Result<(), MlsError> {
             .map_err(|_| MlsError::protocol("member device ID validation"))?;
         let path = format!(
             "{}/peer-{}.json",
-            c.root.trim_end_matches('/'),
+            root.trim_end_matches('/'),
             member.device_id
         );
         let expected = Pin {
@@ -407,7 +407,7 @@ fn sync(
                 ))?,
             )?;
             client.join_group(decode_base64(welcome.data)?)?;
-            pin(c, &welcome.members)?;
+            pin(&c.root, &welcome.members)?;
             verify(&client, id, &welcome.members)?;
             let joined = client.ciphersuite()?;
             if joined != suite::parse(result.conversation.ciphersuite)? {
@@ -454,7 +454,7 @@ fn sync(
                         ) {
                             return Err(MlsError::protocol("active MLS commit verification"));
                         }
-                        pin(c, &members)?;
+                        pin(&c.root, &members)?;
                         verify(&client, id, &members)?;
                         current.members = members;
                     }
@@ -615,6 +615,7 @@ pub(crate) fn send(
     descriptor: &Descriptor,
     supports_atomic_begin: bool,
     supports_application_publish: bool,
+    copies: &[crate::history::Copy],
 ) -> Result<(), MlsError> {
     publish_descriptor(
         api,
@@ -623,6 +624,7 @@ pub(crate) fn send(
         supports_atomic_begin,
         supports_application_publish,
         false,
+        copies,
     )
 }
 
@@ -630,7 +632,7 @@ pub(crate) fn send(
 /// conversation, adding devices that joined since (`mls.reshares`). The server
 /// answers `published` when every current device can already read it.
 pub(crate) fn reshare(api: &Api, id: &str, descriptor: &Descriptor) -> Result<(), MlsError> {
-    publish_descriptor(api, id, descriptor, true, true, true)
+    publish_descriptor(api, id, descriptor, true, true, true, &[])
 }
 
 fn publish_descriptor(
@@ -640,6 +642,7 @@ fn publish_descriptor(
     supports_atomic_begin: bool,
     supports_application_publish: bool,
     reshare: bool,
+    copies: &[crate::history::Copy],
 ) -> Result<(), MlsError> {
     let c = api.config;
     let (mut current, recovered) = recover(api, id)?;
@@ -653,7 +656,7 @@ fn publish_descriptor(
         && let Some(state) = current.as_ref()
         && application::can_send(state)?
     {
-        let (advanced, pending) = application::stage(c, id, state, descriptor, reshare)?;
+        let (advanced, pending) = application::stage(c, id, state, descriptor, reshare, copies)?;
         let (state, outcome) = application::publish(api, id, advanced, pending)?;
         if matches!(outcome, application::Outcome::Published { .. }) {
             return Ok(());
@@ -711,7 +714,7 @@ fn publish_descriptor(
         (current, operation)
     };
     let ciphersuite = suite::parse(operation.ciphersuite)?;
-    pin(c, &operation.members)?;
+    pin(&c.root, &operation.members)?;
     let client = match &current {
         Some(s) => restore(c, &s.snapshot)?,
         None => restore(
@@ -806,6 +809,9 @@ fn publish_descriptor(
         },
     )?;
     let mut append = json!({"deviceId":c.device_id,"operationId":operation.operation_id,"draftId":descriptor.message_id,"commits":commits,"welcomes":welcomes,"ciphertext":ciphertext});
+    if !copies.is_empty() {
+        append["receiptCopies"] = json!(copies);
+    }
     if reshare {
         append["reshare"] = json!(true);
     }

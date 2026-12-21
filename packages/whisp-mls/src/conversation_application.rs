@@ -30,6 +30,8 @@ pub(super) struct PendingApplication {
     epoch: u64,
     ciphertext: String,
     descriptor: Descriptor,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    receipt_copies: Vec<crate::history::Copy>,
     /// Publishes a sent whisp's key again (`conversation::reshare`).
     #[serde(default)]
     reshare: bool,
@@ -86,6 +88,7 @@ pub(super) fn stage(
     state: &State,
     descriptor: &Descriptor,
     reshare: bool,
+    copies: &[crate::history::Copy],
 ) -> Result<(State, PendingApplication), MlsError> {
     let client = restore(config, &state.snapshot)?;
     verify(&client, id, &state.members)?;
@@ -109,6 +112,7 @@ pub(super) fn stage(
             )?,
         ),
         descriptor: descriptor.clone(),
+        receipt_copies: copies.to_vec(),
         reshare,
     };
     let mut advanced = state.clone();
@@ -142,6 +146,9 @@ pub(super) fn publish(
         "epoch":pending.epoch,
         "ciphertext":pending.ciphertext,
     });
+    if !pending.receipt_copies.is_empty() {
+        input["receiptCopies"] = json!(pending.receipt_copies);
+    }
     if pending.reshare {
         input["reshare"] = json!(true);
     }

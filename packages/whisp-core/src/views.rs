@@ -306,11 +306,13 @@ fn activity(
         return None;
     }
     let at = crate::timestamp::system_time(latest);
-    let last_mime_kind = crate::inbox::media_kind(row.last_mime_type.as_deref());
+    let last_mime_kind = row
+        .receipt_kind
+        .or_else(|| crate::inbox::media_kind(row.last_mime_type.as_deref()));
     if effective_outgoing > 0 && effective_outgoing == latest {
         let media_kind = match sent_job {
-            Some(job) => Some(job.media_kind),
-            None => row.last_message_id.as_deref().and_then(|id| {
+            Some(job) if outbox_ms >= outgoing_ms => Some(job.media_kind),
+            _ => row.last_message_id.as_deref().and_then(|id| {
                 outbox
                     .iter()
                     .find(|job| job.job_id == id)

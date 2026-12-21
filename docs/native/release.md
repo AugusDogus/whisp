@@ -27,6 +27,9 @@ The server goes first, always.
    triggers count direct deliveries and record the first read. The backfill
    includes only deliveries still stored from the current friendship. The
    90-day window applies to receipts. Media cleanup stays unchanged.
+   Apply `0018_encrypted_receipts.sql` before deploying receipt-aware device
+   registration. Check `mls.capabilities.receiptSync` before testing device sync.
+   Older clients keep sending without a media marker.
 2. **API.** The Vercel production deployment of `apps/nextjs` that contains the
    post-quantum `mls.*` procedures. Confirm it is live before going on:
    `/api/health` and `/api/health/db` answer, `mls.capabilities` answers (not 404) with both ciphersuites, `mls.lastResortKey` accepts `ciphersuite`, and

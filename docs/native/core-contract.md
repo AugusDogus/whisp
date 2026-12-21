@@ -1337,6 +1337,34 @@ val preview = core.encryptionResetPreview()
 val device = core.resetEncryption(preview.deviceId)
 ```
 
+## Direct History
+
+`friendHistory` returns direct deliveries from the current friendship for 90
+days. Counts last for the friendship. Opening History never claims a view.
+`FriendHistoryEntry.mediaKind` is optional. Friends uses the same verified
+marker for the latest exchange. Neither list persists it in the list cache.
+
+Each device generates a separate History key from a random seed stored in
+`history-v1.age` under its device storage key. The device signs its public key
+with its identity, binding it to the account and device. Reset removes the seed.
+For new direct sends, the server reserves a delivery ID per recipient. The
+sender signs the delivery ID, both participants, sender device and kind, then
+encrypts the kind and signature together for each registered History key
+using X-Wing HPKE. Keeping the signature encrypted prevents testing the two
+possible kinds against a public signature. The device ID is authenticated
+as associated data. The server stages equal-size copies during publication
+and moves them to the receipt in the delivery transaction.
+
+During device maintenance, a current device of either participant can verify
+and re-encrypt that signed marker for a new device of either participant.
+The service checks the source, target, friendship, blocks and expiry again
+on write. This works after opening and media deletion. It carries no file,
+thumbnail, media key or MLS conversation state. Removing a friendship or
+expiring a receipt deletes its copies. Revocation stops access via the API.
+As with any recipient device, it cannot recall data already read. Older
+deliveries and those without a verifiable copy stay generic. If all devices
+with copies are lost, the server cannot recover the type.
+
 ## Counts and sent history
 
 `inboxCounts()` (no I/O) and `subscribeInboxCounts` give badge counts:
@@ -1424,9 +1452,9 @@ HTTP server (`src/test_server.rs`). Summary of behavior native code can rely on:
   `NotFound`.
 - **Sent media kind**: the server never learns an encrypted whisp's type, so
   every outbox snapshot saves the photo/video kind of each sent job under the
-  account (`sent-kinds.json`) for 30 days, as the Expo app did. Friend rows and
-  `sentWhisps` fall back to it once `dismissSend` removed the job, so an
-  unopened sent whisp keeps its color.
+  account (`sent-kinds.json`) for 30 days. Friend rows and `sentWhisps` can
+  use it once `dismissSend` removes the job. Direct History uses its own
+  encrypted copies and never infers a type from that cache.
 - **Inbox**: `refreshInbox` lists unread **direct** whisps newest first, with
   `senderName` from `friends.list` (it also republishes friend rows from that
   list). Group deliveries in `messages.inbox` are cached for `openWhisp` but

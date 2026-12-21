@@ -15,6 +15,7 @@ mod send_job;
 pub use send_job::*;
 mod error;
 mod held;
+pub mod history;
 pub use held::reshare_held_whisps;
 
 pub use client::{

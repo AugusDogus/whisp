@@ -173,14 +173,12 @@ export function registerHistoryTests() {
       receiver.pendingReceipts({ deviceId: tablet.deviceId }),
     ).rejects.toThrow();
     expect(await latest()).toMatchObject([{ id: deliveryId, sentByMe: false }]);
-    await db
-      .insert(Message)
-      .values({
-        id: "legacy",
-        senderId: "alice",
-        fileUrl: "private",
-        createdAt: after(1),
-      });
+    await db.insert(Message).values({
+      id: "legacy",
+      senderId: "alice",
+      fileUrl: "private",
+      createdAt: after(1),
+    });
     await db
       .insert(MessageDelivery)
       .values({ id: "newer", messageId: "legacy", recipientId: "bob" });

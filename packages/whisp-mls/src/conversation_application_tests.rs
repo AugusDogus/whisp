@@ -204,8 +204,10 @@ fn application_lost_response_replays_exact_durable_ciphertext_without_reencrypti
         (index == 1).then(|| accepted(input, 3))
     });
     let api = Api::new(&fixture.config).unwrap();
+    let copies = json!([{"deviceId": fixture.config.device_id, "ciphertext":"persisted"}]);
+    let staged_copies: Vec<crate::history::Copy> = serde_json::from_value(copies.clone()).unwrap();
     assert!(matches!(
-        send(&api, &fixture.id, &descriptor, true, true),
+        send(&api, &fixture.id, &descriptor, true, true, &staged_copies),
         Err(MlsError::Transport)
     ));
     let staged = fixture.record();
@@ -213,7 +215,7 @@ fn application_lost_response_replays_exact_durable_ciphertext_without_reencrypti
     let advanced = staged.current.unwrap();
     assert_eq!(advanced.sent_since_key_update, 1);
     assert_ne!(advanced.snapshot, fixture.state.snapshot);
-    send(&api, &fixture.id, &descriptor, true, true).unwrap();
+    send(&api, &fixture.id, &descriptor, true, true, &[]).unwrap();
     let completed = fixture.record();
     assert!(completed.pending.is_none());
     let state = completed.current.unwrap();
@@ -221,6 +223,7 @@ fn application_lost_response_replays_exact_durable_ciphertext_without_reencrypti
     assert_eq!(state.sent_since_key_update, 1);
     assert_eq!(state.cursor, 3);
     let requests = server.join().unwrap();
+    assert_eq!(requests[0]["receiptCopies"], copies);
     assert_eq!(requests[0], requests[1]);
     fixture.decrypt_at_peer(&requests[1], &descriptor);
 }
@@ -231,8 +234,15 @@ fn cancelled_application_keeps_consumed_generation_for_the_next_message() {
     let fixture = Fixture::new(&listener);
     let first = fixture.descriptor("alice");
     let second = fixture.descriptor("alice");
-    let (advanced, _) =
-        application::stage(&fixture.config, &fixture.id, &fixture.state, &first, false).unwrap();
+    let (advanced, _) = application::stage(
+        &fixture.config,
+        &fixture.id,
+        &fixture.state,
+        &first,
+        false,
+        &[],
+    )
+    .unwrap();
     let server = serve(listener, vec!["publishApplication"; 2], |index, input| {
         Some(if index == 0 {
             json!({"kind":"cancelled"})
@@ -248,7 +258,7 @@ fn cancelled_application_keeps_consumed_generation_for_the_next_message() {
     assert_eq!(current.sent_since_key_update, 1);
     assert_eq!(current.cursor, fixture.state.cursor);
     assert!(fixture.record().pending.is_none());
-    send(&api, &fixture.id, &second, true, true).unwrap();
+    send(&api, &fixture.id, &second, true, true, &[]).unwrap();
     let requests = server.join().unwrap();
     fixture.decrypt_at_peer(&requests[0], &first);
     fixture.decrypt_at_peer(&requests[1], &second);
@@ -266,7 +276,7 @@ fn warm_sequential_applications_publish_without_begin_or_commit_and_keep_epoch()
     });
     let api = Api::new(&fixture.config).unwrap();
     for descriptor in &descriptors {
-        send(&api, &fixture.id, descriptor, true, true).unwrap();
+        send(&api, &fixture.id, descriptor, true, true, &[]).unwrap();
     }
     for (request, descriptor) in server.join().unwrap().iter().zip(&descriptors) {
         assert_eq!(request["epoch"], epoch);
@@ -337,7 +347,7 @@ fn application_ack_gap_preserves_cursor_until_peer_and_exact_own_echo_are_verifi
             },
         );
         let api = Api::new(&fixture.config).unwrap();
-        send(&api, &fixture.id, &own, true, true).unwrap();
+        send(&api, &fixture.id, &own, true, true, &[]).unwrap();
         let before_sync = fixture.record().current.unwrap();
         assert_eq!(before_sync.cursor, 2);
         assert_eq!(before_sync.outgoing.len(), 1);
@@ -368,8 +378,15 @@ fn application_refresh_policy_rejects_legacy_expired_exhausted_and_future_states
     state.sent_since_key_update = 99;
     assert!(application::can_send(&state).unwrap());
     let descriptor = fixture.descriptor("alice");
-    let (advanced, _) =
-        application::stage(&fixture.config, &fixture.id, &state, &descriptor, false).unwrap();
+    let (advanced, _) = application::stage(
+        &fixture.config,
+        &fixture.id,
+        &state,
+        &descriptor,
+        false,
+        &[],
+    )
+    .unwrap();
     // An attempt consumes a generation before any server outcome, even cancellation.
     assert_eq!(advanced.sent_since_key_update, 100);
     assert!(!application::can_send(&advanced).unwrap());

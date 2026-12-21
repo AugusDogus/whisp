@@ -589,6 +589,14 @@ impl MlsClient {
         result
     }
 
+    pub(crate) fn sign_receipt(&self, message: &[u8]) -> Result<Vec<u8>, MlsError> {
+        use openmls_traits::signatures::Signer;
+        self.lock()?
+            .signer
+            .sign(message)
+            .map_err(|_| MlsError::protocol("receipt signature"))
+    }
+
     pub(crate) fn epoch(&self) -> Result<u64, MlsError> {
         Ok(self
             .lock()?

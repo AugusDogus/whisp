@@ -35,6 +35,7 @@ pub use friends::{
     PendingSendState, Relationship, UserSearchResult,
 };
 mod groups;
+mod history;
 pub use groups::{GroupDetails, GroupMember, GroupMemberAvatar, GroupSendRequest, GroupSummary};
 mod inbox;
 pub use inbox::{InboxItem, OpenedWhisp};

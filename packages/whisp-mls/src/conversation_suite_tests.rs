@@ -114,7 +114,7 @@ impl Device {
         };
         let api = Api::new(&config).unwrap();
         let id = uuid::Uuid::new_v4().to_string();
-        let result = send(&api, &id, &self.descriptor(), true, false);
+        let result = send(&api, &id, &self.descriptor(), true, false, &[]);
         (result, server.join().unwrap())
     }
 }
@@ -248,6 +248,7 @@ fn unknown_operation_ciphersuites_are_rejected_before_encrypting() {
         &device.descriptor(),
         true,
         false,
+        &[],
     );
     assert!(matches!(result, Err(MlsError::Protocol { .. })));
     server.join().unwrap();

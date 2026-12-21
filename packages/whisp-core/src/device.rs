@@ -122,6 +122,16 @@ impl Device {
         .to_string()
     }
 
+    /// Check while holding this root's device lease, before using device-specific keys.
+    pub(crate) fn check_manifest(&self) -> Result<(), CoreError> {
+        if manifest_device_id(&self.root)?.as_deref() != Some(&self.device_id) {
+            return Err(CoreError::AccountChanged {
+                operation: "device key access".into(),
+            });
+        }
+        Ok(())
+    }
+
     fn restore_identity(&self) -> Result<MlsClient, CoreError> {
         Ok(self.open_identity()?.restore()?)
     }
@@ -242,6 +252,8 @@ struct LastResortKey {
 #[derive(Deserialize)]
 struct ServerCapabilities {
     ciphersuites: Vec<u16>,
+    #[serde(default, rename = "receiptSync")]
+    receipt_sync: bool,
 }
 
 /// What one suite needs: its unclaimed one-time KeyPackage count, and whether
@@ -456,16 +468,28 @@ impl WhispCore {
             return Ok(());
         }
         let opened = device.clone();
-        let signature_key =
-            blocking(move || Ok(encode_base64(opened.restore_identity()?.signature_key()?)))
-                .await?;
+        let guard = lease(&device.root).await?;
+        let (signature_key, receipt_key) = blocking(move || {
+            let _guard = guard;
+            opened.check_manifest()?;
+            let identity = opened.restore_identity()?;
+            let receipt_key = whisp_mls::history::register(
+                &opened.root_string(),
+                &opened.storage_key,
+                &opened.user_id,
+                &opened.device_id,
+                &identity,
+            )?;
+            Ok((encode_base64(identity.signature_key()?), receipt_key))
+        })
+        .await?;
         let name = device_label(&self.config.device_name);
         let result = self
             .api
             .mutate::<Value>(
                 &session.cookie,
                 "mls.register",
-                json!({"deviceId": device.device_id, "signatureKey": signature_key, "name": name}),
+                json!({"deviceId": device.device_id, "signatureKey": signature_key, "receiptKey": receipt_key, "name": name}),
             )
             .await;
         self.authorized(session, result).await?;
@@ -516,6 +540,7 @@ impl WhispCore {
             last_resort(classical),
             last_resort(post_quantum),
         );
+        let receipt_sync = capabilities.as_ref().is_ok_and(|v| v.receipt_sync);
         let post_quantum_supported = self
             .server_ciphersuites(&session, capabilities)
             .await?
@@ -563,6 +588,9 @@ impl WhispCore {
                 )
                 .await;
             self.authorized(&session, result).await?;
+        }
+        if receipt_sync {
+            self.sync_receipt_copies(&session, &device).await?;
         }
         Ok(DeviceInfo {
             device_id: device.device_id,

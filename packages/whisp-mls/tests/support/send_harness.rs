@@ -161,11 +161,13 @@ impl SendHarness {
                             let mut conversations = Vec::new();
                             if recipients.as_array().unwrap().contains(&json!("bob")) {
                                 conversations.push(
-                                    json!({"id":conversation,"recipientId":"bob","ready":true}),
+                                    json!({"id":conversation,"recipientId":"bob","ready":true,"receiptId":operation}),
                                 );
                             }
                             conversations.push(json!({"id":server_carol_conversation,"recipientId":"carol","ready":false}));
-                            json!({"conversations":conversations,"supportsPartialDelivery":true})
+                            let mut target = roster[0].clone();
+                            target["receiptKey"] = input["json"]["receiptKey"].clone();
+                            json!({"conversations":conversations,"supportsPartialDelivery":true,"receiptTargets":[target]})
                         } else {
                             json!({"conversations":[{"id":conversation}]})
                         };
