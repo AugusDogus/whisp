@@ -62,12 +62,15 @@ internal class PhotoTorch {
         exposure.value = Exposure.Waiting
         try {
             torch(true)
-            // A bright scene may never trigger a new metering cycle. A moving
-            // subject can keep it searching. Bound both waits and require light.
-            withTimeoutOrNull(250) { exposure.first { it == Exposure.Adjusting || it == Exposure.Settled } }
-            if (exposure.value != Exposure.JustLit) {
-                withTimeoutOrNull(1250) { exposure.first { it == Exposure.Settled } }
+            // Give metering a chance to start from the first lit result. Torch
+            // startup alone can consume the entire window on the Pixel 8 Pro.
+            withTimeoutOrNull(1500) {
+                exposure.first { it.lit }
+                withTimeoutOrNull(250) { exposure.first { it == Exposure.Adjusting || it == Exposure.Settled } }
+                // Bright scenes may stay converged throughout.
+                if (exposure.value != Exposure.JustLit) exposure.first { it == Exposure.Settled }
             }
+            // A moving subject may keep metering busy. Still require actual light.
             if (!exposure.value.lit) return false
             return save()
         } finally {
