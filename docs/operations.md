@@ -218,7 +218,8 @@ once, stores the signed artifacts and uploads them to the existing listings.
 - iOS goes to TestFlight and the Public Beta group for external review.
 - Android goes to Google Play open testing.
 
-Keep the marketing version in sync across apps. Beta builds can share it.
+Each new Release run automatically increments the visible patch version, even
+for a single-platform hotfix. Retrying a job keeps the original version.
 For manual recovery and store verification, see
 [the release workflow](native/release.md#the-release-workflow).
 

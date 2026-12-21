@@ -11,6 +11,13 @@ class BetaGateTest < Minitest::Test
     assert_empty BetaGate.platforms(["docs/native/release.md", "tooling/ci/release/fastlane/Fastfile"])
   end
 
+  def test_shared_version_starts_a_release_and_checks_both_apps
+    path = "apps/Version.xcconfig"
+    assert_includes BetaGate.push_paths("release"), path
+    assert_equal %w[ios android], BetaGate.platforms([path])
+    assert_equal %w[ci native-ios native-android], BetaGate.checks([path])
+  end
+
   def test_requires_every_applicable_push_check
     assert_equal %w[ci native-ios], BetaGate.checks(["apps/ios/project.yml"])
     assert_equal %w[ci native-android native-e2e], BetaGate.checks(["apps/android/gradle.properties", "packages/api/src/index.ts"])

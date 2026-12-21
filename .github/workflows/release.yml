@@ -12,6 +12,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "apps/Version.xcconfig"
       - "apps/ios/**"
       - "apps/android/**"
       - "packages/whisp-core/**"
@@ -199,6 +200,7 @@ jobs:
             -destination generic/platform=iOS \
             -archivePath "$RUNNER_TEMP/Whisp.xcarchive" \
             -packageAuthorizationProvider netrc \
+            MARKETING_VERSION="$VERSION" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             DEVELOPMENT_TEAM="$TEAM_ID" \
             CODE_SIGN_STYLE=Manual \
@@ -438,6 +440,7 @@ jobs:
           python3 -c 'import uuid; print(uuid.uuid4())' > "$RUNNER_TEMP/mapping-uuid.txt"
           echo "io.sentry.ProguardUuids=$(cat "$RUNNER_TEMP/mapping-uuid.txt")" > app/src/release/assets/sentry-debug-meta.properties
           ./gradlew --stacktrace :app:bundleRelease \
+            -Pwhisp.versionName="$VERSION" \
             -Pwhisp.versionCode="$BUILD_NUMBER" \
             -Pwhisp.release.apiBaseUrl="$WHISP_RELEASE_API_BASE_URL" \
             -Pwhisp.easProjectId="$EAS_PROJECT_ID" \
