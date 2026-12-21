@@ -444,7 +444,7 @@ FRIENDS
 - Rail sources: friends with `unreadCount > 0`, strangers with unread (as `FriendRows` inserts today), groups with `unreadCount > 0`; newest first. Tap: set `router.viewerSource`, open the viewer (zoom from that avatar). Group items push the group with `autoOpenGroup` (exists).
 - Rail motion: items stagger in on first appear (`Motion.rail`, y 12 to 0, opacity 0 to 1). After viewing, the item leaves with `.scale(0.6).combined(with: .opacity)` and the rest slide over (`.animation(.snappy, value: rail.ids)`). When the last one leaves, the section collapses with `Motion.glass`.
 - Rows: 52pt `EmberRing` avatar, name (bold when unread) + streak, status line from the grammar (3.1), trailing count capsule when unread. Failed rows get a 2pt red leading accent bar. Row tap semantics unchanged (unread opens, otherwise compose).
-- Swipe right on a friend to slide the History page in from the left. Drag back to cancel. Swipe left in History or tap the top-right chevron to return to the same spot in Friends. Group rows keep Send whisp. Wide layouts also offer trailing More.
+- Swipe right on a friend to slide the History page in from the left. Drag back to cancel. Swipe left in History to return to the same spot in Friends. Group rows keep Send whisp. Wide layouts also offer trailing More.
 - Context menu (exists) gains a preview: a 280pt card with 96pt avatar, streak, last activity line.
 - Requests row opens AddFriendsSheet. Notice cards keep existing copy.
 - Footer card (friends < 8): flame mark 40pt, "whisp is better with friends.", "Add someone by their username.", `Add Friends` glass button. Fills today's empty half-screen.
@@ -472,7 +472,7 @@ Friends     SegmentedListItem rows, EmberAvatar
 - Remove the FAB and `FloatingActionButtonMenu`; New group and Add friend live in the app bar (the primary action, camera, is in the nav bar).
 - New rail: cookies turn only while visible (`LazyListState.layoutInfo`) and never when `LocalReduceMotion`. Tap: the cookie morphs to `Circle` (300 ms, `defaultSpatialSpec`) while the shared element carries it into the viewer header.
 - Rows: unread uses `titleMediumEmphasized` + Cookie9; sending shows `LoadingIndicator` (exists); live sending to sent pulses `SoftBurst` + `Confirm`; needs update dims the avatar and adds a `secondaryContainer` "update" badge; at-risk streak on `Sunny`.
-- Swipe right on a friend to bring in their History page. A short peek returns to the list. Swipe left in History, tap the arrow or use system Back to return to Friends. Swiping left on Friends goes to Camera on phones.
+- Swipe right on a friend to bring in their History page. A short peek returns to the list. Swipe left in History or use system Back to return to Friends. Swiping left on Friends goes to Camera on phones.
 - Pull to refresh: `PullToRefreshDefaults.LoadingIndicator` (exists). Migration notices: `MigrationNoticeCard` (exists), shape extraLargeIncreased, `animateItem()`.
 - The large title moves only with the list (`exitUntilCollapsedScrollBehavior`): it opens only once the list is back at its top, never over a scrolled list. The bar's own drag is off (the behavior reports `isPinned`, which in Material only gates that drag), and the bar's nested-scroll connection sits inside `PullToRefreshBox`, so scrolling back to the top opens the title before a pull starts a refresh.
 

@@ -16,7 +16,6 @@ extension FriendHistoryPage {
 struct FriendHistory: View {
   let friend: Friend
   @Environment(AppModel.self) private var model
-  let dismiss: () -> Void
   @State private var pages: [HistoryFilter: FriendHistoryPage] = [:]
   @State private var filter: HistoryFilter
   @State private var showFilters: Bool
@@ -25,8 +24,7 @@ struct FriendHistory: View {
   @State private var request = 0
   @State private var loading = true
 
-  init(friend: Friend, filter: HistoryFilter = .all, dismiss: @escaping () -> Void) {
-    self.dismiss = dismiss
+  init(friend: Friend, filter: HistoryFilter = .all) {
     self.friend = friend
     _filter = State(initialValue: filter)
     _showFilters = State(initialValue: filter != .all)
@@ -165,9 +163,6 @@ struct FriendHistory: View {
       }
       .buttonStyle(.plain)
       .accessibilityLabel(showFilters ? Text("Hide history filters") : Text("Show history filters"))
-      Button("Back to Friends", systemImage: "chevron.forward", action: dismiss)
-        .labelStyle(.iconOnly).controlSize(.large).buttonStyle(.glass).buttonBorderShape(.circle)
-        .foregroundStyle(.primary).frame(minWidth: 44, minHeight: 44)
     }
     .padding(.leading, 4).padding(.top, 12).padding(.bottom, 20)
   }

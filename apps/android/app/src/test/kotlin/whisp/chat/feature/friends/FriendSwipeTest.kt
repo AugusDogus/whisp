@@ -1,6 +1,8 @@
 package whisp.chat.feature.friends
 
 import android.app.Application
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.SnackbarHostState
@@ -39,6 +41,7 @@ class FriendSwipeTest {
 
     private val calls = mutableListOf<String>()
     private lateinit var pager: PagerState
+    private lateinit var back: OnBackPressedDispatcher
 
     private fun showFriends(count: Int = 3, still: Boolean = true) {
         val friends = (1..count).map { Friend("u$it", "friend $it", null, 0u, unreadCount = if (it == 1) 1u else 0u) }
@@ -48,6 +51,7 @@ class FriendSwipeTest {
             onSendTo = { calls.add("send ${it.id}") },
         )
         compose.setContent {
+            back = requireNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
             WhispTheme(reduceMotion = still) {
                 pager = rememberPagerState { TopLevel.entries.size }
                 HistoryPages(enabled = pager.settledPage == TopLevel.Friends.ordinal, load = { id, _, _ ->
@@ -77,12 +81,23 @@ class FriendSwipeTest {
         }
         compose.onNodeWithText("12 sent · 5 received").assertIsDisplayed()
         compose.onRoot().performTouchInput { swipeLeft() }
-        compose.onNodeWithContentDescription("Back").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Show history filters").assertDoesNotExist()
         row.assertIsDisplayed().performTouchInput { swipeLeft() }
         compose.runOnIdle {
             assertEquals(TopLevel.Camera.ordinal, pager.settledPage)
             assertEquals(emptyList<String>(), calls)
         }
+    }
+
+    @Test
+    fun systemBackReturnsToFriendsWithoutAHeaderBackButton() {
+        showFriends()
+        compose.onNodeWithText("friend 1").performTouchInput { swipeRight() }
+        compose.onNodeWithContentDescription("Show history filters").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").assertDoesNotExist()
+        compose.runOnIdle { back.onBackPressed() }
+        compose.onNodeWithContentDescription("Show history filters").assertDoesNotExist()
+        compose.onNodeWithText("friend 2").assertIsDisplayed()
     }
 
     @Test
@@ -97,12 +112,12 @@ class FriendSwipeTest {
         }
         val during = second.fetchSemanticsNode().positionInRoot
         org.junit.Assert.assertTrue(during.x - before.x > 100f)
-        compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Show history filters").assertIsDisplayed()
         compose.onRoot().performTouchInput {
             moveTo(Offset(16f, requireNotNull(currentPosition()).y))
             up()
         }
-        compose.onNodeWithContentDescription("Back").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Show history filters").assertDoesNotExist()
         assertEquals(before, second.fetchSemanticsNode().positionInRoot)
         compose.runOnIdle { assertEquals(emptyList<String>(), calls) }
     }
@@ -138,7 +153,7 @@ class FriendSwipeTest {
             moveTo(centerLeft)
             up()
         }
-        compose.onNodeWithContentDescription("Back").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Show history filters").assertDoesNotExist()
         row.performTouchInput { longClick() }
         compose.runOnIdle { assertEquals(listOf("menu u2"), calls) }
     }

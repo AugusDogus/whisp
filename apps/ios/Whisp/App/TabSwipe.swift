@@ -338,7 +338,7 @@ struct HistoryPages: ViewModifier {
         .accessibilityHidden(navigation.isOpen)
         .offset(x: navigation.progress * width)
       if let friend = navigation.friend {
-        FriendHistory(friend: friend) { navigation.settle(open: false, animated: !reduceMotion) }
+        FriendHistory(friend: friend)
           .id(friend.id)
           .modifier(HistorySwipe(friend: nil, returning: true))
           .accessibilityAction(.escape) { navigation.settle(open: false, animated: !reduceMotion) }
