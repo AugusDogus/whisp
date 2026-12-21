@@ -20,10 +20,8 @@ import {
 import { FriendRequests } from "../services/friend-requests";
 import { getFriendsWithDiscordIds } from "../services/member";
 import {
-  deriveLastSentOpened,
   getLastReceivedMessages,
   getLastSentMessages,
-  getPendingSentDeliveries,
 } from "../services/message-status";
 import { MlsReadability } from "../services/mls-readability";
 import { protectedProcedure, sharingProcedure } from "../trpc";
@@ -222,14 +220,12 @@ export const friendsRouter = {
 
       const [
         friends,
-        hasPendingSentTo,
         lastSentMessageMap,
         lastReceivedMessageMap,
         encryptionDevices,
         receipts,
       ] = await Promise.all([
         getFriendsWithDiscordIds(ctx.db, friendIds),
-        getPendingSentDeliveries(ctx.db, me, friendIdsWhereSentLast),
         getLastSentMessages(ctx.db, me, friendIdsWhereSentLast),
         getLastReceivedMessages(ctx.db, me, friendIdsWhereReceivedLast),
         ctx.db
@@ -266,7 +262,9 @@ export const friendsRouter = {
           new Map(
             friendIdsWhereSentLast.flatMap((friendId) => {
               const last = lastSentMessageMap.get(friendId);
-              return last ? [[friendId, last.messageId] as const] : [];
+              return last?.messageId && !last.opened
+                ? [[friendId, last.messageId] as const]
+                : [];
             }),
           ),
         ),
@@ -293,13 +291,9 @@ export const friendsRouter = {
           streakInfo && !hidden.has(u.id)
             ? latestByFriendship.get(streakInfo.friendshipId)
             : undefined;
-        const lastSentOpened = deriveLastSentOpened(
-          u.id,
-          friendIdsWhereSentLast,
-          hasPendingSentTo,
-        );
+        const lastSent = lastSentMessageMap.get(u.id);
         const lastMessage = friendIdsWhereSentLast.includes(u.id)
-          ? (lastSentMessageMap.get(u.id) ?? null)
+          ? lastSent
           : hidden.has(u.id)
             ? null
             : (lastReceivedMessageMap.get(u.id) ?? null);
@@ -319,7 +313,7 @@ export const friendsRouter = {
           partnerLastActivityTimestamp: hidden.has(u.id)
             ? null
             : (streakInfo?.partnerLastActivity ?? null),
-          lastSentOpened,
+          lastSentOpened: lastSent?.opened ?? null,
           lastSentDelivery: sentDelivery.get(u.id) ?? null,
           ...(latest &&
           latest.sentByMe === friendIdsWhereSentLast.includes(u.id)
