@@ -24,6 +24,7 @@ struct ViewerScreen: View {
   @State private var burns = 0
   @State private var replies = 0
   @State private var isLandscape = false
+  @State private var slowDelivery: String?
 
   /// The last photo burns faster than one you tap past, and the cover starts
   /// zooming back into the face part way through, so the ending is one beat.
@@ -47,16 +48,28 @@ struct ViewerScreen: View {
         .id(burning.id)
       }
       scrims
+      if let waitingFor, slowDelivery == waitingFor {
+        Text("Still loading")
+          .font(.subheadline)
+          .foregroundStyle(.white)
+          .offset(y: 88)
+      }
     }
     .onGeometryChange(for: Bool.self, of: { $0.size.width > $0.size.height }) { isLandscape = $0 }
     .overlay(alignment: .top) { header }
     .overlay(alignment: .bottom) { footer }
     .contentShape(.rect)
+    .task(id: waitingFor) {
+      slowDelivery = nil
+      guard let waitingFor else { return }
+      do { try await Task.sleep(for: .seconds(3)) } catch { return }
+      slowDelivery = waitingFor
+    }
     .onTapGesture { next() }
     .accessibilityAction(.escape) { close() }
     .accessibilityAction(.magicTap) { next() }
     .accessibilityActions {
-      Button(model.isLast ? "Close" : "Next") { next() }
+      if model.canTapToAdvance && !model.isLast { Button("Next") { next() } }
       if let target = replyTarget { Button("Reply") { reply(to: target) } }
       Button("Close") { close() }
     }
@@ -131,9 +144,11 @@ struct ViewerScreen: View {
             .foregroundStyle(Theme.onMediaAction)
           }
           HStack(spacing: 12) {
-            Button(model.isLast ? "Close" : "Next") { next() }
-              .font(.headline)
-              .buttonStyle(.glass)
+            Button(model.isLast ? "Close" : model.canSkipForNow ? "Skip for now" : "Next") {
+              if model.isLast { close() } else { Task { _ = await model.skipFailed() } }
+            }
+            .font(.headline)
+            .buttonStyle(.glass)
             if let target = replyTarget {
               let button = Button {
                 reply(to: target)
@@ -181,6 +196,13 @@ struct ViewerScreen: View {
 
   private var isOpening: Bool {
     if case .opening = model.phase { true } else { false }
+  }
+
+  private var waitingFor: String? {
+    switch model.phase {
+    case .opening, .showing: model.canTapToAdvance ? nil : model.current.item.deliveryId
+    case .failed, .closed: nil
+    }
   }
 
   private var isFailed: Bool {
@@ -251,16 +273,10 @@ struct ViewerScreen: View {
 
   @ViewBuilder
   private var footer: some View {
-    let showing: Bool = {
-      if case .showing = model.phase { true } else { false }
-    }()
-    let failed: Bool = {
-      if case .failed = model.phase { true } else { false }
-    }()
-    if !failed, !isClosing {
+    if !isFailed, !isClosing {
       GlassEffectContainer(spacing: 10) {
         HStack(spacing: 10) {
-          if showing {
+          if model.canTapToAdvance {
             // A hint, not a control: quiet glass that stays legible on a
             // bright photo and never competes with Reply.
             Label(model.isLast ? "Viewing once · tap to close" : "Viewing once · tap for next", systemImage: "eye")
@@ -307,7 +323,7 @@ struct ViewerScreen: View {
   /// Burns the photo being left (never delaying the next one), then moves on
   /// or, after the last, closes once it has burned.
   private func next() {
-    guard !isClosing, !model.isClaiming else { return }
+    guard !isClosing, model.canTapToAdvance else { return }
     if case .showing(.photo(let image)) = model.phase {
       burning = BurningFrame(image: image, isLast: model.isLast)
       burns += 1
@@ -328,9 +344,9 @@ struct ViewerScreen: View {
     Task { _ = await model.advance() }
   }
 
-  /// Nil when the sender can't get whisps from you (not a friend).
   private var replyTarget: SendTarget? {
-    model.current.replyTarget(friendIds: Set((app.friends.value ?? []).map(\.id)))
+    guard model.canTapToAdvance || (isFailed && !model.canSkipForNow) else { return nil }
+    return model.current.replyTarget(friendIds: Set((app.friends.value ?? []).map(\.id)))
   }
 
   private func reply(to target: SendTarget) {

@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -29,6 +31,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import whisp.chat.core.MediaKind
 import whisp.chat.core.OpenedWhisp
+import whisp.chat.data.UiError
+import whisp.chat.feature.send.SendTarget
 import whisp.chat.ui.theme.WhispTheme
 
 @RunWith(AndroidJUnit4::class)
@@ -70,7 +74,7 @@ class ViewerScreenTest {
     }
 
     @Test
-    fun `tapping past a last whisp that is still opening keeps the backdrop while the viewer leaves`() {
+    fun `a last whisp stays put while loading and Close still leaves on the backdrop`() {
         // Only a photo burns away over the screen beneath; anything else leaves on
         // its ink backdrop, never a frame of the bare window.
         var state: ViewerUiState by mutableStateOf(ViewerUiState.Opening(ViewerPosition(0, 1)))
@@ -83,18 +87,49 @@ class ViewerScreenTest {
                     onDrawn = {},
                     onDisplayed = {},
                     onNext = { state = ViewerUiState.Closed },
-                    onClose = {},
+                    onClose = { state = ViewerUiState.Closed },
                     onRetry = {},
                 )
             }
         }
         compose.mainClock.advanceTimeBy(1_000)
 
-        compose.onRoot().performClick()
+        compose.onRoot().performTouchInput { click(center) }
+        assertEquals(ViewerUiState.Opening(ViewerPosition(0, 1)), state)
+        compose.onNodeWithText("Still loading").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(2_100)
+        compose.onNodeWithText("Still loading").assertExists()
+        compose.onNodeWithContentDescription("Close").performClick()
         compose.mainClock.advanceTimeBy(100)
+        assertEquals(ViewerUiState.Closed, state)
 
         val pixels = compose.onRoot().captureToImage().toPixelMap()
         assertNotEquals(Color.White, pixels[4, pixels.height - 4])
+    }
+
+    @Test
+    fun `only an explicit skip moves past a failed download`() {
+        var advances = 0
+        var retries = 0
+        compose.setContent {
+            ViewerScreen(
+                state = ViewerUiState.Failed(UiError.Offline, ViewerPosition(0, 2)),
+                items = listOf(ViewerItem("d1", "u1", "Avery", SendTarget.Friend("u1", "Avery")), ViewerItem("d2", "u1", "Avery")),
+                onDrawn = {},
+                onDisplayed = {},
+                onNext = { error("Background tap advanced") },
+                onSkipFailed = { advances++ },
+                onRetry = { retries++ },
+                onClose = {},
+            )
+        }
+        compose.onNodeWithText("Reply").assertDoesNotExist()
+        compose.onRoot().performTouchInput { click(centerLeft) }
+        compose.onNodeWithText("Try again").performClick()
+        assertEquals(1, retries)
+        assertEquals(0, advances)
+        compose.onNodeWithText("Skip for now").performClick()
+        assertEquals(1, advances)
     }
 
     @Test

@@ -965,7 +965,7 @@ import WhispCore
     }
   }
 
-  /// The shared failure: offline, so Try again leads, then Next and Reply.
+  /// Offline before the claim. Try again leads, followed by Skip for now.
   @Test func viewerFailedOffline() async throws {
     try await render("viewer-failed") {
       let maya = Person(id: "u-maya", name: "Maya Chen", imageURL: nil)

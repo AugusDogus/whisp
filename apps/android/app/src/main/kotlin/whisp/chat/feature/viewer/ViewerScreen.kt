@@ -169,8 +169,7 @@ data class ViewerItem(
 
 /**
  * Whether a tap here leaves by burning over the screen beneath: only past the last
- * whisp, and only a photo that is on screen (a video, a failure or a whisp still
- * opening leaves on the viewer's own backdrop).
+ * whisp, and only a photo that is on screen.
  */
 internal fun ViewerUiState.burnsAwayOnNext(reduceMotion: Boolean): Boolean =
     !reduceMotion && this is ViewerUiState.Showing && position.isLast && whisp.mediaKind == MediaKind.PHOTO
@@ -245,6 +244,7 @@ fun ViewerRoute(
             burnsAway = state.burnsAwayOnNext(reduceMotion)
             viewModel.next()
         },
+        onSkipFailed = viewModel::skipFailed,
         onClose = viewModel::close,
         onRetry = viewModel::retry,
         onUnreadable = viewModel::onUnreadable,
@@ -270,6 +270,7 @@ fun ViewerScreen(
     /** The whisp is fully on screen: acknowledge it. */
     onDisplayed: (deliveryId: String) -> Unit,
     onNext: () -> Unit,
+    onSkipFailed: () -> Unit = onNext,
     onClose: () -> Unit,
     onRetry: () -> Unit,
     onReply: (SendTarget) -> Unit = {},
@@ -325,7 +326,10 @@ fun ViewerScreen(
         burnsAway = false
         onClose()
     }
-    val reply = item?.replyTo?.let { target ->
+    var revealed by remember(state) { mutableStateOf(false) }
+    val canTap = state is ViewerUiState.Showing && revealed
+    val canReply = canTap || state is ViewerUiState.Unreadable || (state is ViewerUiState.Failed && !state.canSkipForNow)
+    val reply = item?.replyTo?.takeIf { canReply }?.let { target ->
         {
             haptics.confirm()
             advancing = false
@@ -359,23 +363,24 @@ fun ViewerScreen(
         null
     }
     val leaving = state == ViewerUiState.Closed && burnsAway
-    // The whisp whose media has drawn: its face moves up into the header then.
-    var revealed by remember { mutableStateOf<String?>(null) }
+    val tap = if (canTap) {
+        Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            role = Role.Button,
+            onClickLabel = advanceLabel,
+            onClick = next,
+        )
+    } else Modifier
     Box(
         modifier = Modifier
             .fillMaxSize()
             // Burning past the last photo: the screen beneath shows through the holes.
             .then(if (leaving) Modifier else Modifier.background(WhispTheme.brand.ink).inkBackdrop())
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Button,
-                onClickLabel = advanceLabel,
-                onClick = next,
-            )
+            .then(tap)
             .semantics {
                 customActions = buildList {
-                    add(CustomAccessibilityAction(advanceLabel) { next(); true })
+                    if (canTap && position?.isLast == false) add(CustomAccessibilityAction(advanceLabel) { next(); true })
                     if (reply != null) add(CustomAccessibilityAction(replyLabel) { reply(); true })
                     add(CustomAccessibilityAction(closeLabel) { close(); true })
                 }
@@ -459,7 +464,7 @@ fun ViewerScreen(
                             burn = { burn },
                             onDisplayed = {
                                 drawn = true
-                                revealed = deliveryId
+                                if (current == state) revealed = true
                                 onDrawn(deliveryId)
                             },
                             onProgress = { videoProgress = it },
@@ -470,10 +475,9 @@ fun ViewerScreen(
                         }
                     }
                     is ViewerUiState.Failed -> FailedPane(
-                        error = current.error,
-                        isLast = current.position.isLast,
+                        failure = current,
                         onRetry = onRetry,
-                        onNext = next,
+                        onNext = onSkipFailed,
                         onReply = reply,
                     )
                     is ViewerUiState.Unreadable -> ProblemPane(
@@ -485,7 +489,7 @@ fun ViewerScreen(
                         retryable = true,
                         isLast = current.position.isLast,
                         onRetry = onRetry,
-                        onNext = next,
+                        onNext = onSkipFailed,
                         onReply = reply,
                     )
                 }
@@ -512,7 +516,7 @@ fun ViewerScreen(
                 senderName = senderName,
                 // While decrypting, the face is the hero in the middle; the header names it.
                 showFace = when (state) {
-                    is ViewerUiState.Showing -> revealed == state.whisp.deliveryId
+                    is ViewerUiState.Showing -> revealed
                     is ViewerUiState.Failed, is ViewerUiState.Unreadable -> true
                     else -> false
                 },
@@ -550,7 +554,19 @@ fun ViewerScreen(
                 }
             }
         }
-        if (state is ViewerUiState.Showing) {
+        if (state is ViewerUiState.Opening || (state is ViewerUiState.Showing && !revealed)) {
+            var slow by remember(position) { mutableStateOf(false) }
+            LaunchedEffect(position) {
+                delay(3_000)
+                slow = true
+            }
+            if (slow) Text(
+                stringResource(R.string.viewer_still_loading),
+                color = Color.White,
+                modifier = Modifier.align(Alignment.Center).offset(y = 96.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        if (canTap) {
             Footer(
                 reply = reply,
                 replyTo = item?.replyTo,
@@ -1069,31 +1085,35 @@ private fun BoxScope.Showing(
  */
 @Composable
 private fun BoxScope.FailedPane(
-    error: UiError,
-    isLast: Boolean,
+    failure: ViewerUiState.Failed,
     onRetry: () -> Unit,
     onNext: () -> Unit,
     onReply: (() -> Unit)?,
 ) {
+    val error = failure.error
     val reason = (error as? UiError.Failure)?.reason
+    val downloadFailed = failure.canSkipForNow && (error == UiError.Offline || reason == FailureReason.OFFLINE)
     val alreadyOpened = reason == FailureReason.ALREADY_VIEWED
     ProblemPane(
         icon = if (alreadyOpened) Icons.Rounded.LocalFireDepartment else error.icon(),
         title = stringResource(
-            when (reason) {
-                FailureReason.ALREADY_VIEWED -> R.string.viewer_already_opened
-                FailureReason.SENT_BEFORE_DEVICE -> R.string.viewer_sent_before_device
+            when {
+                downloadFailed -> R.string.viewer_download_failed
+                alreadyOpened -> R.string.viewer_already_opened
+                reason == FailureReason.SENT_BEFORE_DEVICE -> R.string.viewer_sent_before_device
                 else -> R.string.viewer_failed
             },
         ),
         body = when {
+            downloadFailed -> stringResource(R.string.viewer_download_failed_body)
             alreadyOpened -> stringResource(R.string.viewer_already_opened_body)
             // Core text is diagnostic (logged by the view model), like Expo's FailureCopy.open.
             error is UiError.Problem -> stringResource(R.string.failure_open)
             else -> error.message()
         },
         retryable = error.retryable,
-        isLast = isLast,
+        isLast = failure.position.isLast,
+        skipForNow = failure.canSkipForNow,
         onRetry = onRetry,
         onNext = onNext,
         onReply = onReply,
@@ -1108,6 +1128,7 @@ private fun BoxScope.ProblemPane(
     body: String,
     retryable: Boolean,
     isLast: Boolean,
+    skipForNow: Boolean = false,
     onRetry: () -> Unit,
     onNext: () -> Unit,
     onReply: (() -> Unit)?,
@@ -1142,7 +1163,11 @@ private fun BoxScope.ProblemPane(
                     },
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text(stringResource(if (isLast) R.string.viewer_close else R.string.viewer_next))
+                    Text(stringResource(when {
+                        isLast -> R.string.viewer_close
+                        skipForNow -> R.string.viewer_skip_for_now
+                        else -> R.string.viewer_next
+                    }))
                 }
                 if (onReply != null) {
                     FilledTonalButton(

@@ -412,6 +412,7 @@ class ViewerViewModelTest {
     fun `advancing past the last whisp closes and releases it once`() = runTest(main.dispatcher) {
         val vm = viewModel("d1")
         advanceUntilIdle()
+        vm.onDrawn("d1")
 
         vm.next()
         vm.close()
@@ -483,29 +484,45 @@ class ViewerViewModelTest {
     }
 
     @Test
-    fun `skipping a whisp that was never drawn does not acknowledge it`() = runTest(main.dispatcher) {
+    fun `taps during a download or before the first frame never skip a whisp`() = runTest(main.dispatcher) {
+        val download = CompletableDeferred<Unit>()
+        core.onOpenWhisp = { id ->
+            if (id == "d1") download.await()
+            OpenedWhisp(id, "m-$id", "u1", MediaKind.PHOTO, "/$id.jpg")
+        }
         val vm = viewModel("d1", "d2")
-        advanceUntilIdle()
+        runCurrent()
+        vm.next()
+        runCurrent()
+        assertEquals(listOf("openWhisp:d1"), core.calls)
 
+        download.complete(Unit)
+        advanceUntilIdle()
         vm.next()
         advanceUntilIdle()
-
-        assertEquals(listOf("openWhisp:d1", "confirmUnviewed:d1", "releaseWhisp:d1", "openWhisp:d2", "confirmUnviewed:d2"), core.calls)
+        assertEquals(listOf("openWhisp:d1", "confirmUnviewed:d1"), core.calls)
+        vm.onDrawn("d1")
+        vm.next()
+        vm.next()
+        advanceUntilIdle()
+        vm.onDisplayed("d1")
+        vm.next()
+        advanceUntilIdle()
+        assertEquals("d2", (vm.state.value as ViewerUiState.Showing).whisp.deliveryId)
+        assertEquals(listOf("acknowledgeViewed:d1"), core.calls.filter { it.startsWith("acknowledgeViewed") })
     }
 
     @Test
-    fun `a late display callback from the previous whisp does not acknowledge the current one`() =
-        runTest(main.dispatcher) {
-            val vm = viewModel("d1", "d2")
-            advanceUntilIdle()
-            vm.next()
-            advanceUntilIdle()
-
-            vm.onDisplayed("d1")
-            advanceUntilIdle()
-
-            assertEquals(0, core.calls.count { it.startsWith("acknowledgeViewed") })
-        }
+    fun `a lost claim response never promises an unopened whisp even after another offline retry`() = runTest(main.dispatcher) {
+        core.onConfirmUnviewed = { throw CoreException.Network("offline") }
+        val vm = viewModel("d1", "d2")
+        advanceUntilIdle()
+        assertEquals(false, (vm.state.value as ViewerUiState.Failed).canSkipForNow)
+        core.onOpenWhisp = { throw CoreException.Network("offline") }
+        vm.retry()
+        advanceUntilIdle()
+        assertEquals(false, (vm.state.value as ViewerUiState.Failed).canSkipForNow)
+    }
 
     @Test
     fun `a failed whisp can be skipped to the next one`() = runTest(main.dispatcher) {
@@ -518,10 +535,13 @@ class ViewerViewModelTest {
         assertEquals(UiError.Offline, (vm.state.value as ViewerUiState.Failed).error)
 
         vm.next()
+        assertEquals(true, (vm.state.value as ViewerUiState.Failed).canSkipForNow)
+        vm.skipFailed()
         advanceUntilIdle()
 
         assertEquals("d2", (vm.state.value as ViewerUiState.Showing).whisp.deliveryId)
         assertEquals(1, core.calls.count { it == "releaseWhisp:d1" })
+        assertEquals(listOf("confirmUnviewed:d2"), core.calls.filter { it.startsWith("confirmUnviewed") })
     }
 
     @Test
