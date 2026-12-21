@@ -192,7 +192,7 @@ private struct RailItem: View {
   var body: some View {
     VStack(spacing: 6) {
       avatar
-        .viewerSource("rail-\(entry.id)", cornerRadius: 36)
+        .viewerSource("rail-\(entry.id)", cornerRadius: 12)
       Text(entry.shortName)
         .font(.caption.weight(.semibold))
         .lineLimit(1)
@@ -208,12 +208,8 @@ private struct RailItem: View {
     case .person(let person):
       EmberRing(person, diameter: NewRail.diameter, state: entry.ring, surface: Color(.systemGroupedBackground))
     case .group(let members):
-      // Three faces at most when a count badge sits in the corner, so the
-      // badge never covers a fourth face.
       EmberRing(state: entry.ring, diameter: NewRail.diameter, surface: Color(.systemGroupedBackground)) {
-        GroupAvatar(
-          members: members, size: NewRail.diameter, surface: Color(.systemGroupedBackground),
-          reservesBadgeCorner: entry.count > 0, ringed: true)
+        GroupAvatar(members: members, size: NewRail.diameter, ringed: true)
       }
     }
   }

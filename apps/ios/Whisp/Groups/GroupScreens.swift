@@ -26,7 +26,7 @@ struct GroupScreen: View {
     content
       .navigationTitle(name)
       .navigationBarTitleDisplayMode(.inline)
-      // The hero names the group; the bar keeps its buttons.
+      // The header names the group. The bar keeps its buttons.
       .toolbar(removing: .title)
       .toolbar {
         ToolbarItem(placement: .topBarTrailing) {
@@ -67,7 +67,7 @@ struct GroupScreen: View {
     case (_, .loading):
       List {
         Section {
-          header(unread: summary.map { Int($0.unreadCount) } ?? 0)
+          header
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
         }
@@ -89,7 +89,7 @@ struct GroupScreen: View {
     case (_, .loaded(let items)):
       List {
         Section {
-          header(unread: items.count)
+          header
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
         }
@@ -129,53 +129,64 @@ struct GroupScreen: View {
     return Button {
       open(group)
     } label: {
-      HStack(spacing: 14) {
-        EmberRing(person, diameter: 52, state: RingState(ring: .unread(group.newest.mediaKind, count: group.items.count)))
-          .viewerSource("group-sender-\(group.id)", cornerRadius: 30)
-        VStack(alignment: .leading, spacing: 3) {
-          Text(person.name).font(.body.weight(.bold)).lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-          HStack(spacing: 6) {
-            StatusGlyph(status: status)
-            status.line
+      let avatar = EmberRing(person, diameter: 52, state: RingState(ring: .unread(group.newest.mediaKind, count: group.items.count)))
+        .viewerSource("group-sender-\(group.id)", cornerRadius: 30)
+      let name = Text(person.name).font(.body.bold())
+      let count = CountBadge(count: group.items.count)
+      Group {
+        if dynamicTypeSize.isAccessibilitySize {
+          VStack(alignment: .leading, spacing: 6) {
+            HStack {
+              avatar
+              Spacer()
+              count
+            }
+            name
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+              StatusGlyph(status: status)
+              Text(status.text).fontWeight(.semibold).foregroundStyle(status.textStyle)
+            }
+            .font(.subheadline)
+            Text(RelativeTime.short(group.newest.receivedAt)).font(.caption).foregroundStyle(Theme.ash)
           }
-          .font(.subheadline)
-          .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+        } else {
+          HStack(spacing: 14) {
+            avatar
+            VStack(alignment: .leading, spacing: 3) {
+              name
+              HStack(spacing: 6) {
+                StatusGlyph(status: status)
+                status.line
+              }
+              .font(.subheadline)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 8)
+            count
+          }
         }
-        Spacer(minLength: 8)
-        CountBadge(count: group.items.count)
       }
-      .frame(minHeight: 64)
+      .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
       .contentShape(.rect)
     }
     .buttonStyle(.plain)
     .listRowInsets(FriendRowView.insets)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(
-      "\(person.name), \(group.items.count == 1 ? "1 new whisp" : "\(group.items.count) new whisps"), \(status.text)")
+      "\(person.name), \(group.items.count == 1 ? "1 new whisp" : "\(group.items.count) new whisps"), \(status.text), \(RelativeTime.short(group.newest.receivedAt))")
     .accessibilityAddTraits(.isButton)
     .accessibilityHint("Opens the whisps. Each can be viewed once.")
   }
 
-  /// The group's faces (lit when something waits), its name, and a strip of
-  /// who is in it. The row's faces zoom into this hero. Your own face is only
-  /// in the strip, as in Messages.
-  private func header(unread: Int) -> some View {
+  private var header: some View {
     VStack(spacing: 14) {
-      EmberRing(
-        state: RingState(ring: unread > 0 ? .unread(.photo, count: unread) : .none), diameter: 96,
-        surface: Color(.systemGroupedBackground)
-      ) {
-        GroupAvatar(
-          members: members.filter { $0.id != model.account?.id }, size: 96, surface: Color(.systemGroupedBackground),
-          ringed: true)
-      }
       VStack(spacing: 2) {
         Text(name)
-          .font(.system(.title2, design: .rounded, weight: .bold))
+          .font(.system(dynamicTypeSize.isAccessibilitySize ? .headline : .title, design: .rounded, weight: .bold))
           .multilineTextAlignment(.center)
           .accessibilityAddTraits(.isHeader)
         Text(memberCount == 1 ? "1 member" : "\(memberCount) members")
-          .font(.subheadline)
+          .font(dynamicTypeSize.isAccessibilitySize ? .caption : .subheadline)
           .foregroundStyle(.secondary)
       }
       .accessibilityElement(children: .combine)
@@ -227,7 +238,7 @@ struct GroupScreen: View {
       }
     }
     .padding(.vertical, 4)
-    // Centered under the hero when everyone fits; a scrolling strip otherwise.
+    // Center the members below the name when everyone fits, scroll otherwise.
     return ViewThatFits(in: .horizontal) {
       strip.padding(.horizontal, 16).frame(maxWidth: .infinity)
       ScrollView(.horizontal) { strip }
@@ -245,12 +256,13 @@ struct GroupScreen: View {
     Button {
       router.compose(to: .group(groupId))
     } label: {
-      Label("Send to \(name)", systemImage: "camera.fill")
+      Label(dynamicTypeSize.isAccessibilitySize ? "Send whisp" : "Send to \(name)", systemImage: "camera.fill")
         .font(.headline.bold())
         .lineLimit(2)
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
     }
+    .accessibilityLabel("Send to \(name)")
     .buttonStyle(.glassProminent)
     .tint(Theme.primary)
     .foregroundStyle(Theme.onPrimary)
@@ -401,8 +413,7 @@ struct GroupSettingsScreen: View {
     Form {
       Section {
         VStack(spacing: 10) {
-          GroupAvatar(
-            members: group.members.map(Person.init), size: 80, surface: Color(.systemGroupedBackground))
+          GroupAvatar(members: group.members.map(Person.init), size: 80)
           Text(group.members.count == 1 ? "1 member" : "\(group.members.count) members")
             .font(.subheadline)
             .foregroundStyle(.secondary)
@@ -702,7 +713,7 @@ private struct GroupPreview: View {
 
   var body: some View {
     VStack(spacing: 10) {
-      GroupAvatar(members: members, size: 72, surface: Color(.systemGroupedBackground))
+      GroupAvatar(members: members, size: 72)
         .animation(Motion.pop(reduceMotion), value: members.map(\.id))
       Text(caption)
         .font(.subheadline.weight(.semibold))
@@ -735,7 +746,7 @@ struct NameGroupStep: View {
   var body: some View {
     ScrollView {
       VStack(spacing: 20) {
-        GroupAvatar(members: everyone, size: 112, surface: Color(.systemGroupedBackground))
+        GroupAvatar(members: everyone, size: 112)
           .padding(.top, 24)
         TextField("Name your group", text: $name)
           .font(.system(.title2, design: .rounded, weight: .bold))

@@ -295,7 +295,7 @@ internal fun ReviewRecipient(
         ) {
             when (target) {
                 is SendTarget.Friend -> Avatar(target.name, target.id, target.imageUrl, size = 26.dp, shape = CircleShape)
-                is SendTarget.Group -> GroupAvatar(target.name, emptyList(), size = 26.dp)
+                is SendTarget.Group -> GroupAvatar(emptyList(), size = 26.dp)
             }
             Text(
                 target.name, modifier = Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis,

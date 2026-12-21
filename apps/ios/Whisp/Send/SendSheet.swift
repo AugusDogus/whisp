@@ -213,11 +213,8 @@ struct SendSheet: View {
           ForEach(groups, id: \.id) { group in
             let selected = groupId == group.id
             SelectableRow(isSelected: selected) {
-              EmberRing(state: RingState(ring: selected ? .selected : .none), diameter: 44, surface: .clear) {
-                GroupAvatar(
-                  members: group.memberAvatars.map(model.person(for:)), size: 44, surface: Color(.systemBackground),
-                  ringed: true)
-              }
+              GroupAvatar(members: group.memberAvatars.map(model.person(for:)), size: 46)
+                .frame(width: 55, height: 55)
             } title: {
               Text(group.name)
             } subtitle: {
@@ -403,9 +400,7 @@ struct SendSheet: View {
       groupId = nil
     } label: {
       HStack(spacing: 6) {
-        GroupAvatar(
-          members: (model.groups.first { $0.id == id }?.memberAvatars ?? []).map(model.person(for:)), size: 28,
-          surface: .clear)
+        GroupAvatar(members: [], size: 28)
         Text(model.groupName(for: id)).font(.subheadline.weight(.semibold)).lineLimit(1)
         Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
       }

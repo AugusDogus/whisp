@@ -100,10 +100,14 @@ struct EmberRing<Content: View>: View {
       ring
         .frame(width: outer, height: outer)
       if let badge = state.badge {
-        CornerBadge(badge: badge, diameter: diameter, surface: surface)
-          // On the ring at 45 degrees, inside the frame (zoom sources clip to it).
-          .offset(x: diameter * 0.36, y: diameter * 0.36)
+        let corner = CornerBadge(badge: badge, diameter: diameter, surface: surface)
           .transition(.scale(scale: 0.4).combined(with: .opacity))
+        if case .count = badge {
+          corner.frame(width: outer, height: outer, alignment: .topTrailing)
+        } else {
+          // Sending reserves the upper corner for its recipient count.
+          corner.offset(x: diameter * 0.36, y: diameter * 0.36)
+        }
       }
     }
     .frame(width: outer, height: outer)

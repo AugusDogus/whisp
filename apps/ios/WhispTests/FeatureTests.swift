@@ -101,6 +101,18 @@ import WhispCore
 }
 
 @Suite @MainActor struct GroupAndRoutingTests {
+  @Test func groupAvatarKeepsTwoKnownFacesInTheSameOrderAfterRefresh() {
+    let people = [
+      Person(id: "0", name: "Someone", imageURL: nil, isUnknown: true),
+      Person(id: "3", name: "Chris", imageURL: nil),
+      Person(id: "1", name: "Alice", imageURL: nil),
+      Person(id: "2", name: "Bob", imageURL: nil),
+    ]
+    for members in [people, Array(people.reversed())] {
+      #expect(GroupAvatar(members: members).shown.map(\.id) == ["1", "2"])
+    }
+  }
+
   @Test func historyCanPeekCancelOpenAndReturnWithoutAdvancingToCamera() async throws {
     let router = Router()
     router.tab = .friends

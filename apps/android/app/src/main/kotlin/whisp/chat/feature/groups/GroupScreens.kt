@@ -78,6 +78,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -88,14 +89,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -103,18 +100,18 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import whisp.chat.R
-import whisp.chat.ui.theme.WhispTheme
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import whisp.chat.ui.components.skeletonPulse
 import whisp.chat.ui.components.SkeletonBar
 import whisp.chat.ui.components.SkeletonRows
 import whisp.chat.core.Friend
+import whisp.chat.core.FriendActivity
 import whisp.chat.core.GroupDetails
 import whisp.chat.core.GroupMember
 import whisp.chat.core.GroupMemberAvatar
-import whisp.chat.core.MediaKind
 import whisp.chat.data.UiError
 import whisp.chat.data.message
+import whisp.chat.feature.friends.ActivityLine
 import whisp.chat.feature.friends.SearchField
 import whisp.chat.feature.profile.SettingsRow
 import whisp.chat.feature.safety.SafetyMenuButton
@@ -130,13 +127,10 @@ import whisp.chat.ui.components.EmberCtaButton
 import whisp.chat.ui.components.EncryptionRow
 import whisp.chat.ui.components.ErrorPane
 import whisp.chat.ui.components.GroupAvatar
-import whisp.chat.ui.components.GroupEmberAvatar
 import whisp.chat.ui.components.PersonEmberAvatar
 import whisp.chat.ui.components.SelectableFace
 import whisp.chat.ui.components.StatusPane
-import whisp.chat.ui.components.ReceivedGlyph
 import whisp.chat.ui.components.hearthGlow
-import whisp.chat.ui.components.relativeToNow
 import whisp.chat.ui.components.rememberWhispHaptics
 import whisp.chat.ui.components.sectionHeader
 
@@ -185,6 +179,7 @@ fun GroupScreen(
 ) {
     val details = (state.details as? Load.Loaded)?.value
     val unread = state.unread.size
+    val largeText = LocalDensity.current.fontScale >= 1.5f
     Scaffold(
         modifier = Modifier
             .background(MaterialTheme.colorScheme.surfaceContainer)
@@ -214,11 +209,12 @@ fun GroupScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
+                val sendToGroup = stringResource(R.string.group_send, details?.name ?: initialName)
                 EmberCtaButton(
-                    label = stringResource(R.string.group_send, details?.name ?: initialName),
+                    label = if (largeText) stringResource(R.string.friends_send_whisp) else sendToGroup,
                     icon = Icons.Rounded.PhotoCamera,
                     onClick = onSend,
-                    modifier = Modifier.widthIn(max = 640.dp),
+                    modifier = Modifier.widthIn(max = 640.dp).semantics { contentDescription = sendToGroup },
                 )
             }
         },
@@ -233,16 +229,12 @@ fun GroupScreen(
             when (val load = state.details) {
                 Load.Loading -> GroupSkeleton(rows = 2)
                 is Load.Failed -> ErrorPane(stringResource(R.string.group_failed), load.error, onRefresh, Modifier.padding(top = 48.dp))
-                is Load.Loaded -> GroupContent(load.value, state.bySender, unread, myId, onOpen, onOpenMember, now, bottom = padding.calculateBottomPadding())
+                is Load.Loaded -> GroupContent(load.value, state.bySender, myId, onOpen, onOpenMember, now, bottom = padding.calculateBottomPadding())
             }
         }
     }
 }
 
-/**
- * The group's shape while it loads: the clover hero and its name as placeholders
- * over [rows] placeholder rows, so the page never holds a lone spinner (spec 3.8).
- */
 @Composable
 private fun GroupSkeleton(rows: Int, modifier: Modifier = Modifier) {
     val fill = MaterialTheme.colorScheme.surfaceContainerHighest
@@ -253,17 +245,13 @@ private fun GroupSkeleton(rows: Int, modifier: Modifier = Modifier) {
                 .widthIn(max = 640.dp)
                 .padding(horizontal = 16.dp),
         ) {
-            Box(
-                Modifier
-                    .padding(top = 24.dp, bottom = 16.dp)
-                    .size(120.dp)
-                    .skeletonPulse()
-                    .background(fill, MaterialShapes.Clover4Leaf.toShape()),
-            )
-            SkeletonBar(width = 140.dp, color = fill, height = 20.dp, modifier = Modifier.skeletonPulse())
+            Spacer(Modifier.height(24.dp))
+            SkeletonBar(width = 140.dp, color = fill, height = 24.dp, modifier = Modifier.skeletonPulse())
             Spacer(Modifier.height(10.dp))
-            SkeletonBar(width = 200.dp, color = fill, modifier = Modifier.skeletonPulse())
-            Spacer(Modifier.height(32.dp))
+            SkeletonBar(width = 80.dp, color = fill, modifier = Modifier.skeletonPulse())
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.padding(vertical = 24.dp)) {
+                repeat(4) { Box(Modifier.size(44.dp).skeletonPulse().background(fill, CircleShape)) }
+            }
             SkeletonRows(stringResource(R.string.group_loading), count = rows, face = 52.dp)
         }
     }
@@ -273,7 +261,6 @@ private fun GroupSkeleton(rows: Int, modifier: Modifier = Modifier) {
 private fun GroupContent(
     group: GroupDetails,
     senders: List<SenderWhisps>,
-    unread: Int,
     myId: String,
     onOpen: (SenderWhisps) -> Unit,
     onOpenMember: (GroupMember) -> Unit,
@@ -289,7 +276,7 @@ private fun GroupContent(
             .widthIn(max = 640.dp)
             .fillMaxSize(),
     ) {
-        item(key = "hero") { GroupHero(group, unread, myId, onOpenMember) }
+        item(key = "hero") { GroupHeader(group, myId, onOpenMember) }
         if (senders.isEmpty()) {
             item(key = "none") { NothingNewCard(group.name, Modifier.padding(top = 16.dp).animateItem()) }
         } else {
@@ -308,20 +295,7 @@ private fun GroupContent(
                     PersonEmberAvatar(sender.name, sender.senderId, sender.imageUrl, AvatarRing.Unread(count, kind), size = 52.dp)
                 },
                 supportingContent = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ReceivedGlyph(unread = true, kind = kind)
-                        val status = stringResource(if (kind == MediaKind.VIDEO) R.string.activity_new_video else R.string.activity_new_whisp)
-                        val time = newest.receivedAt.relativeToNow(now)
-                        val ash = MaterialTheme.colorScheme.onSurfaceVariant
-                        Text(
-                            buildAnnotatedString {
-                                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(status) }
-                                withStyle(SpanStyle(color = ash)) { append(" · $time") }
-                            },
-                            color = WhispTheme.signalInk,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
+                    ActivityLine(FriendActivity.Received(kind, newest.receivedAt, unread = true), now)
                 },
                 trailingContent = { CountBadge(count) },
                 modifier = Modifier
@@ -333,34 +307,24 @@ private fun GroupContent(
     }
 }
 
-/**
- * The group's face: its clover of members (turning while whisps wait), its name,
- * how many are in it, and the members themselves, you first then by name, each face opening
- * that person's profile.
- */
 @Composable
-private fun GroupHero(group: GroupDetails, unread: Int, myId: String, onOpenMember: (GroupMember) -> Unit) {
-    val others = group.members.filter { it.id != myId }
-    val avatars = (others.take(3) + group.members.filter { it.id == myId }).take(4)
-        .map { GroupMemberAvatar(it.id, it.imageUrl, it.name) }
-    val ring = if (unread > 0) AvatarRing.Unread(unread, null) else AvatarRing.None
+private fun GroupHeader(group: GroupDetails, myId: String, onOpenMember: (GroupMember) -> Unit) {
     val strip = memberStrip(group.members, myId)
+    val largeText = LocalDensity.current.fontScale >= 1.5f
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
-            // Room above for the halo: the list clips at its top edge.
             .padding(top = 24.dp, bottom = 12.dp),
     ) {
-        GroupEmberAvatar(group.name, avatars, ring, size = 112.dp, more = (group.members.size - avatars.size).coerceAtLeast(0))
         Text(
             group.name,
-            style = MaterialTheme.typography.headlineMediumEmphasized,
+            style = if (largeText) MaterialTheme.typography.titleLargeEmphasized else MaterialTheme.typography.headlineMediumEmphasized,
             textAlign = TextAlign.Center,
-            maxLines = 2,
+            maxLines = if (largeText) Int.MAX_VALUE else 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+                .padding(horizontal = 16.dp)
                 .semantics { heading() },
         )
         Text(
@@ -382,7 +346,7 @@ private fun GroupHero(group: GroupDetails, unread: Int, myId: String, onOpenMemb
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .width(64.dp)
+                        .then(if (largeText) Modifier.widthIn(min = 56.dp, max = 168.dp).padding(horizontal = 3.dp) else Modifier.width(64.dp))
                         .clip(MaterialTheme.shapes.medium)
                         .then(if (you) Modifier else Modifier.clickable(onClickLabel = member.name) { onOpenMember(member) })
                         .padding(vertical = 4.dp),
@@ -629,7 +593,7 @@ fun GroupSettingsScreen(
 }
 
 /**
- * The group's name, edited in place over its clover. Save appears only when the
+ * The group's name, edited next to the member avatars. Save appears only when the
  * name changed and is valid; the counter only near the limit.
  */
 @Composable
@@ -652,9 +616,7 @@ private fun GroupNameCard(
             .padding(start = 16.dp, end = 12.dp, top = 16.dp, bottom = 12.dp),
     ) {
         GroupAvatar(
-            name = group.name,
-            members = group.members.take(4).map { GroupMemberAvatar(it.id, it.imageUrl, it.name) },
-            more = (group.members.size - 4).coerceAtLeast(0),
+            members = group.members.map { GroupMemberAvatar(it.id, it.imageUrl, it.name) },
             size = 72.dp,
         )
         Column(Modifier.weight(1f).padding(start = 8.dp)) {
@@ -954,7 +916,7 @@ private fun peopleAndYou(members: List<Friend>): String =
         members.map { it.name.substringBefore(' ') } + stringResource(R.string.encryption_you),
     )
 
-/** Who is in so far: a live clover of the picked faces over one line. */
+/** Preview the selected members beside the count. */
 @Composable
 private fun PickPreview(members: List<Friend>, caption: String) {
     Row(
@@ -967,13 +929,13 @@ private fun PickPreview(members: List<Friend>, caption: String) {
             .padding(16.dp)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
     ) {
-        GroupAvatar(name = "", members = members.take(4).map { GroupMemberAvatar(it.id, it.imageUrl, it.name) }, size = 56.dp, more = (members.size - 4).coerceAtLeast(0))
+        GroupAvatar(members.map { GroupMemberAvatar(it.id, it.imageUrl, it.name) }, size = 56.dp)
         Text(caption, style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.weight(1f))
     }
 }
 
 /**
- * Step 2: the group taking shape, its live clover beside the name typed straight
+ * Step 2: the group taking shape, its avatars beside the name typed straight
  * into the card, and who is in it under that. The counter shows only near the limit.
  */
 @Composable
@@ -989,9 +951,7 @@ private fun NewGroupCard(name: String, onName: (String) -> Unit, members: List<F
             .padding(horizontal = 16.dp, vertical = 24.dp),
     ) {
         GroupAvatar(
-            name = name,
-            members = members.take(4).map { GroupMemberAvatar(it.id, it.imageUrl, it.name) },
-            more = (members.size - 4).coerceAtLeast(0),
+            members = members.map { GroupMemberAvatar(it.id, it.imageUrl, it.name) },
             size = 112.dp,
         )
         TextField(

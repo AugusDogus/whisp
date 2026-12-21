@@ -28,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,9 +81,7 @@ val EmberAvatarInset: Dp = RingStroke + RingGap + 1.dp
  * [size] is the face; the component is [size] + 2 x [EmberAvatarInset] so rings
  * never shift layout. Decorative: the row or rail item owns the label.
  *
- * [restShape] is the face's resting silhouette (circle for people, clover for
- * groups); [unreadShape] is what it becomes while whisps wait. [face] draws the
- * picture unclipped; this component clips it.
+ * [unreadShape] surrounds the face while whisps wait. The ring turns independently of the face.
  */
 @Composable
 fun EmberAvatar(
@@ -92,16 +89,9 @@ fun EmberAvatar(
     size: Dp,
     modifier: Modifier = Modifier,
     showCount: Boolean = false,
-    restShape: RoundedPolygon = MaterialShapes.Circle,
     unreadShape: RoundedPolygon = MaterialShapes.Cookie9Sided,
-    /** 0..1: an unread cookie relaxing back to [restShape] (rail tap, before the viewer opens). */
+    /** 0..1: an unread cookie relaxing back to a circle (rail tap, before the viewer opens). */
     settle: Float = 0f,
-    /**
-     * True when [face] turns with the shape and keeps its own parts upright via
-     * [LocalFaceTurn] (a group's faces ride the clover's leaves). False keeps the
-     * whole face upright while the shape turns behind it.
-     */
-    faceTurns: Boolean = false,
     face: @Composable BoxScope.() -> Unit,
 ) {
     val brand = WhispTheme.brand
@@ -139,6 +129,8 @@ fun EmberAvatar(
     } else {
         null
     }
+    val faceRotation = rotation.takeUnless { unreadShape == MaterialShapes.Circle }
+    val restShape = MaterialShapes.Circle
     val restOutline = restShape.toShape()
     val unreadOutline = unreadShape.toShape()
     val total = size + EmberAvatarInset * 2
@@ -230,13 +222,13 @@ fun EmberAvatar(
             modifier = Modifier
                 .size(size)
                 .graphicsLayer {
-                    val turn = rotation?.value ?: 0f
+                    val turn = faceRotation?.value ?: 0f
                     rotationZ = turn
                     val morphProgress = (if (unread != null) 1f - settle else pulse.value).coerceIn(0f, 1f)
                     // Reuse cached static shapes when not mid-morph so rotation never re-tessellates polygons,
                     // and fetch cached Morph instances lazily only during active morph transitions.
                     shape = when {
-                        morphProgress <= 0f -> restOutline
+                        morphProgress <= 0f || (unread != null && unreadShape == restShape) -> restOutline
                         unread != null && morphProgress >= 1f -> unreadOutline
                         else -> MorphShape(
                             if (unread != null) CachedShapes.morph(restShape, unreadShape) else CachedShapes.morph(restShape, MaterialShapes.SoftBurst),
@@ -248,18 +240,11 @@ fun EmberAvatar(
                 .then(if (desaturate) Modifier.desaturated(alpha = if (darkSurface) 0.75f else 0.55f) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
-            if (faceTurns) {
-                // The clip turns; the faces orbit with it, each placed by the turn and kept upright.
-                Box(Modifier.graphicsLayer { rotationZ = -(rotation?.value ?: 0f) }, contentAlignment = Alignment.Center) {
-                    CompositionLocalProvider(LocalFaceTurn provides { rotation?.value ?: 0f }) { face() }
-                }
-            } else {
-                Box(
-                    Modifier.graphicsLayer { rotationZ = -(rotation?.value ?: 0f) },
-                    contentAlignment = Alignment.Center,
-                    content = face,
-                )
-            }
+            Box(
+                Modifier.graphicsLayer { rotationZ = -(faceRotation?.value ?: 0f) },
+                contentAlignment = Alignment.Center,
+                content = face,
+            )
         }
         CornerBadge(ring, showCount, Modifier.align(Alignment.TopEnd))
     }
