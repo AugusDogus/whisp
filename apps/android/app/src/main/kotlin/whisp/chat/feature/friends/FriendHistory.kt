@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material3.CircularProgressIndicator
@@ -150,18 +151,20 @@ internal fun FriendHistoryContent(
     var showFilters by remember(friend.id) { mutableStateOf(filter != HistoryFilter.ALL) }
     var expandedId by remember(friend.id, filter) { mutableStateOf<String?>(null) }
     Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.safeDrawingPadding().padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            HistoryHeader(friend, totals, showFilters) {
-                showFilters = !showFilters
-                if (!showFilters && filter != HistoryFilter.ALL) onSelect(HistoryFilter.ALL)
+        Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.padding(horizontal = 18.dp)) {
+                HistoryHeader(friend, totals, showFilters) {
+                    showFilters = !showFilters
+                    if (!showFilters && filter != HistoryFilter.ALL) onSelect(HistoryFilter.ALL)
+                }
+                if (showFilters) DirectionPicker(filter, onSelect)
             }
-            if (showFilters) DirectionPicker(filter, onSelect)
             androidx.compose.runtime.key(filter) {
                 LazyColumn(
                     // Pages arrive newest first. Anchor entry zero at the bottom as older pages append.
                     reverseLayout = true,
                     verticalArrangement = if (entries.isEmpty()) Arrangement.Top else Arrangement.Bottom,
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.fillMaxSize(),
                 ) {
@@ -176,12 +179,14 @@ internal fun FriendHistoryContent(
                     itemsIndexed(entries, key = { _, entry -> entry.id }) { i, entry ->
                         val day = entry.sentAt.atZone(zone).toLocalDate()
                         val older = entries.getOrNull(i + 1)
+                        val newer = entries.getOrNull(i - 1)
                         val startsDay = older?.sentAt?.atZone(zone)?.toLocalDate() != day
                         Column {
                             if (startsDay) DayLabel(day, today)
                             Receipt(
                                 entry, zone, friend.name, senders,
                                 showSender = startsDay || older?.sentByMe != entry.sentByMe,
+                                endsGroup = newer?.sentByMe != entry.sentByMe || newer.sentAt.atZone(zone).toLocalDate() != day,
                                 expanded = expandedId == entry.id,
                                 onToggle = { expandedId = if (expandedId == entry.id) null else entry.id },
                             )
@@ -274,7 +279,7 @@ private fun DayLabel(date: LocalDate, today: LocalDate) {
         else -> date.format(DateTimeFormatter.ofPattern("EEEE"))
     }
     Row(
-        Modifier.fillMaxWidth().padding(top = 18.dp).semantics(mergeDescendants = true) { heading() },
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(top = 10.dp).semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         HorizontalDivider(Modifier.weight(1f))
@@ -325,7 +330,7 @@ private fun ReceiptGlyph(entry: FriendHistoryEntry) {
 @Composable
 private fun Receipt(
     entry: FriendHistoryEntry, zone: ZoneId, friendName: String, senders: SenderColors,
-    showSender: Boolean, expanded: Boolean, onToggle: () -> Unit,
+    showSender: Boolean, endsGroup: Boolean, expanded: Boolean, onToggle: () -> Unit,
 ) {
     val opened = entry.openedAt
     val sender = if (entry.sentByMe) stringResource(R.string.history_you) else friendName
@@ -344,10 +349,16 @@ private fun Receipt(
     }
     val description = stringResource(R.string.history_receipt, sender, sent, status)
     val action = stringResource(if (expanded) R.string.history_hide_times else R.string.history_show_times)
+    // The corners at a shared edge must fit inside the inset of the continuous sender line.
+    val top = if (showSender) 16.dp else 10.dp
+    val bottom = if (endsGroup) 16.dp else 10.dp
     Column(
-        Modifier.fillMaxWidth().padding(top = if (showSender) 9.dp else 0.dp)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom))
+            .background(if (expanded) colors.surfaceContainer else Color.Transparent)
             .clickable(role = Role.Button, onClickLabel = action, onClick = onToggle)
-            .semantics { contentDescription = if (details == null) description else "$sender, $status, $details" },
+            .semantics { contentDescription = if (details == null) description else "$sender, $status, $details" }
+            .padding(horizontal = 10.dp)
+            .padding(top = if (showSender) 8.dp else 0.dp, bottom = if (endsGroup) 8.dp else 0.dp),
     ) {
         if (showSender) {
             Row(Modifier.padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -369,7 +380,7 @@ private fun Receipt(
             }.padding(start = 10.dp),
         ) {
             Row(
-                Modifier.heightIn(min = if (showSender) 32.dp else 48.dp),
+                Modifier.heightIn(min = if (showSender) 28.dp else 48.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 ReceiptGlyph(entry)
@@ -379,7 +390,10 @@ private fun Receipt(
                 )
             }
             if (details != null) {
-                Text(details, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Text(
+                    details, Modifier.padding(top = 2.dp, bottom = if (endsGroup) 4.dp else 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                )
             }
         }
     }

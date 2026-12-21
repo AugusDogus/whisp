@@ -3,8 +3,10 @@ package whisp.chat.screenshots
 import android.app.Application
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import coil3.ImageLoader
@@ -222,7 +224,11 @@ class PersonalColorScreenshotTest {
     @Test fun darkCamera() = camera(Me.Dark)
 
     @Test fun friendHistoryLight() = history("history_light", false, HistoryFilter.ALL)
-    @Test fun friendHistoryDark() = history("history_dark", true, HistoryFilter.ALL)
+    @Test fun friendHistoryDark() {
+        history("history_dark", true, HistoryFilter.ALL)
+        compose.onNode(hasText("You") and hasText("Unopened")).performClick()
+        compose.onRoot().captureRoboImage("src/test/screenshots/personal_gray_history_expanded.png", ScreenshotOptions.compare)
+    }
     @Test fun friendHistorySent() = history("history_sent", true, HistoryFilter.SENT)
     @Test fun friendHistoryReceived() = history("history_received", false, HistoryFilter.RECEIVED)
 
