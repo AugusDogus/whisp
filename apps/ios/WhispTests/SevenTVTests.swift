@@ -90,19 +90,22 @@
       let runs = Runs()
       let (gate, open) = AsyncStream<Void>.makeStream()
       let scrolledAway = Task { try await flights.load("tile", work: work(runs, gate: gate)) }
-      while runs.started.withLock({ $0 }) == 0 { await Task.yield() }
+      #expect(await eventually { runs.started.withLock { $0 } == 1 })
       scrolledAway.cancel()
-      // The abandoned run is cancelled; it finishes once it next checks.
-      open.yield()
+      // Work can start before the caller installs its cancellation handler. Let
+      // cancellation end the stream wait; finish it ourselves only on timeout.
+      if !(await eventually { runs.cancelled.withLock { $0 } == 1 }) {
+        open.finish()
+      }
       await #expect(throws: CancellationError.self) { try await scrolledAway.value }
       #expect(runs.cancelled.withLock { $0 } == 1)
       #expect(flights.running == 0)
 
       let (again, reopen) = AsyncStream<Void>.makeStream()
       async let later = flights.load("tile", work: work(runs, gate: again))
-      while runs.started.withLock({ $0 }) < 2 { await Task.yield() }
-      reopen.yield()
+      reopen.finish()
       #expect(try await later == 7)
+      #expect(runs.started.withLock { $0 } == 2)
     }
 
     @Test func aLoadKeepsRunningWhileAnyCallerWaits() async throws {
