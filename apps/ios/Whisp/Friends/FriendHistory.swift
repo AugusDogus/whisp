@@ -8,29 +8,26 @@ extension FriendHistoryPage {
     guard filter != .all else { return self }
     return Self(
       sent: sent, received: received, entries: entries.filter { $0.sentByMe == (filter == .sent) },
-      nextCursor: nil)
+      nextCursor: nil, observedAt: observedAt)
   }
 }
 
-/// The page owns its receipts. Closing it drops all three filters' pages.
 struct FriendHistory: View {
   let friend: Friend
   @Environment(AppModel.self) private var model
-  @State private var pages: [HistoryFilter: FriendHistoryPage] = [:]
-  @State private var filter: HistoryFilter
+  @Environment(\.scenePhase) private var phase
+  @State private var history: HistoryModel
   @State private var showFilters: Bool
   @State private var expandedID: String?
-  @State private var problem: Problem?
-  @State private var request = 0
-  @State private var loading = true
 
   init(friend: Friend, filter: HistoryFilter = .all) {
     self.friend = friend
-    _filter = State(initialValue: filter)
+    _history = State(initialValue: HistoryModel(filter: filter))
     _showFilters = State(initialValue: filter != .all)
   }
 
-  private var page: FriendHistoryPage? { pages[filter] }
+  private var page: FriendHistoryPage? { history.page }
+  private var filter: HistoryFilter { history.filter }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -51,9 +48,8 @@ struct FriendHistory: View {
             if entries.isEmpty {
               ContentUnavailableView(emptyTitle, systemImage: "clock")
             } else {
-              // Keep the server's newest-first indices stable when older pages arrive above.
-              ForEach(entries.indices.reversed(), id: \.self) { i in
-                let entry = entries[i]
+              // Delivery IDs stay stable when either end of the timeline grows.
+              ForEach(entries.enumerated().reversed(), id: \.element.id) { i, entry in
                 let older = i + 1 < entries.count ? entries[i + 1] : nil
                 let startsDay = older.map { !Calendar.current.isDate(entry.sentAt, inSameDayAs: $0.sentAt) } ?? true
                 VStack(spacing: 0) {
@@ -72,13 +68,27 @@ struct FriendHistory: View {
         .padding(.bottom, 24)
       }
       .defaultScrollAnchor(page?.entries.isEmpty == false ? .bottom : .top)
+      .onScrollGeometryChange(for: Bool.self) { geometry in
+        geometry.contentSize.height > geometry.containerSize.height &&
+          geometry.contentOffset.y + geometry.contentInsets.top < 240
+      } action: { _, nearTop in
+        if nearTop, page?.nextCursor != nil, history.problem == nil { history.fetchMore() }
+      }
       .id(filter)
     }
     .padding(.horizontal, 18)
     .frame(maxWidth: 580)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(Color(.systemBackground).ignoresSafeArea())
-    .task(id: request) { await load() }
+    .task(id: LoadKey(request: history.request, phase: phase)) {
+      guard phase != .background else { return }
+      await history.follow(friendID: friend.id, core: model.core, active: phase == .active)
+    }
+  }
+
+  private struct LoadKey: Equatable {
+    let request: Int
+    let phase: ScenePhase
   }
 
   private var emptyTitle: LocalizedStringKey {
@@ -90,15 +100,15 @@ struct FriendHistory: View {
   }
 
   @ViewBuilder private var olderReceipts: some View {
-    if loading {
+    if history.loading {
       ProgressView()
-    } else if let problem {
+    } else if let problem = history.problem {
       VStack {
         Text(problem.message).multilineTextAlignment(.center)
-        Button("Try again", action: fetchMore)
+        Button("Try again", action: history.fetchMore)
       }
     } else if page?.nextCursor != nil {
-      Button("Show older whisps", action: fetchMore)
+      Button("Show older whisps", action: history.fetchMore)
     } else if page?.entries.isEmpty == false {
       Text("Last 90 days").font(.footnote).foregroundStyle(Theme.ash)
     }
@@ -107,42 +117,11 @@ struct FriendHistory: View {
   private func select(_ selection: HistoryFilter) {
     guard selection != filter else { return }
     expandedID = nil
-    filter = selection
-    problem = nil
-    loading = page == nil
-    request += 1
-  }
-
-  private func fetchMore() {
-    loading = true
-    problem = nil
-    request += 1
-  }
-
-  private func load() async {
-    guard loading else { return }
-    let selection = filter
-    let previous = page
-    do {
-      let next = try await model.core.friendHistory(friendId: friend.id, filter: selection, cursor: previous?.nextCursor)
-      try Task.checkCancellation()
-      guard selection == filter else { return }
-      pages[selection] = FriendHistoryPage(
-        sent: next.sent, received: next.received, entries: (previous?.entries ?? []) + next.entries,
-        nextCursor: next.nextCursor)
-      if selection == .all, previous == nil, next.nextCursor == nil {
-        pages[.sent] = next.filtered(by: .sent)
-        pages[.received] = next.filtered(by: .received)
-      }
-    } catch {
-      guard !Task.isCancelled, selection == filter else { return }
-      problem = Problem(error, during: "friendHistory")
-    }
-    loading = false
+    history.select(selection)
   }
 
   private var summary: some View {
-    let totals = page ?? pages[.all] ?? pages[.sent] ?? pages[.received]
+    let totals = history.totals
     return HStack(spacing: 13) {
       Avatar(Person(friend), size: 46)
         .overlay { if friend.unreadCount > 0 { Circle().stroke(Theme.signal, lineWidth: 2).padding(-3) } }

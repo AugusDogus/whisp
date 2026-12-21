@@ -27,7 +27,6 @@ import org.robolectric.annotation.Config
 import whisp.chat.core.Account
 import whisp.chat.core.Friend
 import whisp.chat.core.FriendHistoryPage
-import whisp.chat.data.CoreOutcome
 import whisp.chat.ui.app.HomePager
 import whisp.chat.ui.app.TopLevel
 import whisp.chat.ui.theme.WhispTheme
@@ -54,8 +53,8 @@ class FriendSwipeTest {
             back = requireNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
             WhispTheme(reduceMotion = still) {
                 pager = rememberPagerState { TopLevel.entries.size }
-                HistoryPages(enabled = pager.settledPage == TopLevel.Friends.ordinal, load = { id, _, _ ->
-                    CoreOutcome.Success(FriendHistoryPage(if (id == "u1") 12u else 3u, 5u, emptyList(), null))
+                HistoryPages(enabled = pager.settledPage == TopLevel.Friends.ordinal, source = testHistory { id, _, _ ->
+                    FriendHistoryPage(if (id == "u1") 12u else 3u, 5u, emptyList(), null)
                 }) {
                     HomePager(pager, swipeable = true, onBack = null) { tab ->
                         if (tab == TopLevel.Friends) {

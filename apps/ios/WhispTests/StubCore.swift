@@ -32,6 +32,9 @@ class StubCore: WhispCoreProtocol, @unchecked Sendable {
   func refreshDiscordProfile(userId: String, mode: ProfileRefresh) async throws -> DiscordProfile {
     throw stub("refresh_discord_profile")
   }
+  func cachedFriendHistory(friendId: String) -> FriendHistoryPage? { nil }
+  func refreshFriendHistory(friendId: String, filter: HistoryFilter, previous: FriendHistoryPage) async throws -> FriendHistoryPage { previous }
+  func historyMedia(friendId: String, page: FriendHistoryPage) async throws -> FriendHistoryPage { page }
   func friendHistory(friendId: String, filter: HistoryFilter, cursor: String?) async throws -> FriendHistoryPage {
     throw stub("friendHistory")
   }

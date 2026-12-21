@@ -211,6 +211,12 @@ open class FakeCore : WhispCoreInterface {
 
     // Friends
 
+    override fun cachedFriendHistory(friendId: String): FriendHistoryPage? = null
+
+    override suspend fun refreshFriendHistory(friendId: String, filter: HistoryFilter, previous: FriendHistoryPage) = previous
+
+    override suspend fun historyMedia(friendId: String, page: FriendHistoryPage) = page
+
     override suspend fun friendHistory(friendId: String, filter: HistoryFilter, cursor: String?): FriendHistoryPage =
         error("unexpected friendHistory")
 
