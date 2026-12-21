@@ -221,7 +221,15 @@ fn friends_who_cannot_receive_are_skipped_by_one_shared_upload() {
     let h = SendHarness::partial();
     h.prepare(b"private media");
     assert_eq!(h.f.advance()["stage"], "continue");
-    assert_eq!(h.appended.lock().unwrap().len(), 1, "only bob is sealed");
+    {
+        let published = h.appended.lock().unwrap();
+        assert_eq!(published.len(), 1, "only bob is sealed");
+        let copies = published[0]["receiptCopies"].as_array().unwrap();
+        assert_eq!(copies.len(), 1, "only the sender has a History key");
+        assert_eq!(copies[0]["deviceId"], h.f.device);
+        let ciphertext = copies[0]["ciphertext"].as_str().unwrap();
+        assert_eq!(decode_base64(ciphertext.into()).unwrap().len(), 1201);
+    }
     assert_eq!(h.f.advance()["stage"], "upload");
     complete_send_upload(h.f.config.clone(), h.f.id.clone(), true).unwrap();
     assert_eq!(h.f.advance()["stage"], "confirm");

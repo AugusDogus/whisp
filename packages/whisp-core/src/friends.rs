@@ -31,6 +31,9 @@ pub struct FriendHistoryEntry {
     pub sent_by_me: bool,
     pub sent_at: SystemTime,
     pub opened_at: Option<SystemTime>,
+    /// None for older deliveries and when this device has no verified copy.
+    #[uniffi(default)]
+    pub media_kind: Option<MediaKind>,
 }
 
 #[derive(Deserialize)]
@@ -44,9 +47,46 @@ struct HistoryPage {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct HistoryRow {
+struct Marker {
     id: String,
     sent_by_me: bool,
+    envelope: Option<whisp_mls::history::Envelope>,
+}
+
+impl Marker {
+    fn kind(
+        &self,
+        reader: &whisp_mls::history::Reader,
+        root: &str,
+        device: &crate::device::Device,
+        friend: &str,
+    ) -> Option<MediaKind> {
+        let (sender, recipient) = if self.sent_by_me {
+            (device.user_id.as_str(), friend)
+        } else {
+            (friend, device.user_id.as_str())
+        };
+        let receipt = whisp_mls::history::Receipt {
+            delivery: &self.id,
+            sender,
+            recipient,
+        };
+        let kind = reader
+            .open(root, &device.device_id, &receipt, self.envelope.as_ref()?)
+            .ok()?;
+        Some(if kind.video() {
+            MediaKind::Video
+        } else {
+            MediaKind::Photo
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryRow {
+    #[serde(flatten)]
+    marker: Marker,
     sent_at: i64,
     opened_at: Option<i64>,
 }
@@ -171,6 +211,14 @@ pub struct FriendRequest {
     pub from_name: String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FriendResponse {
+    #[serde(flatten)]
+    row: FriendRow,
+    last_receipt: Option<Marker>,
+}
+
 /// A `friends.list` row (superjson dates decoded to Unix ms).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -202,6 +250,9 @@ pub(crate) struct FriendRow {
     pub last_sent_delivery: Option<SentDelivery>,
     #[serde(default)]
     pub last_mime_type: Option<String>,
+    /// Never persist the marker or its decrypted type in list snapshots.
+    #[serde(skip)]
+    pub receipt_kind: Option<MediaKind>,
     #[serde(default)]
     pub last_message_id: Option<String>,
     /// Older servers omit it; treat everyone as reachable, as they did.
@@ -283,29 +334,40 @@ impl WhispCore {
     ) -> Result<FriendHistoryPage, CoreError> {
         let epoch = self.account_epoch();
         let session = self.active_session().await?;
+        let mut input = self
+            .device_input(&session)
+            .await
+            .unwrap_or_else(|| json!({}));
+        input["friendId"] = json!(friend_id);
+        input["filter"] = json!(filter);
+        input["cursor"] = json!(cursor);
         let response = self
             .api
-            .query::<HistoryPage>(
-                &session.cookie,
-                "friends.history",
-                Some(json!({"friendId": friend_id, "filter": filter, "cursor": cursor})),
-            )
+            .query::<HistoryPage>(&session.cookie, "friends.history", Some(input))
             .await;
         let page = self.authorized(&session, response).await?;
+        let (mut entries, markers): (Vec<_>, Vec<_>) = page
+            .entries
+            .into_iter()
+            .map(|row| {
+                let entry = FriendHistoryEntry {
+                    id: row.marker.id.clone(),
+                    media_kind: None,
+                    sent_by_me: row.marker.sent_by_me,
+                    sent_at: crate::timestamp::system_time(row.sent_at),
+                    opened_at: row.opened_at.map(crate::timestamp::system_time),
+                };
+                (entry, Some((friend_id.clone(), row.marker)))
+            })
+            .unzip();
+        for (index, kind) in self.verified_markers(&session, markers).await {
+            entries[index].media_kind = Some(kind);
+        }
         self.in_account(epoch, "friend history", || {
             Ok(FriendHistoryPage {
                 sent: page.sent,
                 received: page.received,
-                entries: page
-                    .entries
-                    .into_iter()
-                    .map(|row| FriendHistoryEntry {
-                        id: row.id,
-                        sent_by_me: row.sent_by_me,
-                        sent_at: crate::timestamp::system_time(row.sent_at),
-                        opened_at: row.opened_at.map(crate::timestamp::system_time),
-                    })
-                    .collect(),
+                entries,
                 next_cursor: page.next_cursor,
             })
         })
@@ -472,9 +534,9 @@ impl WhispCore {
         let device = self.device_input(&session).await;
         let rows = self
             .api
-            .query::<Vec<FriendRow>>(&session.cookie, "friends.list", device)
+            .query::<Vec<FriendResponse>>(&session.cookie, "friends.list", device)
             .await;
-        let rows = self.authorized(&session, rows).await?;
+        let rows = self.resolve_friend_rows(&session, rows).await?;
         self.update_lists(epoch, "friends refresh", || {
             let forgets = self.forgotten_since(mark)?;
             self.store_friend_rows(
@@ -485,6 +547,59 @@ impl WhispCore {
             Ok(self.publish_views())
         })
         .await
+    }
+
+    /// Both the inbox poll and the Friends screen publish this same snapshot.
+    pub(crate) async fn resolve_friend_rows(
+        &self,
+        session: &crate::session::ActiveSession,
+        response: Result<Vec<FriendResponse>, CoreError>,
+    ) -> Result<Vec<FriendRow>, CoreError> {
+        let mut rows = self.authorized(session, response).await?;
+        let markers = rows
+            .iter_mut()
+            .map(|response| {
+                response
+                    .last_receipt
+                    .take()
+                    .map(|marker| (response.row.id.clone(), marker))
+            })
+            .collect();
+        for (index, kind) in self.verified_markers(session, markers).await {
+            rows[index].row.receipt_kind = Some(kind);
+        }
+        Ok(rows.into_iter().map(|response| response.row).collect())
+    }
+
+    /// Display-only. A locked key store or damaged marker must never prevent
+    /// delivery, list refresh or viewing times. Keep indices local to this batch.
+    async fn verified_markers(
+        &self,
+        session: &crate::session::ActiveSession,
+        markers: Vec<Option<(String, Marker)>>,
+    ) -> Vec<(usize, MediaKind)> {
+        if !markers.iter().flatten().any(|(_, m)| m.envelope.is_some()) {
+            return Vec::new();
+        }
+        let Ok(device) = self
+            .device(session, crate::device::DeviceAccess::Existing)
+            .await
+        else {
+            return Vec::new();
+        };
+        device
+            .read_history(move |reader, root, device| {
+                markers
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(|(index, pair)| {
+                        let (friend, marker) = pair?;
+                        Some((index, marker.kind(reader, root, device, &friend)?))
+                    })
+                    .collect()
+            })
+            .await
+            .unwrap_or_default()
     }
 
     async fn friends_mutation(&self, path: &str, input: Value) -> Result<OkResponse, CoreError> {

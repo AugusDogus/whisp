@@ -103,6 +103,38 @@ fn received_and_opened_when_the_partner_was_last() {
 }
 
 #[test]
+fn friends_use_the_latest_verified_marker_after_media_deletion() {
+    let mut friend = row("a");
+    friend.last_activity_timestamp = Some(T0 + 10);
+    friend.last_sent_opened = Some(true);
+    friend.receipt_kind = Some(MediaKind::Video);
+    let activity = |friend| {
+        friend_rows(&[friend], &[], &[], &SentKinds::default(), None)[0]
+            .activity
+            .clone()
+    };
+    assert!(matches!(
+        activity(friend.clone()),
+        Some(FriendActivity::Sent {
+            media_kind: Some(MediaKind::Video),
+            opened: true,
+            ..
+        })
+    ));
+    friend.partner_last_activity_timestamp = Some(T0 + 20);
+    assert!(matches!(
+        activity(friend.clone()),
+        Some(FriendActivity::Received {
+            media_kind: Some(MediaKind::Video),
+            unread: false,
+            ..
+        })
+    ));
+    let cached = serde_json::to_value(friend).unwrap();
+    assert!(cached.get("receiptKind").is_none());
+}
+
+#[test]
 fn pending_and_failed_jobs_override_the_row() {
     let rows = |status| {
         friend_rows(

@@ -7,7 +7,7 @@ use crate::{
     CoreError, MediaKind, WhispCore,
     client::blocking,
     device::{self, Device, DeviceAccess},
-    friends::FriendRow,
+    friends::FriendResponse,
     session::ActiveSession,
     wake::AsyncMutex,
 };
@@ -331,10 +331,10 @@ impl WhispCore {
             self.api
                 .query::<Vec<Delivery>>(&session.cookie, "messages.inbox", device.clone()),
             self.api
-                .query::<Vec<FriendRow>>(&session.cookie, "friends.list", device),
+                .query::<Vec<FriendResponse>>(&session.cookie, "friends.list", device),
         );
         let mut deliveries = self.authorized(&session, deliveries).await?;
-        let friend_rows = self.authorized(&session, friends).await?;
+        let friend_rows = self.resolve_friend_rows(&session, friends).await?;
         let names: HashMap<String, String> = friend_rows
             .iter()
             .map(|row| (row.id.clone(), row.name.clone()))

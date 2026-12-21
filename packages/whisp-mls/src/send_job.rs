@@ -70,6 +70,7 @@ struct Conversation {
     id: String,
     #[serde(default)]
     recipient_id: Option<String>,
+    receipt_id: Option<String>,
     // Servers without partial delivery send to every conversation.
     #[serde(default = "ready_by_default")]
     ready: bool,
@@ -82,6 +83,8 @@ fn ready_by_default() -> bool {
 struct Prepared {
     conversations: Vec<Conversation>,
     #[serde(default)]
+    receipt_targets: Vec<history::Target>,
+    #[serde(default)]
     device_identity_validated: bool,
     #[serde(default)]
     supports_atomic_begin: bool,
@@ -91,7 +94,7 @@ struct Prepared {
     supports_partial_delivery: bool,
 }
 /// Caller holds the device lease across preparation and publication.
-fn prepare(c: &SendConfig, api: &Api, job: &Job) -> Result<Prepared, MlsError> {
+fn prepare(c: &SendConfig, api: &Api, job: &Job) -> Result<(Prepared, MlsClient), MlsError> {
     check_device(c)?;
     let identity = MlsClient::restore_state(
         decode_base64(
@@ -106,6 +109,13 @@ fn prepare(c: &SendConfig, api: &Api, job: &Job) -> Result<Prepared, MlsError> {
         input["groupId"] = json!(group);
     } else {
         input["recipients"] = json!(job.recipients);
+        input["receiptKey"] = json!(history::register(
+            &c.root,
+            &c.storage_key,
+            &c.user_id,
+            &c.device_id,
+            &identity
+        )?);
     }
     let prepared: Prepared = match api.call("prepare", true, input.clone()) {
         // Older servers ignore signatureKey. Unregistered devices need
@@ -129,7 +139,7 @@ fn prepare(c: &SendConfig, api: &Api, job: &Job) -> Result<Prepared, MlsError> {
             json!({"deviceId":c.device_id,"signatureKey":signature_key}),
         )?;
     }
-    Ok(prepared)
+    Ok((prepared, identity))
 }
 fn directory(c: &SendConfig, id: &str) -> Result<PathBuf, MlsError> {
     uuid::Uuid::parse_str(id).map_err(|_| MlsError::protocol("send job ID validation"))?;
@@ -442,25 +452,53 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
         Phase::Publish { descriptor } => {
             // The same OS lock guards foreground receives, provisioning and reset.
             let _device = DeviceLease::acquire(&c.root)?;
-            let prepared = prepare(c, &api, job)?;
+            let (prepared, identity) = prepare(c, &api, job)?;
             let partial = prepared.supports_partial_delivery && job.group_id.is_none();
             let mut waiting = Vec::new();
             let mut sending = Vec::new();
+            let mut receipts = std::collections::HashMap::new();
             for conversation in prepared.conversations {
                 if partial && !conversation.ready {
                     waiting.extend(conversation.recipient_id);
                 } else {
+                    if let (Some(delivery), Some(recipient)) =
+                        (conversation.receipt_id, conversation.recipient_id)
+                    {
+                        if job.group_id.is_some()
+                            || !job.recipients.contains(&recipient)
+                            || uuid::Uuid::parse_str(&delivery).is_err()
+                        {
+                            return Err(MlsError::protocol("receipt audience"));
+                        }
+                        receipts.insert(conversation.id.clone(), (delivery, recipient));
+                    }
                     sending.push(conversation.id);
                 }
             }
             let sealed = sending.len();
             publish_all(&sending, |id| {
+                let copies = match receipts.get(id) {
+                    Some((delivery, recipient)) => history::Receipt {
+                        delivery,
+                        recipient,
+                        sender: &c.user_id,
+                    }
+                    .copies(
+                        &c.root,
+                        &identity,
+                        &c.device_id,
+                        matches!(job.kind, MediaKind::Video),
+                        &prepared.receipt_targets,
+                    )?,
+                    None => Vec::new(),
+                };
                 conversation::send(
                     &api,
                     id,
                     descriptor,
                     prepared.supports_atomic_begin,
                     prepared.supports_application_publish,
+                    &copies,
                 )
             })?;
             job.undelivered = waiting;

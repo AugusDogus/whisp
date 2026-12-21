@@ -142,8 +142,23 @@ async fn prepare_device_creates_registers_and_publishes_key_packages_for_both_su
         .iter()
         .find(|r| r.path == "/api/trpc/mls.register")
         .expect("register");
+    let mut input = register.input();
+    let key = input
+        .as_object_mut()
+        .expect("registration")
+        .remove("receiptKey")
+        .expect("History key");
+    for (field, size) in [("publicKey", 1216), ("signature", 64)] {
+        assert_eq!(
+            decode_base64(key[field].as_str().expect("base64").into())
+                .expect("key bytes")
+                .len(),
+            size
+        );
+    }
+    assert!(mls_root.join("history-v1.age").is_file());
     assert_eq!(
-        register.input(),
+        input,
         json!({"deviceId": info.device_id, "signatureKey": signature_key, "name": "Test device"})
     );
     assert_eq!(register.header("cookie"), Some(SESSION_COOKIE));
@@ -594,4 +609,133 @@ fn provisioning_decrypts_the_identity_once_and_keeps_one_key_per_private_file() 
             upload.id
         );
     }
+}
+
+#[tokio::test]
+async fn history_and_friends_verify_the_same_copy_and_only_forward_authentic_markers() {
+    use whisp_mls::history::{self, Envelope, Reader, Receipt, Target};
+    let root = tempfile::tempdir().unwrap();
+    let peer = tempfile::tempdir().unwrap();
+    let tablet = tempfile::tempdir().unwrap();
+    let peer_root = peer.path().to_str().unwrap();
+    let tablet_root = tablet.path().to_str().unwrap();
+    let peer_id = new_id();
+    let peer_identity = MlsClient::new(peer_id.clone()).unwrap();
+    let tablet_id = new_id();
+    let tablet_key = generate_storage_key();
+    let tablet_identity = MlsClient::new(tablet_id.clone()).unwrap();
+    let tablet_target = json!({
+        "deviceId":tablet_id, "userId":"user-1",
+        "signatureKey":encode_base64(tablet_identity.signature_key().unwrap()),
+        "receiptKey":history::register(tablet_root,&tablet_key,"user-1",&tablet_id,&tablet_identity).unwrap(),
+    });
+    let delivery = new_id();
+    let receipt = Receipt {
+        delivery: &delivery,
+        sender: "bea",
+        recipient: "user-1",
+    };
+    let signed = receipt.sign(&peer_identity, &peer_id, true).unwrap();
+    let signature = encode_base64(peer_identity.signature_key().unwrap());
+    let source = Arc::new(Mutex::new(Value::Null));
+    let registered = Arc::clone(&source);
+    let id = delivery.clone();
+    let server = MockServer::start(move |request| {
+        let mut source = registered.lock().unwrap();
+        match request.path.as_str() {
+            "/api/trpc/mls.register" => {
+                let mut target = request.input();
+                target["userId"] = json!("user-1");
+                *source = target;
+                Response::trpc(json!({"ok":true}), None)
+            }
+            "/api/trpc/friends.history" => {
+                assert_eq!(request.input()["deviceId"], source["deviceId"]);
+                let mut swapped = source["row"].clone();
+                swapped["id"] = json!(new_id());
+                Response::trpc(
+                    json!({"sent":0,"received":2,"entries":[source["row"],swapped]}),
+                    None,
+                )
+            }
+            "/api/trpc/friends.list" => Response::trpc(
+                json!([{
+                    "id":"bea","name":"Bea","partnerLastActivityTimestamp":42000,"lastReceipt":source["row"],
+                }]),
+                None,
+            ),
+            "/api/trpc/messages.inbox" => Response::trpc(json!([]), None),
+            "/api/trpc/mls.pendingReceipts" => {
+                let item = json!({"deliveryId":id,"sender":"bea","recipient":"user-1","target":tablet_target,"envelope":source["row"]["envelope"]});
+                let mut wrong = item.clone();
+                wrong["deliveryId"] = json!(new_id());
+                Response::trpc(json!([wrong, item]), None)
+            }
+            "/api/trpc/mls.shareReceipts" => Response::trpc(json!({"ok":true}), None),
+            _ => Response::json(404, &Value::Null),
+        }
+    });
+    let store = MemoryStore::default();
+    sign_in(&store);
+    let core = core_at(&server, root.path(), &store);
+    let session = core.active_session().await.unwrap();
+    let device = core
+        .device(&session, DeviceAccess::CreateIfMissing)
+        .await
+        .unwrap();
+    core.register_device(&session, &device).await.unwrap();
+    {
+        let mut source = source.lock().unwrap();
+        let target: Target = serde_json::from_value(source.clone()).unwrap();
+        source["row"] = json!({"id":delivery,"sentByMe":false,"sentAt":42000,"openedAt":45000,"envelope":{
+            "senderDeviceId":peer_id,"signatureKey":signature,"ciphertext":signed.seal(peer_root,&target).unwrap()
+        }});
+    }
+    let page = core
+        .friend_history("bea".into(), crate::HistoryFilter::All, None)
+        .await
+        .unwrap();
+    assert_eq!(page.entries[0].media_kind, Some(crate::MediaKind::Video));
+    assert_eq!(page.entries[1].media_kind, None);
+    assert!(matches!(
+        core.friends().await.unwrap()[0].activity,
+        Some(crate::FriendActivity::Received {
+            media_kind: Some(crate::MediaKind::Video),
+            unread: false,
+            ..
+        })
+    ));
+    let visible = core.friends.latest().unwrap();
+    core.refresh_inbox_impl().await.unwrap();
+    assert_eq!(visible, core.friends.latest().unwrap());
+    core.sync_receipt_copies(&session, &device).await.unwrap();
+    let requests = server.requests();
+    let shared = requests
+        .iter()
+        .find(|r| r.path.ends_with("mls.shareReceipts"))
+        .unwrap()
+        .input();
+    let copies = shared["copies"].as_array().unwrap();
+    assert_eq!(copies.len(), 1);
+    assert_eq!(copies[0]["deviceId"], tablet_id);
+    let forwarded = Envelope {
+        sender_device_id: peer_id,
+        signature_key: signature,
+        ciphertext: copies[0]["ciphertext"].as_str().unwrap().into(),
+    };
+    assert!(
+        Reader::load(tablet_root, &tablet_key)
+            .unwrap()
+            .open(tablet_root, &tablet_id, &receipt, &forwarded)
+            .unwrap()
+            .video()
+    );
+    std::fs::remove_file(device.root.join("history-v1.age")).unwrap();
+    core.refresh_inbox_impl().await.unwrap();
+    let page = core
+        .friend_history("bea".into(), crate::HistoryFilter::All, None)
+        .await
+        .unwrap();
+    assert_eq!(page.entries[0].media_kind, None);
+    assert!(page.entries[0].opened_at.is_some());
 }

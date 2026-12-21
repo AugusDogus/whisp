@@ -493,6 +493,7 @@ async fn friend_history_preserves_direction_receipts_and_pagination() {
     assert_eq!((page.sent, page.received), (71, 20));
     assert_eq!(page.next_cursor.as_deref(), Some("41:b"));
     assert!(page.entries[0].sent_by_me);
+    assert_eq!(page.entries[0].media_kind, None);
     assert_eq!(page.entries[0].opened_at, None);
     assert!(!page.entries[1].sent_by_me);
     assert_eq!(

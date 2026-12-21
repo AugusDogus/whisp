@@ -298,7 +298,15 @@ fn warm_send_uses_atomic_begin_and_prunes_retired_descriptors() {
             .unwrap();
         }
     });
-    send(&Api::new(&config).unwrap(), &id, &descriptor, true, false).unwrap();
+    send(
+        &Api::new(&config).unwrap(),
+        &id,
+        &descriptor,
+        true,
+        false,
+        &[],
+    )
+    .unwrap();
     let record = load(&config, &id).unwrap().unwrap();
     assert!(record.pending.is_none());
     let state = record.current.unwrap();
@@ -307,7 +315,15 @@ fn warm_send_uses_atomic_begin_and_prunes_retired_descriptors() {
     assert!(state.descriptors.contains_key(&descriptor.message_id));
     // A different device viewed the whisp while the job was paused. A receipt
     // retry must retire the local key even though no new append is needed.
-    send(&Api::new(&config).unwrap(), &id, &descriptor, true, false).unwrap();
+    send(
+        &Api::new(&config).unwrap(),
+        &id,
+        &descriptor,
+        true,
+        false,
+        &[],
+    )
+    .unwrap();
     server.join().unwrap();
     assert!(
         load(&config, &id)
