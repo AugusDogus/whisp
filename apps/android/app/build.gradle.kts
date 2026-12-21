@@ -1,4 +1,5 @@
 import java.net.URI
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -55,6 +56,13 @@ val posthogSessionReplay = providers.gradleProperty("whisp.posthogSessionReplay"
 val debugApiBaseUrl = apiOrigin("whisp.debug.apiBaseUrl", allowCleartext = true)
     ?: "http://10.0.2.2:3000"
 val releaseApiBaseUrl = apiOrigin("whisp.release.apiBaseUrl", allowCleartext = false)
+
+// Both apps use the release series base locally. CI overrides it for each run.
+val appVersionName = providers.gradleProperty("whisp.versionName").orNull ?: run {
+    val versions = Properties()
+    rootProject.file("../Version.xcconfig").inputStream().use { versions.load(it) }
+    requireNotNull(versions.getProperty("MARKETING_VERSION")) { "Missing MARKETING_VERSION in apps/Version.xcconfig" }
+}
 
 // Play requires a strictly increasing versionCode per upload; CI passes
 // -Pwhisp.versionCode=<n>. Local builds default to 1.
@@ -115,7 +123,7 @@ android {
         // libjnidispatch for x86, armeabi and mips; a device picking one of those
         // would install without the core and crash at launch.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
-        versionName = "0.4.11"
+        versionName = appVersionName
 
         // Must be a scheme the server trusts (packages/auth trustedOrigins).
         val authScheme = "whisp"

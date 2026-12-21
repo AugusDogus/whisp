@@ -15,6 +15,7 @@ Use lowercase **whisp** in user-facing text, app names, and brand references, in
 ## Native beta releases
 
 - Ship verified native changes on `main` to all current testers automatically. Google Play open testing and TestFlight, including Public Beta review, are already authorized. Do not ask again for each beta build or store update.
+- Every new native release gets a higher visible version, including single-platform hotfixes. The Release workflow increments the patch automatically. Change the shared base in `apps/Version.xcconfig` only for a new minor or major. Retry failed uploads on the original run.
 - Use the existing listings, signing identities and release workflow. Keep public production launches separate and require explicit approval for them.
 - Update regular whisp on physical phones only through Google Play or TestFlight. If a build has not reached a phone, wait for the store. Never sideload over a store install, uninstall it, or clear its data to force an update.
 - Report store availability separately from upload success. Check the installed build on the phone before claiming it has updated.

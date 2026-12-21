@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Prints the release identity as GitHub step outputs (key=value lines):
-#   version         MARKETING_VERSION from apps/ios/Config/Version.xcconfig. Android's
-#                   versionName (apps/android/app/build.gradle.kts) must be the same.
+#   version         The shared base version plus one patch per new Release run.
 #   build_number    BUILD_NUMBER_OFFSET + GITHUB_RUN_NUMBER. Used as both the iOS
 #                   CURRENT_PROJECT_VERSION and the Android versionCode. A fresh run gets
 #                   a new number; re-running jobs of a run keeps it.
@@ -12,9 +11,8 @@
 set -euo pipefail
 
 root="${1:-.}"
-version_file="$root/apps/ios/Config/Version.xcconfig"
+version_file="$root/apps/Version.xcconfig"
 release_file="$root/apps/ios/Config/Release.xcconfig"
-gradle_file="$root/apps/android/app/build.gradle.kts"
 
 fail() {
   echo "error: $*" >&2
@@ -36,22 +34,22 @@ positive_integer() {
   [[ "$value" =~ ^[1-9][0-9]{0,9}$ ]] || fail "$name must be a positive integer without leading zeros, but was '$value'."
 }
 
-version="$(xcconfig_value "$version_file" MARKETING_VERSION)"
+base_version="$(xcconfig_value "$version_file" MARKETING_VERSION)"
+base_run="$(xcconfig_value "$version_file" WHISP_VERSION_BASE_RUN)"
 eas_project_id="$(xcconfig_value "$release_file" WHISP_EAS_PROJECT_ID)"
 
-[[ -f "$gradle_file" ]] || fail "$gradle_file does not exist."
-version_names="$(sed -n -E 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]*)".*$/\1/p' "$gradle_file")"
-[[ -n "$version_names" && "$version_names" != *$'\n'* ]] ||
-  fail "$gradle_file must set versionName = \"<version>\" exactly once."
-if [[ "$version_names" != "$version" ]]; then
-  fail "the iOS and Android versions differ: MARKETING_VERSION is $version in $version_file, but versionName is \"$version_names\" in $gradle_file. Set both to the version being released and commit before running the release."
-fi
-# App Store Connect accepts up to three period-separated integers.
-[[ "$version" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] ||
-  fail "version '$version' is not one to three period-separated integers (for example 0.4.0), which App Store Connect requires."
-
 positive_integer GITHUB_RUN_NUMBER "${GITHUB_RUN_NUMBER:-}"
+positive_integer WHISP_VERSION_BASE_RUN "$base_run"
 positive_integer BUILD_NUMBER_OFFSET "${BUILD_NUMBER_OFFSET:-}"
+
+# GitHub keeps the run number on retries, including a retry of prepare.
+((GITHUB_RUN_NUMBER >= base_run)) ||
+  fail "Release run $GITHUB_RUN_NUMBER predates WHISP_VERSION_BASE_RUN $base_run. Check the release series in $version_file."
+[[ "$base_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]{0,9})$ ]] ||
+  fail "MARKETING_VERSION '$base_version' must be major.minor.patch without leading zeros."
+patch=$((${base_version##*.} + GITHUB_RUN_NUMBER - base_run))
+version="${base_version%.*}.$patch"
+
 build_number=$((BUILD_NUMBER_OFFSET + GITHUB_RUN_NUMBER))
 # Play's versionCode ceiling.
 ((build_number <= 2100000000)) ||

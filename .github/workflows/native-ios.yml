@@ -4,6 +4,7 @@ on:
   pull_request:
     branches: ["**"]
     paths:
+      - "apps/Version.xcconfig"
       - "apps/ios/**"
       - "packages/whisp-core/**"
       - "packages/whisp-mls/**"
@@ -16,6 +17,7 @@ on:
   push:
     branches: ["main"]
     paths:
+      - "apps/Version.xcconfig"
       - "apps/ios/**"
       - "packages/whisp-core/**"
       - "packages/whisp-mls/**"

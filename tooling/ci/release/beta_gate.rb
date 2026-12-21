@@ -18,6 +18,7 @@ module BetaGate
     # A mixed commit can change iOS code and just Android tests, for example.
     exclusions = push_paths("release").grep(/^!/).map { |glob| glob.delete_prefix("!") }
     paths = paths.reject { |path| exclusions.any? { |glob| File.fnmatch?(glob, path, File::FNM_DOTMATCH) } }
+    return %w[ios android] if paths.include?("apps/Version.xcconfig")
     return %w[ios android] if paths.any? { |path| path.start_with?("packages/whisp-core/", "packages/whisp-mls/") }
 
     %w[ios android].select { |platform| paths.any? { |path| path.start_with?("apps/#{platform}/") } }

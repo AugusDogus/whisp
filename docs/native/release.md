@@ -52,19 +52,23 @@ Rolling back the API after native clients are out is not transparent; follow
 
 ## Versions and build numbers
 
-One source of truth each, checked by `tooling/ci/release-version.sh`:
+The Release workflow runs `tooling/ci/release-version.sh` once for both apps.
+Every new run advances the visible patch and the build number, including
+single-platform hotfixes and manual runs. Retrying a job keeps both numbers.
+Canceled or failed runs can leave gaps.
 
-- **Version** (user visible): `MARKETING_VERSION` in
-  `apps/ios/Config/Version.xcconfig`. Android's `versionName` in
-  `apps/android/app/build.gradle.kts` must be the same; the workflow fails
-  before building if they differ. Beta builds can share a version. When changing
-  it, bump both together. If the version has already been released on the App Store (by the Expo app or an
-  earlier native build), App Store Connect rejects new builds for it.
-- **Build number**: `BUILD_NUMBER_OFFSET` (in `.github/workflows/release.yml`)
-  plus the workflow's run number. The same number is the iOS
-  `CURRENT_PROJECT_VERSION` and the Android `versionCode`. A new run gets a new
-  number; re-running jobs of a run keeps it. The value in `Version.xcconfig`
-  and the Gradle default (1) are only for local builds.
+- **Visible version** starts at `MARKETING_VERSION` in `apps/Version.xcconfig`
+  on `WHISP_VERSION_BASE_RUN`. Every subsequent run adds one to the patch.
+  Run 21 is 0.4.11 (1021), run 22 is 0.4.12 (1022). CI passes the result to
+  Xcode as `MARKETING_VERSION` and to Gradle as `-Pwhisp.versionName`.
+  Local builds default to the shared base version.
+- **Build number** is `BUILD_NUMBER_OFFSET` (in `.github/workflows/release.yml`)
+  plus the workflow's run number. CI sets the iOS `CURRENT_PROJECT_VERSION`
+  and Android `versionCode` to that number. Local builds default to 1.
+
+Leave the base alone for patch releases. To start a new minor or major,
+set the higher version (for example `0.5.0`) and the next Release run number
+together in `apps/Version.xcconfig`. Changing this file releases both apps.
 
 The Expo app used EAS remote versioning (`appVersionSource: remote` with
 `autoIncrement`), so App Store Connect and Play already hold builds with
@@ -398,8 +402,8 @@ recorded frames only. They cannot recover a missing watchdog stack.
    (see "Order of deployment").
 2. The `release` environment has every secret above, and is limited to `main`.
 3. `BUILD_NUMBER_OFFSET` is above every Expo/EAS build number in both stores.
-4. Version bumped in `Version.xcconfig` and `build.gradle.kts`, committed to
-   `main`.
+4. The shared version and base run in `apps/Version.xcconfig` give a version
+   above the previous store releases.
 5. Export compliance reassessed for post-quantum MLS.
 6. After the run, test the upgrade on real devices: install the current store
    Expo build, sign in, send a whisp, then install the TestFlight build (or the
