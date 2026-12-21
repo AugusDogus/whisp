@@ -51,7 +51,10 @@ export function registerCiphersuiteTests() {
   test("the server advertises the suites it stores KeyPackages for", async () => {
     // Clients publish post-quantum keys only to a server listing PQ, so a
     // server rolled back to classical-only never receives them.
-    expect(await receiver.capabilities()).toEqual({ ciphersuites: [1, PQ] });
+    expect(await receiver.capabilities()).toEqual({
+      ciphersuites: [1, PQ],
+      receiptSync: true,
+    });
   });
 
   test("KeyPackages must declare the suite their bytes encode", async () => {

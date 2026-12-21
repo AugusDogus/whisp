@@ -10,6 +10,7 @@ import {
   MlsDraft,
   MlsConversation,
   MlsDraftConversation,
+  type ReceiptCopy,
 } from "@acme/db/schema";
 
 import { Blocking } from "./blocking";
@@ -283,6 +284,7 @@ export async function validateDraft(
   // Historical ciphertext cannot be recalled. Reject delivery if the active
   // roster changed after sealing, even before another device commits the change.
   const sealedRecipients: string[] = [];
+  const copies = new Map<string, ReceiptCopy[]>();
   const pendingRecipients: string[] = [];
   for (const conversationId of draft.conversationIds) {
     const entry = conversations.get(conversationId);
@@ -310,11 +312,16 @@ export async function validateDraft(
         "Recipient devices changed while uploading. Send the whisp again.",
         "recipients_changed",
       );
-    if (recipient !== undefined) sealedRecipients.push(recipient);
+    if (recipient !== undefined) {
+      sealedRecipients.push(recipient);
+      if (entry.sealed.receiptCopies)
+        copies.set(recipient, entry.sealed.receiptCopies);
+    }
   }
   if (draft.groupId)
     return {
       ...draft,
+      copies,
       sealedRecipients: draft.recipients,
       pendingRecipients,
     };
@@ -324,6 +331,7 @@ export async function validateDraft(
     );
   return {
     ...draft,
+    copies,
     sealedRecipients: sealedRecipients.sort(),
     pendingRecipients: pendingRecipients.sort(),
   };

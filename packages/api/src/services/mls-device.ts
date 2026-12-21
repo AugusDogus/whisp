@@ -1,9 +1,10 @@
 import { z } from "zod/v4";
 
 import { and, eq, isNull } from "@acme/db";
-import { MlsDevice } from "@acme/db/schema";
+import { MlsDevice, type ReceiptPublicKey } from "@acme/db/schema";
 
 import { mlsConflict, type MlsDatabase } from "./mls";
+import { verifyReceiptKey } from "./receipt-copies";
 
 export const signatureKey = z
   .string()
@@ -18,8 +19,20 @@ export const signatureKey = z
 export async function registerMlsDevice(
   tx: MlsDatabase,
   userId: string,
-  input: { deviceId: string; signatureKey: string; name?: string },
+  input: {
+    deviceId: string;
+    signatureKey: string;
+    name?: string;
+    receiptKey?: ReceiptPublicKey;
+  },
 ) {
+  if (input.receiptKey)
+    verifyReceiptKey(
+      userId,
+      input.deviceId,
+      input.signatureKey,
+      input.receiptKey,
+    );
   const [existing] = await tx
     .select()
     .from(MlsDevice)
@@ -28,16 +41,22 @@ export async function registerMlsDevice(
     if (
       existing.userId !== userId ||
       existing.signatureKey !== input.signatureKey ||
+      (existing.receiptKey &&
+        input.receiptKey &&
+        existing.receiptKey.publicKey !== input.receiptKey.publicKey) ||
       existing.revokedAt
     )
       mlsConflict(
         "This device identity cannot be replaced. Register a new encryption device.",
         "device_unavailable",
       );
-    if (input.name !== undefined && input.name !== existing.name)
+    if (
+      (input.name !== undefined && input.name !== existing.name) ||
+      (input.receiptKey && !existing.receiptKey)
+    )
       await tx
         .update(MlsDevice)
-        .set({ name: input.name })
+        .set({ name: input.name, receiptKey: input.receiptKey })
         .where(eq(MlsDevice.id, input.deviceId));
     return;
   }
@@ -53,6 +72,7 @@ export async function registerMlsDevice(
     id: input.deviceId,
     userId,
     signatureKey: input.signatureKey,
+    receiptKey: input.receiptKey,
     name: input.name,
     createdAt: new Date(),
   });

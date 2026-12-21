@@ -12,6 +12,12 @@ import {
 import { mlsConflict, requireDevice } from "../services/mls";
 import { MlsCiphersuite } from "../services/mls-ciphersuite";
 import { registerMlsDevice, signatureKey } from "../services/mls-device";
+import {
+  receiptKey,
+  pendingReceipts,
+  shareReceipts,
+  shareInput,
+} from "../services/receipt-copies";
 import { protectedProcedure } from "../trpc";
 import { mlsApplicationsRouter } from "./mls-applications";
 import { mlsConversationsRouter } from "./mls-conversations";
@@ -29,6 +35,7 @@ export const mlsRouter = {
       z.object({
         deviceId: id,
         signatureKey,
+        receiptKey: receiptKey.optional(),
         name: z.string().trim().min(1).max(100).optional(),
       }),
     )
@@ -38,6 +45,16 @@ export const mlsRouter = {
       );
       return { ok: true };
     }),
+  pendingReceipts: protectedProcedure
+    .input(z.object({ deviceId: id }))
+    .query(({ ctx, input }) =>
+      pendingReceipts(ctx.db, ctx.session.user.id, input.deviceId),
+    ),
+  shareReceipts: protectedProcedure
+    .input(shareInput)
+    .mutation(({ ctx, input }) =>
+      ctx.db.transaction((tx) => shareReceipts(tx, ctx.session.user.id, input)),
+    ),
   devices: protectedProcedure.query(({ ctx }) =>
     ctx.db
       .select()
@@ -67,6 +84,7 @@ export const mlsRouter = {
   // publish post-quantum keys only when PQ is listed; a server without this
   // procedure (404) is classical-only, so rolling the API back is safe.
   capabilities: protectedProcedure.query(() => ({
+    receiptSync: true,
     ciphersuites: [MlsCiphersuite.classical, MlsCiphersuite.postQuantum],
   })),
   inventory: protectedProcedure

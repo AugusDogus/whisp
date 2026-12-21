@@ -362,6 +362,9 @@ export const Waitlist = sqliteTable("waitlist", (t) => ({
 
 // MLS device keys are immutable. Reinstalls register a new device; revoked
 // devices cannot receive future whisps. The server never stores private keys.
+export type ReceiptPublicKey = { publicKey: string; signature: string };
+export type ReceiptCopy = { deviceId: string; ciphertext: string };
+
 export const MlsDevice = sqliteTable(
   "mls_device",
   (t) => ({
@@ -372,6 +375,7 @@ export const MlsDevice = sqliteTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     signatureKey: t.text().notNull(),
+    receiptKey: t.text({ mode: "json" }).$type<ReceiptPublicKey>(),
     createdAt: t.integer({ mode: "timestamp" }).notNull(),
     revokedAt: t.integer({ mode: "timestamp" }),
     // Union of the MLS suites this device has published KeyPackages for. Only
@@ -529,6 +533,31 @@ export const MlsWelcome = sqliteTable(
     index("mls_welcome_conversationId_idx").on(t.conversationId),
   ],
 );
+// One independent ciphertext per reading device. A receipt owns the copies,
+// so media cleanup cannot remove them and friendship removal erases them.
+export const FriendReceiptCopy = sqliteTable(
+  "friend_receipt_copy",
+  (t) => ({
+    deliveryId: t
+      .text()
+      .notNull()
+      .references(() => FriendReceipt.deliveryId, { onDelete: "cascade" }),
+    deviceId: t
+      .text()
+      .notNull()
+      .references(() => MlsDevice.id, { onDelete: "cascade" }),
+    senderDeviceId: t.text().notNull(),
+    ciphertext: t.text().notNull(),
+  }),
+  (t) => [
+    uniqueIndex("friend_receipt_copy_device_delivery").on(
+      t.deviceId,
+      t.deliveryId,
+    ),
+    index("friend_receipt_copy_delivery").on(t.deliveryId),
+  ],
+);
+
 export const MlsDraft = sqliteTable(
   "mls_draft",
   (t) => ({
@@ -541,6 +570,7 @@ export const MlsDraft = sqliteTable(
     groupId: t.text(),
     recipients: t.text({ mode: "json" }).$type<string[]>().notNull(),
     conversationIds: t.text({ mode: "json" }).$type<string[]>().notNull(),
+    receiptIds: t.text({ mode: "json" }).$type<string[]>(),
     expiresAt: t.integer({ mode: "timestamp" }).notNull(),
     completedAt: t.integer({ mode: "timestamp" }),
     failure: t.text(),
@@ -566,6 +596,7 @@ export const MlsDraftConversation = sqliteTable(
       .notNull()
       .references(() => MlsConversation.id, { onDelete: "cascade" }),
     members: t.text({ mode: "json" }).$type<MlsMember[]>().notNull(),
+    receiptCopies: t.text({ mode: "json" }).$type<ReceiptCopy[]>(),
   }),
   (t) => [
     // Sealed receipts of a draft, retention by conversation, and cascades.

@@ -1,9 +1,15 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod/v4";
 
-import { and, desc, eq, or, sql } from "@acme/db";
+import { and, desc, eq, or, sql, inArray, isNull } from "@acme/db";
 import type { db } from "@acme/db/client";
-import { FriendReceipt, Friendship, FriendTotals } from "@acme/db/schema";
+import {
+  FriendReceipt,
+  Friendship,
+  FriendTotals,
+  FriendReceiptCopy,
+  MlsDevice,
+} from "@acme/db/schema";
 
 import { Blocking } from "./blocking";
 import { ContentAccess } from "./content-access";
@@ -12,6 +18,7 @@ const pageSize = 50;
 export const historyWindowMs = 90 * 86400_000;
 
 export const historyInput = z.object({
+  deviceId: z.uuid().optional(),
   friendId: z.string().min(1).max(256),
   filter: z.enum(["all", "sent", "received"]).optional(),
   cursor: z
@@ -24,7 +31,7 @@ export const historyInput = z.object({
 export async function friendHistory(
   database: typeof db,
   me: string,
-  { friendId, cursor, filter = "all" }: z.infer<typeof historyInput>,
+  { friendId, cursor, deviceId, filter = "all" }: z.infer<typeof historyInput>,
   now = new Date(),
 ) {
   const [pair] = await database
@@ -74,7 +81,22 @@ export async function friendHistory(
     )
     .orderBy(desc(FriendReceipt.sentAt), desc(FriendReceipt.deliveryId))
     .limit(pageSize + 1);
-  const entries = rows.slice(0, pageSize).map((row) => ({
+  const visible = rows.slice(0, pageSize);
+  const copies =
+    deviceId && visible.length
+      ? await receiptEnvelopes(
+          database,
+          me,
+          deviceId,
+          { deliveries: visible.map((r) => r.deliveryId) },
+          now,
+        )
+      : [];
+  const envelopes = new Map(copies.map((row) => [row.id, row.envelope]));
+  const entries = visible.map((row) => ({
+    ...(envelopes.has(row.deliveryId)
+      ? { envelope: envelopes.get(row.deliveryId) }
+      : {}),
     id: row.deliveryId,
     sentByMe: row.fromA === isA,
     sentAt: row.sentAt.getTime(),
@@ -90,4 +112,69 @@ export async function friendHistory(
         ? `${last.sentAt / 1000}:${last.id}`
         : null,
   };
+}
+
+// Friends reads just the latest receipt per friendship via friend_receipt_page_idx.
+// Select the latest *before* joining copies so a missing marker never borrows
+// the previous whisp's type. Only the requesting account's active device can read.
+export async function receiptEnvelopes(
+  database: typeof db,
+  me: string,
+  deviceId: string,
+  scope: { deliveries: string[] } | { friendships: string[] },
+  now: Date,
+) {
+  const active = database
+    .select({ id: MlsDevice.id })
+    .from(MlsDevice)
+    .where(
+      and(
+        eq(MlsDevice.userId, me),
+        eq(MlsDevice.id, deviceId),
+        isNull(MlsDevice.revokedAt),
+      ),
+    );
+  const ids =
+    "deliveries" in scope
+      ? scope.deliveries
+      : database
+          .select({
+            id: sql<string>`(select r.deliveryId from friend_receipt r where r.friendshipId = ${Friendship.id} order by r.sentAt desc, r.deliveryId desc limit 1)`,
+          })
+          .from(Friendship)
+          .where(inArray(Friendship.id, scope.friendships));
+  const rows = await database
+    .select({
+      id: FriendReceipt.deliveryId,
+      friendshipId: FriendReceipt.friendshipId,
+      fromA: FriendReceipt.fromA,
+      a: Friendship.userIdA,
+      envelope: {
+        senderDeviceId: FriendReceiptCopy.senderDeviceId,
+        signatureKey: MlsDevice.signatureKey,
+        ciphertext: FriendReceiptCopy.ciphertext,
+      },
+    })
+    .from(FriendReceiptCopy)
+    .innerJoin(
+      FriendReceipt,
+      eq(FriendReceipt.deliveryId, FriendReceiptCopy.deliveryId),
+    )
+    .innerJoin(Friendship, eq(Friendship.id, FriendReceipt.friendshipId))
+    .innerJoin(MlsDevice, eq(MlsDevice.id, FriendReceiptCopy.senderDeviceId))
+    .where(
+      and(
+        inArray(FriendReceiptCopy.deviceId, active),
+        inArray(FriendReceiptCopy.deliveryId, ids),
+        or(eq(Friendship.userIdA, me), eq(Friendship.userIdB, me)),
+        Blocking.allowed(Friendship.userIdA, Friendship.userIdB),
+        ContentAccess.notSuspended(Friendship.userIdA),
+        ContentAccess.notSuspended(Friendship.userIdB),
+        sql`${FriendReceipt.sentAt} >= ${Math.ceil((now.getTime() - historyWindowMs) / 1000)}`,
+      ),
+    );
+  return rows.map(({ a, fromA, ...row }) => ({
+    ...row,
+    sentByMe: fromA === (a === me),
+  }));
 }
