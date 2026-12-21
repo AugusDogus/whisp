@@ -17,6 +17,7 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.MirrorMode
 import androidx.camera.core.Preview
+import androidx.camera.core.SessionConfig
 import androidx.camera.core.MeteringPoint
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
@@ -62,8 +63,7 @@ internal fun photoCapture(lens: Lens, withVideo: Boolean): ImageCapture =
         .apply {
             // With video bound, CameraX meters with the torch. On Pixels the snapshot
             // can revert to ALWAYS_FLASH and lose the light for just the saved frame.
-            // Keep torch-compatible AE on the still only. CameraX still decides
-            // whether to light the torch for Off, Auto and On.
+            // Keep torch-compatible AE on the still without forcing the LED on.
             if (lens == Lens.Back && withVideo && Build.MANUFACTURER == "Google" && Build.MODEL.startsWith("Pixel ")) {
                 camera2Interop {
                     stillCaptureRequest[CaptureRequest.CONTROL_AE_MODE] = CaptureRequest.CONTROL_AE_MODE_ON
@@ -140,6 +140,7 @@ class CameraController(private val context: Context) {
     internal val preview = Preview.Builder().build()
     private val viewfinders = mutableListOf<Preview.SurfaceProvider>()
     private var imageCapture: ImageCapture? = null
+    private var photoTorch: PhotoTorch? = null
     private var screenFlash: ImageCapture.ScreenFlash? = null
 
     // 720p is what gets sent: recording more only costs battery and compression time.
@@ -200,6 +201,7 @@ class CameraController(private val context: Context) {
         provider?.unbindAll()
         camera = null
         imageCapture = null
+        photoTorch = null
         boundOwner = null
         _zoom.value = null
         _availability.update { it.released() }
@@ -232,7 +234,15 @@ class CameraController(private val context: Context) {
             release()
             var photo = photoCapture(lens, withVideo = true)
             camera = try {
-                provider.bindToLifecycle(owner, selector, preview, photo, videoCapture)
+                if (lens == Lens.Back && Build.MANUFACTURER == "Google" && Build.MODEL == "Pixel 8 Pro") {
+                    val torch = PhotoTorch()
+                    val session = SessionConfig.Builder(listOf(preview, photo, videoCapture))
+                        .camera2Interop { repeatingCaptureCallback = torch.callback() }
+                        .build()
+                    provider.bindToLifecycle(owner, selector, session).also { photoTorch = torch }
+                } else {
+                    provider.bindToLifecycle(owner, selector, preview, photo, videoCapture)
+                }
             } catch (e: IllegalArgumentException) {
                 // A camera that cannot stream all three at once still takes photos.
                 provider.unbindAll()
@@ -298,17 +308,33 @@ class CameraController(private val context: Context) {
     private fun applyFlash() {
         val photo = imageCapture ?: return
         val screen = screenFlash.takeIf { boundLens == Lens.Front && flash == FlashMode.On }
-        if (screen == null) photo.flashMode = flash.cameraX
+        if (screen == null) {
+            photo.flashMode = if (photoTorch != null && flash == FlashMode.On) ImageCapture.FLASH_MODE_OFF else flash.cameraX
+        }
         photo.screenFlash = screen
         if (screen != null) photo.flashMode = ImageCapture.FLASH_MODE_SCREEN
     }
 
     /** Writes a JPEG to [file]. Returns false when CameraX could not capture. */
-    suspend fun capture(file: File): Boolean = suspendCancellableCoroutine { continuation ->
-        val photo = imageCapture ?: run {
-            continuation.resume(false)
-            return@suspendCancellableCoroutine
-        }
+    suspend fun capture(file: File): Boolean {
+        val photo = imageCapture ?: return false
+        val torch = photoTorch ?: return savePhoto(photo, file)
+        val control = camera?.cameraControl ?: return false
+        return torch.capture(
+            flash,
+            torch = { enabled ->
+                // Do not start another CameraX flash sequence on top of the video light.
+                if (imageCapture === photo) {
+                    if (enabled) photo.flashMode = ImageCapture.FLASH_MODE_OFF
+                    control.enableTorch(enabled)
+                    if (!enabled) applyFlash()
+                }
+            },
+            save = { imageCapture === photo && savePhoto(photo, file) },
+        )
+    }
+
+    private suspend fun savePhoto(photo: ImageCapture, file: File): Boolean = suspendCancellableCoroutine { continuation ->
         val metadata = ImageCapture.Metadata().apply {
             // Match the mirrored selfie preview; compression honors the EXIF flip.
             isReversedHorizontal = boundLens == Lens.Front
