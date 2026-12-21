@@ -34,6 +34,7 @@ class Navigator(
     private val current: MutableState<TopLevel> = mutableStateOf(TopLevel.Camera),
     private val _cameraTarget: MutableStateFlow<SendTarget?> = MutableStateFlow(null),
     historyCamera: MutableState<Boolean> = mutableStateOf(false),
+    private val openingMessage: () -> Boolean = { false },
 ) {
     init {
         TopLevel.entries.forEach { tab ->
@@ -90,6 +91,7 @@ class Navigator(
     }
 
     fun push(from: Route, to: Route) {
+        if (to is Route.Viewer && openingMessage()) return
         if (stack.lastOrNull() == from) {
             lastChange.value = NavChange.Push
             stack.add(to)

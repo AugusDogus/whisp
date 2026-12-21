@@ -88,9 +88,8 @@ final class AppModel {
   /// Removes delivered jobs; only the running app has one, so previews keep
   /// their sample outbox.
   @ObservationIgnored private let janitor: SentJobJanitor?
-  /// A notification tapped before the session was restored (a cold launch);
-  /// opened once signed in.
-  @ObservationIgnored private var pendingNotification: NotificationTarget?
+  @ObservationIgnored private var notificationTask: Task<Void, Never>?
+  @ObservationIgnored private var notificationActive = true
   /// The username of a friend link opened while signed out or launching;
   /// shown once signed in.
   @ObservationIgnored private var pendingFriendLink: String?
@@ -185,6 +184,8 @@ final class AppModel {
 
   /// The app left the foreground: stop polling until the next activation.
   func deactivate() {
+    notificationActive = false
+    cancelNotification()
     if case .running(let subscription) = liveUpdates { subscription.cancel() }
     liveUpdates = .stopped
   }
@@ -220,6 +221,7 @@ final class AppModel {
           await waitForProtectedData()
         }
       } catch {
+        cancelNotification()
         startupProblem = Problem(error, during: "restore session")
         return
       }
@@ -299,16 +301,12 @@ final class AppModel {
       if wasSignedIn { clearAccountState() }
       observeAccount()
       Task { await didSignIn() }
-      if let target = pendingNotification {
-        pendingNotification = nil
-        Task { await open(target) }
-      }
+      resumeNotification()
       if let username = pendingFriendLink {
         pendingFriendLink = nil
         showFriendLink(username)
       }
     case .signedOut:
-      pendingNotification = nil
       clearAccountState()
     default:
       break
@@ -326,6 +324,7 @@ final class AppModel {
 
   /// The next account must not inherit this one's capture, screens, or lists.
   private func clearAccountState() {
+    cancelNotification()
     accountObservers.forEach { $0.cancel() }
     accountObservers.removeAll()
     counts = InboxCounts(directUnread: 0, groupUnread: 0, friendRequests: 0)
@@ -412,6 +411,7 @@ final class AppModel {
   }
 
   func signOut() async throws(Problem) {
+    cancelNotification()
     do {
       try await core.signOut()
     } catch {
@@ -469,6 +469,7 @@ final class AppModel {
   func completeOnboarding() {
     preferences.onboardingComplete = true
     onboardingComplete = true
+    resumeNotification()
   }
 
   // MARK: Refresh
@@ -532,6 +533,7 @@ final class AppModel {
   /// whose whisps can't be listed right now is left for its own screen;
   /// everything else still opens.
   func openAllWhisps(source: String? = nil) async {
+    let generation = router.notificationGeneration
     var entries = inbox.filter { $0.groupId == nil }.map { ViewerEntry(item: $0, sender: person(for: $0.senderId)) }
     for group in groups where group.unreadCount > 0 {
       do {
@@ -546,6 +548,7 @@ final class AppModel {
         Observability.recordLater(error, during: "list group inbox for the hearth pill")
       }
     }
+    guard generation == router.notificationGeneration, router.opening == nil else { return }
     entries.sort { $0.item.receivedAt < $1.item.receivedAt }
     if let request = ViewerRequest(entries: entries) {
       router.view(request, from: source)
@@ -779,46 +782,93 @@ final class AppModel {
 
   // MARK: Push routing
 
-  /// Navigates for a tapped notification. Content opens only from refreshed,
-  /// authenticated lists, so an old push can't reveal a blocked sender's whisp.
-  func open(_ target: NotificationTarget) async {
-    switch session {
-    case .unknown:
-      pendingNotification = target
-      return
-    case .signedOut:
-      return
-    case .signedIn:
-      break
+  /// Keep the tap in memory through cold start. A replacement, even for the same sender,
+  /// gets a fresh identity so late network results cannot navigate.
+  @discardableResult
+  func open(_ target: NotificationTarget) -> Task<Void, Never>? {
+    cancelNotification()
+    guard session != .signedOut else { return nil }
+    pendingFriendLink = nil
+    router.notificationGeneration += 1
+    router.opening = NotificationOpening(target)
+    return resumeNotification()
+  }
+
+  func cancelNotification() {
+    notificationTask?.cancel()
+    notificationTask = nil
+    router.opening = nil
+  }
+
+  /// A tap can arrive before the scene becomes active. Never present a viewer
+  /// behind Notification Center or after the app has left the foreground.
+  func notificationActivityChanged(active: Bool) {
+    notificationActive = active
+    if active {
+      resumeNotification()
+    } else {
+      notificationTask?.cancel()
+      notificationTask = nil
     }
-    do {
-      if case .whisp = target {
-        // Same request as refreshForNotification, but the result is applied
-        // here: the listener may deliver it only after the viewer would open.
-        inbox = try await core.refreshInbox().sorted { $0.receivedAt < $1.receivedAt }
-      } else {
-        try await core.refreshForNotification(target: target)
+  }
+
+  @discardableResult
+  private func resumeNotification() -> Task<Void, Never>? {
+    guard notificationActive, onboardingComplete, let account, let opening = router.opening,
+      opening.problem == nil, notificationTask == nil else { return nil }
+    let task = Task { [weak self, core] in
+      guard !Task.isCancelled else { return }
+      let items: [InboxItem]
+      do {
+        if case .whisp(let senderId, _) = opening.target {
+          // Use this refresh's authenticated result directly. Only the listener writes the inbox.
+          items = try await core.refreshInbox().filter { $0.senderId == senderId }.sorted { $0.receivedAt < $1.receivedAt }
+        } else {
+          try await core.refreshForNotification(target: opening.target)
+          items = []
+        }
+      } catch {
+        guard let self, !Task.isCancelled, router.opening === opening else { return }
+        if opening.isMessage {
+          notificationTask = nil
+          opening.problem = Problem(error, during: "refresh for notification")
+          return
+        }
+        Observability.record(error, during: "refresh for notification")
+        items = []
       }
-    } catch {
-      Logger.app.notice("Refreshing for a notification failed: \(error.localizedDescription, privacy: .private)")
-      Observability.record(error, during: "refresh for notification")
+      guard let self, !Task.isCancelled, router.opening === opening else { return }
+      guard self.account?.id == account.id, case .signedIn(let current) = core.sessionState(), current.id == account.id else {
+        cancelNotification()
+        return
+      }
+      notificationTask = nil
+      router.opening = nil
+      routeNotification(opening.target, items: items)
     }
+    notificationTask = task
+    return task
+  }
+
+  private func routeNotification(_ target: NotificationTarget, items: [InboxItem]) {
     router.viewer = nil
     router.cancelHistoryCamera()
     router.history.reset()
     router.friendsSheet = nil
-    router.tab = .friends
+    router.selectedTab = .friends
+    router.friendsPath = []
     switch target {
     case .whisp(let senderId, _):
-      router.friendsPath = []
-      openWhisps(from: senderId)
+      let sender = person(for: senderId)
+      if let request = ViewerRequest(entries: items.map { ViewerEntry(item: $0, sender: sender) }) {
+        router.view(request, from: nil)
+      }
     case .groupWhisp(let groupId):
       router.friendsPath = [.group(groupId)]
     case .friendRequest:
-      router.friendsPath = []
       router.friendsSheet = .addFriends
     case .friendAccepted:
-      router.friendsPath = []
+      break
     }
   }
 
@@ -831,12 +881,14 @@ final class AppModel {
     if case .signedIn = session {
       showFriendLink(username)
     } else {
+      cancelNotification()
       pendingFriendLink = username
     }
   }
 
   /// Add Friends searching for `username`.
   func showFriendLink(_ username: String) {
+    cancelNotification()
     router.cancelHistoryCamera()
     router.history.reset()
     router.viewer = nil

@@ -131,6 +131,8 @@ final class Router {
   var profilePath: [ProfileRoute] = []
   let history = HistoryNavigation()
   var friendsSheet: FriendsSheet?
+  var opening: NotificationOpening?
+  @ObservationIgnored var notificationGeneration = 0
   var viewer: ViewerRequest?
   /// The avatar the viewer zooms out of (`viewerNamespace`), or nil for the
   /// default cover (push notifications, sources that are gone).
@@ -154,6 +156,7 @@ final class Router {
 
   /// Back to the camera with nothing open (sign-out, account switch).
   func reset() {
+    notificationGeneration += 1
     tab = .camera
     swipeTarget = nil
     friendsPath = []
@@ -169,6 +172,7 @@ final class Router {
 
   /// Opens `request`, zooming out of the avatar registered as `source`.
   func view(_ request: ViewerRequest, from source: String?) {
+    guard opening?.isMessage != true else { return }
     viewerSource = source
     isViewerUp = true
     viewer = request

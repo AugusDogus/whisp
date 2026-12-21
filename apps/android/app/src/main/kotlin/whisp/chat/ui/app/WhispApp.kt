@@ -55,7 +55,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -144,7 +147,6 @@ import whisp.chat.migration.MigrationNotice
 import whisp.chat.observability.Screen
 import whisp.chat.observability.TrackScreen
 import whisp.chat.push.WhispNotifications
-import whisp.chat.push.routesFor
 import whisp.chat.ui.components.StatusPane
 import whisp.chat.ui.components.icon
 import whisp.chat.data.UiError
@@ -205,6 +207,8 @@ fun WhispApp(container: AppContainer) {
             is AppState.SignedIn -> SignedInGraph(container, current.account, MigrationNotice.signedIn(notices, current.account.id))
         }
     }
+    val onboarded by container.preferences.onboardingComplete.collectAsStateWithLifecycle()
+    OpeningWhisp(container.notificationOpens, state, onboarded)
 }
 
 /**
@@ -312,6 +316,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             current = selected,
             _cameraTarget = graph.cameraTarget,
             historyCamera = graph.historyCamera,
+            openingMessage = { container.notificationOpens.pending?.isMessage == true },
         )
     }
     var reviewingCapture by remember { mutableStateOf(false) }
@@ -332,17 +337,23 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
     val cameraController = remember { CameraController(context.applicationContext) }
     DisposableEffect(cameraController) { onDispose { cameraController.release() } }
     // A tapped notification: refresh what it affects, then open what is still there.
-    val notification by container.notificationTargets.collectAsStateWithLifecycle()
-    LaunchedEffect(notification) {
-        val target = notification ?: return@LaunchedEffect
-        val routes = routesFor(container.core, target)
-        container.consumeNotification(target)
-        navigator.openNotification(routes)
+    val opens = container.notificationOpens
+    val notification = opens.pending
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Let an existing viewer release its media before a second tap can install another viewer.
+    val closingViewer = notification?.isMessage == true && top is Route.Viewer
+    LaunchedEffect(notification, lifecycle, account.id, closingViewer) {
+        val request = notification ?: return@LaunchedEffect
+        if (closingViewer) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            opens.resolve(request, account.id, navigator::openNotification)
+        }
     }
     // A scanned or opened whisp://add/<username> link: that person on Add friends.
     val friendLink by container.friendLinks.collectAsStateWithLifecycle()
     LaunchedEffect(friendLink) {
         val username = friendLink ?: return@LaunchedEffect
+        if (container.friendLinks.value != username) return@LaunchedEffect
         container.consumeFriendLink(username)
         navigator.openFromFriends(Route.AddFriends(username))
     }
@@ -478,6 +489,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             // The pill's faces are newest first and the queue opens oldest first, so no
             // face flies from it: the viewer opens with the first sender's face centered.
             onOpenWhisps = { items -> navigator.push(Route.Camera, Route.Viewer(items)) },
+            covered = notification?.isMessage == true,
             onAddFriends = { navigator.openFromFriends(Route.AddFriends()) },
             onAddFriend = { username -> navigator.openFromFriends(Route.AddFriends(username)) },
             initialLens = container.preferences.cameraLens,
@@ -721,6 +733,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                     items = route.items,
                     safety = viewModel { UserSafetyViewModel(container.core) },
                     onClosed = { navigator.pop(route) },
+                    covered = closingViewer,
                     onReply = { target -> navigator.reply(route, target) },
                     source = route.source,
                 )

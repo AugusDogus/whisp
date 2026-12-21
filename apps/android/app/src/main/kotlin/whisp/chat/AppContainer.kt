@@ -31,6 +31,7 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import whisp.chat.push.FirebasePushEnvironment
 import whisp.chat.push.PushRegistrar
+import whisp.chat.push.NotificationOpens
 import whisp.chat.core.NotificationTarget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -135,18 +136,7 @@ class AppContainer(context: Context) {
         personalSignal.start()
     }
 
-    private val _notificationTargets = MutableStateFlow<NotificationTarget?>(null)
-
-    /** The notification the user tapped, until the signed-in graph routes to it. */
-    val notificationTargets: StateFlow<NotificationTarget?> = _notificationTargets.asStateFlow()
-
-    fun openNotification(target: NotificationTarget) {
-        _notificationTargets.value = target
-    }
-
-    fun consumeNotification(target: NotificationTarget) {
-        _notificationTargets.compareAndSet(target, null)
-    }
+    val notificationOpens = NotificationOpens(core)
 
     private val _friendLinks = MutableStateFlow<String?>(null)
 
@@ -156,7 +146,13 @@ class AppContainer(context: Context) {
      */
     val friendLinks: StateFlow<String?> = _friendLinks.asStateFlow()
 
+    fun openNotification(target: NotificationTarget) {
+        _friendLinks.value = null
+        notificationOpens.open(target)
+    }
+
     fun openFriendLink(username: String) {
+        notificationOpens.cancel()
         _friendLinks.value = username
     }
 

@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        appContainer.notificationOpens.onStop(isChangingConfigurations)
         appContainer.bootstrapper.onBackground()
         super.onStop()
     }
@@ -75,10 +76,11 @@ class MainActivity : ComponentActivity() {
         appContainer.developerSignIn?.let { dev ->
             dev.sessionToken(intent)?.let(dev::signIn)
         }
-        WhispNotifications.payload(intent)?.let { payload ->
-            parseNotification(payload)?.let(appContainer::openNotification)
-            // Handled: a recreated activity must not route to it again.
-            intent.removeExtra(WhispNotifications.EXTRA_PAYLOAD)
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            WhispNotifications.payload(intent)?.let { payload ->
+                parseNotification(payload)?.let(appContainer::openNotification)
+                intent.removeExtra(WhispNotifications.EXTRA_PAYLOAD)
+            }
         }
         val data = intent.data ?: return
         parseAddFriendLink(data.toString())?.let { username ->

@@ -63,6 +63,18 @@ private final class OfflineCore: StubCore, @unchecked Sendable {
     #expect(model.waitingPeople.isEmpty)
   }
 
+  @Test func offlineNotificationDoesNotOpenCachedWhisps() async throws {
+    let model = makeModel(OfflineCore())
+    await model.start()
+    try await waitUntil { model.account != nil && !model.inbox.isEmpty }
+
+    await model.open(.whisp(senderId: "u-maya", deliveryId: "d-1"))?.value
+    #expect(model.router.opening?.problem?.kind == .offline)
+
+    #expect(model.router.viewer == nil)
+    #expect(model.router.tab == .camera)
+  }
+
   @Test func restoresCachedFriendsAndInboxEvenWhenRefreshFails() async throws {
     let model = makeModel(OfflineCore())
     await model.start()

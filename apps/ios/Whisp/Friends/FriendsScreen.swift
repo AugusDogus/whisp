@@ -426,11 +426,13 @@ struct FriendsScreen: View {
 
   private func openGroupWhisps(_ entry: RailEntry) {
     guard openingGroup == nil else { return }
+    let generation = router.notificationGeneration
     openingGroup = entry.id
     Task {
       defer { openingGroup = nil }
       do {
         let items = try await model.core.groupInbox(groupId: entry.id).sorted { $0.receivedAt < $1.receivedAt }
+        guard generation == router.notificationGeneration, router.opening == nil else { return }
         let entries = items.map { ViewerEntry(item: $0, sender: groupSender(of: $0)) }
         if let request = ViewerRequest(entries: entries) {
           router.view(request, from: "rail-\(entry.id)")

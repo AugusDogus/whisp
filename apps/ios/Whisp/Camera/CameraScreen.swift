@@ -87,6 +87,7 @@ struct CameraScreen: View {
   /// The camera runs only while it is on screen.
   private var cameraShouldRun: Bool {
     router.tab == .camera && router.viewer == nil && camera.capture == nil && scenePhase != .background && model.onboardingComplete
+      && router.opening?.isMessage != true
   }
 
   var body: some View {

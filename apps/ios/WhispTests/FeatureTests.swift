@@ -304,7 +304,7 @@ import WhispCore
     try await waitUntil { !model.inbox.isEmpty && model.friends.value != nil }
     model.router.friendsPath = [.group("g-fam")]
 
-    await model.open(.whisp(senderId: "u-maya", deliveryId: "d-2"))
+    await model.open(.whisp(senderId: "u-maya", deliveryId: "d-2"))?.value
 
     #expect(model.router.tab == .friends)
     #expect(model.router.friendsPath.isEmpty)
@@ -344,7 +344,7 @@ import WhispCore
     let model = makeModel(core)
     #expect(model.session == .unknown)
 
-    await model.open(.whisp(senderId: "u-maya", deliveryId: "d-2"))
+    await model.open(.whisp(senderId: "u-maya", deliveryId: "d-2"))?.value
     #expect(model.router.viewer == nil)
     await model.start()
 
@@ -356,7 +356,7 @@ import WhispCore
   @Test func notificationTappedWhileSignedOutIsDropped() async throws {
     let core = PreviewCore(storedSession: .signedOut, latency: .zero)
     let model = makeModel(core)
-    await model.open(.groupWhisp(groupId: "g-climb"))
+    await model.open(.groupWhisp(groupId: "g-climb"))?.value
     await model.start()
     try await waitUntil { model.session == .signedOut }
 
@@ -369,10 +369,10 @@ import WhispCore
     await model.start()
     try await waitUntil { model.account != nil }
 
-    await model.open(.groupWhisp(groupId: "g-climb"))
+    await model.open(.groupWhisp(groupId: "g-climb"))?.value
     #expect(model.router.friendsPath == [.group("g-climb")])
 
-    await model.open(.friendRequest(requestId: nil))
+    await model.open(.friendRequest(requestId: nil))?.value
     #expect(model.router.friendsSheet == .addFriends)
     #expect(model.router.friendsPath.isEmpty)
   }
@@ -411,7 +411,7 @@ import WhispCore
 
     try await model.block("u-maya")
     try await waitUntil { !model.inbox.contains { $0.senderId == "u-maya" } }
-    await model.open(.whisp(senderId: "u-maya", deliveryId: "d-1"))
+    await model.open(.whisp(senderId: "u-maya", deliveryId: "d-1"))?.value
 
     #expect(model.router.viewer == nil)
   }

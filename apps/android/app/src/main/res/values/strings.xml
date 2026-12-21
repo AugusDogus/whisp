@@ -512,6 +512,7 @@
     <string name="channel_friends">Friend activity</string>
     <string name="channel_friends_description">Friend requests and accepted requests</string>
     <string name="notification_fallback_title">whisp</string>
+    <string name="notification_opening">Opening whisp…</string>
     <string name="notification_new_whisp">New whisp</string>
 
     <!-- Onboarding -->
