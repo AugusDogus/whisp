@@ -6,6 +6,7 @@ import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -14,10 +15,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * preview frame. Keep the same torch as video through the JPEG capture.
  */
 internal class PhotoTorch {
-    private enum class Exposure { Waiting, Bright, Dark, Adjusting, Lit }
+    private enum class Exposure(val lit: Boolean = false) {
+        Waiting, Bright, Dark, JustLit(true), Adjusting(true), Settled(true)
+    }
 
     private val exposure = MutableStateFlow(Exposure.Waiting)
-    private var litFrames = 0
 
     fun callback() = object : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
@@ -30,15 +32,22 @@ internal class PhotoTorch {
 
     fun frame(ae: Int?, flash: Int?) {
         val settled = ae == CaptureResult.CONTROL_AE_STATE_CONVERGED || ae == CaptureResult.CONTROL_AE_STATE_LOCKED
-        // On the Pixel 8 Pro AE can still report the unlit exposure for the first
-        // two FIRED frames before it starts metering the newly lit scene.
-        litFrames = if (flash == CaptureResult.FLASH_STATE_FIRED) litFrames + 1 else 0
-        exposure.value = when {
-            litFrames > 2 && settled -> Exposure.Lit
-            litFrames > 0 -> Exposure.Adjusting
-            ae == CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED -> Exposure.Dark
-            settled -> Exposure.Bright
-            else -> Exposure.Waiting
+        exposure.update { previous ->
+            // The first FIRED results can still carry the old exposure. Only
+            // trust convergence after the camera meters the newly lit scene.
+            if (flash == CaptureResult.FLASH_STATE_FIRED) {
+                when {
+                    !settled -> Exposure.Adjusting
+                    previous == Exposure.Adjusting || previous == Exposure.Settled -> Exposure.Settled
+                    else -> Exposure.JustLit
+                }
+            } else {
+                when {
+                    ae == CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED -> Exposure.Dark
+                    settled -> Exposure.Bright
+                    else -> Exposure.Waiting
+                }
+            }
         }
     }
 
@@ -53,10 +62,13 @@ internal class PhotoTorch {
         exposure.value = Exposure.Waiting
         try {
             torch(true)
-            // In a moving scene metering can keep searching. Only fall back
-            // if the latest frame still confirms that the torch fired.
-            val result = withTimeoutOrNull(1500) { exposure.first { it == Exposure.Lit } } ?: exposure.value
-            if (result != Exposure.Lit && result != Exposure.Adjusting) return false
+            // A bright scene may never trigger a new metering cycle. A moving
+            // subject can keep it searching. Bound both waits and require light.
+            withTimeoutOrNull(250) { exposure.first { it == Exposure.Adjusting || it == Exposure.Settled } }
+            if (exposure.value != Exposure.JustLit) {
+                withTimeoutOrNull(1250) { exposure.first { it == Exposure.Settled } }
+            }
+            if (!exposure.value.lit) return false
             return save()
         } finally {
             torch(false)

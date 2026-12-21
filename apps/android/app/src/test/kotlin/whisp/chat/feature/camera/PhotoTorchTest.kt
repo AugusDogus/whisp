@@ -13,28 +13,30 @@ import org.junit.Test
 class PhotoTorchTest {
     @Test
     fun `a torch request with READY is not light and FIRED must finish metering`() = runTest {
-        val events = mutableListOf<String>()
-        val torch = PhotoTorch()
-        val result = async {
-            torch.capture(FlashMode.On, { events.add("torch $it") }) {
-                events.add("photo")
-                true
+        // The two Pixel 8 Pro runs began metering after two and three lit frames.
+        for (previousFrames in listOf(2, 3)) {
+            val events = mutableListOf<String>()
+            val torch = PhotoTorch()
+            val result = async {
+                torch.capture(FlashMode.On, { events.add("torch $it") }) {
+                    events.add("photo")
+                    true
+                }
             }
-        }
-        yield()
-        torch.frame(CaptureResult.CONTROL_AE_STATE_CONVERGED, CaptureResult.FLASH_STATE_READY)
-        // Pixel 8 Pro reports the old exposure on the first two lit frames.
-        repeat(2) {
-            torch.frame(CaptureResult.CONTROL_AE_STATE_CONVERGED, CaptureResult.FLASH_STATE_FIRED)
+            yield()
+            torch.frame(CaptureResult.CONTROL_AE_STATE_CONVERGED, CaptureResult.FLASH_STATE_READY)
+            repeat(previousFrames) {
+                torch.frame(CaptureResult.CONTROL_AE_STATE_CONVERGED, CaptureResult.FLASH_STATE_FIRED)
+                yield()
+                assertEquals(listOf("torch true"), events)
+            }
+            torch.frame(CaptureResult.CONTROL_AE_STATE_SEARCHING, CaptureResult.FLASH_STATE_FIRED)
             yield()
             assertEquals(listOf("torch true"), events)
+            torch.frame(CaptureResult.CONTROL_AE_STATE_CONVERGED, CaptureResult.FLASH_STATE_FIRED)
+            assertTrue(result.await())
+            assertEquals(listOf("torch true", "photo", "torch false"), events)
         }
-        torch.frame(CaptureResult.CONTROL_AE_STATE_SEARCHING, CaptureResult.FLASH_STATE_FIRED)
-        yield()
-        assertEquals(listOf("torch true"), events)
-        torch.frame(CaptureResult.CONTROL_AE_STATE_CONVERGED, CaptureResult.FLASH_STATE_FIRED)
-        assertTrue(result.await())
-        assertEquals(listOf("torch true", "photo", "torch false"), events)
     }
 
     @Test
@@ -55,7 +57,7 @@ class PhotoTorchTest {
                 CaptureResult.FLASH_STATE_READY,
             )
             yield()
-            repeat(3) { torch.frame(CaptureResult.CONTROL_AE_STATE_CONVERGED, CaptureResult.FLASH_STATE_FIRED) }
+            torch.frame(CaptureResult.CONTROL_AE_STATE_CONVERGED, CaptureResult.FLASH_STATE_FIRED)
             assertTrue(result.await())
             assertEquals(if (dark) listOf("torch true", "photo", "torch false") else listOf("photo"), events)
         }
@@ -69,7 +71,7 @@ class PhotoTorchTest {
     }
 
     @Test
-    fun `a moving subject can still be captured if the light stays on`() = runTest {
+    fun `when metering keeps searching we attempt the lit photo and propagate a save failure`() = runTest {
         val torch = PhotoTorch()
         val events = mutableListOf<String>()
         val result = async {
