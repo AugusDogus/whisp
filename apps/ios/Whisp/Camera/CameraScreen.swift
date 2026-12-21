@@ -571,7 +571,7 @@ struct CameraScreen: View {
           reviewWidth < 588, let target = router.target
         {
           reviewRecipient(target)
-            .frame(maxWidth: 264)
+            .frame(maxWidth: 264, alignment: .trailing)
             .disabled(isPreparing)
         } else if camera.capture != nil, editingCaption == nil, reviewLayout == .vertical {
           VStack(spacing: 12) {
@@ -865,7 +865,7 @@ struct CameraScreen: View {
         }
         .padding(.leading, 10)
         .padding(.trailing, 6)
-        .frame(maxWidth: .infinity, minHeight: height)
+        .frame(minHeight: height)
         .contentShape(.rect)
       }
       .accessibilityLabel("Sending to \(model.summary(of: target))")
