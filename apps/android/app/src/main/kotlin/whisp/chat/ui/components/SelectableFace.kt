@@ -35,15 +35,13 @@ fun SelectableFace(
     selected: Boolean,
     size: Dp,
     modifier: Modifier = Modifier,
-    group: Boolean = false,
     /** The surface the face sits on: the check badge's cutout. */
     background: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     face: @Composable () -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
     val progress by animateFloatAsState(if (selected) 1f else 0f, motion.fastSpatialSpec(), label = "pick")
-    val restShape = if (group) MaterialShapes.Clover4Leaf else MaterialShapes.Circle
-    val morph = remember(group) { Morph(restShape, MaterialShapes.Cookie9Sided) }
+    val morph = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided) }
     val mark = MaterialTheme.colorScheme.primary
     val outline = MaterialShapes.Cookie9Sided.toShape()
     Box(modifier.size(size + 10.dp), contentAlignment = Alignment.Center) {

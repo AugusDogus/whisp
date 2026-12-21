@@ -93,7 +93,6 @@ import whisp.chat.ui.components.CountBadge
 import whisp.chat.ui.components.GroupEmberAvatar
 import whisp.chat.ui.components.ReceivedGlyph
 import whisp.chat.ui.components.SentGlyph
-import whisp.chat.ui.components.moreMembers
 import whisp.chat.ui.components.PersonEmberAvatar
 import whisp.chat.ui.components.StreakBadge
 import whisp.chat.ui.components.relativeToNow
@@ -183,7 +182,7 @@ private fun RailFace(item: RailItem, index: Int, actions: FriendsActions, modifi
                 modifier = faceModifier,
             )
             is RailItem.FromGroup -> GroupEmberAvatar(
-                item.group.name, item.group.memberAvatars, more = item.group.moreMembers,
+                item.group.memberAvatars,
                 ring = AvatarRing.Unread(item.count, null), size = 64.dp, showCount = true, settle = settle,
                 modifier = faceModifier,
             )
@@ -211,7 +210,7 @@ fun NewRow(item: RailItem, index: Int, count: Int, actions: FriendsActions, modi
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
         leadingContent = {
             when (item) {
-                is RailItem.FromGroup -> GroupEmberAvatar(item.group.name, item.group.memberAvatars, AvatarRing.Unread(item.count, null), 52.dp, more = item.group.moreMembers)
+                is RailItem.FromGroup -> GroupEmberAvatar(item.group.memberAvatars, AvatarRing.Unread(item.count, null), 52.dp)
                 is RailItem.FromFriend -> PersonEmberAvatar(item.friend.name, item.friend.id, item.friend.imageUrl, AvatarRing.Unread(item.count, item.kind), 52.dp)
                 is RailItem.FromStranger -> PersonEmberAvatar(name, item.senderId, null, AvatarRing.Unread(item.count, item.kind), 52.dp)
             }
@@ -374,7 +373,7 @@ fun GroupRow(
             shapes = shapes,
             colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
             leadingContent = {
-                GroupEmberAvatar(group.name, group.memberAvatars, AvatarRing.of(group), size = 52.dp, more = group.moreMembers)
+                GroupEmberAvatar(group.memberAvatars, AvatarRing.of(group), size = 52.dp)
             },
             supportingContent = { GroupActivityLine(group, now) },
             trailingContent = if (unread > 0) {

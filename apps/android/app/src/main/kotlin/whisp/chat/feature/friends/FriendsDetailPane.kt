@@ -110,7 +110,7 @@ fun FriendsDetailContent(state: FriendsUiState, onViewWhisps: () -> Unit, onOpen
                         when (item) {
                             is RailItem.FromFriend -> PersonEmberAvatar(item.friend.name, item.friend.id, item.friend.imageUrl, AvatarRing.Unread(item.count, item.kind), 64.dp)
                             is RailItem.FromStranger -> PersonEmberAvatar(item.name ?: "", item.senderId, null, AvatarRing.Unread(item.count, item.kind), 64.dp)
-                            is RailItem.FromGroup -> GroupEmberAvatar(item.group.name, item.group.memberAvatars, AvatarRing.Unread(item.count, null), 64.dp)
+                            is RailItem.FromGroup -> GroupEmberAvatar(item.group.memberAvatars, AvatarRing.Unread(item.count, null), 64.dp)
                         }
                     }
                 }

@@ -1325,7 +1325,13 @@ class ScreenshotTest {
     }
 
     @Test
-    fun group() = capture("group") {
+    fun group() = capture("group") { GroupContent() }
+
+    @Test
+    fun groupLargeText() = capture("group_large_text", fontScale = 2f) { GroupContent() }
+
+    @Composable
+    private fun GroupContent() {
         GroupScreen(
             state = GroupUiState(
                 details = Load.Loaded(GroupDetailsSample),

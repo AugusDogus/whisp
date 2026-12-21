@@ -115,75 +115,49 @@ struct Avatar: View {
   }
 }
 
-/// Two to four overlapping member avatars for a group.
+/// Two faces on a diagonal, leaving the upper right free for the unread count.
 struct GroupAvatar: View {
   let members: [Person]
   var size: CGFloat = 44
-  /// Fills the gaps between faces, so they read as cut out of the row.
-  var surface: Color = Color(.secondarySystemGroupedBackground)
-  /// A corner badge sits bottom trailing: at most three faces, in the other
-  /// three corners, so the badge never covers one.
-  var reservesBadgeCorner = false
-  /// Inside an `EmberRing`: the faces draw a little smaller, so the cluster's
-  /// corners stay inside the ring instead of crossing it.
   var ringed = false
 
+  /// Prefer known members and keep the same pair and order across refreshes.
+  var shown: ArraySlice<Person> {
+    members.sorted { a, b in
+      a.isUnknown == b.isUnknown ? a.id < b.id : !a.isUnknown
+    }.prefix(2)
+  }
+
   var body: some View {
-    let shown = Array(members.prefix(reservesBadgeCorner || members.count > 4 ? 3 : 4))
+    let people = shown
     let inner = ringed ? size * 0.86 : size
-    let small = inner * (shown.count <= 2 ? 0.68 : 0.54)
+    let face = inner * 0.65
+    let offset = (inner - face) / 2
     ZStack {
-      if shown.isEmpty {
+      if size < 36 || people.isEmpty {
         Circle().fill(.quaternary)
-        Image(systemName: "person.3.fill")
-          .font(.system(size: size * 0.38))
+        Image(systemName: "person.2.fill")
+          .font(.system(size: size * 0.42))
           .foregroundStyle(.secondary)
-      } else {
-        ForEach(Array(shown.enumerated()), id: \.element.id) { index, person in
-          Avatar(person, size: small)
-            .padding(1.5)
-            .background(surface, in: .circle)
-            // Three faces sit in a 2 x 2 grid when the fourth corner holds a
-            // badge or the "+N" bubble, so neither covers a face.
-            .offset(
-              shown.count == 3 && (reservesBadgeCorner || overflow > 0)
-                ? Self.offset(index: index, count: 4, size: inner, small: small)
-                : Self.offset(index: index, count: shown.count, size: inner, small: small))
-        }
-        if overflow > 0 {
-          // Lit like the faces beside it, in a neutral slate.
-          Text("+\(overflow)")
-            .font(.system(size: small * 0.38, weight: .bold, design: .rounded))
-            .monospacedDigit()
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.12), radius: 1, y: 1)
-            .frame(width: small, height: small)
-            .background { Avatar.mesh(Self.overflowPalette).clipShape(.circle) }
-            .padding(1.5)
-            .background(surface, in: .circle)
-            .offset(Self.offset(index: 3, count: 4, size: inner, small: small))
+      } else if let back = people.first {
+        if people.count == 2, let front = people.last {
+          Avatar(back, size: face)
+            .offset(x: -offset, y: -offset)
+          // Cut through to the actual row surface, including glass and selection tints.
+          Circle()
+            .frame(width: face + 4, height: face + 4)
+            .offset(x: offset, y: offset)
+            .blendMode(.destinationOut)
+          Avatar(front, size: face)
+            .offset(x: offset, y: offset)
+        } else {
+          Avatar(back, size: inner)
         }
       }
     }
+    .compositingGroup()
     .frame(width: size, height: size)
     .accessibilityHidden(true)
-  }
-
-  /// The "+N" bubble's slate (white digits at 5:1 or better).
-  static let overflowPalette = [Color(red: 0.52, green: 0.54, blue: 0.6), Color(red: 0.32, green: 0.33, blue: 0.39)]
-
-  /// Members beyond the three faces shown with a "+N" bubble.
-  private var overflow: Int { members.count > 4 && !reservesBadgeCorner ? members.count - 3 : 0 }
-
-  private static func offset(index: Int, count: Int, size: CGFloat, small: CGFloat) -> CGSize {
-    let d = (size - small) / 2
-    switch count {
-    case 1: return .zero
-    case 2: return index == 0 ? CGSize(width: -d, height: -d) : CGSize(width: d, height: d)
-    case 3: return [CGSize(width: 0, height: -d), CGSize(width: -d, height: d), CGSize(width: d, height: d)][index]
-    default:
-      return [CGSize(width: -d, height: -d), CGSize(width: d, height: -d), CGSize(width: -d, height: d), CGSize(width: d, height: d)][index]
-    }
   }
 }
 

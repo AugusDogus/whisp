@@ -46,7 +46,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import whisp.chat.R
 import whisp.chat.core.Friend
-import whisp.chat.core.GroupMemberAvatar
 import whisp.chat.core.GroupSummary
 import whisp.chat.core.MediaKind
 import whisp.chat.core.OutboxItem
@@ -244,9 +243,9 @@ private fun SendingFace(item: OutboxItem, state: SendingUiState) {
     }
     val group = item.groupId?.let { id -> state.groups.firstOrNull { it.id == id } }
     if (group != null) {
-        GroupEmberAvatar(group.name, group.memberAvatars, ring, size = 44.dp)
+        GroupEmberAvatar(group.memberAvatars, ring, size = 44.dp)
     } else if (item.groupId != null) {
-        GroupEmberAvatar("", emptyList<GroupMemberAvatar>(), ring, size = 44.dp)
+        GroupEmberAvatar(emptyList(), ring, size = 44.dp)
     } else {
         val first = item.recipientIds.firstOrNull().orEmpty()
         val friend = state.friends.firstOrNull { it.id == first }

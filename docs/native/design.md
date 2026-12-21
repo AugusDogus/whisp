@@ -148,7 +148,7 @@ Android: M3 Expressive scale. Emphasized styles mark state: `displayMediumEmphas
 
 ### 2.4 Shape
 
-iOS (concentric, glass-first): people are circles; groups keep `GroupAvatar`'s circle cluster; cards are 28pt with nested content in `ConcentricRectangle()`; chips, pills, toasts and CTAs are capsules; glass buttons are circles; sheets are the system iOS 26 glass sheet (never custom chrome). The personality lives in the ring, not the silhouette.
+iOS (concentric, glass-first): people are circles; groups show two overlapping circles; cards are 28pt with nested content in `ConcentricRectangle()`; chips, pills, toasts and CTAs are capsules; glass buttons are circles; sheets are the system iOS 26 glass sheet (never custom chrome). The personality lives in the ring, not the silhouette.
 
 Android (shape carries meaning; uses `MaterialShapes` and the existing `MorphShape`):
 
@@ -157,7 +157,7 @@ Android (shape carries meaning; uses `MaterialShapes` and the existing `MorphSha
 | Person at rest            | `Circle` (today `Avatar` defaults to `Cookie9Sided`; change the default to `CircleShape`) |
 | Person with unread whisps | `Cookie9Sided`, turning 360 degrees every 14 s                                            |
 | Selected in send sheet    | `Cookie9Sided` (morph 0 to 1, `fastSpatialSpec`)                                          |
-| Group                     | `Clover4Leaf` container with up to 3 faces                                                |
+| Group                     | Two overlapping circles, with a circular unread ring                                      |
 | Streak at risk            | flame on a 20dp `Sunny` in `surfaceContainerHighest`                                      |
 | Sent / delivered pulse    | one-shot `SoftBurst` and back to `Circle`                                                 |
 | Settings tiles            | `Cookie4Sided` (exists)                                                                   |
@@ -260,7 +260,7 @@ Android `EmberAvatar` is also the shared-element key owner: `Modifier.sharedElem
 
 - iOS `Avatar`: keep the stable djb2 palette pick, render the initials over a 3x3 `MeshGradient` of the palette's two stops plus a mid-tone, so it looks lit from within instead of flat. Initials: SF Rounded semibold at 0.38 x size, white with a 12% black text shadow.
 - Android `Avatar`: tonal id-picked colors (exists), default shape `CircleShape`.
-- Group members with `name == nil`: a person glyph (`person.fill` / `Rounded.Person`) on a neutral tone. Never "?" (today's Android `GroupAvatar` and send sheet show "?").
+- Group members with `name == nil`: a person glyph (`person.fill` / `Rounded.Person`) on a neutral tone. Never "?".
 
 ### 3.4 Badges
 
@@ -461,7 +461,7 @@ Needs attention
 [ (pause in Sunny) To Casey                      ]   Card extraLargeIncreased, tertiaryContainer
 [  No connection. whisp will send it when you're back online. ]
 [  ( Retry | Dismiss )  connected ButtonGroup    ]   failed: errorContainer
-Groups      SegmentedListItem rows, Clover4Leaf avatars
+Groups      SegmentedListItem rows, two overlapping avatars
 Friends     SegmentedListItem rows, EmberAvatar
 [ StatusPane-styled footer card: "whisp is better with friends." (Add friends) ]   friends < 8
 ──── ShortNavigationBar: Friends(3) Camera Profile ────
@@ -611,7 +611,7 @@ iOS (`.presentationDetents([.medium, .large])`, system glass sheet, dark):
  [ (R) riley x ][ (A) avery x ]       ( ➤ )   glass chips morph in; send circle (exists)
 ```
 
-- Selection: selected avatars get the EmberRing (static) and a checkmark badge that pops in (`Motion.pop`); `.selection` (exists). Group exclusivity unchanged.
+- Selection: people keep their selection ring. A selected group has a checkmark at the end of the row, clear of the faces. Group exclusivity is unchanged.
 - The chips and send button share a `GlassEffectContainer(spacing: 10)`: while empty, the bar is one "Choose who gets this whisp" capsule (`glassEffectUnion`); the first selection splits the send circle off.
 - Needs-update rows: tap `(i)` for a popover "sam needs to update whisp before they can get encrypted whisps." Rows never select.
 - Send: circle compresses (0.9, 80 ms), `paperplane.fill` flies out up and right (offset 24, -24 + fade, 260 ms), `.success`, the sheet dismisses; toast "Sending to riley and avery" (exists); the accessory takes over off-camera.
@@ -706,7 +706,7 @@ Every empty state: a hero (iOS SF Symbol with `drawOn`, Android `MaterialShapes`
 | Paused send (key)             | row "Send paused · Tap to retry" + warning toast                                                                                                                                               | Needs attention card, Retry/Dismiss                    | Retry                   |
 | Partial delivery (key)        | toast "Delivered. avery needs to update whisp." + row needs update                                                                                                                             | Snackbar + row                                         | none                    |
 | Startup locked / failed       | LaunchView ProblemCard over mesh (exists)                                                                                                                                                      | ErrorPane (exists)                                     | existing                |
-| Group, nothing new            | dimmed cluster, "No new whisps", "Whisps from climbing crew show up here until you open them."                                                                                                 | StatusPane                                             | Send to group           |
+| Group, nothing new            | group name and member strip, "No new whisps", "Whisps from climbing crew show up here until you open them."                                                                                    | StatusPane                                             | Send to group           |
 | Outbox empty                  | `paperplane` "Nothing sending" (exists)                                                                                                                                                        | same                                                   | none                    |
 | Blocked empty                 | `hand.raised` "No blocked accounts" (exists)                                                                                                                                                   | `blocked_empty` (exists)                               | none                    |
 | Notifications off             | `bell.slash.fill` + Open Settings                                                                                                                                                              | Sunny tile + Open Settings                             | Open Settings           |
@@ -840,7 +840,7 @@ Cut order if time runs short (last cut first): Android bloom (keep the shared av
 ### 11.2 Follow-up rollout
 
 - Onboarding: iOS glass step cards with drawOn symbols and `.blurReplace`; Android pager with a morphing hero (Cookie9, Clover8, Sunny, Cookie12) and a wavy step indicator; the accent glow grows brighter per granted permission.
-- Groups: group screen (zoom header, member strip, inbox rows, bottom `safeAreaBar` "Send to group" / `ExtendedFloatingActionButton`), create group (two steps with live clover preview), group settings, add members.
+- Groups: group screen (zoom header, member strip, inbox rows, bottom `safeAreaBar` "Send to group" / `ExtendedFloatingActionButton`), create group (two steps with a live avatar preview), group settings, add members.
 - Profile and settings: stretchy Discord banner header, stat tiles (friends, groups, longest streak), Settings-style symbol tiles; Devices, Blocked, Encryption recovery, Notifications, Account, Outbox.
 - Add friends and requests: Add morphs to Requested; Accept / Decline as connected ButtonGroup (Android); request accepted slides into Friends.
 - Friend profile sheet, report and block flows restyled.
@@ -876,7 +876,7 @@ What shipped in `apps/ios` for the key flows, and where it departs from the text
 - **Face piles** cut each face behind out 1.5 pt around the one in front (a `destinationOut` mask), so overlaps read on glass. Faces under 28 pt show one initial. The camera pill shows the Friends badge's count (direct and group whisps), its faces are who's waiting (direct senders newest first, then groups), each ringed in its newest whisp's color, and a tap opens all of them oldest first.
 - **Send notices** carry a tone: paused and partial deliveries fire `.warning`, failures `.error`. They sit above the tab bar (and the outbox accessory) on Friends and Profile, and at the top on the camera (see 13.2).
 - **iPad**: Profile keeps a 640 pt column via `contentMargins`; Friends is a list beside a detail (13.2).
-- **Groups** open with a zoom out of the row's faces, a hero of the group's faces (ringed when something waits) with member names over the hearth, a glass "No new whisps" card when nothing waits, and Send a whisp pinned at the bottom.
+- **Groups** open with a zoom out of the row's faces, the group name and member count above a single strip of members, a glass "No new whisps" card when nothing waits, and Send a whisp pinned at the bottom.
 - **Viewer**: the fuse row keeps its height when hidden; the header face fades in after decrypting; the footer hint is quiet regular glass (never tinted, never a button) and Reply the only prominent control; failure cards make Reply the prominent button. Spark stops on failed items.
 - **Zoom sources** (`viewerSource(_:cornerRadius:)`) must clip to at most half the view's height, or the source draws nothing; a source inside a `glassEffect` also hides its content, so the camera hearth pill registers outside its glass.
 - **Recording** keeps the shutter in place as the tab bar hides. Review uses the bottom safe area for the tools and Send.
@@ -893,7 +893,7 @@ What shipped in `apps/ios` for the key flows, and where it departs from the text
 - **Tab badges** use the personal accent with white digits on iPhone. Apply the color directly to the badged item. The iPad floating tab bar and sidebar use system colors.
 - **Tab changes** keep the same Liquid Glass bar. Dragging tracks the finger linearly. On release, the page glides toward the chosen edge using the pan velocity and remaining distance. Reduce Motion skips the slide. The camera controls use dark appearance locally. Leaving Camera stops its session and preserves the zoom for the next visit. Flipping cameras starts at 1×. Profile keeps the signed-in account's loaded details and images across visits, with pull to refresh available.
 - **iPad** supports every orientation and no longer sets `UIRequiresFullScreen` (multitasking requires all four orientations). iPhone stays portrait. Profile keeps a 640 pt column with the large title moved into it (`ColumnTitle`) so it lines up with the cards; Friends is a split view (13.2). In portrait the review's Send is capped at 440 pt; in landscape it sits at the trailing edge (13.2). The viewfinder and captures rotate with the interface orientation (`CameraRotation`, the `AVCaptureVideoOrientation` mapping).
-- **Group faces** inside a ring draw at 86 percent so the cluster's corners stay inside the ring; with five or more members three faces and a "+N" bubble fill the 2 x 2 grid.
+- **Group faces** on both platforms use the first two members by ID, prioritizing known members. The back face sits at the upper left, the front face at the lower right, and the unread count at the upper right. Each face spans 65 percent of the pair's width, with a 2 pt/dp cutout around the front face. Inside a ring, the pair uses 86 percent of the available width. Chips under 36 pt/dp show a group glyph.
 - **Avatars** show the photo wherever the core provides a URL (friends, group members, the account, Discord profiles, search results, blocked accounts) and the lit monogram otherwise. `FriendRequest` and `InboxItem` carry no image, so requests and strangers always show the monogram.
 - **Rollout screens**: Profile has a banner hero (Discord banner or accent, else the person's own blurred photo or avatar mesh) that stretches on pull, stat tiles (friends, groups, top streak) and Settings-style symbol tiles; Sending counts only pending work ("2 sending, 1 paused", "All sent"). Settings screens, the friend profile sheet, Add Friends (invitation with your shareable username, skeleton and no-match states, Add morphing into Requested, Accept beside Decline), groups (hero with name and member strip, "Send to <group>"), create group (two steps with a live face preview), Add Members, report, and onboarding (glass step cards whose symbols draw on, an ember floor that brightens per permission granted) share `EmptyState`, `SettingsTile` and `ProfileHero`.
 

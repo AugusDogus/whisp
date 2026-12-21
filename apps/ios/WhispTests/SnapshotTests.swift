@@ -541,7 +541,7 @@ import WhispCore
   }
 
   @Test func createGroup() async throws {
-    try await render("create-group", settle: .seconds(1.5)) {
+    try await render("create-group", settle: .seconds(1.5), capturing: .whenStill) {
       Color(.systemBackground)
         .sheet(isPresented: .constant(true)) { CreateGroupSheet() }
         .previewEnvironment(.signedIn)
@@ -662,7 +662,7 @@ import WhispCore
 
   @Test func sendSheetGroup() async throws {
     let capture = PreviewData.capture
-    try await render("send-sheet-group", settle: .seconds(3)) {
+    try await render("send-sheet-group", settle: .seconds(3), capturing: .whenStill) {
       captureBackdrop(capture)
         .sheet(isPresented: .constant(true)) {
           SendSheet(capture: capture, initialTarget: .group("g-climb")) { _ in true }
@@ -902,7 +902,7 @@ import WhispCore
     try await render("group-add-members-dark", style: .dark, settle: .seconds(2)) {
       NavigationStack { AddMembersScreen(groupId: "g-climb") }.previewEnvironment(.signedIn)
     }
-    try await render("create-group-dark", style: .dark, settle: .seconds(1.5)) {
+    try await render("create-group-dark", style: .dark, settle: .seconds(1.5), capturing: .whenStill) {
       Color(.systemBackground).sheet(isPresented: .constant(true)) { CreateGroupSheet() }.previewEnvironment(.signedIn)
     }
     try await render("add-friends-dark", style: .dark, settle: .seconds(1.5)) {

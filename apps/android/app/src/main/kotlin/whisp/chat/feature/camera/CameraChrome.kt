@@ -346,7 +346,7 @@ fun TargetChip(target: SendTarget, onClear: () -> Unit, modifier: Modifier = Mod
         ) {
             when (target) {
                 is SendTarget.Friend -> whisp.chat.ui.components.Avatar(target.name, target.id, target.imageUrl, size = 28.dp, shape = CircleShape)
-                is SendTarget.Group -> whisp.chat.ui.components.GroupAvatar(target.name, emptyList(), size = 28.dp)
+                is SendTarget.Group -> whisp.chat.ui.components.GroupAvatar(emptyList(), size = 28.dp)
             }
             Text(
                 stringResource(R.string.camera_sending_to, target.name),

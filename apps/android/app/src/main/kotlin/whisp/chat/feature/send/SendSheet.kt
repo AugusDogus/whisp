@@ -119,7 +119,6 @@ import whisp.chat.feature.friends.streakAtRisk
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.ErrorPane
 import whisp.chat.ui.components.GroupAvatar
-import whisp.chat.ui.components.moreMembers
 import whisp.chat.ui.components.MorphShape
 import whisp.chat.ui.components.SelectableFace
 import whisp.chat.ui.components.StatusPane
@@ -353,7 +352,7 @@ private fun SelectedChips(
                         selected = true,
                         onClick = { onRemoveGroup(group.id) },
                         label = { Text(group.name) },
-                        avatar = { GroupAvatar(group.name, group.memberAvatars, size = InputChipDefaults.AvatarSize) },
+                        avatar = { GroupAvatar(group.memberAvatars, size = InputChipDefaults.AvatarSize) },
                         trailingIcon = {
                             Icon(
                                 Icons.Rounded.Close,
@@ -433,8 +432,19 @@ private fun FriendList(
                     onCheckedChange = { onToggleGroup(group.id) },
                     shapes = ListItemDefaults.segmentedShapes(index = index, count = groups.size),
                     leadingContent = {
-                        SelectableFace(checked, 48.dp, group = true) {
-                            GroupAvatar(group.name, group.memberAvatars, size = 48.dp, more = group.moreMembers, clipped = false)
+                        GroupAvatar(group.memberAvatars, modifier = Modifier.padding(5.dp), size = 48.dp)
+                    },
+                    trailingContent = {
+                        if (checked) {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                    .padding(3.dp),
+                            )
                         }
                     },
                     supportingContent = {
