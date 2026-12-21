@@ -267,6 +267,8 @@ private fun Splash() {
 class SignedInViewModel : ViewModel() {
     /** Who the camera's next capture goes to, set when opening the camera for someone. */
     val cameraTarget = MutableStateFlow<SendTarget?>(null)
+    // CameraViewModel can outlive a recreated activity and still clear the current target.
+    val historyCamera = mutableStateOf(false)
 }
 
 @Composable
@@ -309,6 +311,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             stacks = mapOf(TopLevel.Camera to cameraStack, TopLevel.Friends to friendsStack, TopLevel.Profile to profileStack),
             current = selected,
             _cameraTarget = graph.cameraTarget,
+            historyCamera = graph.historyCamera,
         )
     }
     var reviewingCapture by remember { mutableStateOf(false) }
@@ -359,9 +362,10 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             }
         }
     }
+    val historyCamera = navigator.composingFromHistory
     val chrome = when {
         top is Route.Viewer -> ChromeMode.Covered
-        navigator.topLevel == TopLevel.Camera && cameraImmersive -> ChromeMode.Hidden
+        navigator.topLevel == TopLevel.Camera && (cameraImmersive || historyCamera) -> ChromeMode.Hidden
         home || navigator.topLevel == TopLevel.Camera -> ChromeMode.Paged
         else -> ChromeMode.Docked
     }
@@ -374,7 +378,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
         if (pager.currentPage == page && pager.currentPageOffsetFraction == 0f) return@LaunchedEffect
         when {
             // Jumping also stops an animation left running when the pager was hidden.
-            !home -> pager.scrollToPage(page)
+            !home || historyCamera -> pager.scrollToPage(page)
             !pager.isScrollInProgress -> pager.animateScrollToPage(page)
         }
     }
@@ -413,6 +417,8 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
     }
     HistoryPages(
         enabled = top == Route.Friends,
+        composing = historyCamera,
+        onSendTo = navigator::openHistoryCamera.takeUnless { cameraImmersive },
         source = remember(container) { HistorySource(container.core) },
     ) {
     NavigationShell(
@@ -468,6 +474,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             account = account,
             sendNotices = container.sendNotices.notices,
             onOpenFriends = { navigator.select(TopLevel.Friends) },
+            onCancel = navigator::cancelHistoryCamera.takeIf { historyCamera },
             // The pill's faces are newest first and the queue opens oldest first, so no
             // face flies from it: the viewer opens with the first sender's face centered.
             onOpenWhisps = { items -> navigator.push(Route.Camera, Route.Viewer(items)) },
@@ -569,7 +576,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             entry<Route.Home> {
                 HomePager(
                     pager = pager,
-                    swipeable = !cameraImmersive,
+                    swipeable = !cameraImmersive && !historyCamera,
                     onBack = navigator::back.takeIf { navigator.topLevel != TopLevel.Camera },
                 ) { tab ->
                     when (tab) {

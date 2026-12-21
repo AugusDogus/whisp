@@ -174,6 +174,26 @@ final class Router {
     viewer = request
   }
 
+  /// Keep the timeline mounted beneath this camera until cancel or send.
+  var isComposingFromHistory: Bool { tab == .camera && history.isOpen }
+
+  func composeFromHistory() {
+    guard tab == .friends, history.isOpen, let friend = history.friend else { return }
+    target = .friends([friend.id])
+    tab = .camera
+  }
+
+  func cancelHistoryCamera() {
+    guard isComposingFromHistory else { return }
+    tab = .friends
+    target = nil
+  }
+
+  func clearTarget() {
+    if isComposingFromHistory { history.reset() }
+    target = nil
+  }
+
   /// Switches to the camera with `target` preselected.
   func compose(to target: SendTarget) {
     self.target = target

@@ -24,7 +24,7 @@ struct MainTabView: View {
   /// Capture review and recording are full bleed: the camera hides the tab
   /// bar itself, and the iPad sidebar with it (`TabSidebarHidden`).
   private var cameraIsFullBleed: Bool {
-    router.tab == .camera && (model.camera.capture != nil || model.camera.isRecording)
+    router.tab == .camera && (router.isComposingFromHistory || model.camera.capture != nil || model.camera.isRecording)
   }
 
   /// Send notices sit just above the tab bar (and the outbox accessory), clear
@@ -100,7 +100,7 @@ struct MainTabView: View {
       }
     }
     .sensoryFeedback(.selection, trigger: router.tab)
-    .modifier(HistoryPages(navigation: router.history))
+    .modifier(HistoryPages(navigation: router.history, composing: router.isComposingFromHistory))
   }
 }
 

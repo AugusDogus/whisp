@@ -9,7 +9,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onRoot
@@ -26,9 +28,13 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import whisp.chat.core.Account
 import whisp.chat.core.Friend
+import whisp.chat.core.FriendHistoryEntry
 import whisp.chat.core.FriendHistoryPage
 import whisp.chat.ui.app.HomePager
+import whisp.chat.ui.app.Navigator
+import whisp.chat.ui.app.Route
 import whisp.chat.ui.app.TopLevel
+import whisp.chat.feature.send.SendTarget
 import whisp.chat.ui.theme.WhispTheme
 import java.time.Instant
 
@@ -41,6 +47,9 @@ class FriendSwipeTest {
     private val calls = mutableListOf<String>()
     private lateinit var pager: PagerState
     private lateinit var back: OnBackPressedDispatcher
+    private val navigator = Navigator(TopLevel.entries.associateWith { mutableListOf(it.root) }).apply {
+        select(TopLevel.Friends)
+    }
 
     private fun showFriends(count: Int = 3, still: Boolean = true) {
         val friends = (1..count).map { Friend("u$it", "friend $it", null, 0u, unreadCount = if (it == 1) 1u else 0u) }
@@ -53,9 +62,15 @@ class FriendSwipeTest {
             back = requireNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
             WhispTheme(reduceMotion = still) {
                 pager = rememberPagerState { TopLevel.entries.size }
-                HistoryPages(enabled = pager.settledPage == TopLevel.Friends.ordinal, source = testHistory { id, _, _ ->
-                    FriendHistoryPage(if (id == "u1") 12u else 3u, 5u, emptyList(), null)
-                }) {
+                HistoryPages(
+                    enabled = navigator.top == Route.Friends && pager.settledPage == TopLevel.Friends.ordinal,
+                    composing = navigator.composingFromHistory,
+                    onSendTo = navigator::openHistoryCamera,
+                    source = testHistory { id, _, _ ->
+                        val receipt = FriendHistoryEntry("sent", true, Instant.EPOCH, Instant.EPOCH)
+                        FriendHistoryPage(if (id == "u1") 12u else 3u, 5u, listOf(receipt), null)
+                    },
+                ) {
                     HomePager(pager, swipeable = true, onBack = null) { tab ->
                         if (tab == TopLevel.Friends) {
                             FriendsScreen(
@@ -85,6 +100,38 @@ class FriendSwipeTest {
         compose.runOnIdle {
             assertEquals(TopLevel.Camera.ordinal, pager.settledPage)
             assertEquals(emptyList<String>(), calls)
+        }
+    }
+
+    @Test
+    fun sendFromHistorySkipsUnreadAndCancelKeepsTheFilter() {
+        showFriends()
+        compose.onNodeWithText("friend 1").performTouchInput { swipeRight() }
+        compose.onNodeWithContentDescription("Show history filters").performClick()
+        compose.onNodeWithText("Sent").performClick()
+        compose.onNodeWithText("Opened").performClick()
+        val details = compose.onNodeWithText("Sent ", substring = true)
+        details.assertIsDisplayed()
+        val send = compose.onNodeWithText("Send whisp")
+        send.assertIsDisplayed().performClick()
+        send.assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(emptyList<String>(), calls)
+            assertEquals(Route.Camera, navigator.top)
+            assertEquals(SendTarget.Friend("u1", "friend 1"), navigator.cameraTarget.value)
+            navigator.cancelHistoryCamera()
+        }
+        compose.onNodeWithText("Sent").assertIsSelected()
+        details.assertIsDisplayed()
+        send.assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(Route.Camera, navigator.top)
+            navigator.clearCameraTarget()
+        }
+        compose.onNodeWithContentDescription("Hide history filters").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(null, navigator.cameraTarget.value)
+            assertEquals(false, navigator.composingFromHistory)
         }
     }
 

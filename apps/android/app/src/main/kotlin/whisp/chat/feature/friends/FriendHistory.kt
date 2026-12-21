@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -90,6 +94,8 @@ import whisp.chat.ui.theme.WhispTheme
 internal fun FriendHistoryScreen(
     friend: Friend,
     source: HistorySource,
+    active: Boolean = true,
+    onSend: (() -> Unit)? = null,
 ) {
     val pages = remember(friend.id) {
         mutableStateMapOf<HistoryFilter, FriendHistoryPage>().apply {
@@ -114,8 +120,8 @@ internal fun FriendHistoryScreen(
 
     // One owner for reloads, older pages and refreshes. Paging or switching
     // filters cancels a poll even if its optional icon work is still running.
-    LaunchedEffect(friend.id, request, resumed) {
-        if (!resumed) return@LaunchedEffect
+    LaunchedEffect(friend.id, request, resumed, active) {
+        if (!active || !resumed) return@LaunchedEffect
         val selection = filter
         var immediate = loading || request == 0
         while (isActive) {
@@ -158,7 +164,7 @@ internal fun FriendHistoryScreen(
         }
     }
     FriendHistoryContent(
-        friend, pages[filter], loading, error,
+        friend, pages[filter], loading, error, onSend = onSend,
         filter = filter, totals = pages[filter] ?: pages.values.firstOrNull(),
         onSelect = { selection ->
             if (selection != filter) {
@@ -191,6 +197,7 @@ internal fun FriendHistoryContent(
     onSelect: (HistoryFilter) -> Unit,
     totals: FriendHistoryPage? = page,
     today: LocalDate = LocalDate.now(),
+    onSend: (() -> Unit)?,
 ) {
     val zone = ZoneId.systemDefault()
     val entries = page?.entries.orEmpty()
@@ -225,7 +232,7 @@ internal fun FriendHistoryContent(
                     verticalArrangement = if (entries.isEmpty()) Arrangement.Top else Arrangement.Bottom,
                     contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                 ) {
                     if (page != null && entries.isEmpty()) item {
                         val message = when (filter) {
@@ -268,6 +275,21 @@ internal fun FriendHistoryContent(
                         }
                     }
                 }
+            }
+            Button(
+                onClick = { onSend?.invoke() },
+                enabled = onSend != null,
+                modifier = Modifier.padding(vertical = 8.dp).heightIn(min = 50.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = WhispTheme.brand.signal, contentColor = WhispTheme.brand.onSignal,
+                ),
+                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
+            ) {
+                Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(21.dp))
+                Text(
+                    stringResource(R.string.friends_send_whisp), Modifier.padding(start = 8.dp),
+                    fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                )
             }
         }
     }

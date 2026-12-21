@@ -75,13 +75,24 @@ struct FriendHistory: View {
         if nearTop, page?.nextCursor != nil, history.problem == nil { history.fetchMore() }
       }
       .id(filter)
+      Button(action: model.router.composeFromHistory) {
+        Label("Send whisp", systemImage: "camera.fill")
+          .font(.headline)
+          .foregroundStyle(.white)
+          .padding(.horizontal, 22)
+          .frame(minHeight: 50)
+          .background(Theme.signal, in: .capsule)
+      }
+      .buttonStyle(.plain)
+      .disabled(model.camera.capture != nil || model.camera.isCapturing)
+      .padding(.vertical, 8)
     }
     .padding(.horizontal, 18)
     .frame(maxWidth: 580)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(Color(.systemBackground).ignoresSafeArea())
-    .task(id: LoadKey(request: history.request, phase: phase)) {
-      guard phase != .background else { return }
+    .task(id: LoadKey(request: history.request, phase: phase, composing: model.router.isComposingFromHistory)) {
+      guard phase != .background, !model.router.isComposingFromHistory else { return }
       await history.follow(friendID: friend.id, core: model.core, active: phase == .active)
     }
   }
@@ -89,6 +100,7 @@ struct FriendHistory: View {
   private struct LoadKey: Equatable {
     let request: Int
     let phase: ScenePhase
+    let composing: Bool
   }
 
   private var emptyTitle: LocalizedStringKey {

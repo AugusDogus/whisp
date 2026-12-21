@@ -247,7 +247,7 @@ class PersonalColorScreenshotTest {
         FriendHistoryContent(
             People.first().copy(name = "Maya Chen"), FriendHistoryPage(142u, 128u, visible, null),
             filter = filter, onSelect = {},
-            loading = false, error = null, onNext = {}, today = today,
+            loading = false, error = null, onNext = {}, today = today, onSend = {},
         )
     }
 
