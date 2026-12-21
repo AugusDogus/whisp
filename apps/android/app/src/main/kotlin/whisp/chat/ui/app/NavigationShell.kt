@@ -40,6 +40,7 @@ import androidx.compose.material3.WideNavigationRailItem
 import androidx.compose.material3.WideNavigationRailItemDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +73,9 @@ import whisp.chat.ui.theme.WhispTheme
  * never jumps. Zero where the bar is laid out beside or below the content.
  */
 val LocalNavigationBarSpace = staticCompositionLocalOf { 0.dp }
+
+/** On the home pager only the visible list supplies the floating bar's blur. */
+internal val LocalBarBackdrop = compositionLocalOf<Modifier> { Modifier }
 
 /** How the navigation chrome sits on the current screen. */
 enum class ChromeMode {
@@ -175,7 +179,6 @@ private fun CompactShell(
     content: @Composable () -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
-    // What the bar blurs: everything drawn under it.
     val layer = rememberLayerBackdrop()
     val docked = chrome == ChromeMode.Docked
     // The bar's height is worked out, not measured: a measurement lands a frame or more
@@ -199,14 +202,18 @@ private fun CompactShell(
     val recordBackdrop by remember(barOnScreen, shown, overMedia) {
         derivedStateOf { barOnScreen && 1f - media() > FloatingNavBarCapsuleThreshold }
     }
+    val backdrop = if (recordBackdrop) Modifier.layerBackdrop(layer) else Modifier
     Box(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalNavigationBarSpace provides if (docked) 0.dp else barHeight) {
+        CompositionLocalProvider(
+            LocalNavigationBarSpace provides if (docked) 0.dp else barHeight,
+            LocalBarBackdrop provides if (pagePosition != null) backdrop else Modifier,
+        ) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .padding(bottom = contentBottom.coerceAtLeast(0.dp))
                     .consumeWindowInsets(WindowInsets.navigationBars)
-                    .then(if (recordBackdrop) Modifier.layerBackdrop(layer) else Modifier),
+                    .then(if (pagePosition == null) backdrop else Modifier),
             ) { content() }
         }
         // Covered by the viewer, the bar is gone from the viewer's first frame.

@@ -766,8 +766,12 @@ internal fun HomePager(
             if (tab == TopLevel.Camera) {
                 CameraPage(inView) { page(tab) }
             } else {
-                // Lists run under the bar, which blurs them, and pad themselves to clear it.
-                CompositionLocalProvider(LocalBarOverlap provides LocalNavigationBarSpace.current) { page(tab) }
+                // Replaying the entire pager in the scaled blur layer also moves the
+                // camera's SurfaceView. Only one list can be on screen at a time.
+                val blur = if (inView) LocalBarBackdrop.current else Modifier
+                CompositionLocalProvider(LocalBarOverlap provides LocalNavigationBarSpace.current) {
+                    Box(Modifier.fillMaxSize().then(blur)) { page(tab) }
+                }
             }
         }
     }
