@@ -145,7 +145,7 @@ final class PushCoordinator: NSObject {
     guard let payload, let target = parseNotification(payload: payload) else { return }
     guard let model else { return }
     if opened {
-      await model.open(target)
+      model.open(target)
     } else {
       // In the foreground the lists update instead of a banner (as in Expo).
       do { try await core.refreshForNotification(target: target) } catch {
@@ -176,6 +176,7 @@ extension PushCoordinator: UNUserNotificationCenterDelegate {
   nonisolated func userNotificationCenter(
     _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
   ) async {
+    guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
     let payload = Self.payload(response.notification.request.content.userInfo)
     await handle(payload: payload, opened: true)
   }

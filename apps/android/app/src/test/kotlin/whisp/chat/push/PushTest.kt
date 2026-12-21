@@ -13,6 +13,8 @@ import whisp.chat.core.PushService
 import whisp.chat.feature.viewer.ViewerItem
 import whisp.chat.feature.send.SendTarget
 import whisp.chat.core.Friend
+import whisp.chat.core.FriendsListener
+import whisp.chat.core.Subscription
 import whisp.chat.testing.FakeCore
 import whisp.chat.ui.app.Route
 import java.time.Instant
@@ -31,7 +33,13 @@ class PushTest {
         override var expoPushToken: String? = null
     }
 
-    private val core = FakeCore()
+    private var friends = emptyList<Friend>()
+    private val core = object : FakeCore() {
+        override fun subscribeFriends(listener: FriendsListener): Subscription {
+            listener.onFriendsChanged(friends)
+            return super.subscribeFriends(listener)
+        }
+    }
 
     @Test
     fun `registers the FCM token with the install and project and keeps the Expo token`() = runTest {
@@ -75,6 +83,8 @@ class PushTest {
         }
 
         val routes = routesFor(core, NotificationTarget.Whisp("u1", "d2"))
+        // refreshForNotification(.Whisp) also fetches the inbox.
+        assertEquals(0, core.calls.count { it == "refreshForNotification" })
 
         assertEquals(
             listOf(
@@ -95,7 +105,7 @@ class PushTest {
         val now = Instant.parse("2026-12-05T12:00:00Z")
         core.onRefreshForNotification = {}
         core.onRefreshInbox = { listOf(InboxItem("d1", "m1", "u1", "Avery", now, MediaKind.PHOTO)) }
-        core.onFriends = { listOf(Friend("u1", "Avery", "https://cdn.example/a.png", 4u)) }
+        friends = listOf(Friend("u1", "Avery", "https://cdn.example/a.png", 4u))
 
         val routes = routesFor(core, NotificationTarget.Whisp("u1", "d1"))
 
@@ -120,6 +130,7 @@ class PushTest {
     @Test
     fun `group and friend notifications go to the group and add friends`() = runTest {
         core.onRefreshForNotification = {}
+        core.onRefreshInbox = { emptyList() }
         core.onGroups = { listOf(GroupSummary("g1", "crew", 3u, emptyList(), null, false, 1u)) }
 
         assertEquals(listOf(Route.Friends, Route.Group("g1", "crew")), routesFor(core, NotificationTarget.GroupWhisp("g1")))

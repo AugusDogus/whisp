@@ -22,9 +22,18 @@ struct RootView: View {
     }
     .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.session)
     .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.onboardingComplete)
+    .background {
+      if let opening = model.router.opening, opening.isMessage, model.startupProblem == nil, model.onboardingComplete {
+        NotificationCover(opening: opening, model: model)
+      }
+    }
     .task { await model.start() }
-    .onChange(of: scenePhase) { old, new in
-      if new == .background { model.deactivate() }
+    .onChange(of: scenePhase, initial: true) { old, new in
+      if new == .background && old != .background {
+        model.deactivate()
+      } else {
+        model.notificationActivityChanged(active: new == .active)
+      }
       guard new == .active, old != .active else { return }
       Task { await model.activate() }
     }

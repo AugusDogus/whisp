@@ -201,7 +201,17 @@ fun ViewerRoute(
     onReply: (SendTarget) -> Unit = {},
     /** The avatar this was opened from (shared element), if any. */
     source: String? = null,
+    covered: Boolean = false,
 ) {
+    // A notification can arrive while the shade covers a still-resumed activity.
+    // Never render or acknowledge the old viewer behind the opening screen.
+    if (covered) {
+        LaunchedEffect(viewModel) {
+            viewModel.close()
+            onClosed()
+        }
+        return
+    }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val upNext by viewModel.upNext.collectAsStateWithLifecycle()
     // Blocking the sender drops their whisps, so the viewer closes (Expo `onBlocked`).

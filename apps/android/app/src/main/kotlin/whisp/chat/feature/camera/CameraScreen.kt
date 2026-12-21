@@ -276,6 +276,7 @@ fun CameraRoute(
     /** Recording or reviewing: the navigation bar steps aside. */
     onImmersiveChange: (Boolean) -> Unit = {},
     onCancel: (() -> Unit)? = null,
+    covered: Boolean = false,
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -331,11 +332,20 @@ fun CameraRoute(
     val scope = rememberCoroutineScope()
     // The hearth pill is listing group whisps to open: a second tap waits for it.
     var openingHearth by remember { mutableStateOf(false) }
+    LaunchedEffect(openingHearth, covered) {
+        if (!openingHearth) return@LaunchedEffect
+        if (!covered) {
+            val whisps = viewModel.hearthWhisps(hearth)
+            if (!isActive) return@LaunchedEffect
+            if (whisps.isNotEmpty()) onOpenWhisps(whisps) else onOpenFriends()
+        }
+        openingHearth = false
+    }
     val snackbar = remember { SnackbarHostState() }
 
     var bindAttempt by remember { mutableStateOf(0) }
     // Only while live: the page is composed beside the others before it is seen.
-    if (granted && demo == null) {
+    if (!covered && granted && demo == null) {
         CameraLiveEffect(lens, lifecycleOwner, bindAttempt) { controller.bind(lifecycleOwner, lens) }
     }
     val hasFlash by controller.hasFlash.collectAsStateWithLifecycle()
@@ -444,13 +454,13 @@ fun CameraRoute(
     }
 
     val currentTakePhoto by rememberUpdatedState(takePhoto)
-    if (stage is CaptureStage.Viewfinder && availability == CameraAvailability.Ready) {
+    if (!covered && stage is CaptureStage.Viewfinder && availability == CameraAvailability.Ready) {
         InViewEffect(Unit) { VolumeShutter.listen { currentTakePhoto() } }
     }
     // A whisp code in view, read only while the viewfinder is idle on screen and the app is in front.
     var scannedCode by remember { mutableStateOf<String?>(null) }
     ViewfinderCodes(
-        enabled = demo == null && stage is CaptureStage.Viewfinder && availability == CameraAvailability.Ready &&
+        enabled = !covered && demo == null && stage is CaptureStage.Viewfinder && availability == CameraAvailability.Ready &&
             shutter == ShutterState.Idle,
         onCode = { scannedCode = it },
     )
@@ -525,16 +535,7 @@ fun CameraRoute(
             },
             onCycleFlash = { flash = flash.next() },
             onOpenFriends = onOpenFriends,
-            onOpenHearth = {
-                if (!openingHearth) {
-                    openingHearth = true
-                    scope.launch {
-                        val whisps = viewModel.hearthWhisps(hearth)
-                        openingHearth = false
-                        if (whisps.isNotEmpty()) onOpenWhisps(whisps) else onOpenFriends()
-                    }
-                }
-            },
+            onOpenHearth = { openingHearth = true },
             onZoom = { stop ->
                 haptics.tick()
                 controller.setZoom(stop)
@@ -568,8 +569,8 @@ fun CameraRoute(
         ),
         viewfinder = {
             // Nothing runs behind the chrome until the page is live (LocalCameraLive).
-            if (LocalCameraLive.current) demo?.Viewfinder(Modifier.fillMaxSize())
-            if (demo == null && LocalCameraLive.current) {
+            if (!covered && LocalCameraLive.current) demo?.Viewfinder(Modifier.fillMaxSize())
+            if (!covered && demo == null && LocalCameraLive.current) {
                 // CameraX's PreviewView, not CameraXViewfinder: its SurfaceView holds the
                 // frames, so the viewfinder can be copied for whisp codes (ViewfinderCodes.kt).
                 // CameraXViewfinder draws into a child SurfaceControl that PixelCopy can't read.

@@ -18,7 +18,7 @@ struct MainTabView: View {
   // switch away can stop the session while it is starting.
   private var cameraShouldRun: Bool {
     (router.tab == .camera || router.swipeTarget == .camera) && router.viewer == nil && model.camera.capture == nil
-      && scenePhase != .background && model.onboardingComplete
+      && scenePhase != .background && model.onboardingComplete && router.opening?.isMessage != true
   }
 
   /// Capture review and recording are full bleed: the camera hides the tab
