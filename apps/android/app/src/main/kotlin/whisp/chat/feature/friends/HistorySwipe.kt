@@ -115,13 +115,12 @@ internal fun HistoryPages(
             CompositionLocalProvider(LocalHistoryNavigation provides history) { content() }
         }
         history.friend?.let { person ->
-            val back = { history.settle(false) }
-            BackHandler(onBack = back)
+            BackHandler { history.settle(false) }
             Box(
                 Modifier.offset { IntOffset(history.offset() - history.width, 0) }
                     .historySwipe(history, friend = null),
             ) {
-                FriendHistoryScreen(person, load, onDismiss = back)
+                FriendHistoryScreen(person, load)
             }
         }
     }

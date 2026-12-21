@@ -46,7 +46,7 @@ class FriendHistoryTest {
         }
         compose.setContent {
             WhispTheme(reduceMotion = true) {
-                FriendHistoryScreen(person, onDismiss = {}, load = { _, _, _ ->
+                FriendHistoryScreen(person, load = { _, _, _ ->
                     CoreOutcome.Success(FriendHistoryPage(39u, 1u, rows, null))
                 })
             }
@@ -67,7 +67,7 @@ class FriendHistoryTest {
         )
         compose.setContent {
             WhispTheme(reduceMotion = true) {
-                FriendHistoryScreen(person, onDismiss = {}, load = { _, _, _ ->
+                FriendHistoryScreen(person, load = { _, _, _ ->
                     CoreOutcome.Success(FriendHistoryPage(2u, 0u, rows, null))
                 })
             }
@@ -92,11 +92,10 @@ class FriendHistoryTest {
         val now = Instant.now()
         val first = FriendHistoryEntry("first", false, now, null)
         val older = FriendHistoryEntry("second", true, now.minusSeconds(48 * 3600L), now)
-        var dismissed = false
         compose.setContent {
             WhispTheme(reduceMotion = true) {
                 FriendHistoryScreen(
-                    person, onDismiss = { dismissed = true },
+                    person,
                     load = { id, _, cursor ->
                         calls.add(id to cursor)
                         when (calls.size) {
@@ -119,9 +118,7 @@ class FriendHistoryTest {
         val day = compose.onNodeWithText("Today,", substring = true).fetchSemanticsNode().boundsInRoot
         assertTrue(day.bottom <= unopened.top)
         compose.onNodeWithText("Show older whisps").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Back").performClick()
         compose.runOnIdle {
-            assertTrue(dismissed)
             assertEquals(listOf("test" to null, "test" to "older", "test" to "older"), calls)
         }
     }
@@ -133,7 +130,7 @@ class FriendHistoryTest {
         val calls = mutableListOf<HistoryFilter>()
         compose.setContent {
             WhispTheme(reduceMotion = true) {
-                FriendHistoryScreen(person, onDismiss = {}, load = { _, filter, _ ->
+                FriendHistoryScreen(person, load = { _, filter, _ ->
                     calls.add(filter)
                     CoreOutcome.Success(FriendHistoryPage(3u, 4u, rows, null))
                 })
@@ -163,7 +160,7 @@ class FriendHistoryTest {
         val calls = mutableListOf<Pair<HistoryFilter, String?>>()
         compose.setContent {
             WhispTheme(reduceMotion = true) {
-                FriendHistoryScreen(person, onDismiss = {}, load = { _, filter, cursor ->
+                FriendHistoryScreen(person, load = { _, filter, cursor ->
                     calls.add(filter to cursor)
                     val rows = listOf(FriendHistoryEntry(cursor ?: "first", filter == HistoryFilter.SENT, now, null))
                     CoreOutcome.Success(FriendHistoryPage(3u, 4u, rows, if (cursor == null) filter.name else null))
@@ -188,7 +185,7 @@ class FriendHistoryTest {
         compose.setContent {
             WhispTheme(reduceMotion = true) {
                 FriendHistoryScreen(
-                    person, onDismiss = {},
+                    person,
                     load = { _, _, _ -> CoreOutcome.Success(FriendHistoryPage(23u, 15u, emptyList(), null)) },
                 )
             }

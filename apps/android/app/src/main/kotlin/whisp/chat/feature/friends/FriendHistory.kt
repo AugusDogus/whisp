@@ -22,10 +22,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -86,7 +84,6 @@ import whisp.chat.ui.theme.WhispTheme
 internal fun FriendHistoryScreen(
     friend: Friend,
     load: suspend (String, HistoryFilter, String?) -> CoreOutcome<FriendHistoryPage>,
-    onDismiss: () -> Unit,
 ) {
     val pages = remember(friend.id) { mutableStateMapOf<HistoryFilter, FriendHistoryPage>() }
     var filter by remember(friend.id) { mutableStateOf(HistoryFilter.ALL) }
@@ -116,7 +113,7 @@ internal fun FriendHistoryScreen(
         loading = false
     }
     FriendHistoryContent(
-        friend, pages[filter], loading, error, onDismiss = onDismiss,
+        friend, pages[filter], loading, error,
         filter = filter, totals = pages[filter] ?: pages.values.firstOrNull(),
         onSelect = { selection ->
             if (selection != filter) {
@@ -141,7 +138,6 @@ internal fun FriendHistoryContent(
     loading: Boolean,
     error: UiError?,
     onNext: () -> Unit,
-    onDismiss: () -> Unit,
     filter: HistoryFilter,
     onSelect: (HistoryFilter) -> Unit,
     totals: FriendHistoryPage? = page,
@@ -155,7 +151,7 @@ internal fun FriendHistoryContent(
     var expandedId by remember(friend.id, filter) { mutableStateOf<String?>(null) }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            HistoryHeader(friend, totals, onDismiss, showFilters) {
+            HistoryHeader(friend, totals, showFilters) {
                 showFilters = !showFilters
                 if (!showFilters && filter != HistoryFilter.ALL) onSelect(HistoryFilter.ALL)
             }
@@ -215,7 +211,7 @@ internal fun FriendHistoryContent(
 
 @Composable
 private fun HistoryHeader(
-    friend: Friend, totals: FriendHistoryPage?, onDismiss: () -> Unit, showFilters: Boolean, onToggleFilters: () -> Unit,
+    friend: Friend, totals: FriendHistoryPage?, showFilters: Boolean, onToggleFilters: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 18.dp),
@@ -240,9 +236,6 @@ private fun HistoryHeader(
         IconButton(onClick = onToggleFilters) {
             val label = if (showFilters) R.string.history_hide_filters else R.string.history_show_filters
             Icon(Icons.Rounded.FilterList, stringResource(label))
-        }
-        FilledTonalIconButton(onClick = onDismiss) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.action_back), Modifier.size(20.dp))
         }
     }
 }

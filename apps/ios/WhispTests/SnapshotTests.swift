@@ -53,7 +53,7 @@ import WhispCore
     ]
     for (name, style, filter) in cases {
       try await render(name, style: style, capturing: .whenStill) {
-        FriendHistory(friend: friend, filter: filter, dismiss: {})
+        FriendHistory(friend: friend, filter: filter)
           .environment(makeModel(PreviewCore(latency: .zero)))
       }
     }
