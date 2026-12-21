@@ -651,10 +651,31 @@ async fn history_and_friends_verify_the_same_copy_and_only_forward_authentic_mar
             }
             "/api/trpc/friends.history" => {
                 assert_eq!(request.input()["deviceId"], source["deviceId"]);
+                if source["compact"] == true {
+                    assert_eq!(request.input()["referencesOnly"], true);
+                    return Response::trpc(
+                        json!({"sent":0,"received":1,"entries":[{
+                            "id":id,"sentByMe":false,"sentAt":42000,"openedAt":45000,"hasMarker":true,
+                        }]}),
+                        None,
+                    );
+                }
                 let mut swapped = source["row"].clone();
                 swapped["id"] = json!(new_id());
                 Response::trpc(
                     json!({"sent":0,"received":2,"entries":[source["row"],swapped]}),
+                    None,
+                )
+            }
+            "/api/trpc/friends.receiptMarkers" => {
+                assert_eq!(request.input()["deliveries"], json!([id]));
+                Response::trpc(json!([source["row"]]), None)
+            }
+            "/api/trpc/friends.list" if source["compact"] == true => {
+                assert_eq!(request.input()["referencesOnly"], true);
+                Response::trpc(
+                    json!([{"id":"bea","name":"Bea","partnerLastActivityTimestamp":42000,
+                    "lastReceipt":{"id":id,"sentByMe":false}}]),
                     None,
                 )
             }
@@ -708,6 +729,33 @@ async fn history_and_friends_verify_the_same_copy_and_only_forward_authentic_mar
     let visible = core.friends.latest().unwrap();
     core.refresh_inbox_impl().await.unwrap();
     assert_eq!(visible, core.friends.latest().unwrap());
+    source.lock().unwrap()["compact"] = json!(true);
+    core.history_cache.lock().unwrap().forget("bea");
+    let metadata = core
+        .friend_history("bea".into(), crate::HistoryFilter::All, None)
+        .await
+        .unwrap();
+    assert!(metadata.entries[0].marker_pending);
+    assert_eq!(metadata.entries[0].media_kind, None);
+    let resolved = core.history_media("bea".into(), metadata).await.unwrap();
+    assert_eq!(
+        resolved.entries[0].media_kind,
+        Some(crate::MediaKind::Video)
+    );
+    assert!(!resolved.entries[0].marker_pending);
+    for _ in 0..3 {
+        core.refresh_inbox_impl().await.unwrap();
+        assert_eq!(visible, core.friends.latest().unwrap());
+    }
+    assert_eq!(
+        server
+            .requests()
+            .iter()
+            .filter(|r| r.path.ends_with("receiptMarkers"))
+            .count(),
+        1
+    );
+    source.lock().unwrap()["compact"] = json!(false);
     core.sync_receipt_copies(&session, &device).await.unwrap();
     let requests = server.requests();
     let shared = requests

@@ -1344,6 +1344,19 @@ days. Counts last for the friendship. Opening History never claims a view.
 `FriendHistoryEntry.mediaKind` is optional. Friends uses the same verified
 marker for the latest exchange. Neither list persists it in the list cache.
 
+`cachedFriendHistory` returns the first unfiltered page from memory for up to
+two minutes, across at most eight friends. Show this immediately, then fetch
+fresh receipts. Use `historyMedia` for rows with `markerPending` after showing
+the page. Friends and History share up to 2,048 verified kinds in memory.
+Reuse requires an authorized reference for the same device, friend, delivery
+and direction. Account and encryption resets clear the cache.
+
+While History is visible, call `refreshFriendHistory` every five seconds with
+the loaded page. When appending older entries, keep the first page's
+`observedAt` so opens during pagination are included on the next refresh.
+If the newest page no longer overlaps the loaded rows, start from that page
+again to avoid gaps.
+
 Each device generates a separate History key from a random seed stored in
 `history-v1.age` under its device storage key. The device signs its public key
 with its identity, binding it to the account and device. Reset removes the seed.

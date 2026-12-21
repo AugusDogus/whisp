@@ -475,7 +475,7 @@ async fn friend_history_preserves_direction_receipts_and_pagination() {
         assert_eq!(request.path, "/api/trpc/friends.history");
         assert_eq!(
             request.input(),
-            json!({"friendId": "bea", "filter":"all", "cursor":"42:d"})
+            json!({"friendId": "bea", "filter":"all", "cursor":"42:d", "referencesOnly":true})
         );
         Response::trpc(
             json!({"sent":71, "received":20, "nextCursor":"41:b",
@@ -504,4 +504,122 @@ async fn friend_history_preserves_direction_receipts_and_pagination() {
         page.entries[1].opened_at,
         Some(crate::timestamp::system_time(51000))
     );
+}
+
+#[tokio::test]
+async fn live_history_updates_older_claims_without_replacing_the_loaded_tail() {
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let server = MockServer::start(move |request| {
+        let rows = (0..50)
+            .map(|i| json!({"id":format!("item-{i}"),"sentByMe":true,"sentAt":now-1000*i}))
+            .collect::<Vec<_>>();
+        let input = request.input();
+        let changes = if input["openedSince"].is_null() {
+            vec![]
+        } else {
+            assert_eq!(input["openedSince"], now);
+            vec![json!({"id":"older","openedAt":now})]
+        };
+        Response::trpc(
+            json!({"sent":51,"received":0,"entries":rows,"nextCursor":"42:c","observedAt":now,"changes":changes}),
+            None,
+        )
+    });
+    let root = tempfile::tempdir().unwrap();
+    let (_store, core) = signed_in(&server, root.path());
+    let friend = "bea".to_owned();
+    let mut page = core
+        .friend_history(friend.clone(), HistoryFilter::All, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        Some(page.clone()),
+        core.cached_friend_history(friend.clone())
+    );
+    assert_eq!(server.requests().len(), 1);
+    // A new delivery can push the oldest of exactly 50 loaded rows off
+    // the next first page at the same time that receipt is opened.
+    let mut full_page = page.clone();
+    full_page.entries.remove(0);
+    let mut displaced = full_page.entries.last().unwrap().clone();
+    displaced.id = "older".into();
+    displaced.sent_at -= std::time::Duration::from_secs(1);
+    full_page.entries.push(displaced);
+    let shifted = core
+        .refresh_friend_history(friend.clone(), HistoryFilter::All, full_page)
+        .await
+        .unwrap();
+    assert_eq!(
+        shifted.entries[50].opened_at,
+        Some(crate::timestamp::system_time(now))
+    );
+    let mut tail = page.entries.last().unwrap().clone();
+    tail.id = "older".into();
+    tail.sent_at -= std::time::Duration::from_secs(1);
+    page.entries.push(tail);
+    page.next_cursor = None;
+    let refreshed = core
+        .refresh_friend_history(friend.clone(), HistoryFilter::All, page)
+        .await
+        .unwrap();
+    assert_eq!(refreshed.entries.len(), 51);
+    assert_eq!(
+        refreshed.entries[50].opened_at,
+        Some(crate::timestamp::system_time(now))
+    );
+    assert_eq!(refreshed.next_cursor, None);
+    assert_eq!(
+        core.cached_friend_history(friend.clone())
+            .unwrap()
+            .entries
+            .len(),
+        50
+    );
+    core.forget_user(&friend).unwrap();
+    assert!(core.cached_friend_history(friend.clone()).is_none());
+    core.friend_history(friend.clone(), HistoryFilter::All, None)
+        .await
+        .unwrap();
+    core.reset_account_state();
+    assert!(core.cached_friend_history(friend).is_none());
+}
+
+#[test]
+fn history_cache_separates_identities_and_bounds_pages() {
+    let mut cache = crate::history_cache::HistoryCache::default();
+    cache.remember("phone", "bea", "a", true, MediaKind::Photo);
+    assert_eq!(
+        cache.kind("phone", "bea", "a", true),
+        Some(MediaKind::Photo)
+    );
+    assert_eq!(cache.kind("tablet", "bea", "a", true), None);
+    assert_eq!(cache.kind("phone", "cam", "a", true), None);
+    assert_eq!(cache.kind("phone", "bea", "a", false), None);
+    assert_eq!(cache.kind("phone", "bea", "b", true), None);
+    let now = SystemTime::now();
+    let expired = FriendHistoryEntry {
+        id: "x".into(),
+        sent_by_me: true,
+        sent_at: now - std::time::Duration::from_secs(91 * 86400),
+        opened_at: None,
+        media_kind: None,
+        marker_pending: false,
+    };
+    let page = FriendHistoryPage {
+        sent: 1,
+        received: 0,
+        entries: vec![expired],
+        next_cursor: None,
+        observed_at: Some(now),
+    };
+    for n in 0..9 {
+        cache.put(format!("peer{n}"), page.clone());
+    }
+    assert!(cache.get("peer0").is_none());
+    assert!(cache.get("peer8").unwrap().entries.is_empty());
+    cache.forget("bea");
+    assert_eq!(cache.kind("phone", "bea", "a", true), None);
 }

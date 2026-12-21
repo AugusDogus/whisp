@@ -330,11 +330,16 @@ impl WhispCore {
         let (deliveries, friends) = tokio::join!(
             self.api
                 .query::<Vec<Delivery>>(&session.cookie, "messages.inbox", device.clone()),
-            self.api
-                .query::<Vec<FriendResponse>>(&session.cookie, "friends.list", device),
+            self.api.query::<Vec<FriendResponse>>(
+                &session.cookie,
+                "friends.list",
+                self.friend_input(device.clone())
+            ),
         );
         let mut deliveries = self.authorized(&session, deliveries).await?;
-        let friend_rows = self.resolve_friend_rows(&session, friends).await?;
+        let friend_rows = self
+            .resolve_friend_rows(&session, friends, device.as_ref(), epoch, mark)
+            .await?;
         let names: HashMap<String, String> = friend_rows
             .iter()
             .map(|row| (row.id.clone(), row.name.clone()))

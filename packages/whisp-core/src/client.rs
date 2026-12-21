@@ -43,6 +43,7 @@ pub struct WhispCore {
     pub(crate) this: std::sync::Weak<WhispCore>,
     pub(crate) config: ValidatedConfig,
     pub(crate) api: Arc<Api>,
+    pub(crate) history_cache: Mutex<crate::history_cache::HistoryCache>,
     pub(crate) prefetch: Mutex<crate::prefetch::Prefetch>,
     pub(crate) secure_store: Arc<dyn SecureStore>,
     /// Serializes listener callbacks of every channel below (`Deliveries`).
@@ -133,6 +134,7 @@ impl WhispCore {
             config,
             api: Arc::new(api),
             prefetch: Mutex::default(),
+            history_cache: Mutex::default(),
             secure_store: Arc::from(secure_store),
             session: listeners::session_channel(&deliveries),
             outbox: listeners::outbox_channel(&deliveries),
@@ -498,6 +500,9 @@ impl WhispCore {
             }
             if let Ok(mut deliveries) = self.deliveries.lock() {
                 deliveries.clear();
+            }
+            if let Ok(mut history) = self.history_cache.lock() {
+                *history = Default::default();
             }
             if let Ok(mut prefetch) = self.prefetch.lock() {
                 *prefetch = crate::prefetch::Prefetch::default();

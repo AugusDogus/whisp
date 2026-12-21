@@ -2,8 +2,8 @@
 //! the local server stack. Skipped (with a message) when the stack is down.
 use serde_json::json;
 use whisp_core::{
-    CoreError, FailureReason, FriendActivity, MediaKind, OutboxStatus, PendingSendState,
-    RecipientStatus, SendStep,
+    CoreError, FailureReason, FriendActivity, HistoryFilter, MediaKind, OutboxStatus,
+    PendingSendState, RecipientStatus, SendStep,
 };
 use whisp_native_e2e::{
     Check, Device, Stack, eventually, photo_bytes, retrying, transient, wait_for_whisp,
@@ -114,12 +114,58 @@ async fn second_device_registered_later_receives_new_whisps() {
     let job = alice.enqueue_photo(&first, &[bob_user]).await;
     assert_eq!(alice.drive_send(&stack, &job).await, SendStep::Sent);
     let first_item = wait_for_whisp(&bob_phone, alice_user, &[]).await;
+    let before = retrying("sender's unopened receipt", || {
+        alice
+            .core
+            .friend_history(bob_user.id.clone(), HistoryFilter::All, None)
+    })
+    .await;
+    assert_eq!(before.entries[0].id, first_item.delivery_id);
+    assert!(before.entries[0].opened_at.is_none());
     open_and_check(&bob_phone, &first_item.delivery_id, &first).await;
 
     // Bob signs in on a tablet later, with a separate session.
     let bob_again = stack.seed_exact(std::slice::from_ref(&bob_user.name));
     assert_eq!(bob_again[0].id, bob_user.id);
     let bob_tablet = Device::sign_in(&stack, &bob_again[0], "bob tablet").await;
+
+    // This device never held the media. A surviving device can share only
+    // the independently verified marker after the whisp has been consumed.
+    let after = retrying("live receipt refresh", || {
+        alice
+            .core
+            .refresh_friend_history(bob_user.id.clone(), HistoryFilter::All, before.clone())
+    })
+    .await;
+    assert!(after.entries[0].opened_at.is_some());
+    retrying("share the receipt with the tablet", || {
+        alice.core.prepare_device()
+    })
+    .await;
+    let timeline = retrying("tablet history", || {
+        bob_tablet
+            .core
+            .friend_history(alice_user.id.clone(), HistoryFilter::All, None)
+    })
+    .await;
+    assert_eq!(timeline.entries[0].id, first_item.delivery_id);
+    assert!(timeline.entries[0].opened_at.is_some());
+    let resolved = retrying("verify the tablet marker", || {
+        bob_tablet
+            .core
+            .history_media(alice_user.id.clone(), timeline.clone())
+    })
+    .await;
+    assert_eq!(resolved.entries[0].media_kind, Some(MediaKind::Photo));
+    assert_eq!(
+        bob_tablet.core.cached_friend_history(alice_user.id.clone()),
+        Some(resolved)
+    );
+    assert!(
+        retrying("tablet inbox", || bob_tablet.core.refresh_inbox())
+            .await
+            .is_empty()
+    );
 
     let second = photo_bytes();
     let job = alice.enqueue_photo(&second, &[bob_user]).await;
