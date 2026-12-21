@@ -156,3 +156,24 @@ test("direction filters apply before paging and keep both friendship totals", as
   expect(next.entries[0]?.sentByMe).toBe(true);
   expect(next.nextCursor).toBeNull();
 });
+
+test("a live refresh sees claims beyond the newest page including the boundary second", async () => {
+  await send("old", "bob", "alice", new Date(now.getTime() - 60000));
+  for (let i = 0; i < 51; i++) await send(String(i), "alice", "bob");
+  await db
+    .update(MessageDelivery)
+    .set({ readAt: now })
+    .where(eq(MessageDelivery.id, "old"));
+  const live = await friendHistory(
+    db,
+    "alice",
+    {
+      friendId: "bob",
+      referencesOnly: true,
+      openedSince: now.getTime() + 200,
+    },
+    now,
+  );
+  expect(live.entries.some((row) => row.id === "old")).toBe(false);
+  expect(live.changes).toEqual([{ id: "old", openedAt: now.getTime() }]);
+});

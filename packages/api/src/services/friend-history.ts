@@ -19,6 +19,9 @@ export const historyWindowMs = 90 * 86400_000;
 
 export const historyInput = z.object({
   deviceId: z.uuid().optional(),
+  referencesOnly: z.boolean().optional(),
+  // Only a screen with multiple pages needs changes below the first page.
+  openedSince: z.number().int().nonnegative().optional(),
   friendId: z.string().min(1).max(256),
   filter: z.enum(["all", "sent", "received"]).optional(),
   cursor: z
@@ -31,7 +34,14 @@ export const historyInput = z.object({
 export async function friendHistory(
   database: typeof db,
   me: string,
-  { friendId, cursor, deviceId, filter = "all" }: z.infer<typeof historyInput>,
+  {
+    friendId,
+    cursor,
+    deviceId,
+    referencesOnly,
+    openedSince,
+    filter = "all",
+  }: z.infer<typeof historyInput>,
   now = new Date(),
 ) {
   const [pair] = await database
@@ -90,11 +100,15 @@ export async function friendHistory(
           deviceId,
           { deliveries: visible.map((r) => r.deliveryId) },
           now,
+          referencesOnly,
         )
       : [];
   const envelopes = new Map(copies.map((row) => [row.id, row.envelope]));
   const entries = visible.map((row) => ({
-    ...(envelopes.has(row.deliveryId)
+    ...(referencesOnly && envelopes.has(row.deliveryId)
+      ? { hasMarker: true }
+      : {}),
+    ...(!referencesOnly && envelopes.has(row.deliveryId)
       ? { envelope: envelopes.get(row.deliveryId) }
       : {}),
     id: row.deliveryId,
@@ -103,7 +117,34 @@ export async function friendHistory(
     openedAt: row.openedAt?.getTime() ?? null,
   }));
   const last = entries.at(-1);
+  // Include the boundary second. Clocks on clients need not match the server.
+  const changes =
+    openedSince !== undefined && !before && rows.length > pageSize
+      ? await database
+          .select({
+            id: FriendReceipt.deliveryId,
+            openedAt: FriendReceipt.openedAt,
+          })
+          .from(FriendReceipt)
+          .where(
+            and(
+              eq(FriendReceipt.friendshipId, pair.id),
+              sql`${FriendReceipt.sentAt} >= ${Math.ceil((now.getTime() - historyWindowMs) / 1000)}`,
+              sql`${FriendReceipt.openedAt} >= ${Math.floor(openedSince / 1000)}`,
+            ),
+          )
+          .limit(501)
+      : [];
   return {
+    ...(referencesOnly
+      ? {
+          observedAt: now.getTime(),
+          changes: changes.map(({ id, openedAt }) => ({
+            id,
+            openedAt: openedAt?.getTime(),
+          })),
+        }
+      : {}),
     sent: (isA ? pair.sentA : pair.sentB) ?? 0,
     received: (isA ? pair.sentB : pair.sentA) ?? 0,
     entries,
@@ -123,6 +164,7 @@ export async function receiptEnvelopes(
   deviceId: string,
   scope: { deliveries: string[] } | { friendships: string[] },
   now: Date,
+  referencesOnly = false,
 ) {
   const active = database
     .select({ id: MlsDevice.id })
@@ -149,11 +191,15 @@ export async function receiptEnvelopes(
       friendshipId: FriendReceipt.friendshipId,
       fromA: FriendReceipt.fromA,
       a: Friendship.userIdA,
-      envelope: {
-        senderDeviceId: FriendReceiptCopy.senderDeviceId,
-        signatureKey: MlsDevice.signatureKey,
-        ciphertext: FriendReceiptCopy.ciphertext,
-      },
+      ...(referencesOnly
+        ? {}
+        : {
+            envelope: {
+              senderDeviceId: FriendReceiptCopy.senderDeviceId,
+              signatureKey: MlsDevice.signatureKey,
+              ciphertext: FriendReceiptCopy.ciphertext,
+            },
+          }),
     })
     .from(FriendReceiptCopy)
     .innerJoin(

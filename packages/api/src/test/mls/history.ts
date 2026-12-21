@@ -128,6 +128,45 @@ export function registerHistoryTests() {
     expect((await history(senderDevice))?.envelope).toBeUndefined();
 
     const now = new Date();
+    const compact = await friendHistory(
+      db,
+      "bob",
+      {
+        friendId: "alice",
+        deviceId: recipientDevice,
+        referencesOnly: true,
+      },
+      now,
+    );
+    expect(compact.entries[0]).toMatchObject({
+      id: deliveryId,
+      hasMarker: true,
+    });
+    expect(JSON.stringify(compact)).not.toContain("ciphertext");
+    const refs = await receiptEnvelopes(
+      db,
+      "bob",
+      recipientDevice,
+      {
+        deliveries: [deliveryId],
+      },
+      now,
+      true,
+    );
+    expect(refs[0]?.id).toBe(deliveryId);
+    expect(JSON.stringify(refs)).not.toContain("ciphertext");
+    expect(
+      await receiptEnvelopes(
+        db,
+        "bob",
+        senderDevice,
+        {
+          deliveries: [deliveryId],
+        },
+        now,
+        true,
+      ),
+    ).toEqual([]);
     const friendships = (await db.select().from(Friendship)).map((f) => f.id);
     const latest = () =>
       receiptEnvelopes(db, "bob", recipientDevice, { friendships }, now);
