@@ -54,7 +54,7 @@ export function sharingForbidden(): never {
   return MlsFailure.throw(
     "FORBIDDEN",
     "sharing_restricted",
-    "Accept the current Terms of Service in Profile before sharing. If you already have, your account may be suspended; contact augie@luebbers.email.",
+    "Accept the current Terms of Service in Profile before sharing. If you already have, your account may be suspended; contact support@whisp.chat.",
   );
 }
 

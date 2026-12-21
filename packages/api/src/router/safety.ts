@@ -78,7 +78,7 @@ export const safetyRouter = {
         throw new TRPCError({
           code: "TOO_MANY_REQUESTS",
           message:
-            "You have reached the daily report limit. Try again tomorrow or contact augie@luebbers.email for urgent help.",
+            "You have reached the daily report limit. Try again tomorrow or contact support@whisp.chat for urgent help.",
         });
       if (result.status === "duplicate") return { ok: true };
       if (result.status !== "submitted")

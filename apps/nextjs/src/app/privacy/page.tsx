@@ -118,8 +118,8 @@ export default function PrivacyPage() {
                 by daily cleanup. Deleting either involved account removes the
                 report immediately. For questions or a request about report
                 data, contact{" "}
-                <a className="underline" href="mailto:augie@luebbers.email">
-                  augie@luebbers.email
+                <a className="underline" href="mailto:support@whisp.chat">
+                  support@whisp.chat
                 </a>
                 .
               </p>
@@ -202,7 +202,7 @@ export default function PrivacyPage() {
                 The reviewer chooses the shortest justified suspension period.
                 Deletion and signing in again never extend it. Enforcement ends
                 at expiry, and daily cleanup removes the record. Contact
-                augie@luebbers.email to learn the reason and expiry, appeal,
+                support@whisp.chat to learn the reason and expiry, appeal,
                 request erasure, or object to retention without recreating your
                 account. We assess such requests individually and explain the
                 outcome.
@@ -226,10 +226,10 @@ export default function PrivacyPage() {
                 <li>
                   Without the app, email{" "}
                   <a
-                    href="mailto:augie@luebbers.email?subject=Delete%20my%20whisp%20account"
+                    href="mailto:support@whisp.chat?subject=Delete%20my%20whisp%20account"
                     className="underline hover:text-foreground"
                   >
-                    augie@luebbers.email
+                    support@whisp.chat
                   </a>{" "}
                   with the subject &quot;Delete my whisp account&quot; and your
                   Discord username. We will confirm that the account is yours,
@@ -344,9 +344,9 @@ export default function PrivacyPage() {
                 >
                   section 4.3
                 </a>{" "}
-                for how. For other requests, email augie@luebbers.email or
-                contact us through our Discord server. We will respond to your
-                request within a reasonable timeframe.
+                for how. For other requests, email support@whisp.chat or contact
+                us through our Discord server. We will respond to your request
+                within a reasonable timeframe.
               </p>
             </section>
 

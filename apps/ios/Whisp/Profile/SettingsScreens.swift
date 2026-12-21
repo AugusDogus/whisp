@@ -80,7 +80,7 @@ struct AccountScreen: View {
       Button("Cancel", role: .cancel) {}
     } message: {
       Text(
-        "This removes your account, whisps, groups you created, friendships, and reports involving you. Cloud files are queued for deletion. It can't be undone.\n\nA confirmed serious-abuse decision may keep a protected account identifier until its suspension ends. Contact augie@luebbers.email to appeal or object to retention.\n\nYour Discord account stays active. Type DELETE to confirm."
+        "This removes your account, whisps, groups you created, friendships, and reports involving you. Cloud files are queued for deletion. It can't be undone.\n\nA confirmed serious-abuse decision may keep a protected account identifier until its suspension ends. Contact support@whisp.chat to appeal or object to retention.\n\nYour Discord account stays active. Type DELETE to confirm."
       )
     }
     .problemAlert($problem)
