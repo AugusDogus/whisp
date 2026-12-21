@@ -6,7 +6,10 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.hardware.camera2.CaptureRequest
+import android.os.Build
 import androidx.annotation.VisibleForTesting
+import androidx.camera.camera2.interop.camera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
@@ -52,6 +55,22 @@ enum class FlashMode(val cameraX: Int) {
 
     fun next(): FlashMode = entries[(ordinal + 1) % entries.size]
 }
+
+internal fun photoCapture(lens: Lens, withVideo: Boolean): ImageCapture =
+    ImageCapture.Builder()
+        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+        .apply {
+            // With video bound, CameraX meters with the torch. On Pixels the snapshot
+            // can revert to ALWAYS_FLASH and lose the light for just the saved frame.
+            // Keep torch-compatible AE on the still only. CameraX still decides
+            // whether to light the torch for Off, Auto and On.
+            if (lens == Lens.Back && withVideo && Build.MANUFACTURER == "Google" && Build.MODEL.startsWith("Pixel ")) {
+                camera2Interop {
+                    stillCaptureRequest[CaptureRequest.CONTROL_AE_MODE] = CaptureRequest.CONTROL_AE_MODE_ON
+                }
+            }
+        }
+        .build()
 
 sealed interface CameraAvailability {
     data object Starting : CameraAvailability
@@ -120,9 +139,8 @@ class CameraController(private val context: Context) {
     @VisibleForTesting
     internal val preview = Preview.Builder().build()
     private val viewfinders = mutableListOf<Preview.SurfaceProvider>()
-    private val imageCapture = ImageCapture.Builder()
-        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-        .build()
+    private var imageCapture: ImageCapture? = null
+    private var screenFlash: ImageCapture.ScreenFlash? = null
 
     // 720p is what gets sent: recording more only costs battery and compression time.
     private val recorder = Recorder.Builder()
@@ -181,6 +199,7 @@ class CameraController(private val context: Context) {
         boundOwner?.let { camera?.cameraInfo?.zoomState?.removeObservers(it) }
         provider?.unbindAll()
         camera = null
+        imageCapture = null
         boundOwner = null
         _zoom.value = null
         _availability.update { it.released() }
@@ -211,13 +230,16 @@ class CameraController(private val context: Context) {
         this.provider = provider
         try {
             release()
+            var photo = photoCapture(lens, withVideo = true)
             camera = try {
-                provider.bindToLifecycle(owner, selector, preview, imageCapture, videoCapture)
+                provider.bindToLifecycle(owner, selector, preview, photo, videoCapture)
             } catch (e: IllegalArgumentException) {
                 // A camera that cannot stream all three at once still takes photos.
                 provider.unbindAll()
-                provider.bindToLifecycle(owner, selector, preview, imageCapture)
+                photo = photoCapture(lens, withVideo = false)
+                provider.bindToLifecycle(owner, selector, preview, photo)
             }
+            imageCapture = photo
             boundLens = lens
             boundOwner = owner
             // The front camera flashes with the screen; a back lens needs a flash unit.
@@ -269,24 +291,30 @@ class CameraController(private val context: Context) {
      * full-brightness screen (Expo's front flash overlay). Null turns it off.
      */
     fun setScreenFlash(screenFlash: ImageCapture.ScreenFlash?) {
-        if (screenFlash == null) imageCapture.flashMode = flash.cameraX
-        imageCapture.screenFlash = screenFlash
+        this.screenFlash = screenFlash
         applyFlash()
     }
 
     private fun applyFlash() {
-        val screen = boundLens == Lens.Front && flash == FlashMode.On && imageCapture.screenFlash != null
-        imageCapture.flashMode = if (screen) ImageCapture.FLASH_MODE_SCREEN else flash.cameraX
+        val photo = imageCapture ?: return
+        val screen = screenFlash.takeIf { boundLens == Lens.Front && flash == FlashMode.On }
+        if (screen == null) photo.flashMode = flash.cameraX
+        photo.screenFlash = screen
+        if (screen != null) photo.flashMode = ImageCapture.FLASH_MODE_SCREEN
     }
 
     /** Writes a JPEG to [file]. Returns false when CameraX could not capture. */
     suspend fun capture(file: File): Boolean = suspendCancellableCoroutine { continuation ->
+        val photo = imageCapture ?: run {
+            continuation.resume(false)
+            return@suspendCancellableCoroutine
+        }
         val metadata = ImageCapture.Metadata().apply {
             // Match the mirrored selfie preview; compression honors the EXIF flip.
             isReversedHorizontal = boundLens == Lens.Front
         }
         val options = ImageCapture.OutputFileOptions.Builder(file).setMetadata(metadata).build()
-        imageCapture.takePicture(
+        photo.takePicture(
             options,
             ContextCompat.getMainExecutor(context),
             object : ImageCapture.OnImageSavedCallback {
