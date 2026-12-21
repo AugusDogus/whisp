@@ -33,9 +33,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import whisp.chat.core.Friend
-import whisp.chat.core.FriendHistoryPage
-import whisp.chat.core.HistoryFilter
-import whisp.chat.data.CoreOutcome
 import whisp.chat.ui.theme.LocalReduceMotion
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -99,7 +96,7 @@ internal class HistoryNavigation(
 @Composable
 internal fun HistoryPages(
     enabled: Boolean,
-    load: suspend (String, HistoryFilter, String?) -> CoreOutcome<FriendHistoryPage>,
+    source: HistorySource,
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -120,7 +117,7 @@ internal fun HistoryPages(
                 Modifier.offset { IntOffset(history.offset() - history.width, 0) }
                     .historySwipe(history, friend = null),
             ) {
-                FriendHistoryScreen(person, load)
+                FriendHistoryScreen(person, source)
             }
         }
     }

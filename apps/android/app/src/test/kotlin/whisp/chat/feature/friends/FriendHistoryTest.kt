@@ -6,7 +6,10 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.hasText
+import kotlinx.coroutines.CompletableDeferred
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -28,9 +31,16 @@ import whisp.chat.core.FriendHistoryEntry
 import whisp.chat.core.FriendHistoryPage
 import whisp.chat.core.HistoryFilter
 import whisp.chat.core.MediaKind
-import whisp.chat.data.CoreOutcome
-import whisp.chat.data.UiError
+import whisp.chat.testing.FakeCore
+import whisp.chat.core.CoreException
 import whisp.chat.ui.theme.WhispTheme
+
+internal fun testHistory(
+    load: suspend (String, HistoryFilter, String?) -> FriendHistoryPage,
+) = HistorySource(object : FakeCore() {
+    override suspend fun friendHistory(friendId: String, filter: HistoryFilter, cursor: String?) =
+        load(friendId, filter, cursor)
+})
 
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -49,8 +59,8 @@ class FriendHistoryTest {
         }
         compose.setContent {
             WhispTheme(reduceMotion = true) {
-                FriendHistoryScreen(person, load = { _, _, _ ->
-                    CoreOutcome.Success(FriendHistoryPage(39u, 1u, rows, null))
+                FriendHistoryScreen(person, source = testHistory { _, _, _ ->
+                    FriendHistoryPage(39u, 1u, rows, null)
                 })
             }
         }
@@ -70,8 +80,8 @@ class FriendHistoryTest {
         )
         compose.setContent {
             WhispTheme(reduceMotion = true) {
-                FriendHistoryScreen(person, load = { _, _, _ ->
-                    CoreOutcome.Success(FriendHistoryPage(2u, 0u, rows, null))
+                FriendHistoryScreen(person, source = testHistory { _, _, _ ->
+                    FriendHistoryPage(2u, 0u, rows, null)
                 })
             }
         }
@@ -112,8 +122,8 @@ class FriendHistoryTest {
         )
         compose.setContent {
             WhispTheme(reduceMotion = true) {
-                FriendHistoryScreen(person, load = { _, _, _ ->
-                    CoreOutcome.Success(FriendHistoryPage(2u, 1u, rows, null))
+                FriendHistoryScreen(person, source = testHistory { _, _, _ ->
+                    FriendHistoryPage(2u, 1u, rows, null)
                 })
             }
         }
@@ -136,12 +146,12 @@ class FriendHistoryTest {
             WhispTheme(reduceMotion = true) {
                 FriendHistoryScreen(
                     person,
-                    load = { id, _, cursor ->
+                    source = testHistory { id, _, cursor ->
                         calls.add(id to cursor)
                         when (calls.size) {
-                            1 -> CoreOutcome.Success(FriendHistoryPage(1u, 1u, listOf(first), "older"))
-                            2 -> CoreOutcome.Failure(UiError.Offline)
-                            else -> CoreOutcome.Success(FriendHistoryPage(1u, 1u, listOf(older), null))
+                            1 -> FriendHistoryPage(1u, 1u, listOf(first), "older")
+                            2 -> throw CoreException.Network("offline")
+                            else -> FriendHistoryPage(1u, 1u, listOf(older), null)
                         }
                     },
                 )
@@ -170,9 +180,9 @@ class FriendHistoryTest {
         val calls = mutableListOf<HistoryFilter>()
         compose.setContent {
             WhispTheme(reduceMotion = true) {
-                FriendHistoryScreen(person, load = { _, filter, _ ->
+                FriendHistoryScreen(person, source = testHistory { _, filter, _ ->
                     calls.add(filter)
-                    CoreOutcome.Success(FriendHistoryPage(3u, 4u, rows, null))
+                    FriendHistoryPage(3u, 4u, rows, null)
                 })
             }
         }
@@ -200,10 +210,10 @@ class FriendHistoryTest {
         val calls = mutableListOf<Pair<HistoryFilter, String?>>()
         compose.setContent {
             WhispTheme(reduceMotion = true) {
-                FriendHistoryScreen(person, load = { _, filter, cursor ->
+                FriendHistoryScreen(person, source = testHistory { _, filter, cursor ->
                     calls.add(filter to cursor)
                     val rows = listOf(FriendHistoryEntry(cursor ?: "first", filter == HistoryFilter.SENT, now, null))
-                    CoreOutcome.Success(FriendHistoryPage(3u, 4u, rows, if (cursor == null) filter.name else null))
+                    FriendHistoryPage(3u, 4u, rows, if (cursor == null) filter.name else null)
                 })
             }
         }
@@ -221,12 +231,58 @@ class FriendHistoryTest {
     }
 
     @Test
+    fun cachedReceiptsAppearBeforeRefreshAndMarkersResolveAfterStatus() {
+        val now = Instant.now()
+        val entry = FriendHistoryEntry("video", false, now, null)
+        val cached = FriendHistoryPage(0u, 1u, listOf(entry), null)
+        val network = CompletableDeferred<Unit>()
+        val marker = CompletableDeferred<Unit>()
+        val core = object : FakeCore() {
+            override fun cachedFriendHistory(friendId: String) = cached
+            override suspend fun refreshFriendHistory(friendId: String, filter: HistoryFilter, previous: FriendHistoryPage): FriendHistoryPage {
+                network.await()
+                return cached.copy(entries = listOf(entry.copy(openedAt = now, markerPending = true)))
+            }
+            override suspend fun historyMedia(friendId: String, page: FriendHistoryPage): FriendHistoryPage {
+                marker.await()
+                return page.copy(entries = listOf(entry.copy(openedAt = now, mediaKind = MediaKind.VIDEO)))
+            }
+        }
+        compose.setContent { WhispTheme { FriendHistoryScreen(person, HistorySource(core)) } }
+        compose.onNodeWithText("Unopened").assertIsDisplayed()
+        network.complete(Unit)
+        compose.onNodeWithText("Opened").assertIsDisplayed()
+        marker.complete(Unit)
+        compose.onNodeWithContentDescription("Video, Opened", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun scrollingNearTheTopLoadsOlderReceiptsOnceAndKeepsTheAnchor() {
+        val now = Instant.now()
+        val calls = mutableListOf<String?>()
+        val source = testHistory { _, _, cursor ->
+            calls += cursor
+            val start = if (cursor == null) 0 else 50
+            val rows = List(50) { i ->
+                val index = start + i
+                FriendHistoryEntry("id-$index", true, now.minusSeconds(index * 60L), if (index == 44) null else now)
+            }
+            FriendHistoryPage(100u, 0u, rows, if (cursor == null) "next" else null)
+        }
+        compose.setContent { WhispTheme { FriendHistoryScreen(person, source) } }
+        compose.runOnIdle { assertEquals(listOf<String?>(null), calls) }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(41)
+        compose.onNodeWithText("Unopened").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf(null, "next"), calls) }
+    }
+
+    @Test
     fun totalsRemainAfterReceiptsExpire() {
         compose.setContent {
             WhispTheme(reduceMotion = true) {
                 FriendHistoryScreen(
                     person,
-                    load = { _, _, _ -> CoreOutcome.Success(FriendHistoryPage(23u, 15u, emptyList(), null)) },
+                    source = testHistory { _, _, _ -> FriendHistoryPage(23u, 15u, emptyList(), null) },
                 )
             }
         }

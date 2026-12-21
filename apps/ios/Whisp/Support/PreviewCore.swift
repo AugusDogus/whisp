@@ -188,6 +188,9 @@
 
     // MARK: Friends
 
+    func cachedFriendHistory(friendId: String) -> FriendHistoryPage? { nil }
+    func refreshFriendHistory(friendId: String, filter: HistoryFilter, previous: FriendHistoryPage) async throws -> FriendHistoryPage { previous }
+    func historyMedia(friendId: String, page: FriendHistoryPage) async throws -> FriendHistoryPage { page }
     func friendHistory(friendId: String, filter: HistoryFilter, cursor: String?) async throws -> FriendHistoryPage {
       try await network("friend_history")
       let page = PreviewData.history()

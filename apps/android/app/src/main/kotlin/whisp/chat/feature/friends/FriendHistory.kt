@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,7 +57,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.ZoneId
@@ -81,34 +89,73 @@ import whisp.chat.ui.theme.WhispTheme
 @Composable
 internal fun FriendHistoryScreen(
     friend: Friend,
-    load: suspend (String, HistoryFilter, String?) -> CoreOutcome<FriendHistoryPage>,
+    source: HistorySource,
 ) {
-    val pages = remember(friend.id) { mutableStateMapOf<HistoryFilter, FriendHistoryPage>() }
+    val pages = remember(friend.id) {
+        mutableStateMapOf<HistoryFilter, FriendHistoryPage>().apply {
+            source.cached(friend.id)?.let { put(HistoryFilter.ALL, it) }
+        }
+    }
     var filter by remember(friend.id) { mutableStateOf(HistoryFilter.ALL) }
     var error by remember(friend.id) { mutableStateOf<UiError?>(null) }
-    var loading by remember(friend.id) { mutableStateOf(true) }
+    var loading by remember(friend.id) { mutableStateOf(pages.isEmpty()) }
     var request by remember(friend.id) { mutableIntStateOf(0) }
-    LaunchedEffect(friend.id, request) {
-        if (!loading) return@LaunchedEffect
+    var older by remember(friend.id) { mutableStateOf(false) }
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+
+    fun publish(selection: HistoryFilter, page: FriendHistoryPage) {
+        pages[selection] = page
+        if (selection == HistoryFilter.ALL && page.nextCursor == null) {
+            val (sent, received) = page.entries.partition { it.sentByMe }
+            pages[HistoryFilter.SENT] = page.copy(entries = sent)
+            pages[HistoryFilter.RECEIVED] = page.copy(entries = received)
+        }
+    }
+
+    // One owner for reloads, older pages and refreshes. Paging or switching
+    // filters cancels a poll even if its optional icon work is still running.
+    LaunchedEffect(friend.id, request, resumed) {
+        if (!resumed) return@LaunchedEffect
         val selection = filter
-        val previous = pages[selection]
-        val result = load(friend.id, selection, previous?.nextCursor)
-        ensureActive()
-        if (filter != selection) return@LaunchedEffect
-        when (result) {
-            is CoreOutcome.Success -> {
-                val next = result.value
-                pages[selection] = next.copy(entries = previous?.entries.orEmpty() + next.entries)
-                // A partial first page can miss every receipt in one direction.
-                if (selection == HistoryFilter.ALL && previous == null && next.nextCursor == null) {
-                    val (sent, received) = next.entries.partition { it.sentByMe }
-                    pages[HistoryFilter.SENT] = next.copy(entries = sent)
-                    pages[HistoryFilter.RECEIVED] = next.copy(entries = received)
+        var immediate = loading || request == 0
+        while (isActive) {
+            if (!immediate) delay(5_000)
+            val previous = pages[selection]
+            val append = older && previous?.nextCursor != null
+            val response = if (previous == null || append) {
+                source.load(friend.id, selection, previous?.nextCursor)
+            } else {
+                source.refresh(friend.id, selection, previous)
+            }
+            ensureActive()
+            if (selection != filter) return@LaunchedEffect
+            when (response) {
+                is CoreOutcome.Success -> {
+                    val next = response.value
+                    val page = if (append && previous != null) {
+                        next.copy(entries = previous.entries + next.entries, observedAt = previous.observedAt)
+                    } else next
+                    publish(selection, page)
+                    loading = false
+                    older = false
+                    error = null
+                    if (page.entries.any { it.markerPending }) {
+                        val resolved = source.media(friend.id, page)
+                        ensureActive()
+                        if (selection == filter && resolved is CoreOutcome.Success) publish(selection, resolved.value)
+                    }
+                }
+                is CoreOutcome.Failure -> {
+                    loading = false
+                    if (response.error == UiError.Gone || response.error == UiError.SignedOut) pages.clear()
+                    if (append || pages[selection] == null) {
+                        error = response.error
+                        return@LaunchedEffect
+                    }
                 }
             }
-            is CoreOutcome.Failure -> error = result.error
+            immediate = false
         }
-        loading = false
     }
     FriendHistoryContent(
         friend, pages[filter], loading, error,
@@ -117,14 +164,18 @@ internal fun FriendHistoryScreen(
             if (selection != filter) {
                 filter = selection
                 loading = pages[selection] == null
+                older = false
                 error = null
                 request++
             }
         },
         onNext = {
-            loading = true
-            error = null
-            request++
+            if (!loading) {
+                older = pages[filter]?.nextCursor != null
+                loading = true
+                error = null
+                request++
+            }
         },
     )
 }
@@ -157,7 +208,18 @@ internal fun FriendHistoryContent(
                 if (showFilters) DirectionPicker(filter, onSelect)
             }
             androidx.compose.runtime.key(filter) {
+                val list = rememberLazyListState()
+                if (!loading && error == null && page?.nextCursor != null) {
+                    LaunchedEffect(page.nextCursor) {
+                        snapshotFlow {
+                            list.firstVisibleItemIndex > 0 &&
+                                (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= entries.size - 6
+                        }.first { it }
+                        onNext()
+                    }
+                }
                 LazyColumn(
+                    state = list,
                     // Pages arrive newest first. Anchor entry zero at the bottom as older pages append.
                     reverseLayout = true,
                     verticalArrangement = if (entries.isEmpty()) Arrangement.Top else Arrangement.Bottom,

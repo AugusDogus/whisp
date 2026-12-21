@@ -695,6 +695,68 @@
     }
   }
 
+  private final class HistoryBenchmarkCore: StubCore, @unchecked Sendable {
+    let page: FriendHistoryPage
+
+    override init() {
+      let now = Date()
+      let entries = (0..<1000).map { index in
+        FriendHistoryEntry(id: String(index), sentByMe: index.isMultiple(of: 2),
+          sentAt: now.addingTimeInterval(-60 * Double(index)), openedAt: index == 0 ? nil : now, mediaKind: .video)
+      }
+      page = FriendHistoryPage(sent: 500, received: 500, entries: entries, nextCursor: nil)
+      super.init()
+    }
+
+    override func cachedFriendHistory(friendId: String) -> FriendHistoryPage? { page }
+  }
+
+  @MainActor private final class HistoryDrag: NSObject {
+    let navigation: HistoryNavigation
+    var frames: [Double] = []
+    var last = CACurrentMediaTime()
+
+    init(navigation: HistoryNavigation) {
+      self.navigation = navigation
+    }
+
+    @objc func tick(_ link: CADisplayLink) {
+      let now = CACurrentMediaTime()
+      frames.append((now - last) * 1000)
+      last = now
+      navigation.track(CGFloat(frames.count) / 30)
+      if frames.count == 30 { link.invalidate() }
+    }
+  }
+
+  extension PerformanceBenchmarks {
+    /// Stress a fully expanded timeline. No network or private user data.
+    @Test @MainActor func benchmarkHistorySwipe() async throws {
+      let model = makeModel(HistoryBenchmarkCore())
+      let navigation = model.router.history
+      let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+      let window = UIWindow(windowScene: scene)
+      let root = Color.clear.modifier(HistoryPages(navigation: navigation)).environment(model).environment(model.router)
+      let host = UIHostingController(rootView: root)
+      window.rootViewController = host
+      window.isHidden = false
+      defer { window.isHidden = true }
+      host.view.layoutIfNeeded()
+      let friend = Friend(id: "sample", name: "Sample", imageUrl: nil, streak: 0)
+      let drag = HistoryDrag(navigation: navigation)
+      try #require(navigation.begin(friend))
+      let link = CADisplayLink(target: drag, selector: #selector(HistoryDrag.tick(_:)))
+      defer { link.invalidate() }
+      link.add(to: .main, forMode: .common)
+      try await waitUntil { drag.frames.count >= 30 }
+      let frames = drag.frames.sorted()
+      try #require(frames.count == 30)
+      print(String(format: "BENCH_IOS|history_swipe_1000|median_ms=%.2f|p95_ms=%.2f|max_ms=%.2f", frames[15], frames[28], frames[29]))
+      navigation.settle(open: true, animated: false)
+      #expect(navigation.isOpen)
+    }
+  }
+
   private struct NoopSends: SendScheduling {
     func runNow(jobIds: [String]?) {}
   }
