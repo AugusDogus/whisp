@@ -40,6 +40,24 @@ export const friendsRouter = {
       friendHistory(ctx.db, ctx.session.user.id, input),
     ),
 
+  // Fetch only misses. Repeat the active-device and friendship checks at read time.
+  receiptMarkers: protectedProcedure
+    .input(
+      z.object({
+        deviceId: z.uuid(),
+        deliveries: z.array(z.uuid()).min(1).max(50),
+      }),
+    )
+    .query(({ ctx, input }) =>
+      receiptEnvelopes(
+        ctx.db,
+        ctx.session.user.id,
+        input.deviceId,
+        { deliveries: input.deliveries },
+        new Date(),
+      ),
+    ),
+
   searchUsers: protectedProcedure
     .input(z.object({ query: z.string().trim().min(1).max(64) }))
     .query(async ({ ctx, input }) => {
@@ -130,7 +148,11 @@ export const friendsRouter = {
   // `deviceId` (native clients) leaves out a friend's last whisp that device
   // cannot open yet, as `messages.inbox` does.
   list: protectedProcedure
-    .input(z.object({ deviceId: z.uuid() }).optional())
+    .input(
+      z
+        .object({ deviceId: z.uuid(), referencesOnly: z.boolean().optional() })
+        .optional(),
+    )
     .query(async ({ ctx, input }) => {
       const me = ctx.session.user.id;
       const rows = await ctx.db
@@ -226,6 +248,7 @@ export const friendsRouter = {
               input.deviceId,
               { friendships: rows.map((row) => row.id) },
               now,
+              input.referencesOnly,
             )
           : [],
       ]);
