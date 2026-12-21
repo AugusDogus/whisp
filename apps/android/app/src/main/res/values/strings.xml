@@ -117,7 +117,7 @@
         <item quantity="other">%d new whisps</item>
     </plurals>
     <string name="inbox_unknown_sender">Someone</string>
-    <string name="outbox_retrying">Waiting to retry…</string>
+    <string name="outbox_retrying">Waiting to retry</string>
     <string name="outbox_failed">Not delivered</string>
     <string name="outbox_blocked">Paused until you retry</string>
     <string name="outbox_retry">Retry</string>
@@ -264,7 +264,7 @@
         <item quantity="one">Open %d whisp</item>
         <item quantity="other">Open %d whisps</item>
     </plurals>
-    <string name="activity_sending">Sending…</string>
+    <string name="activity_sending">Sending</string>
     <string name="activity_paused_retry">Send paused · Tap to retry</string>
     <string name="friends_retry_send">Retry sending whisp to %1$s</string>
     <string name="activity_failed">Failed to send</string>
@@ -512,7 +512,7 @@
     <string name="channel_friends">Friend activity</string>
     <string name="channel_friends_description">Friend requests and accepted requests</string>
     <string name="notification_fallback_title">whisp</string>
-    <string name="notification_opening">Opening whisp…</string>
+    <string name="notification_opening">Opening whisp</string>
     <string name="notification_new_whisp">New whisp</string>
 
     <!-- Onboarding -->

@@ -81,7 +81,7 @@ struct OpeningWhisp: View {
             .foregroundStyle(Theme.onMediaAction)
           } else {
             ProgressView().controlSize(.large)
-            Text("Opening whisp…").font(.headline)
+            Text("Opening whisp").font(.headline)
           }
           Button("Cancel", action: cancel).buttonStyle(.glass)
         }

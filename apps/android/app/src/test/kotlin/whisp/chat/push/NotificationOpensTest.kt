@@ -49,9 +49,9 @@ class NotificationOpensTest {
         opens.open(target)
         val request = requireNotNull(opens.pending)
         compose.setContent { WhispTheme { OpeningWhisp(opens, AppState.Loading, true) } }
-        compose.onNodeWithText("Opening whisp…").assertIsDisplayed()
+        compose.onNodeWithText("Opening whisp").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
-        compose.onNodeWithText("Opening whisp…").assertDoesNotExist()
+        compose.onNodeWithText("Opening whisp").assertDoesNotExist()
         core.session = SessionState.SignedIn(me)
         opens.resolve(request, me.id, routes::add)
         assertNull(opens.pending)
@@ -62,12 +62,12 @@ class NotificationOpensTest {
     fun systemBackDismissesTheRequestWithoutNavigating() {
         opens.open(NotificationTarget.GroupWhisp("g"))
         compose.setContent { WhispTheme { OpeningWhisp(opens, AppState.SignedIn(me), true) } }
-        compose.onNodeWithText("Opening whisp…").assertIsDisplayed()
+        compose.onNodeWithText("Opening whisp").assertIsDisplayed()
         compose.runOnIdle {
             val dialog = requireNotNull(ShadowDialog.getLatestDialog() as? ComponentDialog)
             dialog.onBackPressedDispatcher.onBackPressed()
         }
-        compose.onNodeWithText("Opening whisp…").assertDoesNotExist()
+        compose.onNodeWithText("Opening whisp").assertDoesNotExist()
         assertNull(opens.pending)
     }
 
@@ -145,7 +145,7 @@ class NotificationOpensTest {
         assertEquals(UiError.Offline, opens.pending?.error)
         compose.setContent { WhispTheme { OpeningWhisp(opens, AppState.SignedIn(me), true) } }
         compose.onNodeWithText("Try again").performClick()
-        compose.onNodeWithText("Opening whisp…").assertIsDisplayed()
+        compose.onNodeWithText("Opening whisp").assertIsDisplayed()
         core.session = SessionState.SignedIn(me.copy(id = "other"))
         opens.resolve(requireNotNull(opens.pending), "other", routes::add)
         assertNull(opens.pending)

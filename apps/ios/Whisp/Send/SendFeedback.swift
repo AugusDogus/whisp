@@ -68,9 +68,9 @@ extension OutboxItem {
     case .sending(_, let failure?):
       FailureCopy.send(failure, paused: false)
     case .sending(.some, nil):
-      "Waiting to retry…"
+      "Waiting to retry"
     case .sending(nil, nil):
-      "Sending…"
+      "Sending"
     case .sent:
       skippedRecipientIds.isEmpty
         ? "Delivered" : "Delivered. \(FailureCopy.needsUpdate(allNames(skippedRecipientIds, names)))"

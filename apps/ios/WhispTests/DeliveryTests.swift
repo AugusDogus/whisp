@@ -91,8 +91,8 @@ import WhispCore
   }
 
   @Test func sendingScreenUsesPlainWording() {
-    #expect(item(.sending(lastError: nil)).statusText(names: names) == "Sending…")
-    #expect(item(.sending(lastError: "HTTP 502")).statusText(names: names) == "Waiting to retry…")
+    #expect(item(.sending(lastError: nil)).statusText(names: names) == "Sending")
+    #expect(item(.sending(lastError: "HTTP 502")).statusText(names: names) == "Waiting to retry")
     #expect(
       item(.sending(lastError: "connect timeout", lastFailure: .offline)).statusText(names: names)
         == "No connection. whisp will send it when you're back online.")

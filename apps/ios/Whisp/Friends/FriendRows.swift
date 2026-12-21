@@ -159,8 +159,8 @@ enum FriendStatus: Equatable {
 
   var text: String {
     switch self {
-    case .sending(.uploading), .sending(.delivering): "Sending…"
-    case .sending(.retrying): "Waiting to retry…"
+    case .sending(.uploading), .sending(.delivering): "Sending"
+    case .sending(.retrying): "Waiting to retry"
     case .sending(.blocked): "Send paused · Tap to retry"
     case .failed: "Failed to send"
     case .notDelivered: "Not delivered"
