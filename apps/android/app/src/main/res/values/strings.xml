@@ -241,6 +241,11 @@
     <string name="history_totals">%1$s sent · %2$s received</string>
     <string name="history_you">You</string>
     <string name="history_receipt">%1$s, %2$s, %3$s</string>
+    <string name="history_show_filters">Show history filters</string>
+    <string name="history_hide_filters">Hide history filters</string>
+    <string name="history_show_times">Show times</string>
+    <string name="history_hide_times">Hide times</string>
+    <string name="history_sent_at">Sent %1$s</string>
     <string name="history_day">%1$s, %2$s</string>
     <string name="history_all">All</string>
     <string name="history_empty">No whisps in the last 90 days</string>
@@ -248,7 +253,7 @@
     <string name="history_yesterday">Yesterday</string>
     <string name="history_empty_sent">No whisps sent in the last 90 days</string>
     <string name="history_empty_received">No whisps received in the last 90 days</string>
-    <string name="history_opened">Opened %1$s</string>
+    <string name="history_opened">Sent %1$s · Opened %2$s</string>
     <string name="history_unopened">Unopened</string>
     <string name="history_older">Show older whisps</string>
     <string name="friends_profile">Profile</string>
