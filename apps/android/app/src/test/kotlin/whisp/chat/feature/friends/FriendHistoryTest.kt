@@ -3,7 +3,9 @@ package whisp.chat.feature.friends
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -37,11 +39,51 @@ class FriendHistoryTest {
     private val person = Friend("test", "Maya Chen", null, 0u)
 
     @Test
+    fun threadOpensAtTheNewestReceipt() {
+        val now = Instant.now()
+        val rows = List(40) { i ->
+            FriendHistoryEntry("entry-$i", i != 0, now.minusSeconds(60L * i), if (i == 0) null else now)
+        }
+        compose.setContent {
+            WhispTheme(reduceMotion = true) {
+                FriendHistoryScreen(person, onDismiss = {}, load = { _, _, _ ->
+                    CoreOutcome.Success(FriendHistoryPage(39u, 1u, rows, null))
+                })
+            }
+        }
+        val latest = compose.onNode(hasText("Maya Chen") and hasText("Unopened")).assertIsDisplayed()
+        val previous = compose.onAllNodes(hasText("Opened ", substring = true))
+        val newestY = latest.fetchSemanticsNode().boundsInRoot.top
+        assertTrue(previous.fetchSemanticsNodes().any { it.boundsInRoot.bottom in 1f..newestY })
+        compose.onNodeWithText("Last 90 days").assertDoesNotExist()
+    }
+
+    @Test
+    fun consecutiveWhispsShareTheNameAndKeepOneTimeForSameMinuteOpens() {
+        val now = Instant.parse("2026-12-05T12:01:00Z")
+        val rows = listOf(
+            FriendHistoryEntry("latest", true, now, null),
+            FriendHistoryEntry("first", true, now.minusSeconds(60), now.minusSeconds(40)),
+        )
+        compose.setContent {
+            WhispTheme(reduceMotion = true) {
+                FriendHistoryScreen(person, onDismiss = {}, load = { _, _, _ ->
+                    CoreOutcome.Success(FriendHistoryPage(2u, 0u, rows, null))
+                })
+            }
+        }
+        compose.onAllNodes(hasText("You"), useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodes(hasContentDescription("You, ", substring = true)).assertCountEquals(2)
+        compose.onNodeWithText("Opened").assertIsDisplayed()
+        compose.onNodeWithText("Unopened").assertIsDisplayed()
+    }
+
+    @Test
     fun olderReceiptsRetryInPlace() {
         val calls = mutableListOf<Pair<String, String?>>()
         val now = Instant.now()
         val first = FriendHistoryEntry("first", false, now, null)
-        val older = FriendHistoryEntry("second", true, now.minusSeconds(300), now)
+        val older = FriendHistoryEntry("second", true, now.minusSeconds(48 * 3600L), now)
         var dismissed = false
         compose.setContent {
             WhispTheme(reduceMotion = true) {
@@ -63,6 +105,11 @@ class FriendHistoryTest {
         compose.onNodeWithText("Try again").performScrollTo().performClick()
         compose.onNodeWithText("Unopened", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Opened ", substring = true).performScrollTo().assertIsDisplayed()
+        val opened = compose.onNodeWithText("Opened ", substring = true).fetchSemanticsNode().boundsInRoot
+        val unopened = compose.onNodeWithText("Unopened").fetchSemanticsNode().boundsInRoot
+        assertTrue(opened.bottom <= unopened.top)
+        val day = compose.onNodeWithText("Today,", substring = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(day.bottom <= unopened.top)
         compose.onNodeWithText("Show older whisps").assertDoesNotExist()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.runOnIdle {
@@ -87,9 +134,9 @@ class FriendHistoryTest {
         compose.onNodeWithText("Unopened").assertIsDisplayed()
         compose.onNode(hasText("Sent") and hasClickAction()).performClick()
         compose.onNodeWithText("Unopened").assertDoesNotExist()
-        compose.onNodeWithText("Opened ", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Opened").assertIsDisplayed()
         compose.onNodeWithText("Received").performClick()
-        compose.onNodeWithText("Opened ", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Opened").assertDoesNotExist()
         compose.onNodeWithText("Unopened").assertIsDisplayed()
         compose.onNodeWithText("All").performClick().assertIsSelected()
         compose.onNodeWithText("3 sent · 4 received").assertIsDisplayed()

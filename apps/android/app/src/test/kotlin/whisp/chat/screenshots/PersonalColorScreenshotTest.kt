@@ -233,7 +233,7 @@ class PersonalColorScreenshotTest {
             minute.toString(), sent, start.plusSeconds(minute * 60L), opened?.let { start.plusSeconds(it * 60L) },
         )
         val entries = listOf(
-            entry(702, false, null), entry(694, true, 697), entry(609, false, 612), entry(544, true, null),
+            entry(702, false, null), entry(694, true, 697), entry(693, true, 693), entry(609, false, 609), entry(544, true, null),
             entry(-115, true, 487), entry(-134, false, -118), entry(-327, true, -321), entry(-339, false, -331),
         )
         val visible = entries.filter { filter == HistoryFilter.ALL || it.sentByMe == (filter == HistoryFilter.SENT) }

@@ -239,6 +239,9 @@
     <string name="friends_history">History</string>
     <string name="history_summary">Last 90 days</string>
     <string name="history_totals">%1$s sent · %2$s received</string>
+    <string name="history_you">You</string>
+    <string name="history_receipt">%1$s, %2$s, %3$s</string>
+    <string name="history_day">%1$s, %2$s</string>
     <string name="history_all">All</string>
     <string name="history_empty">No whisps in the last 90 days</string>
     <string name="history_today">Today</string>

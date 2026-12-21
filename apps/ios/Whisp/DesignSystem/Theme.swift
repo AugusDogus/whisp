@@ -90,11 +90,20 @@ struct Accent: Sendable {
   let fill: Color
   let sheen: Color
   let ink: Color
+  let historyYou: Color
+  let historyFriend: Color
 
   init(_ palette: SignalPalette) {
     fill = Color(hex: palette.signal)
     sheen = palette.signalSheen.color
     ink = palette.signalInk.color
+
+    // Keep the two speaker colors opposite and out of the error-red range.
+    let hue = Oklch(rgb: palette.signalInk.light).h
+    let axis = (hue + 270).truncatingRemainder(dividingBy: 180)
+    let turn = SignalHue.errorRed.contains(axis) ? 54 - axis - 90 : -90
+    historyYou = palette.signalInk.map { Oklch.turn($0, by: turn) }.color
+    historyFriend = palette.signalInk.map { Oklch.turn($0, by: turn + 180) }.color
   }
 
   /// oklch(0.57 0.20 292) fill: 4.84:1 on white, 3.51:1 on #1C1C1E, white

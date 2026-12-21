@@ -43,22 +43,27 @@ struct FriendHistory: View {
       .padding(.bottom, 4)
       ScrollView {
         LazyVStack(spacing: 0) {
+          olderReceipts.padding(.top, 12)
           if let entries = page?.entries {
             if entries.isEmpty {
               ContentUnavailableView(emptyTitle, systemImage: "clock")
             } else {
-              ForEach(entries.indices, id: \.self) { i in
+              // Keep the server's newest-first indices stable when older pages arrive above.
+              ForEach(entries.indices.reversed(), id: \.self) { i in
                 let entry = entries[i]
-                let first = i == 0 || !Calendar.current.isDate(entry.sentAt, inSameDayAs: entries[i - 1].sentAt)
-                let last = i == entries.count - 1 || !Calendar.current.isDate(entry.sentAt, inSameDayAs: entries[i + 1].sentAt)
-                if first { day(entry.sentAt) }
-                HistoryReceipt(entry: entry, first: first, last: last)
+                let older = i + 1 < entries.count ? entries[i + 1] : nil
+                let startsDay = older.map { !Calendar.current.isDate(entry.sentAt, inSameDayAs: $0.sentAt) } ?? true
+                VStack(spacing: 0) {
+                  if startsDay { day(entry.sentAt) }
+                  HistoryReceipt(entry: entry, friendName: friend.name, showSender: startsDay || older?.sentByMe != entry.sentByMe)
+                }
               }
             }
           }
-          footer.padding(.vertical, 16)
         }
+        .padding(.bottom, 24)
       }
+      .defaultScrollAnchor(page?.entries.isEmpty == false ? .bottom : .top)
       .id(filter)
     }
     .padding(.horizontal, 18)
@@ -76,7 +81,7 @@ struct FriendHistory: View {
     }
   }
 
-  @ViewBuilder private var footer: some View {
+  @ViewBuilder private var olderReceipts: some View {
     if loading {
       ProgressView()
     } else if let problem {
@@ -150,19 +155,20 @@ struct FriendHistory: View {
   private func day(_ date: Date) -> some View {
     let calendar = Calendar.current
     let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: AppClock.now)).day
-    return HStack(alignment: .firstTextBaseline) {
-      Group {
-        switch days {
-        case 0: Text("Today")
-        case 1: Text("Yesterday")
-        default: Text(date, format: .dateTime.weekday(.wide))
-        }
-      }.font(.headline)
-      Spacer()
-      Text(date, format: .dateTime.month().day()).font(.footnote).foregroundStyle(Theme.ash)
+    let label: Text = switch days {
+    case 0: Text("Today")
+    case 1: Text("Yesterday")
+    default: Text(date, format: .dateTime.weekday(.wide))
+    }
+    let stamp = Text(date, format: .dateTime.month().day())
+    return HStack(spacing: 12) {
+      Color(uiColor: .separator).frame(height: 0.5).accessibilityHidden(true)
+      Text("\(label), \(stamp)").font(.caption.weight(.semibold)).foregroundStyle(Theme.ash)
+        .layoutPriority(1)
+      Color(uiColor: .separator).frame(height: 0.5).accessibilityHidden(true)
     }
     .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-    .padding(.horizontal, 3).padding(.top, 20).padding(.bottom, 10)
+    .padding(.top, 18)
   }
 }
 
@@ -204,45 +210,43 @@ private struct ReceiptGlyph: View {
       if entry.openedAt == nil { context.fill(path, with: ink) }
       context.stroke(path, with: ink, style: StrokeStyle(lineWidth: 2.85, lineJoin: .round))
     }
-    .frame(width: 26, height: 26)
+    .frame(width: 18, height: 18)
     .accessibilityHidden(true)
   }
 }
 
 private struct HistoryReceipt: View {
   let entry: FriendHistoryEntry
-  let first: Bool
-  let last: Bool
-
-  private var unseen: Bool { !entry.sentByMe && entry.openedAt == nil }
-
-  private var unopened: Bool { entry.openedAt == nil }
+  let friendName: String
+  let showSender: Bool
 
   var body: some View {
-    HStack(spacing: 12) {
-      ReceiptGlyph(entry: entry).frame(width: 36, height: 36)
-      VStack(alignment: .leading, spacing: 3) {
-        Text(entry.sentByMe ? "Sent" : "Received").font(.subheadline.weight(.semibold))
-        status
-          .font(.footnote.weight(unopened ? .semibold : .regular))
-          .foregroundStyle(unseen ? Theme.signalInk : unopened ? Theme.primary : Theme.ash)
+    let name = entry.sentByMe ? Text("You") : Text(friendName)
+    let sender = entry.sentByMe ? Accent.current.historyYou : Accent.current.historyFriend
+    let unopened = entry.openedAt == nil
+    let sent = Text(entry.sentAt, style: .time)
+    VStack(alignment: .leading, spacing: 3) {
+      if showSender {
+        name.font(.footnote.weight(.semibold)).foregroundStyle(sender).lineLimit(1)
       }
-      Spacer(minLength: 0)
-      Text(entry.sentAt, style: .time).font(.footnote).foregroundStyle(Theme.ash).monospacedDigit()
+      HStack(spacing: 8) {
+        ReceiptGlyph(entry: entry)
+        status.font(.subheadline.weight(unopened ? .semibold : .regular))
+          .foregroundStyle(unopened ? Theme.primary : Theme.ash)
+        Spacer(minLength: 0)
+        sent.font(.caption).foregroundStyle(Theme.ash).monospacedDigit().layoutPriority(1)
+      }
+      .padding(.leading, 11).padding(.top, showSender ? 3 : 9).padding(.bottom, 3)
+      .overlay(alignment: .leading) { sender.frame(width: 1.5).accessibilityHidden(true) }
     }
-    .accessibilityElement(children: .combine)
-    .padding(.horizontal, 14).padding(.vertical, 10)
-    .frame(minHeight: 62)
-    .overlay(alignment: .bottom) {
-      if !last { Divider().padding(.leading, 62).padding(.trailing, 14) }
-    }
-    .background(Color(.secondarySystemBackground), in: UnevenRoundedRectangle(
-      topLeadingRadius: first ? 22 : 0, bottomLeadingRadius: last ? 22 : 0,
-      bottomTrailingRadius: last ? 22 : 0, topTrailingRadius: first ? 22 : 0))
+    .padding(.top, showSender ? 18 : 0)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(Text("\(name), \(sent), \(status)"))
   }
 
   private var status: Text {
     guard let opened = entry.openedAt else { return Text("Unopened") }
+    if Calendar.current.isDate(opened, equalTo: entry.sentAt, toGranularity: .minute) { return Text("Opened") }
     let sameDay = Calendar.current.isDate(opened, inSameDayAs: entry.sentAt)
     let stamp = sameDay ? opened.formatted(date: .omitted, time: .shortened)
       : opened.formatted(.dateTime.month().day().hour().minute())
