@@ -7,12 +7,24 @@ import WhispCore
 /// whisp spends one accent on "waiting for you" (design.md 2.1, 3.2).
 @Suite struct AccentTests {
   @Test @MainActor func videosShareThePhotoAccent() {
-    #expect(MediaKind?.some(.video).fill == MediaKind?.some(.photo).fill)
     #expect(UnreadAccent.colors == (Theme.signal, Theme.signalLight))
     let video = FriendStatus.received(.video, at: .now, unread: true)
     let photo = FriendStatus.received(.photo, at: .now, unread: true)
     #expect(video.textStyle == photo.textStyle)
-    #expect(video.glyph?.name != photo.glyph?.name, "the play glyph tells a video apart")
+    #expect(video.receipt == .received(unread: true, video: true))
+    #expect(photo.receipt == .received(unread: true, video: false))
+    #expect(FriendStatus.received(.video, at: .now, unread: false).receipt == .received(unread: false, video: true))
+  }
+
+  @Test @MainActor func friendsAndHistoryUseTheSameReceipts() {
+    for opened in [true, false] {
+      let now = Date.now
+      for outgoing in [true, false] {
+        let entry = FriendHistoryEntry(id: "test", sentByMe: outgoing, sentAt: now, openedAt: opened ? now : nil)
+        let status: FriendStatus = outgoing ? .sent(.photo, at: now, opened: opened) : .received(.photo, at: now, unread: !opened)
+        #expect(status.receipt == ReceiptGlyph(entry))
+      }
+    }
   }
 
   @Test func darkSurfacesSpendLessAccent() {

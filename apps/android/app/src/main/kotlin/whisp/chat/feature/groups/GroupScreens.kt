@@ -134,7 +134,7 @@ import whisp.chat.ui.components.GroupEmberAvatar
 import whisp.chat.ui.components.PersonEmberAvatar
 import whisp.chat.ui.components.SelectableFace
 import whisp.chat.ui.components.StatusPane
-import whisp.chat.ui.components.WhispTile
+import whisp.chat.ui.components.ReceivedGlyph
 import whisp.chat.ui.components.hearthGlow
 import whisp.chat.ui.components.relativeToNow
 import whisp.chat.ui.components.rememberWhispHaptics
@@ -309,7 +309,7 @@ private fun GroupContent(
                 },
                 supportingContent = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        WhispTile(kind, seen = false, tint = WhispTheme.signalInk)
+                        ReceivedGlyph(unread = true, kind = kind)
                         val status = stringResource(if (kind == MediaKind.VIDEO) R.string.activity_new_video else R.string.activity_new_whisp)
                         val time = newest.receivedAt.relativeToNow(now)
                         val ash = MaterialTheme.colorScheme.onSurfaceVariant

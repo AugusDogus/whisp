@@ -1,37 +1,89 @@
 import SwiftUI
 import WhispCore
 
-/// The status grammar (design.md 3.1): filled and accent means unseen, hollow
-/// and ash means seen. The glyph's shape differs, not just its color.
+/// Friends and History share the same 28-unit shapes and personal accent.
+enum ReceiptGlyph: View, Equatable {
+  case sent(opened: Bool)
+  case received(unread: Bool, video: Bool)
+
+  init(_ entry: FriendHistoryEntry) {
+    self = entry.sentByMe ? .sent(opened: entry.openedAt != nil) : .received(unread: entry.openedAt == nil, video: false)
+  }
+
+  private static let arrow = Path { path in
+    path.move(to: CGPoint(x: 4.1, y: 4.9))
+    path.addQuadCurve(to: CGPoint(x: 6, y: 3.2), control: CGPoint(x: 3.1, y: 2.1))
+    path.addLine(to: CGPoint(x: 24, y: 12.65))
+    path.addQuadCurve(to: CGPoint(x: 24, y: 15.35), control: CGPoint(x: 26.5, y: 14))
+    path.addLine(to: CGPoint(x: 6, y: 24.8))
+    path.addQuadCurve(to: CGPoint(x: 4.1, y: 23.1), control: CGPoint(x: 3.1, y: 25.9))
+    path.addLine(to: CGPoint(x: 8.2, y: 15.2))
+    path.addQuadCurve(to: CGPoint(x: 8.2, y: 12.8), control: CGPoint(x: 8.8, y: 14))
+    path.closeSubpath()
+  }
+
+  private static let diamond = Path { path in
+    path.move(to: CGPoint(x: 14, y: 2.1))
+    path.addQuadCurve(to: CGPoint(x: 17.75, y: 3.9), control: CGPoint(x: 15.95, y: 2.1))
+    path.addLine(to: CGPoint(x: 24.1, y: 10.25))
+    path.addQuadCurve(to: CGPoint(x: 24.1, y: 17.75), control: CGPoint(x: 27.85, y: 14))
+    path.addLine(to: CGPoint(x: 17.75, y: 24.1))
+    path.addQuadCurve(to: CGPoint(x: 10.25, y: 24.1), control: CGPoint(x: 14, y: 27.85))
+    path.addLine(to: CGPoint(x: 3.9, y: 17.75))
+    path.addQuadCurve(to: CGPoint(x: 3.9, y: 10.25), control: CGPoint(x: 0.15, y: 14))
+    path.addLine(to: CGPoint(x: 10.25, y: 3.9))
+    path.addQuadCurve(to: CGPoint(x: 14, y: 2.1), control: CGPoint(x: 12.05, y: 2.1))
+    path.closeSubpath()
+  }
+
+  private static let play = Path { path in
+    path.move(to: CGPoint(x: 10.5, y: 9))
+    path.addLine(to: CGPoint(x: 19.5, y: 14))
+    path.addLine(to: CGPoint(x: 10.5, y: 19))
+    path.closeSubpath()
+  }
+
+  private static let videoDiamond = Path { path in
+    path.addPath(diamond)
+    path.addPath(play)
+  }
+
+  var body: some View {
+    let ink = GraphicsContext.Shading.color(Theme.signal)
+    Canvas { context, size in
+      context.scaleBy(x: size.width / 28, y: size.height / 28)
+      let outline = StrokeStyle(lineWidth: 2.85, lineJoin: .round)
+      switch self {
+      case .sent(let opened):
+        if !opened { context.fill(Self.arrow, with: ink) }
+        context.stroke(Self.arrow, with: ink, style: outline)
+      case .received(let unread, let video):
+        if unread {
+          context.fill(video ? Self.videoDiamond : Self.diamond, with: ink, style: FillStyle(eoFill: true))
+        } else if video {
+          context.fill(Self.play, with: ink)
+        }
+        context.stroke(Self.diamond, with: ink, style: outline)
+      }
+    }
+    .accessibilityHidden(true)
+  }
+}
+
 struct StatusGlyph: View {
   let status: FriendStatus
   @Environment(\.isStill) private var isStill
+  @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = 18
 
   var body: some View {
     Group {
-      switch status {
-      case .received(let kind, _, true):
-        Image(systemName: kind == .video ? "play.square.fill" : "square.fill").foregroundStyle(kind.fill)
-      case .received(_, _, false):
-        Image(systemName: "square").foregroundStyle(Theme.ash)
-      case .sent(_, _, false):
-        Image(systemName: "paperplane.fill").foregroundStyle(Theme.primary)
-      case .sent(_, _, true):
-        Image(systemName: "paperplane").foregroundStyle(Theme.ash)
-      case .sending(.uploading):
-        Image(systemName: "arrow.up.circle.dotted")
-          .foregroundStyle(Theme.primary)
-          .symbolEffect(.variableColor.iterative, isActive: !isStill)
-      case .sending(.retrying), .sending(.delivering):
-        Image(systemName: "arrow.up.circle.dotted").foregroundStyle(Theme.ash)
-      case .sending(.blocked):
-        Image(systemName: "pause.circle").foregroundStyle(Theme.ash)
-      case .failed, .notDelivered:
-        Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
-      case .needsUpdate:
-        Image(systemName: "arrow.down.circle").foregroundStyle(Theme.ash)
-      case .idle:
-        EmptyView()
+      if let receipt = status.receipt {
+        receipt.frame(width: size, height: size)
+          .alignmentGuide(.firstTextBaseline) { $0.height * 0.82 }
+      } else if let symbol = status.symbol {
+        Image(systemName: symbol.name)
+          .foregroundStyle(symbol.tint)
+          .symbolEffect(.variableColor.iterative, isActive: status == .sending(.uploading) && !isStill)
       }
     }
     .imageScale(.small)
@@ -41,27 +93,23 @@ struct StatusGlyph: View {
 }
 
 @MainActor extension FriendStatus {
-  /// The glyph's symbol and tint, for drawing it inside text (at accessibility
-  /// sizes it sits inline with the first line instead of hanging beside it).
-  var glyph: (name: String, tint: Color)? {
+  var receipt: ReceiptGlyph? {
     switch self {
-    case .received(let kind, _, true): (kind == .video ? "play.square.fill" : "square.fill", kind.fill)
-    case .received(_, _, false): ("square", Theme.ash)
-    case .sent(_, _, false): ("paperplane.fill", Theme.primary)
-    case .sent(_, _, true): ("paperplane", Theme.ash)
-    case .sending(.uploading): ("arrow.up.circle.dotted", Theme.primary)
-    case .sending: (self == .sending(.blocked) ? "pause.circle" : "arrow.up.circle.dotted", Theme.ash)
-    case .failed, .notDelivered: ("exclamationmark.circle.fill", .red)
-    case .needsUpdate: ("arrow.down.circle", Theme.ash)
-    case .idle: nil
+    case .sent(_, _, let opened): .sent(opened: opened)
+    case .received(let kind, _, let unread): .received(unread: unread, video: kind == .video)
+    default: nil
     }
   }
 
-  /// The glyph and the sentence as one `Text`, the glyph leading the first line.
-  var inlineLine: Text {
-    guard let glyph else { return line }
-    let symbol = Text(Image(systemName: glyph.name)).foregroundStyle(glyph.tint).fontWeight(.semibold)
-    return Text("\(symbol) \(line)")
+  fileprivate var symbol: (name: String, tint: Color)? {
+    switch self {
+    case .sent, .received, .idle: nil
+    case .sending(.uploading): ("arrow.up.circle.dotted", Theme.primary)
+    case .sending(.blocked): ("pause.circle", Theme.ash)
+    case .sending: ("arrow.up.circle.dotted", Theme.ash)
+    case .failed, .notDelivered: ("exclamationmark.circle.fill", .red)
+    case .needsUpdate: ("arrow.down.circle", Theme.ash)
+    }
   }
 
   /// The status sentence's style: unseen in accent ink (photo and video
@@ -86,15 +134,6 @@ struct StatusGlyph: View {
     let label = Text(text).fontWeight(isEmphasized ? .semibold : .regular).foregroundStyle(textStyle)
     guard let date else { return label }
     return Text("\(label) \(Text("· \(RelativeTime.short(date))").foregroundStyle(Theme.ash))")
-  }
-}
-
-extension MediaKind? {
-  /// Ring and glyph fill: the accent, for photos and videos alike (the glyph's
-  /// shape tells them apart). Decorative, never text (text uses
-  /// `Theme.signalInk`).
-  @MainActor var fill: Color {
-    Theme.signal
   }
 }
 

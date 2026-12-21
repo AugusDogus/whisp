@@ -15,8 +15,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 
 /**
- * whisp is monochrome with one accent. In Friends it means "waiting for you".
- * History uses it for every receipt and shows opened ones in outline.
+ * whisp is monochrome with one accent. Friends and History use it for
+ * every receipt and show opened ones in outline.
  * Photos and videos share it (the play glyph tells them apart). The defaults
  * here are whisp violet, drawn from the brand hue (oklch 285.9); the accent
  * itself comes from one place, [rememberSignalHue], which turns the signal

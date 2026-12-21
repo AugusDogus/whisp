@@ -1,7 +1,6 @@
 package whisp.chat.feature.friends
 
 import android.text.format.DateFormat
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -46,10 +44,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -77,6 +71,8 @@ import whisp.chat.data.CoreOutcome
 import whisp.chat.data.UiError
 import whisp.chat.data.message
 import whisp.chat.ui.components.Avatar
+import whisp.chat.ui.components.ReceivedGlyph
+import whisp.chat.ui.components.SentGlyph
 import whisp.chat.ui.theme.Oklch
 import whisp.chat.ui.theme.SignalHue
 import whisp.chat.ui.theme.WhispTheme
@@ -304,29 +300,6 @@ private data class SenderColors(val you: Color, val friend: Color) {
     }
 }
 
-// Both silhouettes use the same 28-unit view box as the iOS receipts.
-private val sentGlyph = PathParser().parsePathString(
-    "M4.1 4.9 Q3.1 2.1 6 3.2 L24 12.65 Q26.5 14 24 15.35 L6 24.8 " +
-        "Q3.1 25.9 4.1 23.1 L8.2 15.2 Q8.8 14 8.2 12.8 Z",
-).toPath()
-private val receivedGlyph = PathParser().parsePathString(
-    "M14 2.1 Q15.95 2.1 17.75 3.9 L24.1 10.25 Q27.85 14 24.1 17.75 L17.75 24.1 " +
-        "Q14 27.85 10.25 24.1 L3.9 17.75 Q0.15 14 3.9 10.25 L10.25 3.9 Q12.05 2.1 14 2.1 Z",
-).toPath()
-private val receiptOutline = Stroke(width = 2.85f, join = StrokeJoin.Round)
-
-@Composable
-private fun ReceiptGlyph(entry: FriendHistoryEntry) {
-    val glyph = if (entry.sentByMe) sentGlyph else receivedGlyph
-    val ink = WhispTheme.brand.signal
-    Canvas(Modifier.size(18.dp)) {
-        scale(size.minDimension / 28f, pivot = Offset.Zero) {
-            if (entry.openedAt == null) drawPath(glyph, ink)
-            drawPath(glyph, ink, style = receiptOutline)
-        }
-    }
-}
-
 @Composable
 private fun Receipt(
     entry: FriendHistoryEntry, zone: ZoneId, friendName: String, senders: SenderColors,
@@ -383,7 +356,7 @@ private fun Receipt(
                 Modifier.heightIn(min = if (showSender) 28.dp else 48.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                ReceiptGlyph(entry)
+                if (entry.sentByMe) SentGlyph(opened = opened != null) else ReceivedGlyph(unread = opened == null)
                 Text(
                     status, style = MaterialTheme.typography.bodyMedium, fontSize = 15.sp,
                     fontWeight = if (opened == null) FontWeight.SemiBold else FontWeight.Normal,

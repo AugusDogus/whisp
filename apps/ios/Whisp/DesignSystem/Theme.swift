@@ -6,8 +6,8 @@ import UIKit
 /// follows Dynamic Type, dark mode, and the accessibility display settings.
 ///
 /// whisp is monochrome (brand neutrals at oklch hue 285.9, near-black and
-/// near-white actions) with one accent. In Friends, the accent means "waiting
-/// for you". History uses it for every receipt and shows opened ones in outline.
+/// near-white actions) with one accent. Friends and History use it for every
+/// receipt and show opened ones in outline.
 /// Photos and videos share it. The play glyph tells a video apart.
 /// Only the burn keeps real fire colors (`Fire`), because it
 /// is a momentary physical effect.
@@ -41,7 +41,7 @@ enum Theme {
   /// Settings tile and swipe action fills with white glyphs: brand graphite
   /// that stays visible on a black list in dark (white 9.09:1).
   static let graphite = Color(light: 0x212124, dark: 0x48484D)
-  /// Seen glyphs and seen status text: brand neutral grays (5.70:1 on white,
+  /// Seen status text and times: brand neutral grays (5.70:1 on white,
   /// 6.39:1 on #1C1C1E).
   static let ash = Color(
     light: 0x66666C, dark: 0x9E9EA5, increasedContrastLight: 0x4D4D52, increasedContrastDark: 0xBABAC0)
