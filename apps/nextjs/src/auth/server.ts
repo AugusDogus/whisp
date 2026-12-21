@@ -33,7 +33,7 @@ export const auth = initAuth({
     if (result.status !== "ready")
       throw new APIError("SERVICE_UNAVAILABLE", {
         message:
-          "Account safety checks are unavailable. Please try signing in later or contact augie@luebbers.email.",
+          "Account safety checks are unavailable. Please try signing in later or contact support@whisp.chat.",
       });
   },
   baseUrl,

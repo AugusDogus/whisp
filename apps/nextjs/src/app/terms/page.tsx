@@ -138,8 +138,8 @@ export default function TermsPage() {
               <p className="mt-3">
                 We may suspend sharing privileges for violations. You can appeal
                 a suspension or contact us about urgent safety concerns at{" "}
-                <a className="underline" href="mailto:augie@luebbers.email">
-                  augie@luebbers.email
+                <a className="underline" href="mailto:support@whisp.chat">
+                  support@whisp.chat
                 </a>
                 . If someone is in immediate danger, contact local emergency
                 services.
@@ -182,7 +182,7 @@ export default function TermsPage() {
                 human-reviewed, justified serious-abuse decision may retain a
                 protected identifier until its explicit expiry. Deletion does
                 not extend that period. You may appeal or object by contacting
-                augie@luebbers.email. whisp reserves the right to suspend or
+                support@whisp.chat. whisp reserves the right to suspend or
                 terminate your access to the service at any time, with or
                 without cause, and with or without notice. Upon termination,
                 your right to use the service will immediately cease. whisp is

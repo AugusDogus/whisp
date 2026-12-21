@@ -239,7 +239,7 @@ export const sharingProcedure = protectedProcedure.use(
         message:
           access.status === "acceptance_required"
             ? "Accept the current Terms of Service in Profile before sharing."
-            : "Sharing is unavailable for this account. Contact augie@luebbers.email for help.",
+            : "Sharing is unavailable for this account. Contact support@whisp.chat for help.",
       });
     }
     return next();
