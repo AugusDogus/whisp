@@ -5,7 +5,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.webp" />
-    <img src="docs/screenshots/overview.webp" alt="whisp on iOS showing Friends, a photo of a claw machine with a plush octopus circled in the editor, and Profile" width="900" />
+    <img src="docs/screenshots/overview.webp" alt="whisp on iOS showing Friends with pixel art avatars, the photo editor, and kai’s profile" width="900" />
   </picture>
 </p>
 
