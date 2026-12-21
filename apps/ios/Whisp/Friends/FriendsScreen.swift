@@ -604,6 +604,7 @@ struct FriendRowView: View {
   var retry: (() -> Void)?
   let action: () -> Void
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.isStill) private var isStill
   @State private var deliveries = 0
 
   private var status: FriendStatus { FriendStatus(friend) }
@@ -696,17 +697,17 @@ struct FriendRowView: View {
 
   @ViewBuilder
   private var statusLine: some View {
-    let line = Group {
-      if dynamicTypeSize.isAccessibilitySize {
-        // Inline, so a large glyph never hangs beside wrapped lines.
-        status.inlineLine
-      } else {
-        HStack(spacing: 6) {
-          StatusGlyph(status: status)
-            .symbolEffect(.bounce.up, value: deliveries)
-          status.line
+    let line = HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .firstTextBaseline : .center, spacing: 6) {
+      StatusGlyph(status: status)
+        .keyframeAnimator(initialValue: CGFloat.zero, trigger: isStill ? 0 : deliveries) { view, y in
+          view.offset(y: y)
+        } keyframes: { _ in
+          KeyframeTrack {
+            CubicKeyframe(CGFloat(-3), duration: 0.12)
+            CubicKeyframe(CGFloat.zero, duration: 0.16)
+          }
         }
-      }
+      status.line
     }
     .font(.subheadline)
     if let retry, status.isPaused {
@@ -803,13 +804,10 @@ struct GroupRowView: View {
         status.line
       }
     } else if let at = group.lastMessageAt {
-      // Groups don't report opens: a hollow ash glyph either way.
+      // Groups report sends but never an opened receipt.
       HStack(spacing: 6) {
-        Image(systemName: group.lastSentByMe ? "paperplane" : "square")
-          .imageScale(.small)
-          .fontWeight(.semibold)
-          .foregroundStyle(Theme.ash)
-          .accessibilityHidden(true)
+        let glyph: ReceiptGlyph = group.lastSentByMe ? .sent(opened: false) : .received(unread: false, video: false)
+        glyph.frame(width: 18, height: 18)
         Text("\(group.lastSentByMe ? "Sent" : "Received") · \(RelativeTime.short(at))").foregroundStyle(Theme.ash)
       }
     } else {

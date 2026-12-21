@@ -21,8 +21,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Pause
@@ -93,7 +91,8 @@ import whisp.chat.ui.app.sharedAvatar
 import whisp.chat.ui.components.AvatarRing
 import whisp.chat.ui.components.CountBadge
 import whisp.chat.ui.components.GroupEmberAvatar
-import whisp.chat.ui.components.WhispTile
+import whisp.chat.ui.components.ReceivedGlyph
+import whisp.chat.ui.components.SentGlyph
 import whisp.chat.ui.components.moreMembers
 import whisp.chat.ui.components.PersonEmberAvatar
 import whisp.chat.ui.components.StreakBadge
@@ -224,7 +223,7 @@ fun NewRow(item: RailItem, index: Int, count: Int, actions: FriendsActions, modi
                 is RailItem.FromGroup -> null
             }
             StatusRow(
-                leading = { WhispTile(kind, seen = false, tint = WhispTheme.signalInk) },
+                leading = { ReceivedGlyph(unread = true, kind = kind) },
                 text = pluralStringResource(R.plurals.inbox_new_count, item.count, item.count),
                 color = WhispTheme.signalInk,
                 bold = true,
@@ -401,7 +400,7 @@ fun GroupActivityLine(group: GroupSummary, now: Instant) {
     val at = group.lastMessageAt
     when {
         group.unreadCount > 0u -> StatusRow(
-            leading = { WhispTile(null, seen = false, tint = WhispTheme.signalInk) },
+            leading = { ReceivedGlyph(unread = true) },
             text = stringResource(R.string.activity_new_whisp),
             time = at?.relativeToNow(now),
             color = WhispTheme.signalInk,
@@ -413,13 +412,13 @@ fun GroupActivityLine(group: GroupSummary, now: Instant) {
             style = MaterialTheme.typography.bodyMedium,
         )
         group.lastSentByMe -> StatusRow(
-            leading = { StatusGlyph(Icons.AutoMirrored.Outlined.Send, ash) },
+            leading = { SentGlyph(opened = false) },
             text = stringResource(R.string.activity_sent),
             time = at.relativeToNow(now),
             color = ash,
         )
         else -> StatusRow(
-            leading = { WhispTile(null, seen = true, tint = ash) },
+            leading = { ReceivedGlyph(unread = false) },
             text = stringResource(R.string.activity_received),
             time = at.relativeToNow(now),
             color = ash,
@@ -450,7 +449,7 @@ private fun StatusGlyph(icon: ImageVector, tint: Color) {
 
 /**
  * What last happened between you and this friend, in the status grammar (spec
- * 3.1): filled and tinted means unseen, hollow and ash means seen. A paused send
+ * 3.1): solid means unopened, outlined means opened. A paused send
  * reads "Send paused · Tap to retry"; the row's tap retries.
  */
 @Composable
@@ -501,24 +500,13 @@ fun ActivityLine(
             bold = true,
         )
         is FriendActivity.Sent -> StatusRow(
-            leading = {
-                StatusGlyph(
-                    if (activity.opened) Icons.AutoMirrored.Outlined.Send else Icons.AutoMirrored.Rounded.Send,
-                    if (activity.opened) ash else MaterialTheme.colorScheme.onSurface,
-                )
-            },
+            leading = { SentGlyph(opened = activity.opened) },
             text = stringResource(if (activity.opened) R.string.activity_opened else R.string.activity_sent),
             time = activity.at.relativeToNow(now),
             color = ash,
         )
         is FriendActivity.Received -> StatusRow(
-            leading = {
-                WhispTile(
-                    activity.mediaKind,
-                    seen = !activity.unread,
-                    tint = if (activity.unread) WhispTheme.signalInk else ash,
-                )
-            },
+            leading = { ReceivedGlyph(unread = activity.unread, kind = activity.mediaKind) },
             text = stringResource(
                 when {
                     !activity.unread -> R.string.activity_received
