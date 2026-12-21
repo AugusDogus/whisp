@@ -97,27 +97,32 @@ internal class HistoryNavigation(
 internal fun HistoryPages(
     enabled: Boolean,
     source: HistorySource,
+    composing: Boolean,
+    onSendTo: ((Friend) -> Unit)?,
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val still = LocalReduceMotion.current
     val history = remember(scope) { HistoryNavigation(scope) }
     SideEffect { history.reduceMotion = still }
-    LaunchedEffect(enabled) { if (!enabled) history.reset() }
+    LaunchedEffect(enabled, composing) { if (!enabled && !composing) history.reset() }
     Box(Modifier.fillMaxSize().onSizeChanged { history.width = it.width }) {
         Box(
-            Modifier.offset { IntOffset(history.offset(), 0) }
-                .then(if (history.isOpen) Modifier.clearAndSetSemantics {} else Modifier),
+            Modifier.offset { IntOffset(if (composing) 0 else history.offset(), 0) }
+                .then(if (history.isOpen && !composing) Modifier.clearAndSetSemantics {} else Modifier),
         ) {
             CompositionLocalProvider(LocalHistoryNavigation provides history) { content() }
         }
         history.friend?.let { person ->
-            BackHandler { history.settle(false) }
+            BackHandler(enabled = !composing) { history.settle(false) }
             Box(
-                Modifier.offset { IntOffset(history.offset() - history.width, 0) }
-                    .historySwipe(history, friend = null),
+                Modifier.offset { IntOffset((if (composing) 0 else history.offset()) - history.width, 0) }
+                    .then(if (composing) Modifier.clearAndSetSemantics {} else Modifier.historySwipe(history, friend = null)),
             ) {
-                FriendHistoryScreen(person, source)
+                FriendHistoryScreen(
+                    person, source, active = !composing,
+                    onSend = if (onSendTo != null && history.isOpen && enabled) ({ onSendTo(person) }) else null,
+                )
             }
         }
     }

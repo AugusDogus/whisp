@@ -139,6 +139,33 @@ import WhispCore
     #expect(router.target == nil)
   }
 
+  @Test func historyCameraAddressesOnlyThatFriendAndCancelRestoresHistory() throws {
+    let router = Router()
+    router.tab = .friends
+    let friend = try #require(PreviewData.friends().first)
+    router.history.open(friend, animated: false)
+    router.composeFromHistory()
+    #expect(router.tab == .camera)
+    #expect(router.target == .friends([friend.id]))
+    #expect(router.viewer == nil)
+    #expect(router.isComposingFromHistory)
+    #expect(router.swipeDestination(from: .camera, forward: true) == nil)
+
+    router.cancelHistoryCamera()
+    #expect(router.tab == .friends)
+    #expect(router.target == nil)
+    #expect(router.history.friend == friend)
+    #expect(router.history.isOpen)
+    #expect(router.history.progress == 1)
+
+    router.composeFromHistory()
+    router.clearTarget()
+    #expect(router.tab == .camera)
+    #expect(router.history.friend == nil)
+    #expect(router.target == nil)
+    #expect(router.swipeDestination(from: .camera, forward: true) == .profile)
+  }
+
   @Test func interactiveTabSwipeCanCancelThenFinishOnTheSameScreen() async throws {
     let model = PreviewEnvironment.signedIn.makeModel()
     let router = model.router

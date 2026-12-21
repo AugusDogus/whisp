@@ -1,11 +1,14 @@
 package whisp.chat.ui.app
 
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.navigation3.runtime.NavKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import whisp.chat.core.Friend
 import whisp.chat.feature.send.SendTarget
 
 /** The three top-level destinations in the navigation bar; Camera is the start. */
@@ -30,6 +33,7 @@ class Navigator(
     private val stacks: Map<TopLevel, MutableList<NavKey>>,
     private val current: MutableState<TopLevel> = mutableStateOf(TopLevel.Camera),
     private val _cameraTarget: MutableStateFlow<SendTarget?> = MutableStateFlow(null),
+    historyCamera: MutableState<Boolean> = mutableStateOf(false),
 ) {
     init {
         TopLevel.entries.forEach { tab ->
@@ -123,8 +127,24 @@ class Navigator(
         }
     }
 
+    var composingFromHistory by historyCamera
+        private set
+
+    fun openHistoryCamera(friend: Friend) {
+        if (top != Route.Friends) return
+        openCamera(SendTarget.Friend(friend.id, friend.name, friend.imageUrl))
+        composingFromHistory = true
+    }
+
+    fun cancelHistoryCamera() {
+        if (!composingFromHistory || top != Route.Camera) return
+        clearCameraTarget()
+        select(TopLevel.Friends)
+    }
+
     /** To the camera root, optionally aimed at [target]. */
     fun openCamera(target: SendTarget? = null) {
+        composingFromHistory = false
         _cameraTarget.value = target
         lastChange.value = if (current.value == TopLevel.Camera) NavChange.Pop else NavChange.TopLevel
         popToRoot(stacks.getValue(TopLevel.Camera))
@@ -141,11 +161,13 @@ class Navigator(
     }
 
     fun clearCameraTarget() {
+        composingFromHistory = false
         _cameraTarget.value = null
     }
 
     /** Opens Friends at [route] (Add friends from an empty send sheet). */
     fun openFromFriends(route: Route) {
+        if (composingFromHistory) clearCameraTarget()
         val friends = stacks.getValue(TopLevel.Friends)
         popToRoot(friends)
         friends.add(route)
@@ -165,6 +187,7 @@ class Navigator(
             stack.add(viewer)
             return
         }
+        if (composingFromHistory) clearCameraTarget()
         val friends = stacks.getValue(TopLevel.Friends)
         popToRoot(friends)
         friends.addAll(routes.dropWhile { it == Route.Friends })

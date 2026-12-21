@@ -216,6 +216,7 @@ data class CameraActions(
     val onAddFriends: () -> Unit = {},
     /** The photo has someone's whisp code: Add friends with that username. */
     val onAddFriend: (String) -> Unit = {},
+    val onCancel: (() -> Unit)? = null,
     val onClearTarget: () -> Unit = {},
     val onDiscard: () -> Unit = {},
     val onSave: () -> Unit = {},
@@ -274,6 +275,7 @@ fun CameraRoute(
     onReviewingChange: (Boolean) -> Unit = {},
     /** Recording or reviewing: the navigation bar steps aside. */
     onImmersiveChange: (Boolean) -> Unit = {},
+    onCancel: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -366,14 +368,23 @@ fun CameraRoute(
             snackbar.showSnackbar(CameraNotice(notice.message(resources), CameraNotice.Tone.Problem))
         }
     }
-    BackHandler(enabled = stage is CaptureStage.Review) {
+    fun discard() {
+        viewModel.discard()
+        if (viewModel.stage.value == CaptureStage.Viewfinder) onCancel?.invoke()
+    }
+    BackHandler(enabled = reviewing || onCancel != null) {
         val review = stage as? CaptureStage.Review
-        if (review?.captions?.editingId != null) viewModel.finishCaption() else viewModel.discard()
+        when {
+            review?.captions?.editingId != null -> viewModel.finishCaption()
+            review != null -> discard()
+            shutter == ShutterState.Idle -> onCancel?.invoke()
+        }
     }
 
     if (!granted && demo == null) {
         CameraPermissionScreen(
             permanentlyDenied = permanentlyDenied,
+            onCancel = onCancel,
             onRequest = { permission.launch(Manifest.permission.CAMERA) },
             onOpenSettings = {
                 context.startActivity(
@@ -533,7 +544,8 @@ fun CameraRoute(
             onAddFriends = onAddFriends,
             onAddFriend = onAddFriend,
             onClearTarget = viewModel::forgetTarget,
-            onDiscard = viewModel::discard,
+            onCancel = onCancel,
+            onDiscard = ::discard,
             onSave = viewModel::save,
             onMarkup = viewModel::setMarkup,
             captions = CaptionActions(
@@ -1022,9 +1034,20 @@ private fun BoxScope.ViewfinderControls(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // While recording, the timer has the top; the hearth and notices step aside.
-        Box(Modifier.weight(1f)) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!recording && actions.onCancel != null) {
+                FilledTonalIconButton(
+                    onClick = actions.onCancel,
+                    enabled = shutter == ShutterState.Idle,
+                    colors = OverlayButtonColors,
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_cancel))
+                }
+            }
             LeadingPill(
-                hearth = if (recording) Hearth() else hearth,
+                hearth = if (recording || actions.onCancel != null) Hearth() else hearth,
                 notice = notice.takeUnless { recording },
                 onOpenHearth = actions.onOpenHearth,
             )
@@ -1533,9 +1556,19 @@ private fun BoxScope.CameraUnavailable(availability: CameraAvailability, onRetry
 }
 
 @Composable
-fun CameraPermissionScreen(permanentlyDenied: Boolean, onRequest: () -> Unit, onOpenSettings: () -> Unit) {
+fun CameraPermissionScreen(
+    permanentlyDenied: Boolean,
+    onRequest: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onCancel: (() -> Unit)? = null,
+) {
     Surface(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
+            if (onCancel != null) {
+                IconButton(onClick = onCancel, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_cancel))
+                }
+            }
             StatusPane(
                 icon = Icons.Rounded.PhotoCamera,
                 title = stringResource(R.string.camera_permission_title),

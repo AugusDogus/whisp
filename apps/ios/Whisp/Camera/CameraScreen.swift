@@ -117,7 +117,7 @@ struct CameraScreen: View {
     // The viewfinder may be bright or dark. Keep the selected camera legible
     // without waiting for the glass to sample the video.
     .toolbarColorScheme(.dark, for: .tabBar)
-    .toolbarVisibility(barHidden ? .hidden : .automatic, for: .tabBar)
+    .toolbarVisibility(barHidden || router.isComposingFromHistory ? .hidden : .automatic, for: .tabBar)
     // The bar leaves with the shutter's morph, not in one cut frame.
     .onChange(of: camera.capture == nil && !camera.isRecording, initial: true) { _, idle in
       withAnimation(.glass(reduceMotion: reduceMotion)) { barHidden = !idle }
@@ -551,6 +551,10 @@ struct CameraScreen: View {
           }
         } else if camera.isRecording, let started = camera.recordingStarted {
           RecordingTimer(started: started).glassEffectID("leading", in: glass)
+        } else if router.isComposingFromHistory {
+          GlassIconButton(systemImage: "xmark", label: "Cancel") { router.cancelHistoryCamera() }
+            .disabled(camera.isCapturing)
+          if let notice = toast ?? model.sendNotice { noticePill(notice) }
         } else if let notice = toast ?? model.sendNotice {
           // A send's notice takes the hearth's place for a moment and morphs
           // back into it, so it never lands on top of the pill.
@@ -802,7 +806,7 @@ struct CameraScreen: View {
 
   private func targetChip(_ target: SendTarget) -> some View {
     Button {
-      router.target = nil
+      router.clearTarget()
     } label: {
       HStack(spacing: 8) {
         FacePile(people: chipFaces(target), size: 22)
@@ -867,7 +871,7 @@ struct CameraScreen: View {
       .accessibilityLabel("Sending to \(model.summary(of: target))")
       .accessibilityHint("Choose who gets this whisp")
       Rectangle().fill(.white.opacity(0.24)).frame(width: 1, height: 20)
-      Button { router.target = nil } label: {
+      Button { router.clearTarget() } label: {
         Image(systemName: "xmark").font(.subheadline.weight(.semibold))
           .frame(width: 44, height: height).contentShape(.rect)
       }
@@ -1006,13 +1010,15 @@ struct CameraScreen: View {
     }
   }
 
-  /// Deletes the capture. It is your own, so it just goes: the viewfinder is
-  /// there at once, with no animation.
+  /// Discard immediately, returning to History when it opened the camera.
   private func discard() {
     guard camera.capture != nil else { return }
     var transaction = Transaction()
     transaction.disablesAnimations = true
-    withTransaction(transaction) { camera.discard() }
+    withTransaction(transaction) {
+      camera.discard()
+      router.cancelHistoryCamera()
+    }
   }
 
   /// A light tick every 10 s while recording, and a warning 3 s before the end.

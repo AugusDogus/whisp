@@ -328,21 +328,25 @@ final class HistoryNavigation {
 
 struct HistoryPages: ViewModifier {
   let navigation: HistoryNavigation
+  var composing = false
   @Environment(\.layoutDirection) private var direction
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   func body(content: Content) -> some View {
     GeometryReader { geometry in
       let width = geometry.size.width * (direction == .leftToRight ? 1 : -1)
+      let progress = composing ? 0 : navigation.progress
       content
-        .accessibilityHidden(navigation.isOpen)
-        .offset(x: navigation.progress * width)
+        .accessibilityHidden(navigation.isOpen && !composing)
+        .offset(x: progress * width)
       if let friend = navigation.friend {
         FriendHistory(friend: friend)
           .id(friend.id)
           .modifier(HistorySwipe(friend: nil, returning: true))
           .accessibilityAction(.escape) { navigation.settle(open: false, animated: !reduceMotion) }
-          .offset(x: (navigation.progress - 1) * width)
+          .allowsHitTesting(!composing)
+          .accessibilityHidden(composing)
+          .offset(x: (progress - 1) * width)
           .transition(.move(edge: .leading))
       }
     }
