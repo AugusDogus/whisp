@@ -70,6 +70,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.isRenderEffectSupported
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
@@ -211,11 +212,16 @@ internal fun FriendHistoryContent(
     val senders = remember(ink) { SenderColors.from(ink) }
     var showFilters by remember(friend.id) { mutableStateOf(filter != HistoryFilter.ALL) }
     var expandedId by remember(friend.id, filter) { mutableStateOf<String?>(null) }
-    val backdrop = rememberLayerBackdrop()
+    val surface = MaterialTheme.colorScheme.surface
+    val backdrop = rememberLayerBackdrop {
+        // Blur the whole page surface so sharp receipts can't show through transparent pixels.
+        drawRect(surface)
+        if (isRenderEffectSupported()) drawContent()
+    }
     Scaffold(
-        modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+        modifier = Modifier.background(surface)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = surface,
         bottomBar = {
             Box(
                 Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
