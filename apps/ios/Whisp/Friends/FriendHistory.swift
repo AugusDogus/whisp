@@ -75,17 +75,17 @@ struct FriendHistory: View {
         if nearTop, page?.nextCursor != nil, history.problem == nil { history.fetchMore() }
       }
       .id(filter)
-      Button(action: model.router.composeFromHistory) {
-        Label("Send whisp", systemImage: "camera.fill")
-          .font(.headline)
-          .foregroundStyle(.white)
-          .padding(.horizontal, 22)
-          .frame(minHeight: 50)
-          .background(Theme.signal, in: .capsule)
+      .safeAreaBar(edge: .bottom, spacing: 0) {
+        Button(action: model.router.composeFromHistory) {
+          Label("Send whisp", systemImage: "camera.fill")
+            .font(.headline)
+            .foregroundStyle(Theme.signalInk)
+        }
+        .buttonStyle(.glass)
+        .controlSize(.large)
+        .disabled(model.camera.capture != nil || model.camera.isCapturing)
+        .padding(.vertical, 8)
       }
-      .buttonStyle(.plain)
-      .disabled(model.camera.capture != nil || model.camera.isCapturing)
-      .padding(.vertical, 8)
     }
     .padding(.horizontal, 18)
     .frame(maxWidth: 580)

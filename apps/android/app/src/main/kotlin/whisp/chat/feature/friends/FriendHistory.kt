@@ -13,10 +13,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -32,7 +35,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,6 +68,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
@@ -86,6 +91,7 @@ import whisp.chat.data.message
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.ReceivedGlyph
 import whisp.chat.ui.components.SentGlyph
+import whisp.chat.ui.components.frostedCapsule
 import whisp.chat.ui.theme.Oklch
 import whisp.chat.ui.theme.SignalHue
 import whisp.chat.ui.theme.WhispTheme
@@ -205,8 +211,36 @@ internal fun FriendHistoryContent(
     val senders = remember(ink) { SenderColors.from(ink) }
     var showFilters by remember(friend.id) { mutableStateOf(filter != HistoryFilter.ALL) }
     var expandedId by remember(friend.id, filter) { mutableStateOf<String?>(null) }
-    Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+    val backdrop = rememberLayerBackdrop()
+    Scaffold(
+        modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
+        containerColor = MaterialTheme.colorScheme.surface,
+        bottomBar = {
+            Box(
+                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Button(
+                    onClick = { onSend?.invoke() },
+                    enabled = onSend != null,
+                    modifier = Modifier.heightIn(min = 50.dp).frostedCapsule(backdrop),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.Transparent, contentColor = ink, disabledContainerColor = Color.Transparent,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
+                ) {
+                    Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(21.dp))
+                    Text(
+                        stringResource(R.string.friends_send_whisp), Modifier.padding(start = 8.dp),
+                        fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        },
+    ) { insets ->
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.padding(horizontal = 18.dp)) {
                 HistoryHeader(friend, totals, showFilters) {
                     showFilters = !showFilters
@@ -230,9 +264,12 @@ internal fun FriendHistoryContent(
                     // Pages arrive newest first. Anchor entry zero at the bottom as older pages append.
                     reverseLayout = true,
                     verticalArrangement = if (entries.isEmpty()) Arrangement.Top else Arrangement.Bottom,
-                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 16.dp),
+                    // Scroll under the capsule, with the newest receipt fully above it at rest.
+                    contentPadding = PaddingValues(
+                        start = 8.dp, end = 8.dp, top = 12.dp, bottom = insets.calculateBottomPadding() + 16.dp,
+                    ),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth().layerBackdrop(backdrop),
                 ) {
                     if (page != null && entries.isEmpty()) item {
                         val message = when (filter) {
@@ -275,21 +312,6 @@ internal fun FriendHistoryContent(
                         }
                     }
                 }
-            }
-            Button(
-                onClick = { onSend?.invoke() },
-                enabled = onSend != null,
-                modifier = Modifier.padding(vertical = 8.dp).heightIn(min = 50.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = WhispTheme.brand.signal, contentColor = WhispTheme.brand.onSignal,
-                ),
-                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
-            ) {
-                Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(21.dp))
-                Text(
-                    stringResource(R.string.friends_send_whisp), Modifier.padding(start = 8.dp),
-                    fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                )
             }
         }
     }
