@@ -69,6 +69,12 @@ class FriendHistoryTest {
         val newestY = latest.fetchSemanticsNode().boundsInRoot.top
         assertTrue(previous.fetchSemanticsNodes().any { it.boundsInRoot.bottom in 1f..newestY })
         compose.onNodeWithText("Last 90 days").assertDoesNotExist()
+        val send = compose.onNodeWithText("Send whisp").getUnclippedBoundsInRoot()
+        assertTrue(latest.getUnclippedBoundsInRoot().bottom < send.top)
+        val list = compose.onNode(hasScrollToIndexAction())
+        assertTrue(list.getUnclippedBoundsInRoot().bottom > send.bottom)
+        list.performScrollToIndex(20)
+        assertEquals(send, compose.onNodeWithText("Send whisp").getUnclippedBoundsInRoot())
     }
 
     @Test

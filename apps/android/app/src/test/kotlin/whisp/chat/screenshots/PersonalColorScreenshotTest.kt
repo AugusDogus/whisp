@@ -3,10 +3,12 @@ package whisp.chat.screenshots
 import android.app.Application
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import coil3.ImageLoader
@@ -231,6 +233,26 @@ class PersonalColorScreenshotTest {
     }
     @Test fun friendHistorySent() = history("history_sent", true, HistoryFilter.SENT)
     @Test fun friendHistoryReceived() = history("history_received", false, HistoryFilter.RECEIVED)
+
+    @Test fun historyBehindSendButton() {
+        val today = LocalDate.of(2026, 12, 5)
+        val noon = today.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
+        val rows = List(40) { i ->
+            val sent = noon.minusSeconds(i * 60L)
+            FriendHistoryEntry("sample-$i", i % 2 == 0, sent, sent)
+        }
+        compose.setContent {
+            WhispTheme(darkTheme = true, dynamicColor = false, reduceMotion = true) {
+                FriendHistoryContent(
+                    People.first(), FriendHistoryPage(20u, 20u, rows, null),
+                    filter = HistoryFilter.ALL, onSelect = {}, today = today,
+                    loading = false, error = null, onNext = {}, onSend = {},
+                )
+            }
+        }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(18)
+        compose.onRoot().captureRoboImage("src/test/screenshots/history_scrolled.png", ScreenshotOptions.compare)
+    }
 
     private fun history(name: String, dark: Boolean, filter: HistoryFilter) = capture(Me.Gray, name, dark) {
         val today = LocalDate.of(2026, 12, 5)

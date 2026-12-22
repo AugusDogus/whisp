@@ -40,7 +40,6 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -50,18 +49,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.LayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.shadow.Shadow
-import com.kyant.shapes.Capsule
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import whisp.chat.core.Account
+import whisp.chat.ui.components.frostedCapsule
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.ui.util.lerp as lerpFloat
@@ -140,9 +135,6 @@ fun FloatingNavBar(
     }
     val selectorAlpha = { maxOf(currentSurface().coerceIn(0f, 1f), moving.value) }
     val lift = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 10.dp
-    // Enough tint to read the tabs, thin enough to see the page's blur through it.
-    val tint = scheme.surfaceContainer.copy(alpha = 0.55f)
-    val edge = scheme.outlineVariant.copy(alpha = 0.35f)
     // Skip the expensive 32dp backdrop blur when the capsule is invisible over the camera.
     val showCapsule by remember { derivedStateOf { currentSurface() > FloatingNavBarCapsuleThreshold } }
     Box(
@@ -162,19 +154,7 @@ fun FloatingNavBar(
                         scaleX = s
                         scaleY = s
                     }
-                    .drawBackdrop(
-                        backdrop = backdrop,
-                        shape = { Capsule() },
-                        effects = { blur(32.dp.toPx()) },
-                        highlight = null,
-                        // Material's level-2 elevation.
-                        shadow = { Shadow(radius = 12.dp, offset = DpOffset(0.dp, 3.dp), color = Color.Black.copy(alpha = 0.18f)) },
-                        onDrawSurface = { drawRect(tint) },
-                        // A hairline edge so the capsule holds its shape over light pages.
-                        onDrawFront = {
-                            drawRoundRect(edge, cornerRadius = CornerRadius(size.height / 2f), style = Stroke(width = 1.dp.toPx()))
-                        },
-                    ),
+                    .frostedCapsule(backdrop),
             )
         }
         Box(
