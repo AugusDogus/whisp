@@ -263,12 +263,13 @@ class PersonalColorScreenshotTest {
                 check(scroll(0f, with(compose.density) { 30.dp.toPx() }))
             }
         compose.onRoot().captureRoboImage("src/test/screenshots/history_scrolled.png", ScreenshotOptions.compare)
-        // A sharp divider is too small for the full-screen comparison threshold.
-        // Sample a vertical strip inside the capsule's empty leading padding.
+        // Sample the divider in the empty leading padding. A flat fill loses it
+        // completely, while an unblurred divider leaves a narrow, high-contrast line.
         val pixels = compose.onNodeWithText("Send whisp").captureToImage().toPixelMap()
         val x = with(compose.density) { 12.dp.roundToPx() }
         val strip = (pixels.height / 3..2 * pixels.height / 3).map { y -> pixels[x, y].red }
-        assertTrue("Divider visible through Send", strip.max() - strip.min() < 0.04f)
+        val contrast = strip.max() - strip.min()
+        assertTrue("Expected a soft divider behind Send, got contrast $contrast", contrast in 0.01f..0.04f)
     }
 
     private fun history(name: String, dark: Boolean, filter: HistoryFilter) = capture(Me.Gray, name, dark) {
