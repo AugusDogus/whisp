@@ -35,12 +35,6 @@ struct FriendActionsSheet: View {
         if row.isFriend {
           let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
           layout {
-            Button { router.compose(to: .friends([friend.id])) } label: {
-              Label("Send whisp", systemImage: "camera.fill").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.glassProminent)
-            .tint(Theme.primary)
-            .foregroundStyle(Theme.onPrimary)
             Button {
               router.friendsSheet = nil
               router.history.open(friend, animated: !isStill)
@@ -48,6 +42,12 @@ struct FriendActionsSheet: View {
               Label("History", systemImage: "clock.arrow.circlepath").frame(maxWidth: .infinity)
             }
             .buttonStyle(.glass)
+            Button { router.compose(to: .friends([friend.id])) } label: {
+              Label("Send whisp", systemImage: "camera.fill").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(Theme.primary)
+            .foregroundStyle(Theme.onPrimary)
           }
         }
         if FriendStatus(friend).isPaused {
