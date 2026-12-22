@@ -3,12 +3,18 @@ package whisp.chat.screenshots
 import android.app.Application
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import coil3.ImageLoader
@@ -26,6 +32,7 @@ import whisp.chat.core.FriendHistoryPage
 import whisp.chat.core.HistoryFilter
 import whisp.chat.feature.friends.FriendHistoryContent
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -236,9 +243,9 @@ class PersonalColorScreenshotTest {
 
     @Test fun historyBehindSendButton() {
         val today = LocalDate.of(2026, 12, 5)
-        val noon = today.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
+        val latest = today.atTime(0, 17).atZone(ZoneId.systemDefault()).toInstant()
         val rows = List(40) { i ->
-            val sent = noon.minusSeconds(i * 60L)
+            val sent = latest.minusSeconds(i * 60L)
             FriendHistoryEntry("sample-$i", i % 2 == 0, sent, sent)
         }
         compose.setContent {
@@ -250,8 +257,18 @@ class PersonalColorScreenshotTest {
                 )
             }
         }
+        // Center the day divider behind Send so sharp text bleeding through the blur is visible.
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(18)
+            .performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
+                check(scroll(0f, with(compose.density) { 30.dp.toPx() }))
+            }
         compose.onRoot().captureRoboImage("src/test/screenshots/history_scrolled.png", ScreenshotOptions.compare)
+        // A sharp divider is too small for the full-screen comparison threshold.
+        // Sample a vertical strip inside the capsule's empty leading padding.
+        val pixels = compose.onNodeWithText("Send whisp").captureToImage().toPixelMap()
+        val x = with(compose.density) { 12.dp.roundToPx() }
+        val strip = (pixels.height / 3..2 * pixels.height / 3).map { y -> pixels[x, y].red }
+        assertTrue("Divider visible through Send", strip.max() - strip.min() < 0.04f)
     }
 
     private fun history(name: String, dark: Boolean, filter: HistoryFilter) = capture(Me.Gray, name, dark) {
