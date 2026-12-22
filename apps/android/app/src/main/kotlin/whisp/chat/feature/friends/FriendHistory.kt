@@ -231,7 +231,8 @@ internal fun FriendHistoryContent(
                 Button(
                     onClick = { onSend?.invoke() },
                     enabled = onSend != null,
-                    modifier = Modifier.heightIn(min = 50.dp).frostedCapsule(backdrop),
+                    modifier = Modifier.heightIn(min = 50.dp)
+                        .frostedCapsule(backdrop, blurRadius = 3.5.dp, tintAlpha = 0.28f),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color.Transparent, contentColor = ink, disabledContainerColor = Color.Transparent,
                     ),
