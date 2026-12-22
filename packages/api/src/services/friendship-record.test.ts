@@ -28,7 +28,14 @@ test("record migration counts mutual UTC days, keeps longer saved streaks and le
     const result = await client.execute(
       "SELECT * FROM friend_totals ORDER BY friendshipId",
     );
-    expect(result.rows).toEqual([
+    expect(
+      result.rows.map(({ friendshipId, sentA, sentB, bestStreak }) => ({
+        friendshipId,
+        sentA,
+        sentB,
+        bestStreak,
+      })),
+    ).toEqual([
       { friendshipId: "a", sentA: 48, sentB: 27, bestStreak: 3 },
       { friendshipId: "b", sentA: 0, sentB: 0, bestStreak: 12 },
     ]);
