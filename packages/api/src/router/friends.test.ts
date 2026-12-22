@@ -43,6 +43,7 @@ await db.run(sql`CREATE TABLE friend_request (
   id TEXT, fromUserId TEXT, toUserId TEXT, status TEXT, createdAt INTEGER, updatedAt INTEGER
 )`);
 await client.executeMultiple(`
+  CREATE TABLE friend_totals (friendshipId TEXT PRIMARY KEY, sentA INTEGER, sentB INTEGER, bestStreak INTEGER);
   CREATE TABLE account (id TEXT, userId TEXT, providerId TEXT, accountId TEXT);
   CREATE TABLE message (id TEXT, senderId TEXT, mimeType TEXT);
   CREATE TABLE mls_device (
@@ -236,6 +237,35 @@ describe("outgoing friend status", async () => {
         createdAt,
       });
     }
+  });
+
+  test("profile totals reverse with the viewer and keep the record across a reset", async () => {
+    const since = new Date("2025-04-02T00:00:00Z");
+    for (const currentStreak of [8, 1]) {
+      await database
+        .update(schema.Friendship)
+        .set({ createdAt: since, currentStreak })
+        .where(eq(schema.Friendship.userIdB, "bob"));
+    }
+    expect(await friends.list()).toMatchObject([
+      { friendsSince: since, sent: 2, received: 0, bestStreak: 8 },
+    ]);
+    const alice = t.router(friendsRouter).createCaller({
+      db: database,
+      session: { user: { id: "alice" } },
+    });
+    const rows = await alice.list();
+    expect(rows.find((row) => row.id === "bob")).toMatchObject({
+      friendsSince: since,
+      sent: 0,
+      received: 2,
+      bestStreak: 8,
+    });
+    expect(rows.find((row) => row.id === "carol")).toMatchObject({
+      sent: 0,
+      received: 0,
+      bestStreak: 0,
+    });
   });
 
   test("an older unopened whisp cannot mask a newer open, even after media cleanup", async () => {

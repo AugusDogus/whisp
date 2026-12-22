@@ -518,6 +518,17 @@ import WhispCore
     }
   }
 
+  @Test func friendActions() async throws {
+    let friend = try #require(PreviewData.friends().first)
+    try await render("friend-actions", style: .dark, settle: .seconds(1.5)) {
+      Color(.systemBackground)
+        .sheet(isPresented: .constant(true)) {
+          FriendActionsSheet(row: .init(friend: friend, isFriend: true))
+        }
+        .previewEnvironment(.signedIn)
+    }
+  }
+
   @Test func friendProfile() async throws {
     try await render("friend-profile", settle: .seconds(2)) {
       Color(.systemBackground)

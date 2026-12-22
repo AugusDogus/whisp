@@ -12,6 +12,15 @@ mod timeline;
 use timeline::Marker;
 pub use timeline::{FriendHistoryEntry, FriendHistoryPage, HistoryFilter};
 
+/// Totals belong to the current friendship, independent of receipt expiry.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FriendshipStats {
+    pub since: SystemTime,
+    pub sent: u32,
+    pub received: u32,
+    pub best_streak: u32,
+}
+
 /// A friend row: profile, streak, and the latest exchange with this friend.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Friend {
@@ -44,6 +53,9 @@ pub struct Friend {
     /// of the send picker; a send to them would skip them.
     #[uniffi(default = true)]
     pub encryption_ready: bool,
+    /// Older snapshots and servers don't include the friendship summary.
+    #[uniffi(default)]
+    pub stats: Option<FriendshipStats>,
 }
 
 /// The friend row status (Expo `lastMessageStatus` plus the outbox override).
@@ -147,6 +159,10 @@ pub(crate) struct FriendRow {
     pub id: String,
     pub name: String,
     pub image: Option<String>,
+    pub friends_since: Option<i64>,
+    pub sent: Option<u32>,
+    pub received: Option<u32>,
+    pub best_streak: Option<u32>,
     #[serde(default)]
     pub discord_id: Option<String>,
     #[serde(default)]
@@ -209,6 +225,12 @@ impl FriendRow {
             unread_count: 0,
             activity: None,
             encryption_ready: self.encryption_ready,
+            stats: self.friends_since.map(|since| FriendshipStats {
+                since: crate::timestamp::system_time(since),
+                sent: self.sent.unwrap_or_default(),
+                received: self.received.unwrap_or_default(),
+                best_streak: self.best_streak.unwrap_or_default(),
+            }),
         }
     }
 }

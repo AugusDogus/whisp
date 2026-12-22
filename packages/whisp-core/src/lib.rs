@@ -31,8 +31,8 @@ mod friend_link;
 pub use friend_link::{add_friend_link, parse_add_friend_link};
 mod friends;
 pub use friends::{
-    Friend, FriendActivity, FriendHistoryEntry, FriendHistoryPage, FriendRequest, HistoryFilter,
-    PendingSendState, Relationship, UserSearchResult,
+    Friend, FriendActivity, FriendHistoryEntry, FriendHistoryPage, FriendRequest, FriendshipStats,
+    HistoryFilter, PendingSendState, Relationship, UserSearchResult,
 };
 mod groups;
 mod history;

@@ -5,7 +5,7 @@ import WhispCore
 /// The friends list content: core rows (already merged with the inbox and
 /// outbox by the core) plus anyone with unread whisps who isn't a friend.
 struct FriendRows: Equatable, Sendable {
-  struct Row: Identifiable, Equatable, Sendable {
+  struct Row: Identifiable, Hashable, Sendable {
     let friend: Friend
     /// False for a sender who is not (or no longer) in the friends list.
     let isFriend: Bool

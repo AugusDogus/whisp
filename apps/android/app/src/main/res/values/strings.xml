@@ -258,7 +258,18 @@
     <string name="history_opened">Sent %1$s · Opened %2$s</string>
     <string name="history_unopened">Unopened</string>
     <string name="history_older">Show older whisps</string>
-    <string name="friends_profile">Profile</string>
+    <string name="friend_view_profile">View profile</string>
+    <string name="friend_manage">Manage friendship</string>
+    <string name="friend_since">Friends since %1$s</string>
+    <string name="friend_best_streak">Best streak</string>
+    <string name="friend_no_streak">None</string>
+    <string name="friend_history_action">Open filtered History</string>
+    <string name="friend_expanded">Expanded</string>
+    <string name="friend_collapsed">Collapsed</string>
+    <plurals name="friend_record_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
     <string name="friends_retry_sending">Retry sending</string>
     <plurals name="friend_profile_open">
         <item quantity="one">Open %d whisp</item>

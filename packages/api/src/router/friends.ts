@@ -4,6 +4,7 @@ import { z } from "zod/v4";
 import { and, eq, inArray, isNull, ne, or, sql } from "@acme/db";
 import {
   FriendRequest,
+  FriendTotals,
   Friendship,
   MlsDevice,
   user as User,
@@ -154,8 +155,9 @@ export const friendsRouter = {
     .query(async ({ ctx, input }) => {
       const me = ctx.session.user.id;
       const rows = await ctx.db
-        .select()
+        .select({ friendship: Friendship, totals: FriendTotals })
         .from(Friendship)
+        .leftJoin(FriendTotals, eq(FriendTotals.friendshipId, Friendship.id))
         .where(
           and(
             or(eq(Friendship.userIdA, me), eq(Friendship.userIdB, me)),
@@ -163,7 +165,7 @@ export const friendsRouter = {
           ),
         );
 
-      const friendIds = rows.map((r) =>
+      const friendIds = rows.map(({ friendship: r }) =>
         r.userIdA === me ? r.userIdB : r.userIdA,
       );
 
@@ -172,7 +174,7 @@ export const friendsRouter = {
       const now = new Date();
 
       const friendshipMap = new Map(
-        rows.map((r) => {
+        rows.map(({ friendship: r, totals }) => {
           const isUserA = r.userIdA === me;
           const friendId = isUserA ? r.userIdB : r.userIdA;
           const myLastActivity = isUserA
@@ -193,6 +195,10 @@ export const friendsRouter = {
             friendId,
             {
               friendshipId: r.id,
+              friendsSince: r.createdAt,
+              sent: (isUserA ? totals?.sentA : totals?.sentB) ?? 0,
+              received: (isUserA ? totals?.sentB : totals?.sentA) ?? 0,
+              bestStreak: totals?.bestStreak ?? 0,
               streak: streakState.streak,
               shouldShowStreak: streakState.shouldShowStreak,
               bothSentToday: streakState.bothSentToday,
@@ -242,7 +248,7 @@ export const friendsRouter = {
               ctx.db,
               me,
               input.deviceId,
-              { friendships: rows.map((row) => row.id) },
+              { friendships: rows.map((row) => row.friendship.id) },
               now,
               input.referencesOnly,
             )
@@ -304,6 +310,10 @@ export const friendsRouter = {
           image: u.image ?? null,
           discordId: u.discordId ?? null,
           discordProfile: u.discordProfile,
+          friendsSince: streakInfo?.friendsSince,
+          sent: streakInfo?.sent ?? 0,
+          received: streakInfo?.received ?? 0,
+          bestStreak: streakInfo?.bestStreak ?? 0,
           streak: streakInfo?.streak ?? 0,
           shouldShowStreak: streakInfo?.shouldShowStreak ?? false,
           bothSentToday: streakInfo?.bothSentToday ?? false,

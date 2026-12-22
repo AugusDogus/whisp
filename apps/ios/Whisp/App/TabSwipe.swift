@@ -278,6 +278,7 @@ final class TabSlide: UIPercentDrivenInteractiveTransition, UITabBarControllerDe
 /// Keep the page alive until the return animation finishes, including a cancelled peek.
 @MainActor @Observable
 final class HistoryNavigation {
+  private(set) var initialFilter: HistoryFilter = .all
   private(set) var friend: Friend?
   private(set) var isOpen = false
   private(set) var progress: CGFloat = 0
@@ -285,14 +286,16 @@ final class HistoryNavigation {
 
   func reset() {
     friend = nil
+    initialFilter = .all
     progress = 0
     isOpen = false
     settling = false
   }
 
-  func open(_ person: Friend, animated: Bool) {
+  func open(_ person: Friend, filter: HistoryFilter = .all, animated: Bool) {
     guard friend == nil else { return }
     withAnimation(animated ? .snappy(duration: PageDrag.duration) : nil) {
+      initialFilter = filter
       friend = person
       progress = 1
       isOpen = true
@@ -340,7 +343,7 @@ struct HistoryPages: ViewModifier {
         .accessibilityHidden(navigation.isOpen && !composing)
         .offset(x: progress * width)
       if let friend = navigation.friend {
-        FriendHistory(friend: friend)
+        FriendHistory(friend: friend, filter: navigation.initialFilter)
           .id(friend.id)
           .modifier(HistorySwipe(friend: nil, returning: true))
           .accessibilityAction(.escape) { navigation.settle(open: false, animated: !reduceMotion) }

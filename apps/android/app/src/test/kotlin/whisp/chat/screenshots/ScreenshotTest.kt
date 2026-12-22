@@ -1487,6 +1487,20 @@ class ScreenshotTest {
     }
 
     @Test
+    fun friendActions() {
+        compose.setContent {
+            WhispTheme(darkTheme = true, dynamicColor = false, reduceMotion = true, contrast = WhispContrast.Standard) {
+                whisp.chat.feature.friends.FriendMenu(
+                    Fixture.friend("u-maya"), null, Account.id, onDismiss = {}, onView = {},
+                    onSend = {}, onHistory = {}, onProfile = {}, onRetry = null, onRemove = {}, onReport = {}, onBlock = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        captureScreenRoboImage("src/test/screenshots/friend_actions.png", ScreenshotOptions.compare)
+    }
+
+    @Test
     @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
     fun friendProfile() = friendProfile("friend_profile", "u-maya", ConversationEncryption.PostQuantum)
 
@@ -1502,7 +1516,10 @@ class ScreenshotTest {
                 profile = Load.Loaded(
                     DiscordProfile(friend.name, friend.name.substringBefore(' ').lowercase(), null, Fixture.cosmetics("u-maya"), needsRefresh = false),
                 ),
-                friend = friend.copy(discordId = "100000000000000001"),
+                friend = friend.copy(
+                    discordId = "100000000000000001",
+                    stats = whisp.chat.core.FriendshipStats(Instant.ofEpochSecond(1734264000), 142u, 128u, 21u),
+                ),
                 unread = Fixture.inbox.filter { it.senderId == id }.sortedBy { it.receivedAt },
                 encryption = encryption,
             ),
@@ -1510,7 +1527,7 @@ class ScreenshotTest {
             name = friend.name,
             myId = Account.id,
             snackbarHostState = SnackbarHostState(),
-            onBack = {}, onOpenWhisps = {}, onSend = {}, onDiscord = {}, onRemove = {}, onReport = {}, onBlock = {},
+            onBack = {}, onOpenWhisps = {}, onSend = {}, onDiscord = {}, onRemove = {}, onReport = {}, onBlock = {}, onHistory = { _, _ -> },
             now = Now,
         )
     }

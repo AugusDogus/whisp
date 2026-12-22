@@ -145,6 +145,7 @@ export const FriendTotals = sqliteTable("friend_totals", (t) => ({
     .references(() => Friendship.id, { onDelete: "cascade" }),
   sentA: t.integer().notNull(),
   sentB: t.integer().notNull(),
+  bestStreak: t.integer().notNull().default(0),
 }));
 
 export const FriendReceipt = sqliteTable(
