@@ -106,13 +106,13 @@ internal fun FriendMenu(
                 Modifier.fillMaxWidth().padding(vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(onClick = onSend, modifier = Modifier.weight(1.15f).heightIn(min = 50.dp), contentPadding = ButtonDefaults.TextButtonContentPadding) {
-                    Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(21.dp))
-                    Text(stringResource(R.string.friends_send_whisp), Modifier.padding(start = 8.dp))
-                }
                 FilledTonalButton(onClick = onHistory, modifier = Modifier.weight(1f).heightIn(min = 50.dp), contentPadding = ButtonDefaults.TextButtonContentPadding) {
                     Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(21.dp))
                     Text(stringResource(R.string.friends_history), Modifier.padding(start = 8.dp))
+                }
+                Button(onClick = onSend, modifier = Modifier.weight(1.15f).heightIn(min = 50.dp), contentPadding = ButtonDefaults.TextButtonContentPadding) {
+                    Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(21.dp))
+                    Text(stringResource(R.string.friends_send_whisp), Modifier.padding(start = 8.dp))
                 }
             }
             onRetry?.let { SheetAction(Icons.Rounded.Refresh, stringResource(R.string.friends_retry_sending), it) }
