@@ -33,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import whisp.chat.core.Friend
+import whisp.chat.core.HistoryFilter
 import whisp.chat.ui.theme.LocalReduceMotion
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -46,6 +47,8 @@ internal class HistoryNavigation(
     var reduceMotion = false
     var width = 0
     var friend by mutableStateOf<Friend?>(null)
+        private set
+    var initialFilter = HistoryFilter.ALL
         private set
     var isOpen by mutableStateOf(false)
         private set
@@ -61,14 +64,18 @@ internal class HistoryNavigation(
         progress = 0f
     }
 
-    fun open(person: Friend) {
-        if (begin(person)) settle(true)
+    fun open(person: Friend, filter: HistoryFilter = HistoryFilter.ALL) {
+        if (begin(person)) {
+            initialFilter = filter
+            settle(true)
+        }
     }
 
     fun begin(person: Friend?): Boolean {
         if (animation?.isActive == true || width <= 0) return false
         if (person == null) return isOpen
         if (friend != null) return false
+        initialFilter = HistoryFilter.ALL
         friend = person
         return true
     }
@@ -120,7 +127,7 @@ internal fun HistoryPages(
                     .then(if (composing) Modifier.clearAndSetSemantics {} else Modifier.historySwipe(history, friend = null)),
             ) {
                 FriendHistoryScreen(
-                    person, source, active = !composing,
+                    person, source, active = !composing, initialFilter = history.initialFilter,
                     onSend = if (onSendTo != null && history.isOpen && enabled) ({ onSendTo(person) }) else null,
                 )
             }

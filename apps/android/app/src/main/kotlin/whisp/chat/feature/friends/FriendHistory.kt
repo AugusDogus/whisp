@@ -102,6 +102,7 @@ internal fun FriendHistoryScreen(
     friend: Friend,
     source: HistorySource,
     active: Boolean = true,
+    initialFilter: HistoryFilter = HistoryFilter.ALL,
     onSend: (() -> Unit)? = null,
 ) {
     val pages = remember(friend.id) {
@@ -109,9 +110,9 @@ internal fun FriendHistoryScreen(
             source.cached(friend.id)?.let { put(HistoryFilter.ALL, it) }
         }
     }
-    var filter by remember(friend.id) { mutableStateOf(HistoryFilter.ALL) }
+    var filter by remember(friend.id) { mutableStateOf(initialFilter) }
     var error by remember(friend.id) { mutableStateOf<UiError?>(null) }
-    var loading by remember(friend.id) { mutableStateOf(pages.isEmpty()) }
+    var loading by remember(friend.id) { mutableStateOf(pages[initialFilter] == null) }
     var request by remember(friend.id) { mutableIntStateOf(0) }
     var older by remember(friend.id) { mutableStateOf(false) }
     val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)

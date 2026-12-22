@@ -101,6 +101,7 @@ enum FriendsSheet: Identifiable, Hashable {
   /// Add Friends searching for the username in a scanned or opened friend link.
   case addFriend(username: String)
   case createGroup
+  case actions(FriendRows.Row)
   case profile(Person)
 
   var id: String {
@@ -108,6 +109,7 @@ enum FriendsSheet: Identifiable, Hashable {
     case .addFriends: "add-friends"
     case .addFriend(let username): "add-friend-\(username)"
     case .createGroup: "create-group"
+    case .actions(let row): "actions-\(row.id)"
     case .profile(let person): "profile-\(person.id)"
     }
   }

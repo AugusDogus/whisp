@@ -35,7 +35,8 @@
         Friend(
           id: "u-maya", name: "Maya Chen", imageUrl: nil, streak: 12, discordId: "100000000000000001",
           streakExpiresAt: nil, bothSentToday: true, unreadCount: 2,
-          activity: .received(mediaKind: .photo, at: now.addingTimeInterval(-2 * 60), unread: true)),
+          activity: .received(mediaKind: .photo, at: now.addingTimeInterval(-2 * 60), unread: true),
+          stats: FriendshipStats(since: Date(timeIntervalSince1970: 1_734_264_000), sent: 142, received: 128, bestStreak: 21)),
         Friend(
           id: "u-theo", name: "Theo Park", imageUrl: nil, streak: 4, discordId: "100000000000000002",
           streakExpiresAt: now.addingTimeInterval(2.5 * 3600), unreadCount: 0,

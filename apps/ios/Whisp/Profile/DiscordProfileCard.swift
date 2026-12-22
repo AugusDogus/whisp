@@ -220,10 +220,8 @@ struct FriendProfileSheet: View {
   @Environment(Router.self) private var router
   @Environment(\.dismiss) private var dismiss
   @State private var profile: DiscordProfileModel?
-  @State private var reporting: SafetySubject?
-  @State private var blocking: SafetySubject?
-  @State private var confirmingRemove = false
-  @State private var problem: Problem?
+  @Environment(\.isStill) private var isStill
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var encryption: ConversationEncryption?
 
   private var friend: Friend? { model.friends.value?.first { $0.id == person.id } }
@@ -308,16 +306,14 @@ struct FriendProfileSheet: View {
         .listRowInsets(EdgeInsets())
         .listRowBackground(Color.clear)
 
+        if let friend, let stats = friend.stats {
+          Section { statsRow(friend, stats) }
+        }
         EncryptionSection(encryption: encryption) { id in
           id == model.account?.id ? "you" : id == person.id ? person.name : model.knownName(for: id)
         }
         Section {
-          Button("Remove Friend", systemImage: "person.badge.minus", role: .destructive) { confirmingRemove = true }
-          Button("Report", systemImage: "flag") { reporting = SafetySubject(id: person.id, name: person.name) }
-            .foregroundStyle(.primary)
-          Button("Block", systemImage: "hand.raised", role: .destructive) {
-            blocking = SafetySubject(id: person.id, name: person.name)
-          }
+          FriendshipManagement(person: person, isFriend: friend != nil)
         }
       }
       .listStyle(.insetGrouped)
@@ -328,7 +324,7 @@ struct FriendProfileSheet: View {
         ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } }
       }
     }
-    .presentationDetents([.medium, .large])
+    .presentationDetents([.large])
     .task {
       let profile = DiscordProfileModel(userId: person.id, core: model.core)
       self.profile = profile
@@ -336,21 +332,44 @@ struct FriendProfileSheet: View {
       await profile.load()
       self.encryption = await encryption
     }
-    .confirmationDialog("Remove \(person.name)?", isPresented: $confirmingRemove, titleVisibility: .visible) {
-      Button("Remove Friend", role: .destructive) {
-        Task {
-          do {
-            try await model.removeFriend(person.id)
-            dismiss()
-          } catch {
-            problem = Problem(error)
-          }
-        }
+  }
+
+  private func statsRow(_ friend: Friend, _ stats: FriendshipStats) -> some View {
+    VStack(spacing: 14) {
+      let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+      layout {
+        countButton(friend, .sent, stats.sent, "Sent")
+        Divider()
+        countButton(friend, .received, stats.received, "Received")
+        Divider()
+        stat(stats.bestStreak > 0 ? "\(stats.bestStreak) days" : "None", "Best streak")
       }
-    } message: {
-      Text("You'll stop seeing each other's whisps and your streak ends. You can add them again later.")
+      .fixedSize(horizontal: false, vertical: true)
+      Text("Friends since \(stats.since.formatted(.dateTime.month(.wide).year()))")
+        .font(.footnote)
+        .foregroundStyle(.secondary)
     }
-    .safetyActions(reporting: $reporting, blocking: $blocking) { _ in dismiss() }
-    .problemAlert($problem)
+    .padding(.vertical, 6)
+  }
+
+  private func countButton(_ friend: Friend, _ filter: HistoryFilter, _ count: UInt32, _ label: String) -> some View {
+    Button {
+      router.friendsSheet = nil
+      router.history.open(friend, filter: filter, animated: !isStill)
+    } label: {
+      stat(count.formatted(), label)
+    }
+    .buttonStyle(.plain)
+    .accessibilityHint("Opens filtered History")
+  }
+
+  private func stat(_ value: String, _ label: String) -> some View {
+    VStack(spacing: 4) {
+      Text(value).font(.headline).monospacedDigit()
+      Text(label).font(.caption).foregroundStyle(.secondary)
+    }
+    .frame(maxWidth: .infinity, minHeight: 44)
+    .contentShape(.rect)
+    .accessibilityElement(children: .combine)
   }
 }

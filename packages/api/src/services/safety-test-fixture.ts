@@ -32,6 +32,7 @@ export async function createSafetyTestDatabase() {
     "0016_recipient_delivery_username_indexes.sql",
     "0017_friend_history.sql",
     "0018_encrypted_receipts.sql",
+    "0019_friendship_record.sql",
   ]) {
     await client.executeMultiple(
       await Bun.file(

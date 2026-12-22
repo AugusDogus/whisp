@@ -105,6 +105,7 @@ import whisp.chat.feature.friends.FriendProfileViewModel
 import whisp.chat.feature.friends.FriendsNavigation
 import whisp.chat.feature.friends.FriendsRoute
 import whisp.chat.feature.friends.HistoryPages
+import whisp.chat.feature.friends.LocalHistoryNavigation
 import whisp.chat.feature.friends.HistorySource
 import whisp.chat.feature.friends.FriendsViewModel
 import whisp.chat.feature.groups.GroupRoute
@@ -601,6 +602,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             entry<Route.Camera> { cameraRoot() }
             entry<Route.Friends>(metadata = friendsListPane) { friendsRoot() }
             entry<Route.FriendProfile>(metadata = Panes.friendsDetail) { route ->
+                val history = LocalHistoryNavigation.current
                 FriendProfileRoute(
                     viewModel = viewModel { FriendProfileViewModel(container.core, route.userId) },
                     safety = viewModel { UserSafetyViewModel(container.core) },
@@ -620,6 +622,12 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                         if (items.isNotEmpty()) navigator.push(route, Route.Viewer(items))
                     },
                     onSend = { navigator.openCamera(SendTarget.Friend(route.userId, route.name)) },
+                    onHistory = { friend, filter ->
+                        if (navigator.top == route && history != null) {
+                            navigator.select(TopLevel.Friends)
+                            history.open(friend, filter)
+                        }
+                    },
                     onGone = { navigator.pop(route) },
                 )
             }

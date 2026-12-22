@@ -139,6 +139,19 @@ import WhispCore
     #expect(router.target == nil)
   }
 
+  @Test func profileFilterDoesNotCarryOverToTheNextSwipe() throws {
+    let history = HistoryNavigation()
+    let friend = try #require(PreviewData.friends().first)
+    for filter in [HistoryFilter.sent, .received] {
+      history.open(friend, filter: filter, animated: false)
+      #expect(history.initialFilter == filter)
+      history.reset()
+      #expect(history.begin(friend))
+      #expect(history.initialFilter == .all)
+      history.reset()
+    }
+  }
+
   @Test func historyCameraAddressesOnlyThatFriendAndCancelRestoresHistory() throws {
     let router = Router()
     router.tab = .friends

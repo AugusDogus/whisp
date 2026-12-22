@@ -13,11 +13,7 @@ struct FriendsScreen: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.displayScale) private var displayScale
   @State private var query: String
-  @State private var removing: Friend?
   @State private var leaving: GroupSummary?
-  @State private var reporting: SafetySubject?
-  @State private var blocking: SafetySubject?
-  @State private var more: FriendRows.Row?
   @State private var problem: Problem?
   @State private var refreshes = 0
   @State private var width: CGFloat = 0
@@ -84,18 +80,9 @@ struct FriendsScreen: View {
       case .addFriends: AddFriendsSheet()
       case .addFriend(let username): AddFriendsSheet(initialQuery: username)
       case .createGroup: CreateGroupSheet()
+      case .actions(let row): FriendActionsSheet(row: row)
       case .profile(let person): FriendProfileSheet(person: person)
       }
-    }
-    .confirmationDialog(
-      removing.map { "Remove \($0.name)?" } ?? "", isPresented: isPresented($removing), titleVisibility: .visible,
-      presenting: removing
-    ) { friend in
-      Button("Remove Friend", role: .destructive) {
-        perform { try await model.removeFriend(friend.id) }
-      }
-    } message: { friend in
-      Text("You'll stop seeing each other's whisps and your streak ends. You can add them again later.")
     }
     .confirmationDialog(
       leaving.map { "Leave \($0.name)?" } ?? "", isPresented: isPresented($leaving), titleVisibility: .visible,
@@ -109,11 +96,6 @@ struct FriendsScreen: View {
         "You'll stop getting this group's whisps. If you're the last member, the group is deleted. Someone in the group can add you back."
       )
     }
-    .confirmationDialog(
-      more?.friend.name ?? "", isPresented: isPresented($more), titleVisibility: .visible, presenting: more
-    ) { row in
-      moreActions(row)
-    }
     // Held until the cover has finished zooming back into its face, then
     // the viewed faces scale out and the rest close the gap.
     .onChange(of: router.isViewerUp || router.viewer != nil) { _, up in
@@ -124,7 +106,6 @@ struct FriendsScreen: View {
       }
     }
     .sensoryFeedback(.impact(weight: .light), trigger: refreshes)
-    .safetyActions(reporting: $reporting, blocking: $blocking)
     .problemAlert($problem)
   }
 
@@ -309,7 +290,10 @@ struct FriendsScreen: View {
       if !rows.isEmpty {
         Section("Friends") {
           ForEach(rows) { row in
-            FriendRowView(friend: row.friend, retry: { retry(row.friend) }) {
+            FriendRowView(
+              friend: row.friend, retry: { retry(row.friend) },
+              more: { router.friendsSheet = .actions(row) }
+            ) {
               model.select(row.friend, source: "row-\(row.id)")
             }
             .modifier(HistorySwipe(friend: row.isFriend ? row.friend : nil))
@@ -321,17 +305,16 @@ struct FriendsScreen: View {
             }
             .swipeActions(edge: .trailing) {
               if sizeClass == .regular {
-                Button("More", systemImage: "ellipsis") { more = row }
+                Button("More", systemImage: "ellipsis") { router.friendsSheet = .actions(row) }
                   .tint(Color(.systemGray))
               }
             }
-            .contextMenu { friendMenu(row) } preview: { FriendPreviewCard(friend: row.friend) }
             .accessibilityActions {
               if row.isFriend {
                 historyAction(row.friend)
                 Button("Send whisp") { router.compose(to: .friends([row.id])) }
               }
-              Button("More") { more = row }
+              Button("More") { router.friendsSheet = .actions(row) }
             }
           }
         }
@@ -499,57 +482,6 @@ struct FriendsScreen: View {
   }
 
   @ViewBuilder
-  private func friendMenu(_ row: FriendRows.Row) -> some View {
-    let friend = row.friend
-    let subject = SafetySubject(id: friend.id, name: friend.name)
-    if friend.unreadCount > 0 || model.inbox.contains(where: { $0.senderId == friend.id }) {
-      Button("View whisps", systemImage: "eye") { model.openWhisps(from: friend.id, source: "row-\(friend.id)") }
-    }
-    if row.isFriend {
-      Button("Send whisp", systemImage: "camera") { router.compose(to: .friends([friend.id])) }
-      historyAction(friend)
-      Button("Profile", systemImage: "person.crop.circle") {
-        router.friendsSheet = .profile(Person(friend))
-      }
-      if let discordId = friend.discordId, let url = Links.discordProfile(discordId) {
-        Link(destination: url) { Label("Open in Discord", systemImage: "arrow.up.right.square") }
-      }
-    }
-    if FriendStatus(friend).isPaused {
-      Button("Retry Sending", systemImage: "arrow.clockwise") { retry(friend) }
-    }
-    Divider()
-    if row.isFriend {
-      Button("Remove Friend", systemImage: "person.badge.minus", role: .destructive) { removing = friend }
-    }
-    Button("Report", systemImage: "flag") { reporting = subject }
-    Button("Block", systemImage: "hand.raised", role: .destructive) { blocking = subject }
-  }
-
-  /// The trailing swipe's sheet of actions: the context menu without Discord.
-  @ViewBuilder
-  private func moreActions(_ row: FriendRows.Row) -> some View {
-    let friend = row.friend
-    let subject = SafetySubject(id: friend.id, name: friend.name)
-    if model.inbox.contains(where: { $0.senderId == friend.id }) {
-      Button("View whisps") { model.openWhisps(from: friend.id, source: "row-\(friend.id)") }
-    }
-    if row.isFriend {
-      Button("Send whisp") { router.compose(to: .friends([friend.id])) }
-      Button("History") { router.history.open(friend, animated: !isStill) }
-      Button("Profile") { router.friendsSheet = .profile(Person(friend)) }
-    }
-    if FriendStatus(friend).isPaused {
-      Button("Retry Sending") { retry(friend) }
-    }
-    if row.isFriend {
-      Button("Remove Friend", role: .destructive) { removing = friend }
-    }
-    Button("Report") { reporting = subject }
-    Button("Block", role: .destructive) { blocking = subject }
-  }
-
-  @ViewBuilder
   private func groupMenu(_ group: GroupSummary) -> some View {
     Button("Open Group", systemImage: "person.3") { router.friendsPath.append(.group(group.id)) }
     Button("Group Settings", systemImage: "gearshape") {
@@ -604,6 +536,7 @@ struct FriendsScreen: View {
 struct FriendRowView: View {
   let friend: Friend
   var retry: (() -> Void)?
+  var more: (() -> Void)?
   let action: () -> Void
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.isStill) private var isStill
@@ -646,7 +579,14 @@ struct FriendRowView: View {
     .overlay(alignment: .leading) { failedMark }
     .contentShape(.rect)
     // A gesture, not a Button, so the retry button inside keeps its own taps.
-    .onTapGesture(perform: action)
+    .gesture(
+      LongPressGesture().exclusively(before: TapGesture()).onEnded { result in
+        switch result {
+        case .first: more?()
+        case .second: action()
+        }
+      }
+    )
     .listRowInsets(FriendRowView.insets)
     .onChange(of: status) { old, new in
       if case .sending = old, case .sent = new { deliveries += 1 }
@@ -823,29 +763,6 @@ struct GroupRowView: View {
       parts.append(group.unreadCount == 1 ? "1 new whisp" : "\(group.unreadCount) new whisps")
     }
     return parts.joined(separator: ", ")
-  }
-}
-
-/// The context menu's preview of a friend: face, streak, and last activity.
-private struct FriendPreviewCard: View {
-  let friend: Friend
-
-  var body: some View {
-    let status = FriendStatus(friend)
-    VStack(spacing: 14) {
-      EmberRing(Person(friend), diameter: 96, state: RingState(status, unreadCount: Int(friend.unreadCount)))
-      Text(friend.name)
-        .font(.system(.title2, design: .rounded, weight: .bold))
-        .multilineTextAlignment(.center)
-      if friend.streak > 0 { StreakBadge(friend: friend) }
-      HStack(spacing: 6) {
-        StatusGlyph(status: status)
-        status.line
-      }
-      .font(.subheadline)
-    }
-    .padding(28)
-    .frame(width: 280)
   }
 }
 

@@ -2,7 +2,6 @@ package whisp.chat.feature.friends
 
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -10,8 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Visibility
@@ -54,6 +51,7 @@ import whisp.chat.core.ConversationEncryption
 import whisp.chat.core.ConversationTarget
 import whisp.chat.core.DiscordProfile
 import whisp.chat.core.Friend
+import whisp.chat.core.HistoryFilter
 import whisp.chat.core.InboxItem
 import whisp.chat.core.WhispCoreInterface
 import whisp.chat.data.CoreOutcome
@@ -63,7 +61,6 @@ import whisp.chat.data.inboxSnapshots
 import whisp.chat.data.message
 import whisp.chat.feature.groups.Load
 import whisp.chat.feature.profile.DiscordProfileCard
-import whisp.chat.feature.profile.SettingsRow
 import whisp.chat.feature.profile.SettingsScaffold
 import whisp.chat.feature.safety.SafetyMessage
 import whisp.chat.feature.safety.SafetyPrompts
@@ -151,6 +148,7 @@ fun FriendProfileRoute(
     onBack: () -> Unit,
     onOpenWhisps: (List<InboxItem>, Friend?) -> Unit,
     onSend: () -> Unit,
+    onHistory: (Friend, HistoryFilter) -> Unit,
     /** They are no longer a friend (removed or blocked): leave their profile. */
     onGone: () -> Unit,
 ) {
@@ -181,6 +179,7 @@ fun FriendProfileRoute(
         onBack = onBack,
         onOpenWhisps = { onOpenWhisps(state.unread, state.friend) },
         onSend = onSend,
+        onHistory = onHistory,
         onDiscord = state.friend?.discordId?.let { id ->
             { context.startActivity(Intent(Intent.ACTION_VIEW, "https://discord.com/users/$id".toUri())) }
         },
@@ -204,6 +203,7 @@ fun FriendProfileScreen(
     onRemove: () -> Unit,
     onReport: () -> Unit,
     onBlock: () -> Unit,
+    onHistory: (Friend, HistoryFilter) -> Unit,
     now: Instant = Instant.now(),
 ) {
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
@@ -222,6 +222,11 @@ fun FriendProfileScreen(
                 FriendActions(state.unread.size, onOpenWhisps, onSend, onDiscord)
             }
         }
+        friend?.stats?.let { stats ->
+            item(key = "stats") {
+                FriendshipSummary(stats, onHistory = { onHistory(friend, it) })
+            }
+        }
         state.encryption?.let { encryption ->
             item(key = "encryption") {
                 EncryptionRow(
@@ -232,13 +237,14 @@ fun FriendProfileScreen(
                 )
             }
         }
-        item(key = "remove") {
-            Box(Modifier.padding(top = 20.dp)) {
-                SettingsRow(Icons.Rounded.PersonRemove, stringResource(R.string.friends_remove), 0, 3, { confirmRemove = true }, destructive = true)
-            }
+        item(key = "management") {
+            FriendshipManagement(
+                onRemove = if (friend != null) ({ confirmRemove = true }) else null,
+                onReport = onReport,
+                onBlock = onBlock,
+                modifier = Modifier.padding(top = 14.dp),
+            )
         }
-        item(key = "report") { SettingsRow(Icons.Rounded.Flag, stringResource(R.string.report_action), 1, 3, onReport) }
-        item(key = "block") { SettingsRow(Icons.Rounded.Block, stringResource(R.string.safety_block), 2, 3, onBlock, destructive = true) }
     }
     if (confirmRemove) {
         ConfirmDialog(

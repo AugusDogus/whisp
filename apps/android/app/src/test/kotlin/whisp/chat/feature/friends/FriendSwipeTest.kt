@@ -30,6 +30,7 @@ import whisp.chat.core.Account
 import whisp.chat.core.Friend
 import whisp.chat.core.FriendHistoryEntry
 import whisp.chat.core.FriendHistoryPage
+import whisp.chat.core.HistoryFilter
 import whisp.chat.ui.app.HomePager
 import whisp.chat.ui.app.Navigator
 import whisp.chat.ui.app.Route
@@ -45,6 +46,7 @@ class FriendSwipeTest {
     val compose = createComposeRule()
 
     private val calls = mutableListOf<String>()
+    private lateinit var history: HistoryNavigation
     private lateinit var pager: PagerState
     private lateinit var back: OnBackPressedDispatcher
     private val navigator = Navigator(TopLevel.entries.associateWith { mutableListOf(it.root) }).apply {
@@ -71,6 +73,7 @@ class FriendSwipeTest {
                         FriendHistoryPage(if (id == "u1") 12u else 3u, 5u, listOf(receipt), null)
                     },
                 ) {
+                    history = requireNotNull(LocalHistoryNavigation.current)
                     HomePager(pager, swipeable = true, onBack = null) { tab ->
                         if (tab == TopLevel.Friends) {
                             FriendsScreen(
@@ -82,6 +85,18 @@ class FriendSwipeTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun profileFilterDoesNotCarryOverToTheNextSwipe() {
+        showFriends()
+        val friend = Friend("u1", "friend 1", null, 0u)
+        compose.runOnIdle { history.open(friend, HistoryFilter.RECEIVED) }
+        compose.onNodeWithText("Received").assertIsSelected()
+        compose.runOnIdle { back.onBackPressed() }
+        compose.onNodeWithText("friend 1").performTouchInput { swipeRight() }
+        compose.onNodeWithContentDescription("Show history filters").performClick()
+        compose.onNodeWithText("All").assertIsSelected()
     }
 
     @Test

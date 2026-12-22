@@ -10,6 +10,7 @@ fn friends_payload() -> (Value, Value) {
     (
         json!([
             {"id": "u2", "name": "bea", "image": "https://cdn/b.png", "discordId": "1",
+             "sent": 9, "received": 12, "bestStreak": 7, "friendsSince": 1700000000000_i64,
              "streak": 5, "shouldShowStreak": true, "bothSentToday": false,
              "isStreakAtRisk": true, "streakDayEndsAt": "2099-01-01T00:00:00.000Z",
              "lastActivityTimestamp": null, "partnerLastActivityTimestamp": null,
@@ -74,6 +75,12 @@ async fn friends_maps_streaks_and_activity_and_publishes_rows() {
                 id: "u2".into(),
                 name: "bea".into(),
                 image_url: Some("https://cdn/b.png".into()),
+                stats: Some(FriendshipStats {
+                    sent: 9,
+                    received: 12,
+                    best_streak: 7,
+                    since: crate::timestamp::system_time(1_700_000_000_000),
+                }),
                 streak: 5,
                 discord_id: Some("1".into()),
                 streak_expires_at: Some(crate::timestamp::system_time(4_070_908_800_000)),
@@ -86,6 +93,7 @@ async fn friends_maps_streaks_and_activity_and_publishes_rows() {
                 id: "u3".into(),
                 name: "cal".into(),
                 image_url: None,
+                stats: None,
                 streak: 0,
                 discord_id: None,
                 streak_expires_at: None,
