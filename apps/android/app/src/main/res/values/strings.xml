@@ -242,6 +242,7 @@
     <string name="friends_history">History</string>
     <string name="history_summary">Last 90 days</string>
     <string name="history_totals">%1$s sent · %2$s received</string>
+    <string name="history_n_opened">%1$d opened</string>
     <string name="history_you">You</string>
     <string name="history_photo">Photo</string>
     <string name="history_video">Video</string>

@@ -106,6 +106,7 @@ internal fun HistoryPages(
     source: HistorySource,
     composing: Boolean,
     onSendTo: ((Friend) -> Unit)?,
+    onProfile: ((Friend) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -128,6 +129,7 @@ internal fun HistoryPages(
             ) {
                 FriendHistoryScreen(
                     person, source, active = !composing, initialFilter = history.initialFilter,
+                    onProfile = if (onProfile != null && history.isOpen && enabled) ({ onProfile(person) }) else null,
                     onSend = if (onSendTo != null && history.isOpen && enabled) ({ onSendTo(person) }) else null,
                 )
             }

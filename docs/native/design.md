@@ -214,7 +214,7 @@ Keep static progress labels free of ellipses. Use the animated indicator to show
 
 History opens at the newest receipt at the bottom. Scroll up for older days. The avatar appears once in the header. The filter button reveals All, Sent and Received. Hiding the filters returns to All.
 
-Consecutive whisps from the same person share a name, the first sent time and a vertical line until the day changes. The line matches the name. The two sender colors sit opposite each other on the OKLCH wheel, a quarter turn from the personal accent. If either would read as error red, the pair rotates together. Times and status text stay neutral. Tap a receipt to see its sent time and, if opened, its opening time. Tap again to collapse it. Only one receipt expands at a time.
+Each local day has a stack of rounded rows. Consecutive opened whisps from the same person share a count and time range. Unopened whisps stay separate. Tap a row for each sent time, opening time and known media type. Only one row expands at a time. The header shrinks when scrolling back and the avatar and name open the friend profile.
 
 Friends and History share the same personal accent and shapes. A right-facing arrow means sent and a rounded diamond means received. Both stay solid until opened, then become outlines. Group sends stay solid and say "Sent" because groups do not report opens. A play mark inside either shape indicates a verified video. Tap a History receipt to see Photo or Video alongside the times. Older receipts and those without a verified type keep a plain shape and show only the times.
 

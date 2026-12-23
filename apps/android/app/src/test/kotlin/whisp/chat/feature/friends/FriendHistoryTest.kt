@@ -19,6 +19,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -55,12 +57,12 @@ class FriendHistoryTest {
     fun threadOpensAtTheNewestReceipt() {
         val now = Instant.now()
         val rows = List(40) { i ->
-            FriendHistoryEntry("entry-$i", i != 0, now.minusSeconds(60L * i), if (i == 0) null else now)
+            FriendHistoryEntry("entry-$i", i % 2 == 1, now.minusSeconds(60L * i), if (i == 0) null else now)
         }
         compose.setContent {
             WhispTheme(reduceMotion = true) {
                 FriendHistoryScreen(person, source = testHistory { _, _, _ ->
-                    FriendHistoryPage(39u, 1u, rows, null)
+                    FriendHistoryPage(20u, 20u, rows, null)
                 })
             }
         }
@@ -74,11 +76,13 @@ class FriendHistoryTest {
         val list = compose.onNode(hasScrollToIndexAction())
         assertTrue(list.getUnclippedBoundsInRoot().bottom > send.bottom)
         list.performScrollToIndex(20)
+        compose.onNodeWithText("20 sent · 20 received").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Show history filters").assertIsDisplayed()
         assertEquals(send, compose.onNodeWithText("Send whisp").getUnclippedBoundsInRoot())
     }
 
     @Test
-    fun consecutiveWhispsShareAHeadingAndOnlyTheTappedReceiptShowsTimes() {
+    fun unopenedWhispsStaySeparateAndOnlyOneRowShowsTimes() {
         val now = Instant.parse("2026-12-05T12:01:00Z")
         val rows = listOf(
             FriendHistoryEntry("latest", true, now, null),
@@ -91,31 +95,61 @@ class FriendHistoryTest {
                 })
             }
         }
-        compose.onAllNodes(hasText("You"), useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodes(hasText("You"), useUnmergedTree = true).assertCountEquals(2)
         compose.onAllNodes(hasContentDescription("You, ", substring = true)).assertCountEquals(2)
         val details = compose.onNodeWithText("Sent ", substring = true)
         details.assertDoesNotExist()
         val receipt = compose.onNodeWithText("Opened")
-        val sender = compose.onNodeWithText("You", useUnmergedTree = true)
-        val bounds = receipt.getUnclippedBoundsInRoot()
-        val label = sender.getUnclippedBoundsInRoot()
-        with(compose.density) {
-            assertEquals(10.dp.roundToPx(), (label.left - bounds.left).roundToPx())
-            assertEquals(8.dp.roundToPx(), (label.top - bounds.top).roundToPx())
-        }
+        with(receipt.getUnclippedBoundsInRoot()) { assertTrue(bottom - top >= 48.dp) }
         receipt.performClick()
         details.assertIsDisplayed()
-        val expanded = receipt.getUnclippedBoundsInRoot()
-        assertEquals(label.left, sender.getUnclippedBoundsInRoot().left)
-        with(compose.density) {
-            assertEquals(8.dp.roundToPx(), (sender.getUnclippedBoundsInRoot().top - expanded.top).roundToPx())
-        }
         compose.onNodeWithText(" · Opened ", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Unopened").performClick()
         details.assertIsDisplayed()
         compose.onNodeWithText(" · Opened ", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Unopened").performClick()
         details.assertDoesNotExist()
+    }
+
+    @Test
+    fun sameDayOpenedRunExpandsAcrossPagesWithTheOriginalMediaTypes() {
+        val now = LocalDate.now().atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
+        val latest = FriendHistoryEntry("last", true, now, now, MediaKind.VIDEO)
+        val first = FriendHistoryEntry("first", true, now.minusSeconds(90), now, MediaKind.PHOTO)
+        compose.setContent {
+            WhispTheme(reduceMotion = true) {
+                FriendHistoryScreen(person, source = testHistory { _, _, cursor ->
+                    if (cursor == null) FriendHistoryPage(2u, 0u, listOf(latest), "older")
+                    else FriendHistoryPage(2u, 0u, listOf(first), null)
+                })
+            }
+        }
+        compose.onNodeWithText("Opened").performClick()
+        compose.onNodeWithText("Show older whisps").performClick()
+        compose.onNodeWithText("2 opened").assertIsDisplayed()
+        val photo = compose.onNodeWithText("Photo · Sent ", substring = true, useUnmergedTree = true)
+        val video = compose.onNodeWithText("Video · Sent ", substring = true, useUnmergedTree = true)
+        assertTrue(photo.getUnclippedBoundsInRoot().bottom <= video.getUnclippedBoundsInRoot().top)
+        compose.onNodeWithText("2 opened").performClick()
+        photo.assertDoesNotExist()
+        video.assertDoesNotExist()
+    }
+
+    @Test
+    fun runsRespectLocalDaysDirectionAndUnopenedReceipts() {
+        val zone = ZoneId.of("America/Chicago")
+        val midnight = Instant.parse("2026-12-05T06:00:00Z")
+        fun receipt(minute: Int, sent: Boolean = true, opened: Boolean = true): FriendHistoryEntry {
+            val date = midnight.plusSeconds(minute * 60L)
+            return FriendHistoryEntry(minute.toString(), sent, date, if (opened) date else null)
+        }
+        val items = listOf(
+            receipt(6), receipt(5), receipt(4, opened = false), receipt(3, opened = false),
+            receipt(2, sent = false), receipt(1), receipt(0), receipt(-1),
+        )
+        val runs = historyRuns(items, zone)
+        assertEquals(listOf("6", "4", "3", "2", "1", "-1"), runs.map { it.newest.id })
+        assertEquals(items, runs.flatMap { it.entries })
     }
 
     @Test
@@ -271,9 +305,9 @@ class FriendHistoryTest {
             val start = if (cursor == null) 0 else 50
             val rows = List(50) { i ->
                 val index = start + i
-                FriendHistoryEntry("id-$index", true, now.minusSeconds(index * 60L), if (index == 44) null else now)
+                FriendHistoryEntry("id-$index", index % 2 == 0, now.minusSeconds(index * 60L), if (index == 44) null else now)
             }
-            FriendHistoryPage(100u, 0u, rows, if (cursor == null) "next" else null)
+            FriendHistoryPage(50u, 50u, rows, if (cursor == null) "next" else null)
         }
         compose.setContent { WhispTheme { FriendHistoryScreen(person, source) } }
         compose.runOnIdle { assertEquals(listOf<String?>(null), calls) }

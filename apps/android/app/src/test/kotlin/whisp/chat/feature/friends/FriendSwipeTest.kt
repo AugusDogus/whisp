@@ -68,6 +68,7 @@ class FriendSwipeTest {
                     enabled = navigator.top == Route.Friends && pager.settledPage == TopLevel.Friends.ordinal,
                     composing = navigator.composingFromHistory,
                     onSendTo = navigator::openHistoryCamera,
+                    onProfile = { calls.add("profile ${it.id}") },
                     source = testHistory { id, _, _ ->
                         val receipt = FriendHistoryEntry("sent", true, Instant.EPOCH, Instant.EPOCH)
                         FriendHistoryPage(if (id == "u1") 12u else 3u, 5u, listOf(receipt), null)
@@ -85,6 +86,14 @@ class FriendSwipeTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun historyHeaderOpensTheSameProfileWithoutViewing() {
+        showFriends()
+        compose.onNodeWithText("friend 1").performTouchInput { swipeRight() }
+        compose.onNodeWithText("12 sent · 5 received").performClick()
+        compose.runOnIdle { assertEquals(listOf("profile u1"), calls) }
     }
 
     @Test
