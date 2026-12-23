@@ -57,6 +57,16 @@ class FailureCopyTest {
     }
 
     @Test
+    fun `an inbox outage explains what may be missing without protocol details`() {
+        for (failure in listOf(null, FailureReason.UNKNOWN, FailureReason.SERVER_UNAVAILABLE)) {
+            val error = UiError.from(CoreException.Server("messages.inbox", 500u, "diagnostic", failure))
+            assertEquals("Couldn't refresh your inbox", error.title(resources))
+            assertEquals("New whisps may be missing. Try again in a moment.", error.message(resources))
+            assertEquals(true, error.retryable)
+        }
+    }
+
+    @Test
     fun `a server failure with a stable reason shows plain wording, not the server text`() {
         val error = UiError.from(CoreException.Server("open_whisp", 409u, "Message already viewed", FailureReason.ALREADY_VIEWED))
 

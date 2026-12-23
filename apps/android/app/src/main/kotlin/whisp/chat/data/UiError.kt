@@ -15,6 +15,8 @@ sealed interface UiError {
     /** The contract method exists but the Rust side has not landed yet. */
     data object NotAvailableYet : UiError
 
+    data object InboxUnavailable : UiError
+
     data object Offline : UiError
 
     data object SignedOut : UiError
@@ -42,7 +44,7 @@ sealed interface UiError {
     /** Whether trying the same action again can help. */
     val retryable: Boolean
         get() = when (this) {
-            Offline, DeviceLocked, is Problem -> true
+            InboxUnavailable, Offline, DeviceLocked, is Problem -> true
             NotAvailableYet, SignedOut, Gone, FinishingUpdate, IncompleteInvitation -> false
             is Failure -> reason in RETRYABLE
         }
@@ -70,8 +72,15 @@ sealed interface UiError {
             is CoreException.NotFound -> Gone
             is CoreException.ProtocolFailure if error.operation == PENDING_IMPORT_OPERATION -> FinishingUpdate
             is CoreException.ProtocolFailure if error.operation == "missing Welcome tree" -> IncompleteInvitation
-            is CoreException.Server -> error.failure?.takeIf { it != FailureReason.UNKNOWN }?.let(::Failure)
-                ?: Problem(error.toString())
+            is CoreException.Server -> {
+                val reason = error.failure?.takeUnless { it == FailureReason.UNKNOWN }
+                when {
+                    error.status.toInt() in 500..599 && (reason == null || reason == FailureReason.SERVER_UNAVAILABLE) &&
+                        error.operation in setOf("messages.inbox", "groups.inbox", "friends.list") -> InboxUnavailable
+                    reason != null -> Failure(reason)
+                    else -> Problem(error.reason)
+                }
+            }
             // CoreException.toString() is the Rust Display text: safe to show.
             is CoreException -> Problem(error.toString())
             else -> Problem(error.message ?: error.javaClass.simpleName)
@@ -81,6 +90,7 @@ sealed interface UiError {
 
 fun UiError.message(resources: Resources): String = when (this) {
     UiError.NotAvailableYet -> resources.getString(R.string.error_not_available)
+    UiError.InboxUnavailable -> resources.getString(R.string.error_inbox)
     UiError.Offline -> resources.getString(R.string.error_offline)
     UiError.SignedOut -> resources.getString(R.string.error_signed_out)
     UiError.DeviceLocked -> resources.getString(R.string.error_locked)
@@ -96,6 +106,7 @@ fun UiError.message(resources: Resources): String = when (this) {
 fun UiError.title(resources: Resources): String = resources.getString(
     when (this) {
         UiError.NotAvailableYet -> R.string.error_title_not_available
+        UiError.InboxUnavailable -> R.string.error_title_inbox
         UiError.Offline -> R.string.error_title_offline
         UiError.SignedOut -> R.string.error_title_signed_out
         UiError.DeviceLocked -> R.string.error_title_locked

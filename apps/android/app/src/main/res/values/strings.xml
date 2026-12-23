@@ -9,6 +9,9 @@
     <string name="error_finishing_update">Finishing your upgrade. Restart whisp to finish, then try again. whisps from before the update are kept.</string>
     <string name="action_try_again">Try again</string>
     <string name="error_title_not_available">Not available yet</string>
+    <string name="error_title_inbox">Couldn\'t refresh your inbox</string>
+    <string name="error_inbox">New whisps may be missing. Try again in a moment.</string>
+    <string name="error_inbox_preview">This preview may have ended. Try again or switch to a newer whisp dev build.</string>
     <string name="error_title_offline">You\'re offline</string>
     <string name="error_title_signed_out">Signed out</string>
     <string name="error_title_locked">Unlock your phone</string>

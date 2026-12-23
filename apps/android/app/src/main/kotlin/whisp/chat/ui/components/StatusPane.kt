@@ -140,7 +140,7 @@ fun ErrorPane(
 
 fun UiError.icon(): ImageVector = when (this) {
     UiError.NotAvailableYet -> Icons.Rounded.Construction
-    UiError.Offline -> Icons.Rounded.CloudOff
+    UiError.InboxUnavailable, UiError.Offline -> Icons.Rounded.CloudOff
     UiError.DeviceLocked -> Icons.Rounded.Lock
     UiError.SignedOut -> Icons.AutoMirrored.Rounded.Logout
     UiError.Gone -> Icons.Rounded.SearchOff

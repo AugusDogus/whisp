@@ -492,7 +492,13 @@ final class AppModel {
       _ = try await core.refreshInbox()
       inboxProblem = nil
     } catch {
-      inboxProblem = Problem(error)
+      var problem = Problem(error)
+      #if DEBUG
+        if problem == .inboxUnavailable, settings?.apiBaseURL.hasSuffix(".vercel.app") == true {
+          problem.message = "This preview may have ended. Try again or switch to a newer whisp dev build."
+        }
+      #endif
+      inboxProblem = problem
       if friends.value == nil { await refreshFriends() }
     }
   }

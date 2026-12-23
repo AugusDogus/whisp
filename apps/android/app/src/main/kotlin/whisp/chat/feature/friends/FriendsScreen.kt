@@ -105,6 +105,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import whisp.chat.BuildConfig
 import whisp.chat.R
 import whisp.chat.ui.app.LocalBarOverlap
 import whisp.chat.ui.components.Tooltipped
@@ -666,7 +667,11 @@ private fun RefreshProblem(error: whisp.chat.data.UiError, onRetry: () -> Unit) 
                 Spacer(Modifier.width(12.dp))
                 Text(error.title(), style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.semantics { heading() })
             }
-            Text(error.message(), style = MaterialTheme.typography.bodyMedium)
+            val preview = BuildConfig.DEBUG && BuildConfig.API_BASE_URL.endsWith(".vercel.app")
+            val message = if (preview && error == whisp.chat.data.UiError.InboxUnavailable) {
+                stringResource(R.string.error_inbox_preview)
+            } else error.message()
+            Text(message, style = MaterialTheme.typography.bodyMedium)
             if (error.retryable) {
                 Button(onClick = onRetry, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) {
                     Text(stringResource(R.string.action_try_again))
