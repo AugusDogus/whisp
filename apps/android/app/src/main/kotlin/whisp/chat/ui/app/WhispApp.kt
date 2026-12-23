@@ -430,6 +430,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
     HistoryPages(
         enabled = top == Route.Friends,
         composing = historyCamera,
+        onProfile = { friend -> navigator.push(Route.Friends, Route.FriendProfile(friend.id, friend.name)) },
         onSendTo = navigator::openHistoryCamera.takeUnless { cameraImmersive },
         source = remember(container) { HistorySource(container.core) },
     ) {

@@ -41,6 +41,22 @@ private final class HistoryCore: StubCore, @unchecked Sendable {
 }
 
 @Suite @MainActor struct HistoryTests {
+  @Test func runsRespectLocalDaysDirectionAndUnopenedReceipts() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(secondsFromGMT: -21_600))
+    let midnight = calendar.startOfDay(for: Date())
+    func receipt(_ minute: Int, sent: Bool = true, opened: Bool = true) -> FriendHistoryEntry {
+      let date = midnight.addingTimeInterval(Double(minute * 60))
+      return FriendHistoryEntry(id: String(minute), sentByMe: sent, sentAt: date, openedAt: opened ? date : nil)
+    }
+    let items = [receipt(6), receipt(5), receipt(4, opened: false), receipt(3, opened: false),
+      receipt(2, sent: false), receipt(1), receipt(0), receipt(-1)]
+    let runs = HistoryRun.group(items, calendar: calendar)
+    #expect(runs.map(\.id) == ["6", "4", "3", "2", "1", "-1"])
+    #expect(runs.flatMap(\.entries) == items)
+    #expect(HistoryRun.group(Array(items.prefix(1)), calendar: calendar).first?.id == runs.first?.id)
+  }
+
   @Test func reopeningShowsCachedRowsThenStatusThenIcons() async throws {
     let model = HistoryModel()
     let core = HistoryCore()
