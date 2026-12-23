@@ -59,7 +59,7 @@ struct FriendHistory: View {
             }
           }
         }
-        .padding(.bottom, 24)
+        .padding(.bottom, 4)
       }
       .defaultScrollAnchor(page?.entries.isEmpty == false ? .bottom : .top)
       .onScrollGeometryChange(for: Bool.self) { geometry in
@@ -88,16 +88,29 @@ struct FriendHistory: View {
         }
         .padding(.vertical, 8)
       }
-      .safeAreaBar(edge: .bottom, spacing: 0) {
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        let surface = Color(.systemBackground)
         Button(action: model.router.composeFromHistory) {
-          Label("Send whisp", systemImage: "camera.fill")
-            .font(.headline)
-            .foregroundStyle(Theme.signalInk)
+          HStack(spacing: 9) {
+            Image(systemName: "camera.fill").font(.title3)
+            Text("Send whisp").font(.callout.weight(.semibold))
+          }
+          .foregroundStyle(Theme.onPrimary)
+          .padding(.horizontal, 24)
+          .frame(minHeight: 50)
+          .background(Theme.primary, in: Capsule())
+          .contentShape(Capsule())
         }
-        .buttonStyle(.glass)
-        .controlSize(.large)
+        .buttonStyle(.plain)
         .disabled(model.camera.capture != nil || model.camera.isCapturing)
-        .padding(.vertical, 8)
+        .shadow(color: .black.opacity(0.13), radius: 6, y: 3)
+        .padding(.top, 35).padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .background {
+          LinearGradient(colors: [surface.opacity(0), surface.opacity(0.68), surface],
+            startPoint: .top, endPoint: .bottom)
+            .allowsHitTesting(false)
+        }
       }
     }
     .padding(.horizontal, 16)

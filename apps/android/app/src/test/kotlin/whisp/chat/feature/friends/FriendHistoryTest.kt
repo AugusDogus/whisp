@@ -82,6 +82,37 @@ class FriendHistoryTest {
     }
 
     @Test
+    fun collapsedHeaderTracksTheDayAtTheTopAndRestoresTotalsAtBothEnds() {
+        val today = LocalDate.of(2026, 12, 5)
+        val now = today.atTime(0, 29).atZone(ZoneId.systemDefault()).toInstant()
+        val rows = List(60) { i ->
+            val sent = now.minusSeconds(i * 60L)
+            FriendHistoryEntry("id-$i", i % 2 == 0, sent, sent)
+        }
+        compose.setContent {
+            WhispTheme(reduceMotion = false) {
+                FriendHistoryContent(
+                    person, FriendHistoryPage(30u, 30u, rows, null), filter = HistoryFilter.ALL, onSelect = {},
+                    loading = false, error = null, onNext = {}, today = today, onSend = {},
+                )
+            }
+        }
+        val list = compose.onNode(hasScrollToIndexAction())
+        val totals = compose.onNodeWithText("30 sent · 30 received")
+        totals.assertIsDisplayed()
+        list.performScrollToIndex(5)
+        totals.assertDoesNotExist()
+        compose.onNodeWithText("Sat, Dec 5").assertIsDisplayed()
+        list.performScrollToIndex(30)
+        compose.onNodeWithText("Fri, Dec 4").assertIsDisplayed()
+        compose.onNodeWithText("Sat, Dec 5").assertDoesNotExist()
+        list.performScrollToIndex(59)
+        totals.assertIsDisplayed()
+        list.performScrollToIndex(0)
+        totals.assertIsDisplayed()
+    }
+
+    @Test
     fun unopenedWhispsStaySeparateAndOnlyOneRowShowsTimes() {
         val now = Instant.parse("2026-12-05T12:01:00Z")
         val rows = listOf(
