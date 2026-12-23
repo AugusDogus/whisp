@@ -257,19 +257,17 @@ class PersonalColorScreenshotTest {
                 )
             }
         }
-        // Center a card edge behind Send so sharp text bleeding through the blur is visible.
+        // Place a card edge behind Send to exercise the footer over scrolling content.
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(18)
             .performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
                 check(scroll(0f, with(compose.density) { 49.dp.toPx() }))
             }
         compose.onRoot().captureRoboImage("src/test/screenshots/history_scrolled.png", ScreenshotOptions.compare)
-        // Sample the card edge in the empty leading padding. A flat fill loses it
-        // completely, while an unblurred edge leaves a narrow, high-contrast line.
+        // The dark theme uses a solid light pill. No receipt should show through its padding.
         val pixels = compose.onNodeWithText("Send whisp").captureToImage().toPixelMap()
         val x = with(compose.density) { 12.dp.roundToPx() }
         val strip = (pixels.height / 3..2 * pixels.height / 3).map { y -> pixels[x, y].red }
-        val contrast = strip.max() - strip.min()
-        assertTrue("Expected a soft card edge behind Send, got contrast $contrast", contrast in 0.01f..0.04f)
+        assertTrue("Expected a solid light Send button", strip.min() > 0.85f && strip.max() - strip.min() < 0.01f)
     }
 
     private fun history(name: String, dark: Boolean, filter: HistoryFilter) = capture(Me.Gray, name, dark) {

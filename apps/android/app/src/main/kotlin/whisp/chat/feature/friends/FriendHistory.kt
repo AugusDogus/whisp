@@ -1,7 +1,6 @@
 package whisp.chat.feature.friends
 
 import android.text.format.DateFormat
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,16 +12,18 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
@@ -56,9 +57,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -70,10 +78,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
@@ -100,7 +110,6 @@ import whisp.chat.data.message
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.ReceivedGlyph
 import whisp.chat.ui.components.SentGlyph
-import whisp.chat.ui.components.frostedCapsule
 import whisp.chat.ui.theme.LocalReduceMotion
 import whisp.chat.ui.theme.WhispTheme
 
@@ -218,12 +227,16 @@ internal fun FriendHistoryContent(
 ) {
     val zone = ZoneId.systemDefault()
     val entries = page?.entries.orEmpty()
-    val ink = WhispTheme.signalInk
     val runs = remember(entries, zone) { historyRuns(entries, zone) }
     val list = key(filter) { rememberLazyListState() }
-    val threshold = with(LocalDensity.current) { 56.dp.roundToPx() }
-    val compact by remember(list, threshold) {
-        derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > threshold }
+    val density = LocalDensity.current.density
+    val still = LocalReduceMotion.current
+    val collapse by remember(list, density, still) {
+        derivedStateOf { list.layoutInfo.headerCollapse(density, still) }
+    }
+    var headerHeight by remember { mutableIntStateOf(0) }
+    val currentDay by remember(list, runs, density) {
+        derivedStateOf { list.layoutInfo.dayAtHeader(runs, headerHeight - 9 * density) }
     }
     var showFilters by remember(friend.id) { mutableStateOf(filter != HistoryFilter.ALL) }
     var expandedId by remember(friend.id, filter) { mutableStateOf<String?>(null) }
@@ -235,43 +248,43 @@ internal fun FriendHistoryContent(
     }
     Scaffold(
         modifier = Modifier.background(surface)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         containerColor = surface,
         topBar = {
-            Column(
-                Modifier.fillMaxWidth().drawBackdrop(
-                    backdrop = backdrop, shape = { RectangleShape },
-                    effects = { blur(16.dp.toPx()) }, highlight = null, shadow = null,
-                    onDrawSurface = { drawRect(surface.copy(alpha = 0.72f)) },
-                ).padding(horizontal = 16.dp, vertical = 6.dp),
-            ) {
-                HistoryHeader(friend, totals, compact, showFilters, onProfile) {
-                    showFilters = !showFilters
-                    if (!showFilters && filter != HistoryFilter.ALL) onSelect(HistoryFilter.ALL)
+            Box(Modifier.fillMaxWidth()) {
+                Box(Modifier.matchParentSize().historyBackdrop(backdrop, surface))
+                Column(
+                    Modifier.padding(bottom = HistoryFade).onSizeChanged { headerHeight = it.height }
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                        .padding(horizontal = 14.dp),
+                ) {
+                    HistoryHeader(friend, totals, collapse, currentDay, showFilters, onProfile) {
+                        showFilters = !showFilters
+                        if (!showFilters && filter != HistoryFilter.ALL) onSelect(HistoryFilter.ALL)
+                    }
+                    if (showFilters) DirectionPicker(filter, onSelect)
                 }
-                if (showFilters) DirectionPicker(filter, onSelect)
             }
         },
         bottomBar = {
             Box(
-                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                    .padding(vertical = 8.dp),
+                Modifier.fillMaxWidth()
+                    .background(Brush.verticalGradient(0f to surface.copy(alpha = 0f), 0.53f to surface.copy(alpha = 0.68f), 1f to surface))
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                    .padding(top = 35.dp, bottom = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Button(
                     onClick = { onSend?.invoke() },
                     enabled = onSend != null,
-                    modifier = Modifier.heightIn(min = 50.dp)
-                        .frostedCapsule(backdrop, blurRadius = 3.5.dp, tintAlpha = 0.28f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.Transparent, contentColor = ink, disabledContainerColor = Color.Transparent,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
+                    modifier = Modifier.heightIn(min = 50.dp),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
                 ) {
                     Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(21.dp))
                     Text(
-                        stringResource(R.string.friends_send_whisp), Modifier.padding(start = 8.dp),
-                        fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                        stringResource(R.string.friends_send_whisp), Modifier.padding(start = 9.dp),
+                        fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
@@ -286,6 +299,10 @@ internal fun FriendHistoryContent(
                 onNext()
             }
         }
+        // Keep the list inset independent of the collapsing bar. Measuring the bar here
+        // feeds its changing height back into the distance from the oldest receipt.
+        val statusBar = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+        val header = HistoryBarHeight + HistoryFade + if (showFilters) HistoryFilterHeight else 0.dp
         LazyColumn(
             state = list,
             // Pages arrive newest first. Anchor entry zero at the bottom as older pages append.
@@ -293,8 +310,8 @@ internal fun FriendHistoryContent(
             verticalArrangement = if (entries.isEmpty()) Arrangement.Top else Arrangement.Bottom,
             // Scroll under the capsule, with the newest receipt fully above it at rest.
             contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp, top = insets.calculateTopPadding() + 12.dp,
-                bottom = insets.calculateBottomPadding() + 16.dp,
+                start = 16.dp, end = 16.dp, top = statusBar + header,
+                bottom = insets.calculateBottomPadding() + 4.dp,
             ),
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxSize().layerBackdrop(backdrop),
@@ -312,7 +329,7 @@ internal fun FriendHistoryContent(
                 val last = runs.getOrNull(index - 1)?.day != run.day
                 val id = run.newest.id
                 Column {
-                    if (first) DayLabel(run.day, today)
+                    if (first) DayLabel(run.day, today, hidden = currentDay == run.day && collapse > 0.5f)
                     Receipt(
                         run, zone, friend.name, first, last, expanded = expandedId == id,
                         onToggle = { expandedId = if (expandedId == id) null else id },
@@ -339,42 +356,106 @@ internal fun FriendHistoryContent(
     }
 }
 
+private val HistoryBarHeight = 86.dp
+private val HistoryFade = 14.dp
+private val HistoryFilterHeight = 48.dp
+
+// In a reversed list the newest row starts at zero and the top edge is viewportEndOffset.
+// Expand again at the oldest edge, where there is no earlier day to pin.
+private fun LazyListLayoutInfo.headerCollapse(density: Float, still: Boolean): Float {
+    val newest = visibleItemsInfo.firstOrNull() ?: return 0f
+    val oldest = visibleItemsInfo.last()
+    val fromBottom = if (newest.index == 0) -newest.offset / density else Float.MAX_VALUE
+    val fromTop = if (oldest.index == totalItemsCount - 1) {
+        (oldest.offset + oldest.size + afterContentPadding - viewportEndOffset) / density
+    } else Float.MAX_VALUE
+    val distance = minOf(fromBottom, 2 * fromTop)
+    return if (still) {
+        if (distance > 55f) 1f else 0f
+    } else ((distance - 6f) / 94f).coerceIn(0f, 1f)
+}
+
+private fun LazyListLayoutInfo.dayAtHeader(runs: List<HistoryRun>, cut: Float): LocalDate? {
+    val row = visibleItemsInfo.lastOrNull { it.index in runs.indices && viewportEndOffset - it.offset > cut } ?: return null
+    val day = runs[row.index].day
+    val startsDay = runs.getOrNull(row.index + 1)?.day != day
+    return day.takeUnless { startsDay && viewportEndOffset - row.offset - row.size >= cut }
+}
+
+private fun Modifier.historyBackdrop(backdrop: LayerBackdrop, surface: Color): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithCache {
+            val mask = Brush.verticalGradient(
+                colors = listOf(Color.Black, Color.Transparent), startY = size.height - 22.dp.toPx(), endY = size.height,
+            )
+            onDrawWithContent {
+                drawContent()
+                drawRect(mask, blendMode = BlendMode.DstIn)
+            }
+        }
+        .drawBackdrop(
+            backdrop = backdrop, shape = { RectangleShape },
+            effects = { blur(8.dp.toPx()) }, highlight = null, shadow = null,
+            onDrawSurface = {
+                drawRect(Brush.verticalGradient(listOf(surface.copy(alpha = 0.83f), surface.copy(alpha = 0.47f))))
+            },
+        )
+
 @Composable
 private fun HistoryHeader(
-    friend: Friend, totals: FriendHistoryPage?, compact: Boolean, showFilters: Boolean,
+    friend: Friend, totals: FriendHistoryPage?, collapse: Float, currentDay: LocalDate?, showFilters: Boolean,
     onProfile: (() -> Unit)?, onToggleFilters: () -> Unit,
 ) {
-    val target = if (compact) 34.dp else 46.dp
-    val size = if (LocalReduceMotion.current) target else animateDpAsState(target, label = "History avatar").value
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    val size = lerp(50.dp, 36.dp, collapse)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = lerp(HistoryBarHeight, 64.dp, collapse)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         val profile = if (onProfile == null) Modifier else Modifier.clickable(
             role = Role.Button, onClickLabel = stringResource(R.string.friend_view_profile), onClick = onProfile,
         )
         Row(
             Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).then(profile).heightIn(min = 48.dp).padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val ring = if (friend.unreadCount > 0u) Modifier.border(2.dp, WhispTheme.brand.signal, CircleShape) else Modifier
             Avatar(friend.name, friend.id, friend.imageUrl, modifier = ring.padding(4.dp), size = size)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    friend.name, style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                    friend.name, fontSize = (23 - 4 * collapse).sp, lineHeight = (28 - 5 * collapse).sp,
                     fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() },
                 )
-                if (totals != null && !compact) {
+                if (totals != null && collapse < 0.5f) {
                     val numbers = NumberFormat.getIntegerInstance()
                     Text(
                         stringResource(R.string.history_totals, numbers.format(totals.sent.toLong()), numbers.format(totals.received.toLong())),
+                        modifier = Modifier.alpha(1 - 2 * collapse).heightIn(max = 21.dp * (1 - collapse)),
                         style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
         }
+        if (currentDay != null && collapse > 0.5f) {
+            Text(
+                currentDay.format(DateTimeFormatter.ofPattern("EEE, MMM d")),
+                Modifier.alpha(2 * collapse - 1).padding(end = 12.dp),
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         IconButton(onClick = onToggleFilters) {
             val label = if (showFilters) R.string.history_hide_filters else R.string.history_show_filters
-            Icon(Icons.Rounded.FilterList, stringResource(label))
+            val colors = MaterialTheme.colorScheme
+            Box(
+                Modifier.size(44.dp).background(if (showFilters) colors.primary else colors.surfaceContainerHighest, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.FilterList, stringResource(label), Modifier.size(22.dp),
+                    tint = if (showFilters) colors.onPrimary else colors.onSurface,
+                )
+            }
         }
     }
 }
@@ -382,7 +463,7 @@ private fun HistoryHeader(
 @Composable
 private fun DirectionPicker(filter: HistoryFilter, onSelect: (HistoryFilter) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.selectableGroup().background(colors.surfaceContainer, CircleShape).padding(4.dp)) {
+    Row(Modifier.heightIn(min = HistoryFilterHeight).selectableGroup().background(colors.surfaceContainer, CircleShape).padding(4.dp)) {
         for (direction in HistoryFilter.entries) {
             val selected = filter == direction
             val label = when (direction) {
@@ -406,7 +487,7 @@ private fun DirectionPicker(filter: HistoryFilter, onSelect: (HistoryFilter) -> 
 }
 
 @Composable
-private fun DayLabel(date: LocalDate, today: LocalDate) {
+private fun DayLabel(date: LocalDate, today: LocalDate, hidden: Boolean) {
     val label = when (date) {
         today -> stringResource(R.string.history_today)
         today.minusDays(1) -> stringResource(R.string.history_yesterday)
@@ -414,7 +495,8 @@ private fun DayLabel(date: LocalDate, today: LocalDate) {
     }
     Text(
         stringResource(R.string.history_day, label, date.format(DateTimeFormatter.ofPattern("MMM d"))),
-        modifier = Modifier.fillMaxWidth().padding(start = 6.dp, top = 18.dp, bottom = 8.dp).semantics { heading() },
+        modifier = Modifier.fillMaxWidth().alpha(if (hidden) 0f else 1f)
+            .padding(start = 6.dp, top = 18.dp, bottom = 8.dp).semantics { heading() },
         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -455,7 +537,11 @@ private fun Receipt(
     val time = remember(context, zone) { DateFormat.getTimeFormat(context) }
     val end = time.format(Date.from(entry.sentAt))
     val start = time.format(Date.from(run.entries.last().sentAt))
-    val sent = if (start == end) end else "$start–$end"
+    val sent = if (start == end) end else {
+        // Avoid repeating AM/PM unless the range crosses noon.
+        val period = end.takeLastWhile { !it.isDigit() }
+        "${start.removeSuffix(period)}–$end"
+    }
     val status = when {
         many -> stringResource(R.string.history_n_opened, run.entries.size)
         unopened -> stringResource(R.string.history_unopened)

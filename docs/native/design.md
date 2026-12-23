@@ -214,7 +214,7 @@ Keep static progress labels free of ellipses. Use the animated indicator to show
 
 History opens at the newest receipt at the bottom. Scroll up for older days. The avatar appears once in the header. The filter button reveals All, Sent and Received. Hiding the filters returns to All.
 
-Each local day has a stack of rounded rows. Consecutive opened whisps from the same person share a count and time range. Unopened whisps stay separate. Tap a row for each sent time, opening time and known media type. Only one row expands at a time. The header shrinks when scrolling back and the avatar and name open the friend profile.
+Each local day has a stack of rounded rows. Consecutive opened whisps from the same person share a count and time range. Unopened whisps stay separate. Tap a row for each sent time, opening time and known media type. Only one row expands at a time. The header shrinks when scrolling back and the avatar and name open the friend profile. On Android, the current day moves next to the filter as its heading scrolls behind the bar. A solid, high-contrast Send whisp button floats over a fade at the bottom on both platforms.
 
 Friends and History share the same personal accent and shapes. A right-facing arrow means sent and a rounded diamond means received. Both stay solid until opened, then become outlines. Group sends stay solid and say "Sent" because groups do not report opens. A play mark inside either shape indicates a verified video. Tap a History receipt to see Photo or Video alongside the times. Older receipts and those without a verified type keep a plain shape and show only the times.
 
