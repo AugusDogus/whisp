@@ -8,6 +8,14 @@ import WhispCore
 /// Plain wording from stable failure reasons, per-friend delivery, and
 /// retrying paused sends (Expo `failure-copy.ts`, `media-upload.ts`).
 @Suite struct FailureCopyTests {
+  @Test func inboxOutageExplainsWhatMayBeMissing() {
+    for failure: FailureReason? in [nil, .unknown, .serverUnavailable] {
+      let problem = Problem(CoreError.Server(operation: "messages.inbox", status: 500, reason: "diagnostic", failure: failure))
+      #expect(problem.title == "Couldn't refresh your inbox")
+      #expect(problem.message == "New whisps may be missing. Try again in a moment.")
+    }
+  }
+
   @Test func namesFriendsWhoNeedToUpdate() {
     #expect(FailureCopy.needsUpdate(["Ava"]) == "Ava needs to update whisp before they can get encrypted whisps.")
     #expect(FailureCopy.needsUpdate(["Ava", "Theo"]) == "Ava and Theo need to update whisp before they can get encrypted whisps.")

@@ -61,6 +61,10 @@ struct Problem: Error, Equatable, Hashable, Sendable {
     }
   }
 
+  static let inboxUnavailable = Problem(
+    kind: .failure, title: "Couldn't refresh your inbox",
+    message: "New whisps may be missing. Try again in a moment.")
+
   private init(core error: CoreError) {
     let text = error.localizedDescription
     switch error {
@@ -86,14 +90,18 @@ struct Problem: Error, Equatable, Hashable, Sendable {
       self = FailureCopy.alreadyOpened
     case .Server(_, _, _, .sentBeforeDevice?):
       self = FailureCopy.sentBeforeDevice
-    case .Server(_, _, _, let failure?):
+    case .Server(let operation, 500...599, _, let failure)
+      where ["messages.inbox", "groups.inbox", "friends.list"].contains(operation)
+        && (failure == nil || failure == .unknown || failure == .serverUnavailable):
+      self = .inboxUnavailable
+    case .Server(_, _, _, let failure?) where failure != .unknown:
       // The server's text is diagnostic once it gave a stable reason.
       Logger.app.notice("Server failure (\(String(describing: failure), privacy: .public)): \(text, privacy: .private)")
       self.init(
         kind: failure == .offline ? .offline : .failure, title: "whisp had a problem",
         message: FailureCopy.send(failure, paused: false))
-    case .Server:
-      self.init(kind: .failure, title: "whisp had a problem", message: "\(text) Try again in a moment.")
+    case .Server(_, _, let reason, _):
+      self.init(kind: .failure, title: "whisp had a problem", message: reason)
     case .Storage:
       self.init(kind: .failure, title: "Couldn't save", message: "\(text) Check free space and try again.")
     case .NotFound:
