@@ -214,14 +214,15 @@
     case termsRequired
 
     @MainActor
-    func makeModel() -> AppModel {
+    func makeModel(latency: Duration = .milliseconds(450)) -> AppModel {
       let core = PreviewCore(
         behavior: self == .notImplemented ? .notImplemented : .working,
         friends: self == .empty ? [] : PreviewData.friends(),
         inbox: self == .empty ? [] : PreviewData.inbox(),
         requests: self == .empty ? [] : PreviewData.requests,
         groups: self == .empty ? [] : PreviewData.groups(),
-        safety: self == .termsRequired ? .acceptanceRequired(policyVersion: contentPolicyVersion()) : .allowed)
+        safety: self == .termsRequired ? .acceptanceRequired(policyVersion: contentPolicyVersion()) : .allowed,
+        latency: latency)
       let model = AppModel(
         core: core, sends: InProcessSends(core: core), camera: CameraModel(source: .sample), directories: nil,
         preferences: .ephemeral(onboarded: true),
@@ -285,9 +286,68 @@
 
   extension View {
     @MainActor
-    func previewEnvironment(_ environment: PreviewEnvironment) -> some View {
-      let model = environment.makeModel()
+    func previewEnvironment(_ environment: PreviewEnvironment, latency: Duration = .milliseconds(450)) -> some View {
+      let model = environment.makeModel(latency: latency)
       return self.environment(model).environment(model.router)
+    }
+  }
+
+  /// A local inbox for the normal app, including the viewer and History.
+  extension DemoRuntime {
+    @MainActor static func receipts() -> AppRuntime {
+      let now = AppClock.now
+      var histories: [String: FriendHistoryPage] = [:]
+      func row(
+        _ name: String, _ id: String, _ streak: UInt32, _ minutes: Int, _ kind: MediaKind,
+        sent: Bool, opened: Bool, earlierPhoto: Bool = false
+      ) -> Friend {
+        let at = now.addingTimeInterval(Double(-minutes * 60))
+        let activity: FriendActivity = sent
+          ? .sent(mediaKind: kind, at: at, opened: opened)
+          : .received(mediaKind: kind, at: at, unread: !opened)
+        func entry(_ offset: TimeInterval, _ outgoing: Bool, _ media: MediaKind, _ seen: Bool) -> FriendHistoryEntry {
+          let date = at.addingTimeInterval(-offset)
+          return FriendHistoryEntry(
+            id: "\(id)-\(offset)", sentByMe: outgoing, sentAt: date,
+            openedAt: seen ? date.addingTimeInterval(20) : nil, mediaKind: media)
+        }
+        let entries = [
+          entry(0, sent, kind, opened), entry(600, false, .photo, !earlierPhoto),
+          entry(900, true, .video, false), entry(1200, true, .photo, true), entry(3600, false, .video, true),
+        ]
+        let outgoing = entries.count { $0.sentByMe }
+        histories[id] = FriendHistoryPage(
+          sent: UInt32(outgoing), received: UInt32(entries.count - outgoing), entries: entries, nextCursor: nil)
+        return Friend(
+          id: id, name: name, imageUrl: nil, streak: streak,
+          unreadCount: UInt32(entries.count { !$0.sentByMe && $0.openedAt == nil }), activity: activity)
+      }
+      let friends = [
+        row("Maya Chen", "lotus", 12, 2, .photo, sent: false, opened: false, earlierPhoto: true),
+        row("Priya Natarajan", "sunflower", 0, 9, .video, sent: false, opened: false),
+        row("Eli Novak", "zebra", 0, 14, .video, sent: false, opened: false, earlierPhoto: true),
+        row("Sam Okafor", "snowflake", 0, 18, .photo, sent: true, opened: false),
+        row("Theo Park", "owl", 4, 27, .video, sent: true, opened: false),
+        row("Ava Thompson", "earth", 3, 40, .photo, sent: true, opened: true),
+        row("Jordan Lee", "guitar", 0, 60, .video, sent: true, opened: true),
+        row("Noah Kim", "leaf", 0, 120, .photo, sent: false, opened: true),
+        row("Omar Haddad", "penguin", 9, 180, .video, sent: false, opened: true),
+      ]
+      var inbox: [InboxItem] = []
+      for friend in friends {
+        for entry in histories[friend.id]?.entries ?? [] where !entry.sentByMe && entry.openedAt == nil {
+          inbox.append(InboxItem(
+            deliveryId: entry.id, messageId: entry.id, senderId: friend.id, senderName: friend.name,
+            receivedAt: entry.sentAt, mediaKind: entry.mediaKind))
+        }
+      }
+      inbox.sort { $0.receivedAt < $1.receivedAt }
+      let core = PreviewCore(friends: friends, inbox: inbox, requests: [], groups: [], latency: .zero, histories: histories)
+      let model = AppModel(
+        core: core, sends: InProcessSends(core: core), camera: CameraModel(source: .sample),
+        directories: nil, preferences: .ephemeral(onboarded: true))
+      model.router.tab = .friends
+      return AppRuntime(model: model, scheduler: nil, push: nil)
     }
   }
 

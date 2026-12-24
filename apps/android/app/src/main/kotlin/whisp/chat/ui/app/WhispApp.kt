@@ -86,6 +86,7 @@ import androidx.compose.runtime.DisposableEffect
 import whisp.chat.feature.camera.LocalCameraController
 import whisp.chat.feature.camera.CameraController
 import whisp.chat.AppContainer
+import whisp.chat.dev.DemoMode
 import whisp.chat.BuildConfig
 import whisp.chat.R
 import whisp.chat.core.Account
@@ -310,7 +311,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
     val cameraStack = rememberNavBackStack(Route.Camera)
     val friendsStack = rememberNavBackStack(Route.Friends)
     val profileStack = rememberNavBackStack(Route.Profile)
-    val selected = rememberSaveable { mutableStateOf(TopLevel.Camera) }
+    val selected = rememberSaveable { mutableStateOf(if (DemoMode.previewReceipts) TopLevel.Friends else TopLevel.Camera) }
     val navigator = remember(cameraStack, friendsStack, profileStack) {
         Navigator(
             stacks = mapOf(TopLevel.Camera to cameraStack, TopLevel.Friends to friendsStack, TopLevel.Profile to profileStack),

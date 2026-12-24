@@ -101,6 +101,25 @@ import WhispCore
 }
 
 @Suite @MainActor struct GroupAndRoutingTests {
+  @Test func sampleInboxAndHistoryStayInSyncUntilAllWhispsAreOpened() async throws {
+    let runtime = DemoRuntime.receipts()
+    let core = runtime.model.core
+    #expect(runtime.model.router.tab == .friends)
+    let inbox = try await core.refreshInbox()
+    #expect(!inbox.isEmpty)
+    for item in inbox {
+      try await core.acknowledgeViewed(deliveryId: item.deliveryId)
+      let remaining = try await core.refreshInbox().filter { $0.senderId == item.senderId }
+      let friends = try await core.friends()
+      let friend = try #require(friends.first { $0.id == item.senderId })
+      #expect(friend.unreadCount == UInt32(remaining.count))
+      let history = try await core.friendHistory(friendId: friend.id, filter: .received, cursor: nil)
+      #expect(history.entries.first { $0.id == item.deliveryId }?.openedAt != nil)
+    }
+    let remaining = try await core.refreshInbox()
+    #expect(remaining.isEmpty)
+  }
+
   @Test func groupAvatarKeepsTwoKnownFacesInTheSameOrderAfterRefresh() {
     let people = [
       Person(id: "0", name: "Someone", imageURL: nil, isUnknown: true),
@@ -441,6 +460,19 @@ import WhispCore
 
     #expect(model.router.viewer == nil)
     try await waitUntil { model.friends.value?.contains { $0.id == "u-priya" } == false }
+  }
+
+  @Test func tappingAnUnreadFriendOpensOnlyTheirDirectWhisps() throws {
+    let maya = try #require(PreviewData.friends().first { $0.id == "u-maya" })
+    let model = PreviewEnvironment.signedIn.makeModel()
+    var group = try #require(PreviewData.inbox().first)
+    group.groupId = "group"
+    group.deliveryId = "group-delivery"
+    model.seedForPreview(session: .signedIn(account: PreviewData.account), friends: .loaded([maya]), inbox: [group] + PreviewData.inbox())
+    model.select(maya)
+    let viewer = try #require(model.router.viewer)
+    #expect(viewer.entries.map(\.item.deliveryId) == ["d-1", "d-2"])
+    #expect(!model.router.history.isOpen)
   }
 
   @Test func tappingAFriendWithoutWhispsStartsAReply() async throws {

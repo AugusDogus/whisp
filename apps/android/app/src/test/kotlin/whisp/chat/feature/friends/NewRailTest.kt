@@ -1,6 +1,7 @@
 package whisp.chat.feature.friends
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import whisp.chat.core.Friend
 import whisp.chat.core.GroupSummary
@@ -28,6 +29,28 @@ class NewRailTest {
         val maya = state.newRail.last() as RailItem.FromFriend
         assertEquals(MediaKind.VIDEO, maya.kind)
         assertEquals(2, maya.count)
+    }
+
+    @Test
+    fun `mixed, unknown or incomplete direct queues use a generic unread label`() {
+        val maya = state.friends.first()
+        val photo = state.inbox.first()
+        assertNull(state.unreadKind(maya))
+        assertNull(state.copy(inbox = listOf(photo)).unreadKind(maya))
+        assertNull(state.copy(inbox = listOf(photo, state.inbox[1].copy(mediaKind = null))).unreadKind(maya))
+    }
+
+    @Test
+    fun `a group delivery does not affect direct media labels or viewing order`() {
+        val maya = state.friends.first()
+        val group = InboxItem("dg", "mg", maya.id, maya.name, now, MediaKind.VIDEO, "g1")
+        for (kind in listOf(MediaKind.PHOTO, MediaKind.VIDEO)) {
+            val direct = state.inbox.take(2).map { it.copy(mediaKind = kind) }
+            val snapshot = state.copy(inbox = direct.reversed() + group)
+            assertEquals(kind, snapshot.unreadKind(maya))
+            assertEquals(direct, snapshot.unreadFrom(maya.id))
+            assertEquals(direct.last(), snapshot.newestDirectUnread(maya.id))
+        }
     }
 
     @Test

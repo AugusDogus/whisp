@@ -23,7 +23,7 @@ struct FriendActionsSheet: View {
         } else {
           header
         }
-        if friend.unreadCount > 0 || model.inbox.contains(where: { $0.senderId == friend.id }) {
+        if friend.unreadCount > 0 || model.inbox.contains(where: { $0.senderId == friend.id && $0.groupId == nil }) {
           Button {
             router.friendsSheet = nil
             model.openWhisps(from: friend.id, source: "row-\(friend.id)")

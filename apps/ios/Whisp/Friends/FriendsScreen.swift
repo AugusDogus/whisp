@@ -291,7 +291,7 @@ struct FriendsScreen: View {
         Section("Friends") {
           ForEach(rows) { row in
             FriendRowView(
-              friend: row.friend, retry: { retry(row.friend) },
+              row: row, retry: { retry(row.friend) },
               more: { router.friendsSheet = .actions(row) }
             ) {
               model.select(row.friend, source: "row-\(row.id)")
@@ -534,7 +534,8 @@ struct FriendsScreen: View {
 /// Tapping the row opens whisps or starts a reply; tapping "Send paused ·
 /// Tap to retry" retries the paused sends instead (Expo `FriendListRow`).
 struct FriendRowView: View {
-  let friend: Friend
+  let row: FriendRows.Row
+  private var friend: Friend { row.friend }
   var retry: (() -> Void)?
   var more: (() -> Void)?
   let action: () -> Void
@@ -542,7 +543,7 @@ struct FriendRowView: View {
   @Environment(\.isStill) private var isStill
   @State private var deliveries = 0
 
-  private var status: FriendStatus { FriendStatus(friend) }
+  private var status: FriendStatus { row.status }
   private var hasUnread: Bool { friend.unreadCount > 0 }
 
   var body: some View {
@@ -550,11 +551,7 @@ struct FriendRowView: View {
       if dynamicTypeSize.isAccessibilitySize {
         // Stack vertically so long names and statuses get the full width.
         VStack(alignment: .leading, spacing: 6) {
-          HStack {
-            avatar
-            Spacer()
-            unreadBadge
-          }
+          avatar
           name
           if friend.streak > 0 { StreakBadge(friend: friend) }
           statusLine
@@ -567,10 +564,9 @@ struct FriendRowView: View {
               name.lineLimit(1)
               if friend.streak > 0 { StreakBadge(friend: friend).fixedSize() }
             }
-            statusLine.lineLimit(1)
+            statusLine
           }
           Spacer(minLength: 8)
-          unreadBadge
         }
       }
     }
@@ -604,7 +600,7 @@ struct FriendRowView: View {
     }
   }
 
-  /// Tight rows: the ringed avatar plus 6 pt above and below.
+  /// Tight rows: the avatar plus 6 pt above and below.
   static let insets = EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16)
 
   /// A failed send marks the row with a short red bar inside its leading
@@ -622,19 +618,16 @@ struct FriendRowView: View {
   }
 
   private var avatar: some View {
-    EmberRing(Person(friend), diameter: 52, state: RingState(status, unreadCount: Int(friend.unreadCount)))
+    let state: RingState = switch status {
+    case .sent, .received: .none
+    default: RingState(status, unreadCount: 0)
+    }
+    return EmberRing(Person(friend), diameter: 52, state: state)
       .viewerSource("row-\(friend.id)", cornerRadius: 30)
   }
 
   private var name: some View {
     Text(friend.name).font(.body.weight(hasUnread ? .bold : .semibold))
-  }
-
-  @ViewBuilder
-  private var unreadBadge: some View {
-    if hasUnread {
-      CountBadge(count: Int(friend.unreadCount))
-    }
   }
 
   @ViewBuilder
@@ -649,7 +642,7 @@ struct FriendRowView: View {
             CubicKeyframe(CGFloat.zero, duration: 0.16)
           }
         }
-      status.line
+      status.line(unreadCount: friend.unreadCount)
     }
     .font(.subheadline)
     if let retry, status.isPaused {
@@ -663,10 +656,7 @@ struct FriendRowView: View {
 
   private var accessibilityText: String {
     var parts = [friend.name]
-    if hasUnread {
-      parts.append(friend.unreadCount == 1 ? "1 new whisp" : "\(friend.unreadCount) new whisps")
-    }
-    parts.append(status.text)
+    parts.append(status.spokenText(unreadCount: friend.unreadCount))
     if let date = status.date { parts.append(date.formatted(.relative(presentation: .named))) }
     if friend.streak > 0 {
       parts.append(friend.streakExpiresAt == nil ? "\(friend.streak) day streak" : "\(friend.streak) day streak, ending soon")
@@ -690,11 +680,7 @@ struct GroupRowView: View {
       Group {
         if dynamicTypeSize.isAccessibilitySize {
           VStack(alignment: .leading, spacing: 6) {
-            HStack {
-              avatar
-              Spacer()
-              unreadBadge
-            }
+            avatar
             Text(group.name).font(.body.weight(hasUnread ? .bold : .semibold))
             subtitle.font(.subheadline)
           }
@@ -706,7 +692,6 @@ struct GroupRowView: View {
               subtitle.font(.subheadline).lineLimit(1)
             }
             Spacer(minLength: 8)
-            unreadBadge
           }
         }
       }
@@ -722,7 +707,7 @@ struct GroupRowView: View {
 
   @ViewBuilder
   private var avatar: some View {
-    let ring = EmberRing(state: RingState(ring: hasUnread ? .unread(.photo, count: Int(group.unreadCount)) : .none), diameter: 52) {
+    let ring = EmberRing(state: .none, diameter: 52) {
       GroupAvatar(members: members, size: 52, ringed: true)
     }
     if let zoom {
@@ -733,22 +718,17 @@ struct GroupRowView: View {
   }
 
   @ViewBuilder
-  private var unreadBadge: some View {
-    if hasUnread { CountBadge(count: Int(group.unreadCount)) }
-  }
-
-  @ViewBuilder
   private var subtitle: some View {
-    if let at = group.lastMessageAt, hasUnread {
-      let status = FriendStatus.received(.photo, at: at, unread: true)
+    if hasUnread {
+      let status = FriendStatus.received(nil, at: group.lastMessageAt, unread: true)
       HStack(spacing: 6) {
         StatusGlyph(status: status)
-        status.line
+        status.line(unreadCount: group.unreadCount)
       }
     } else if let at = group.lastMessageAt {
       // Groups report sends but never an opened receipt.
       HStack(spacing: 6) {
-        let glyph: ReceiptGlyph = group.lastSentByMe ? .sent(opened: false, video: false) : .received(unread: false, video: false)
+        let glyph: ReceiptGlyph = group.lastSentByMe ? .sent(opened: false) : .received(unread: false)
         glyph.frame(width: 18, height: 18)
         Text("\(group.lastSentByMe ? "Sent" : "Received") · \(RelativeTime.short(at))").foregroundStyle(Theme.ash)
       }
@@ -1057,7 +1037,7 @@ private struct LoadingFriends: View {
       }
       Section("Friends") {
         ForEach(Friend.placeholders, id: \.id) { friend in
-          FriendRowView(friend: friend) {}
+          FriendRowView(row: .init(friend: friend, isFriend: true)) {}
         }
       }
     }

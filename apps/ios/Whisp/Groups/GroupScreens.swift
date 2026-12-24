@@ -74,7 +74,7 @@ struct GroupScreen: View {
         // Skeleton rows while the group's whisps load.
         Section {
           ForEach(Friend.placeholders.prefix(2), id: \.id) { friend in
-            FriendRowView(friend: friend) {}
+            FriendRowView(row: .init(friend: friend, isFriend: true)) {}
           }
         }
         .redacted(reason: .placeholder)

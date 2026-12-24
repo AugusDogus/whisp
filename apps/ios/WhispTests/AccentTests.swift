@@ -4,30 +4,43 @@ import WhispCore
 
 @testable import Whisp
 
-/// whisp spends one accent on "waiting for you" (design.md 2.1, 3.2).
 @Suite struct AccentTests {
-  @Test @MainActor func videosShareThePhotoAccent() {
+  @Test @MainActor func receiptsUseMediaColorsAndTheRailKeepsThePersonalAccent() {
     #expect(UnreadAccent.colors == (Theme.signal, Theme.signalLight))
     let video = FriendStatus.received(.video, at: .now, unread: true)
     let photo = FriendStatus.received(.photo, at: .now, unread: true)
-    #expect(video.textStyle == photo.textStyle)
-    #expect(FriendStatus.sent(.video, at: .now, opened: true).receipt == .sent(opened: true, video: true))
-    #expect(video.receipt == .received(unread: true, video: true))
-    #expect(photo.receipt == .received(unread: true, video: false))
-    #expect(FriendStatus.received(.video, at: .now, unread: false).receipt == .received(unread: false, video: true))
+    #expect(video.textStyle != photo.textStyle)
+    #expect(FriendStatus.received(nil, at: nil, unread: true).textStyle == Theme.signalInk)
+    #expect(FriendStatus.received(.video, at: .now, unread: false).textStyle == Theme.ash)
+    for style in [UIUserInterfaceStyle.light, .dark] {
+      for contrast in [UIAccessibilityContrast.normal, .high] {
+        let traits = UITraitCollection(traitsFrom: [.init(userInterfaceStyle: style), .init(accessibilityContrast: contrast)])
+        func channels(_ ink: Color) -> (red: CGFloat, blue: CGFloat) {
+          var red: CGFloat = 0
+          var blue: CGFloat = 0
+          let color = UIColor(ink).resolvedColor(with: traits)
+          #expect(color.getRed(&red, green: nil, blue: &blue, alpha: nil))
+          return (red, blue)
+        }
+        let red = channels(photo.textStyle)
+        let purple = channels(video.textStyle)
+        #expect(red.red > red.blue)
+        #expect(purple.blue > purple.red)
+      }
+    }
   }
 
-  @Test @MainActor func friendsAndHistoryUseTheSameReceipts() {
+  @Test @MainActor func friendsAndHistoryMatchForEveryDirectionMediaAndOpenState() {
     for opened in [true, false] {
-      let now = Date.now
       for outgoing in [true, false] {
-        let entry = FriendHistoryEntry(id: "test", sentByMe: outgoing, sentAt: now, openedAt: opened ? now : nil)
-        let status: FriendStatus = outgoing ? .sent(.photo, at: now, opened: opened) : .received(.photo, at: now, unread: !opened)
-        #expect(status.receipt == ReceiptGlyph(entry))
-        let video = FriendHistoryEntry(id: "video", sentByMe: outgoing, sentAt: now, openedAt: opened ? now : nil, mediaKind: .video)
-        let videoStatus: FriendStatus = outgoing ? .sent(.video, at: now, opened: opened) : .received(.video, at: now, unread: !opened)
-        #expect(videoStatus.receipt == ReceiptGlyph(video))
-        #expect(ReceiptGlyph(video) != ReceiptGlyph(entry))
+        for kind in [MediaKind.photo, .video, nil] {
+          let now = Date.now
+          let entry = FriendHistoryEntry(id: "test", sentByMe: outgoing, sentAt: now, openedAt: opened ? now : nil, mediaKind: kind)
+          let status: FriendStatus = outgoing ? .sent(kind, at: now, opened: opened) : .received(kind, at: now, unread: !opened)
+          let expected: ReceiptGlyph = outgoing ? .sent(opened: opened, kind: kind) : .received(unread: !opened, kind: kind)
+          #expect(status.receipt == expected)
+          #expect(ReceiptGlyph(entry) == expected)
+        }
       }
     }
   }

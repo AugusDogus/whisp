@@ -99,38 +99,31 @@ data class FriendsUiState(
         friends.associateBy { it.id }
     }
 
-    /** Newest direct unread whisp per sender, computed once per snapshot for O(1) FriendRow lookup. */
-    private val newestDirectBySender: Map<String, InboxItem> by lazy(LazyThreadSafetyMode.NONE) {
-        val newest = HashMap<String, InboxItem>(inbox.size.coerceAtMost(32))
-        for (item in inbox) {
-            if (item.groupId != null) continue
-            val existing = newest[item.senderId]
-            if (existing == null || item.receivedAt.isAfter(existing.receivedAt)) {
-                newest[item.senderId] = item
-            }
-        }
-        newest
+    /** Index each direct queue once. A group delivery from the same sender belongs to its group. */
+    private val directBySender by lazy(LazyThreadSafetyMode.NONE) {
+        inbox.asSequence().filter { it.groupId == null }.groupBy { it.senderId }
+            .mapValues { (_, items) -> DirectQueue(items) }
+    }
+
+    private class DirectQueue(val items: List<InboxItem>) {
+        val newest = items.maxBy { it.receivedAt }
+        val commonKind = newest.mediaKind?.takeIf { kind -> items.all { it.mediaKind == kind } }
+    }
+
+    /** Friends and inbox snapshots arrive separately. Never infer an entire queue from its newest item. */
+    fun unreadKind(friend: Friend): MediaKind? {
+        val queue = directBySender[friend.id]
+        val count = friend.unreadCount.toInt()
+        if (queue != null) return queue.commonKind.takeIf { queue.items.size == count }
+        val latest = friend.activity as? FriendActivity.Received
+        return latest?.mediaKind?.takeIf { count == 1 && latest.unread }
     }
 
     private val allWaiting: List<RailItem> by lazy(LazyThreadSafetyMode.NONE) {
-        val newestDirect = newestDirectBySender
-        var strangerCounts: HashMap<String, Int>? = null
-        var strangerNames: HashMap<String, String>? = null
-        for (item in inbox) {
-            if (item.groupId != null) continue
-            if (item.senderId in friendsById) continue
-            val counts = strangerCounts ?: HashMap<String, Int>(4).also { strangerCounts = it }
-            counts[item.senderId] = (counts[item.senderId] ?: 0) + 1
-            val name = item.senderName
-            if (name != null) {
-                val names = strangerNames ?: HashMap<String, String>(4).also { strangerNames = it }
-                names.putIfAbsent(item.senderId, name)
-            }
-        }
         val items = ArrayList<RailItem>(friends.size.coerceAtMost(16) + groups.size.coerceAtMost(8))
         for (friend in friends) {
             if (friend.unreadCount == 0u) continue
-            val newest = newestDirect[friend.id]
+            val newest = newestDirectUnread(friend.id)
             val received = friend.activity as? FriendActivity.Received
             items.add(
                 RailItem.FromFriend(
@@ -141,19 +134,17 @@ data class FriendsUiState(
                 ),
             )
         }
-        if (strangerCounts != null) {
-            for ((senderId, count) in strangerCounts) {
-                val newest = newestDirect[senderId] ?: continue
-                items.add(
-                    RailItem.FromStranger(
-                        senderId,
-                        strangerNames?.get(senderId),
-                        count,
-                        newest.mediaKind,
-                        newest.receivedAt,
-                    ),
-                )
-            }
+        for ((senderId, queue) in directBySender) {
+            if (senderId in friendsById) continue
+            items.add(
+                RailItem.FromStranger(
+                    senderId,
+                    queue.items.firstNotNullOfOrNull { it.senderName },
+                    queue.items.size,
+                    queue.newest.mediaKind,
+                    queue.newest.receivedAt,
+                ),
+            )
         }
         for (group in groups) {
             if (group.unreadCount > 0u) items.add(RailItem.FromGroup(group, group.lastMessageAt))
@@ -163,11 +154,11 @@ data class FriendsUiState(
     }
 
     /** Newest unread direct whisp from [friendId] in O(1), avoiding per-row inbox scans. */
-    fun newestDirectUnread(friendId: String): InboxItem? = newestDirectBySender[friendId]
+    fun newestDirectUnread(friendId: String): InboxItem? = directBySender[friendId]?.newest
 
     /** [friendId]'s unread direct whisps, oldest first (viewing order). */
     fun unreadFrom(friendId: String): List<InboxItem> =
-        inbox.filter { it.senderId == friendId }.sortedBy { it.receivedAt }
+        directBySender[friendId]?.items.orEmpty().sortedBy { it.receivedAt }
 
     fun nameOf(userId: String): String? = friendsById[userId]?.name
 }

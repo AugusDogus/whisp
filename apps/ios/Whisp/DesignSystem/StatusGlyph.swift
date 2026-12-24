@@ -1,14 +1,24 @@
 import SwiftUI
 import WhispCore
 
-/// Friends and History share the same 28-unit shapes and personal accent.
+extension MediaKind {
+  var receiptInk: Color {
+    switch self {
+    case .photo:
+      Color(light: 0xD11347, dark: 0xFF617C, increasedContrastLight: 0xA00938, increasedContrastDark: 0xFFA0B3)
+    case .video:
+      Color(light: 0x8D27D0, dark: 0xC17AFF, increasedContrastLight: 0x6F189C, increasedContrastDark: 0xD0A3FF)
+    }
+  }
+}
+
 enum ReceiptGlyph: View, Equatable {
-  case sent(opened: Bool, video: Bool)
-  case received(unread: Bool, video: Bool)
+  case sent(opened: Bool, kind: MediaKind? = nil)
+  case received(unread: Bool, kind: MediaKind? = nil)
 
   init(_ entry: FriendHistoryEntry) {
-    let video = entry.mediaKind == .video
-    self = entry.sentByMe ? .sent(opened: entry.openedAt != nil, video: video) : .received(unread: entry.openedAt == nil, video: video)
+    let opened = entry.openedAt != nil
+    self = entry.sentByMe ? .sent(opened: opened, kind: entry.mediaKind) : .received(unread: !opened, kind: entry.mediaKind)
   }
 
   private static let arrow = Path { path in
@@ -37,53 +47,24 @@ enum ReceiptGlyph: View, Equatable {
     path.closeSubpath()
   }
 
-  private static let play = Path { path in
-    path.move(to: CGPoint(x: 10.5, y: 9))
-    path.addLine(to: CGPoint(x: 19.5, y: 14))
-    path.addLine(to: CGPoint(x: 10.5, y: 19))
-    path.closeSubpath()
-  }
-
-  private static let arrowPlay = Path { path in
-    path.move(to: CGPoint(x: 11.6, y: 10))
-    path.addLine(to: CGPoint(x: 18.8, y: 14))
-    path.addLine(to: CGPoint(x: 11.6, y: 18))
-    path.closeSubpath()
-  }
-
-  private static let videoArrow = Path { path in
-    path.addPath(arrow)
-    path.addPath(arrowPlay)
-  }
-
-  private static let videoDiamond = Path { path in
-    path.addPath(diamond)
-    path.addPath(play)
-  }
-
   var body: some View {
-    let ink = GraphicsContext.Shading.color(Theme.signal)
-    Canvas { context, size in
-      context.scaleBy(x: size.width / 28, y: size.height / 28)
-      let outline = StrokeStyle(lineWidth: 2.85, lineJoin: .round)
+    Group {
       switch self {
-      case .sent(let opened, let video):
-        if !opened {
-          context.fill(video ? Self.videoArrow : Self.arrow, with: ink, style: FillStyle(eoFill: true))
-        } else if video {
-          context.fill(Self.arrowPlay, with: ink)
-        }
-        context.stroke(Self.arrow, with: ink, style: outline)
-      case .received(let unread, let video):
-        if unread {
-          context.fill(video ? Self.videoDiamond : Self.diamond, with: ink, style: FillStyle(eoFill: true))
-        } else if video {
-          context.fill(Self.play, with: ink)
-        }
-        context.stroke(Self.diamond, with: ink, style: outline)
+      case .sent(let opened, let kind):
+        direction(Self.arrow, filled: !opened).foregroundStyle(kind?.receiptInk ?? Theme.signal)
+      case .received(let unread, let kind):
+        direction(Self.diamond, filled: unread).foregroundStyle(kind?.receiptInk ?? Theme.signal)
       }
     }
     .accessibilityHidden(true)
+  }
+
+  private func direction(_ path: Path, filled: Bool) -> some View {
+    Canvas { context, size in
+      context.scaleBy(x: size.width / 28, y: size.height / 28)
+      if filled { context.fill(path, with: .foreground) }
+      context.stroke(path, with: .foreground, style: StrokeStyle(lineWidth: 2.85, lineJoin: .round))
+    }
   }
 }
 
@@ -112,8 +93,8 @@ struct StatusGlyph: View {
 @MainActor extension FriendStatus {
   var receipt: ReceiptGlyph? {
     switch self {
-    case .sent(let kind, _, let opened): .sent(opened: opened, video: kind == .video)
-    case .received(let kind, _, let unread): .received(unread: unread, video: kind == .video)
+    case .sent(let kind, _, let opened): .sent(opened: opened, kind: kind)
+    case .received(let kind, _, let unread): .received(unread: unread, kind: kind)
     default: nil
     }
   }
@@ -129,11 +110,9 @@ struct StatusGlyph: View {
     }
   }
 
-  /// The status sentence's style: unseen in accent ink (photo and video
-  /// alike), failures in red, everything seen or waiting in ash.
   var textStyle: Color {
     switch self {
-    case .received(_, _, true): Theme.signalInk
+    case .received(let kind, _, true): kind?.receiptInk ?? Theme.signalInk
     case .failed, .notDelivered: .red
     default: Theme.ash
     }
@@ -146,11 +125,22 @@ struct StatusGlyph: View {
     }
   }
 
-  /// One `Text`, so it wraps as a sentence at large sizes.
-  var line: Text {
-    let label = Text(text).fontWeight(isEmphasized ? .semibold : .regular).foregroundStyle(textStyle)
+  var line: some View { line(unreadCount: 1) }
+
+  func line(unreadCount: UInt32) -> some View {
+    ViewThatFits(in: .horizontal) {
+      sentence(count: unreadCount, compact: false).fixedSize()
+      sentence(count: unreadCount, compact: true).fixedSize()
+      sentence(count: unreadCount, compact: false).fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private func sentence(count: UInt32, compact: Bool) -> Text {
+    let label = Text(text(unreadCount: count)).fontWeight(isEmphasized ? .semibold : .regular).foregroundStyle(textStyle)
     guard let date else { return label }
-    return Text("\(label) \(Text("· \(RelativeTime.short(date))").foregroundStyle(Theme.ash))")
+    let time = RelativeTime.short(date)
+    let display = compact && time.hasSuffix(" ago") ? String(time.dropLast(4)) : time
+    return Text("\(label) \(Text("· \(display)").foregroundStyle(Theme.ash))")
   }
 }
 

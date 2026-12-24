@@ -101,27 +101,11 @@ final class HistoryModel {
   }
 }
 
-/// Receipts arrive newest first. Appending older pages keeps the newest ID
-/// stable, even when a run spans two pages. Unopened items always stand alone.
-struct HistoryRun: Identifiable {
-  let day: Date
-  let newest: FriendHistoryEntry
-  private(set) var entries: [FriendHistoryEntry]
-  var id: String { newest.id }
+extension FriendHistoryEntry {
+  enum Heading { case day, sender, none }
 
-  static func group(_ entries: [FriendHistoryEntry], calendar: Calendar = .current) -> [Self] {
-    var runs: [Self] = []
-    for entry in entries {
-      let day = calendar.startOfDay(for: entry.sentAt)
-      if let last = runs.indices.last, runs[last].day == day,
-        runs[last].newest.sentByMe == entry.sentByMe,
-        runs[last].newest.openedAt != nil, entry.openedAt != nil
-      {
-        runs[last].entries.append(entry)
-      } else {
-        runs.append(Self(day: day, newest: entry, entries: [entry]))
-      }
-    }
-    return runs
+  func heading(after older: FriendHistoryEntry?, calendar: Calendar = .current) -> Heading {
+    guard let older, calendar.isDate(sentAt, inSameDayAs: older.sentAt) else { return .day }
+    return older.sentByMe == sentByMe ? .none : .sender
   }
 }

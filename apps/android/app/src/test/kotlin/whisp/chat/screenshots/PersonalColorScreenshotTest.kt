@@ -257,7 +257,7 @@ class PersonalColorScreenshotTest {
                 )
             }
         }
-        // Place a card edge behind Send to exercise the footer over scrolling content.
+        // Place a receipt behind Send to exercise the footer over scrolling content.
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(18)
             .performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
                 check(scroll(0f, with(compose.density) { 49.dp.toPx() }))

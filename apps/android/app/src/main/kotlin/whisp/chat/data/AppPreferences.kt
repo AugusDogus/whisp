@@ -14,9 +14,9 @@ import java.util.UUID
  * onboarding finished, the per-install ID for push registration, and the Expo
  * push token last registered (so turning notifications off can unregister it).
  */
-class AppPreferences(context: Context) {
+class AppPreferences(context: Context, name: String = "whisp.app") {
     private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences("whisp.app", Context.MODE_PRIVATE)
+        context.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE)
 
     private val onboarding = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDING, false))
 

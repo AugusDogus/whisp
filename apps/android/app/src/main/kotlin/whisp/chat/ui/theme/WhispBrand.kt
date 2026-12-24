@@ -15,10 +15,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 
 /**
- * whisp is monochrome with one accent. Friends and History use it for
- * every receipt and show opened ones in outline.
- * Photos and videos share it (the play glyph tells them apart). The defaults
- * here are whisp violet, drawn from the brand hue (oklch 285.9); the accent
+ * Rings and badges use a personal accent. Friends and History reserve red and
+ * purple for known photo and video receipts, with outlines for opened media.
+ * The defaults here are whisp violet, drawn from the brand hue (oklch 285.9); the accent
  * itself comes from one place, [rememberSignalHue], which turns the signal
  * family to its hue ([inSignalHue]). Only the burn keeps real fire.
  */
@@ -75,7 +74,7 @@ object WhispTheme {
         @Composable @ReadOnlyComposable
         get() = LocalSignalHue.current
 
-    /** Unread text ("New whisp", "New video"): the scheme's tertiary, the signal ink at the current contrast. */
+    /** Generic unread text ("New whisp"): the scheme's tertiary, the signal ink at the current contrast. */
     val signalInk: Color
         @Composable @ReadOnlyComposable
         get() = MaterialTheme.colorScheme.tertiary

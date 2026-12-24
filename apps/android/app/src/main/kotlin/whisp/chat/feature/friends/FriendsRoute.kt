@@ -120,7 +120,7 @@ fun FriendsRoute(
     }
     val openStranger = { senderId: String, name: String?, source: String ->
         // Not a friend: no Reply (a whisp to them would not be delivered).
-        val items = state.unreadFrom(senderId).filter { it.groupId == null }.map {
+        val items = state.unreadFrom(senderId).map {
             ViewerItem(it.deliveryId, it.senderId, it.senderName ?: name, receivedAtMillis = it.receivedAt.toEpochMilli())
         }
         if (items.isNotEmpty()) navigation.onOpenWhisps(items, source)

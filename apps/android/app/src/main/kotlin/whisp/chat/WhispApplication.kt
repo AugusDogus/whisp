@@ -8,6 +8,7 @@ import coil3.SingletonImageLoader
 import coil3.gif.AnimatedImageDecoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import whisp.chat.dev.DemoMode
 import whisp.chat.observability.Observability
 import whisp.chat.push.WhispNotifications
 
@@ -26,7 +27,7 @@ class WhispApplication : Application(), SingletonImageLoader.Factory {
             WhispNotifications.createChannels(this@WhispApplication)
         }
         container.applicationScope.launch(Dispatchers.IO) {
-            container.sendScheduler.installRecovery()
+            if (!DemoMode.previewReceipts) container.sendScheduler.installRecovery()
         }
     }
 

@@ -146,6 +146,27 @@ import WhispCore
     #expect(FriendStatus(sending).text == "Sending")
   }
 
+  @Test func inlineCountsOnlyNameCompleteMatchingDirectQueues() {
+    let maya = Friend(id: "m", name: "Maya", imageUrl: nil, streak: 0, unreadCount: 2,
+      activity: .sending(mediaKind: .photo, state: .blocked))
+    func item(_ id: String, _ kind: MediaKind?, group: String? = nil) -> InboxItem {
+      InboxItem(deliveryId: id, messageId: id, senderId: "m", senderName: "Maya", receivedAt: now, mediaKind: kind, groupId: group)
+    }
+    func line(_ inbox: [InboxItem]) -> String {
+      let row = FriendRows(friends: [maya], inbox: inbox).rows[0]
+      return row.status.text(unreadCount: row.friend.unreadCount)
+    }
+    let photo = item("1", .photo)
+    let video = item("2", .video)
+    #expect(line([photo, item("3", .photo), item("4", .video, group: "g")]) == "2 new photos")
+    #expect(line([video, item("3", .video)]) == "2 new videos")
+    #expect(line([photo, video]) == "2 new whisps")
+    #expect(line([photo]) == "2 new whisps")
+    #expect(line([photo, item("3", nil)]) == "2 new whisps")
+    #expect(line([]) == "2 new whisps")
+    #expect(FriendRows(friends: [], inbox: [item("4", .video, group: "g")]).isEmpty)
+  }
+
   @Test func ordersUnreadThenSendingThenRecentThenIdleByName() {
     let friends = [
       Friend(id: "idle-z", name: "Zed", imageUrl: nil, streak: 0),
@@ -198,16 +219,17 @@ import WhispCore
     #expect(rows.matching("") == rows.rows)
   }
 
-  @Test func statusTextFollowsExpo() {
+  @Test func statusTextNamesDirectionAndUnreadMedia() {
     #expect(FriendStatus(.sending(mediaKind: .photo, state: .uploading)).text == "Sending")
     #expect(FriendStatus(.sending(mediaKind: .photo, state: .retrying)).text == "Waiting to retry")
     #expect(FriendStatus(.sending(mediaKind: .photo, state: .blocked)).text == "Send paused · Tap to retry")
     #expect(FriendStatus(.sendFailed(mediaKind: .video, failure: .unknown)).text == "Failed to send")
-    #expect(FriendStatus(.sent(mediaKind: .photo, at: now, opened: false)).text == "Sent")
-    #expect(FriendStatus(.sent(mediaKind: nil, at: now, opened: true)).text == "Opened")
-    #expect(FriendStatus(.received(mediaKind: .video, at: now, unread: true)).text == "New video")
-    #expect(FriendStatus(.received(mediaKind: .photo, at: now, unread: true)).text == "New whisp")
-    #expect(FriendStatus(.received(mediaKind: nil, at: now, unread: false)).text == "Received")
+    for (kind, noun) in [(MediaKind.photo, "photo"), (.video, "video"), (nil, "whisp")] as [(MediaKind?, String)] {
+      #expect(FriendStatus(.sent(mediaKind: kind, at: now, opened: false)).text == "Sent")
+      #expect(FriendStatus(.sent(mediaKind: kind, at: now, opened: true)).text == "They opened")
+      #expect(FriendStatus(.received(mediaKind: kind, at: now, unread: true)).text == "New \(noun)")
+      #expect(FriendStatus(.received(mediaKind: kind, at: now, unread: false)).text == "You opened")
+    }
     #expect(FriendStatus(nil).text == "Tap to send a whisp")
   }
 

@@ -32,7 +32,7 @@ Why:
 
 From **Afterglow**:
 
-1. The **accent and ash palette** distinguishes unread rings and labels from seen ones. Receipt glyphs keep the same accent and change from solid to outlined when opened (section 3.1).
+1. **Receipt colors** distinguish photos (red) and videos (purple). A solid glyph means unopened and an outline means opened (section 3.1).
 2. The **contrast discipline**: every token is computed against the surface it sits on (section 2), and no label ever sits on a fill it cannot read on.
 3. The **hearth**: the Friends header lifts with the number of unread whisps, so the screen is calm when nothing waits and brighter when something does. It is light, not color.
 4. The **fuse**: viewer progress segments carry a white spark at the burning edge.
@@ -63,9 +63,9 @@ Rejected for now (with reasons):
 The ember palette above was replaced. The user's decisions, which this spec follows:
 
 - **whisp is monochrome.** Brand neutrals with a faint cool violet tint (oklch hue 285.9, chroma about 0.005) for every surface; primary buttons are ink (near-black in light, near-white in dark). The user called it "clean af". No orange anywhere except the burn, which keeps real fire colors. No per-friend colors.
-- **One accent** for "waiting for you" marks (unread rings, count badges, the New rail, the "New whisp" glyph and text, the aimed camera) and receipt icons in Friends and History. Videos use the same accent. The play glyph tells a video apart.
+- **Personal accent** for the New rail, the aimed camera and unknown or mixed media. Photos use red and videos use purple in Friends and History.
 - **One source of truth per app** for the accent (`Accent.current` on iOS, `rememberSignalHue` on Android). **The accent is the signed-in user's own color**: their Discord accent color, else their own avatar's dominant color, else whisp violet; near-gray falls back to violet, and error-red hues move to the nearer edge. Android's Material You wallpaper accent stays in code behind a stored preference, not the default and with no UI. A tone mapper keeps the contrast floors (3:1 marks, AA text) in light and dark. Section 2 has the rule.
-- **Less accent in dark.** Dark Android read as "too much purple": in dark, rings are thinner, halos faint and accent text only where it says something (status words, not times or header counts). Unread stays obvious through the ring, the turn and the count badge. iOS follows the same rule.
+- **Less accent in dark.** The New rail uses thinner rings and faint halos. Regular Friends rows show unread counts inline and keep the avatar clear of receipt badges.
 - **Sign in**: the mark, the wordmark and an ink (not Discord blurple) button, with no tagline, encryption claim or glow (section 5.2).
 - **Viewer**: plain, with no sender color tint.
 - **Android burn**: the rebuilt single-front shader, matching iOS.
@@ -86,7 +86,7 @@ The ember palette above was replaced. The user's decisions, which this spec foll
 
 ## 2. Tokens
 
-**Your color (both platforms).** whisp shows one accent, and it is the signed-in person's own. Surfaces and actions stay brand monochrome. The accent marks receipts in Friends and History and the "waiting for you" family (unread rings, halos and badges, the New rail, "New whisp" and "New video" ink, the unread glyph, the aimed camera's ring, the tab badge). Photos and videos share it. A play mark identifies sent and received videos when the phone knows their type. The app chooses the accent in this order.
+**Your color (both platforms).** The signed-in person’s accent marks the New rail, the aimed camera, tab badges and receipts with an unknown or mixed media type. Surfaces and actions stay monochrome. The app chooses the accent in this order.
 
 1. the Discord accent (banner color, `DiscordCosmetics.accentColor`), if set;
 2. otherwise the dominant color of your own avatar, picked as Material You picks a wallpaper seed (quantize the circle a face shows, then Material Color Utilities' `Score`; Android uses `com.materialkolor`, iOS a small port in `AvatarColor.swift` and `Hct.swift`), as Discord derives a default banner color;
@@ -212,19 +212,20 @@ Ambient motion must be frozen in tests, or goldens flake.
 
 Keep static progress labels free of ellipses. Use the animated indicator to show activity.
 
-History opens at the newest receipt at the bottom. Scroll up for older days. The avatar appears once in the header. The filter button reveals All, Sent and Received. Hiding the filters returns to All.
+Short histories start just below the header. Longer histories open at the newest receipt at the bottom. Scroll up for older days. The avatar, name and totals stay fixed. Tap the avatar or name to open the friend profile. The filter button reveals All, Sent and Received. Hiding the filters returns to All.
 
-Each local day has a stack of rounded rows. Consecutive opened whisps from the same person share a count and time range. Unopened whisps stay separate. Tap a row for each sent time, opening time and known media type. Only one row expands at a time. The header shrinks when scrolling back and the avatar and name open the friend profile. On Android, the current day moves next to the filter as its heading scrolls behind the bar. A solid, high-contrast Send whisp button floats over a fade at the bottom on both platforms.
+Each local day starts with a centered date. Consecutive whisps from the same person share a colored sender name and vertical line. Each receipt expands individually to show its sent time, opening time and known media type. Only one receipt expands at a time. Receipts fade beneath the header and the solid Send whisp button.
 
-Friends and History share the same personal accent and shapes. A right-facing arrow means sent and a rounded diamond means received. Both stay solid until opened, then become outlines. Group sends stay solid and say "Sent" because groups do not report opens. A play mark inside either shape indicates a verified video. Tap a History receipt to see Photo or Video alongside the times. Older receipts and those without a verified type keep a plain shape and show only the times.
+Friends and History share a right-facing arrow for sent and a rounded diamond for received. A solid glyph means unopened and an outline means opened. Photos use red and videos use purple. Mixed or unknown media use the personal accent.
 
-| Status (`FriendStatus` / `FriendActivity`) | iOS symbol                                                           | Android icon                     | Tint            | Text (existing)              |
+Friends shows “New photo” or “New video” for a known type. For multiple unread items, show “2 new photos” or “2 new videos” only when every direct delivery is accounted for and has the same type. Otherwise use “2 new whisps”. Group rows stay generic. Only the New rail adds unread rings and count badges to avatars on the Friends list.
+
+| Status (Friends)                           | iOS symbol                                                           | Android icon                     | Tint            | Text                         |
 | ------------------------------------------ | -------------------------------------------------------------------- | -------------------------------- | --------------- | ---------------------------- |
-| received, unread, photo                    | solid diamond                                                        | solid diamond                    | accent          | "New whisp"                  |
-| received, unread, video                    | diamond with play cutout                                             | diamond with play cutout         | accent          | "New video"                  |
-| received, seen                             | outlined diamond                                                     | outlined diamond                 | accent          | "Received"                   |
-| sent, unopened                             | solid arrow                                                          | solid arrow                      | accent          | "Sent"                       |
-| sent, opened                               | outlined arrow                                                       | outlined arrow                   | accent          | "Opened"                     |
+| received, unread                           | solid diamond                                                        | solid diamond                    | media           | "New photo"                  |
+| received, opened                           | outlined diamond                                                     | outlined diamond                 | media           | "You opened"                 |
+| sent, unopened                             | solid arrow                                                          | solid arrow                      | media           | "Sent"                       |
+| sent, opened                               | outlined arrow                                                       | outlined arrow                   | media           | "They opened"                |
 | sending (uploading)                        | `arrow.up.circle.dotted` + `.symbolEffect(.variableColor.iterative)` | `LoadingIndicator` 18dp (exists) | `primary` (ink) | "Sending"                    |
 | sending (retrying)                         | same, no effect                                                      | `LoadingIndicator`               | ash             | "Waiting to retry"           |
 | paused (`blocked`)                         | `pause.circle`                                                       | `Rounded.PauseCircle`            | ash             | "Send paused · Tap to retry" |
@@ -232,7 +233,7 @@ Friends and History share the same personal accent and shapes. A right-facing ar
 | needs update                               | `arrow.down.circle`                                                  | `Rounded.Download`               | ash             | "Needs to update whisp"      |
 | idle                                       | none                                                                 | none                             |                 | "Tap to send a whisp"        |
 
-Unread text uses the accent. Sent, opened and received text and timestamps use ash. For videos, the play mark is cut out when new and filled when seen.
+Unread text matches the receipt glyph. Other status text and timestamps use ash.
 
 When a send completes on screen, the arrow bounces up on iOS and the avatar pulses with `SoftBurst` on Android. Both fire the "delivered" haptic (section 8).
 
@@ -480,7 +481,7 @@ States (both): loading (redacted rows + 3 shimmering rail circles / `LoadingIndi
 
 AC:
 
-- S (`friendRowStatuses` / `friends_delivery` fixtures): each status in 3.1 renders with its glyph, tint and text; opened receipts are outlined and unopened receipts are solid. Both use the accent.
+- S (`friendRowStatuses` / `friends_delivery` fixtures): each status in 3.1 renders with its glyph, tint and text; opened receipts are outlined and unopened receipts are solid. Both use the media color when known.
 - S: with 3 unread senders, a "New" rail of 3 ringed avatars sits above Groups; with 0 unread there is no rail and the header glow is faint.
 - S: count capsules are the accent with white digits; dark Friends shows thinner rings, faint halos and a neutral header count.
 - S: a failed row has a red ring and a red leading bar; a needs-update row is visibly desaturated with a down-arrow badge; a paused row reads "Send paused · Tap to retry".
@@ -798,7 +799,7 @@ Rules: never on scroll; never for updates the user is not looking at; every hapt
 ## 9. Accessibility rules
 
 1. **Contrast**: all text meets 4.5:1 against its actual background (tokens in section 2 are computed). No label sits on a fill it cannot read on. On media, text sits on glass or a scrim (exists).
-2. **Color independence**: unread is ring + bold name + count + "New whisp" text; video is the same accent + `play` glyph + "New video"; seen is hollow glyph + ash text; failed is red + icon + text; needs update is desaturation + badge + text.
+2. **Color independence** comes from bold unread names, inline counts, text labels, fill and direction. Accessibility labels include the media type when known. Failures use an icon and text.
 3. **Dynamic Type / font scale**: every key screen works at AX5 (iOS) and font scale 2.0 (Android). At accessibility sizes (`dynamicTypeSize.isAccessibilitySize` / `fontScale >= 1.5`) the New rail becomes a vertical "New" section of full-width rows, the Recent row in the send sheet becomes rows, and button pairs stack. Camera chrome stays clamped at `...accessibility2` (exists). Rows use minimum heights only.
 4. **VoiceOver / TalkBack labels**:
    - Rail item: "maya, 3 new whisps", hint "Opens the whisps. Each can be viewed once."
