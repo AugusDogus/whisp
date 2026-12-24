@@ -218,20 +218,22 @@ Each local day starts with a centered date. Consecutive whisps from the same per
 
 Friends and History share a right-facing arrow for sent and a rounded diamond for received. A solid glyph means unopened and an outline means opened. Photos use red and videos use purple. Mixed or unknown media use the personal accent.
 
+Friends shows one status per friend. Unopened direct whisps from that friend take priority. Otherwise, show the latest activity and its own timestamp. Earlier outgoing whisps remain in History.
+
 Friends shows “New photo” or “New video” for a known type. For multiple unread items, show “2 new photos” or “2 new videos” only when every direct delivery is accounted for and has the same type. Otherwise use “2 new whisps”. Group rows stay generic. Only the New rail adds unread rings and count badges to avatars on the Friends list.
 
-| Status (Friends)                           | iOS symbol                                                           | Android icon                     | Tint            | Text                         |
-| ------------------------------------------ | -------------------------------------------------------------------- | -------------------------------- | --------------- | ---------------------------- |
-| received, unread                           | solid diamond                                                        | solid diamond                    | media           | "New photo"                  |
-| received, opened                           | outlined diamond                                                     | outlined diamond                 | media           | "You opened"                 |
-| sent, unopened                             | solid arrow                                                          | solid arrow                      | media           | "Sent"                       |
-| sent, opened                               | outlined arrow                                                       | outlined arrow                   | media           | "They opened"                |
-| sending (uploading)                        | `arrow.up.circle.dotted` + `.symbolEffect(.variableColor.iterative)` | `LoadingIndicator` 18dp (exists) | `primary` (ink) | "Sending"                    |
-| sending (retrying)                         | same, no effect                                                      | `LoadingIndicator`               | ash             | "Waiting to retry"           |
-| paused (`blocked`)                         | `pause.circle`                                                       | `Rounded.PauseCircle`            | ash             | "Send paused · Tap to retry" |
-| failed                                     | `exclamationmark.circle.fill`                                        | `Rounded.Error`                  | red / `error`   | "Failed to send"             |
-| needs update                               | `arrow.down.circle`                                                  | `Rounded.Download`               | ash             | "Needs to update whisp"      |
-| idle                                       | none                                                                 | none                             |                 | "Tap to send a whisp"        |
+| Status (Friends)    | iOS symbol                                                           | Android icon                     | Tint            | Text                         |
+| ------------------- | -------------------------------------------------------------------- | -------------------------------- | --------------- | ---------------------------- |
+| received, unread    | solid diamond                                                        | solid diamond                    | media           | "New photo"                  |
+| received, opened    | outlined diamond                                                     | outlined diamond                 | media           | "You opened"                 |
+| sent, unopened      | solid arrow                                                          | solid arrow                      | media           | "Sent"                       |
+| sent, opened        | outlined arrow                                                       | outlined arrow                   | media           | "They opened"                |
+| sending (uploading) | `arrow.up.circle.dotted` + `.symbolEffect(.variableColor.iterative)` | `LoadingIndicator` 18dp (exists) | `primary` (ink) | "Sending"                    |
+| sending (retrying)  | same, no effect                                                      | `LoadingIndicator`               | ash             | "Waiting to retry"           |
+| paused (`blocked`)  | `pause.circle`                                                       | `Rounded.PauseCircle`            | ash             | "Send paused · Tap to retry" |
+| failed              | `exclamationmark.circle.fill`                                        | `Rounded.Error`                  | red / `error`   | "Failed to send"             |
+| needs update        | `arrow.down.circle`                                                  | `Rounded.Download`               | ash             | "Needs to update whisp"      |
+| idle                | none                                                                 | none                             |                 | "Tap to send a whisp"        |
 
 Unread text matches the receipt glyph. Other status text and timestamps use ash.
 
