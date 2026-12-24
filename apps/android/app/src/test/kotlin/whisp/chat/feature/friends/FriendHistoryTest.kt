@@ -54,6 +54,25 @@ class FriendHistoryTest {
     private val person = Friend("test", "Maya Chen", null, 0u)
 
     @Test
+    fun shortHistoryStartsBelowTheHeader() {
+        val now = Instant.now()
+        val row = FriendHistoryEntry("only", true, now, null)
+        compose.setContent {
+            WhispTheme {
+                FriendHistoryContent(
+                    person, FriendHistoryPage(1u, 0u, listOf(row), null), filter = HistoryFilter.ALL, onSelect = {},
+                    loading = false, error = null, onNext = {}, onSend = {},
+                )
+            }
+        }
+        val list = compose.onNode(hasScrollToIndexAction()).getUnclippedBoundsInRoot()
+        val summary = compose.onNodeWithText("Last 90 days").getUnclippedBoundsInRoot()
+        val receipt = compose.onNodeWithText("Unopened").getUnclippedBoundsInRoot()
+        assertTrue(summary.top - list.top in 0.dp..48.dp)
+        assertTrue(receipt.top >= summary.bottom)
+    }
+
+    @Test
     fun threadOpensAtTheNewestReceipt() {
         val now = Instant.now()
         val rows = List(40) { i ->
@@ -76,13 +95,13 @@ class FriendHistoryTest {
         val list = compose.onNode(hasScrollToIndexAction())
         assertTrue(list.getUnclippedBoundsInRoot().bottom > send.bottom)
         list.performScrollToIndex(20)
-        compose.onNodeWithText("20 sent · 20 received").assertDoesNotExist()
+        compose.onNodeWithText("20 sent · 20 received").assertIsDisplayed()
         compose.onNodeWithContentDescription("Show history filters").assertIsDisplayed()
         assertEquals(send, compose.onNodeWithText("Send whisp").getUnclippedBoundsInRoot())
     }
 
     @Test
-    fun collapsedHeaderTracksTheDayAtTheTopAndRestoresTotalsAtBothEnds() {
+    fun headerStaysInPlaceAcrossDaysAndAtBothEnds() {
         val today = LocalDate.of(2026, 12, 5)
         val now = today.atTime(0, 29).atZone(ZoneId.systemDefault()).toInstant()
         val rows = List(60) { i ->
@@ -99,21 +118,15 @@ class FriendHistoryTest {
         }
         val list = compose.onNode(hasScrollToIndexAction())
         val totals = compose.onNodeWithText("30 sent · 30 received")
-        totals.assertIsDisplayed()
-        list.performScrollToIndex(5)
-        totals.assertDoesNotExist()
-        compose.onNodeWithText("Sat, Dec 5").assertIsDisplayed()
-        list.performScrollToIndex(30)
-        compose.onNodeWithText("Fri, Dec 4").assertIsDisplayed()
-        compose.onNodeWithText("Sat, Dec 5").assertDoesNotExist()
-        list.performScrollToIndex(59)
-        totals.assertIsDisplayed()
-        list.performScrollToIndex(0)
-        totals.assertIsDisplayed()
+        val bounds = totals.assertIsDisplayed().getUnclippedBoundsInRoot()
+        for (index in listOf(5, 30, 59, 0)) {
+            list.performScrollToIndex(index)
+            assertEquals(bounds, totals.assertIsDisplayed().getUnclippedBoundsInRoot())
+        }
     }
 
     @Test
-    fun unopenedWhispsStaySeparateAndOnlyOneRowShowsTimes() {
+    fun consecutiveWhispsShareAHeadingAndOnlyTheTappedReceiptShowsTimes() {
         val now = Instant.parse("2026-12-05T12:01:00Z")
         val rows = listOf(
             FriendHistoryEntry("latest", true, now, null),
@@ -126,14 +139,26 @@ class FriendHistoryTest {
                 })
             }
         }
-        compose.onAllNodes(hasText("You"), useUnmergedTree = true).assertCountEquals(2)
+        compose.onAllNodes(hasText("You"), useUnmergedTree = true).assertCountEquals(1)
         compose.onAllNodes(hasContentDescription("You, ", substring = true)).assertCountEquals(2)
         val details = compose.onNodeWithText("Sent ", substring = true)
         details.assertDoesNotExist()
         val receipt = compose.onNodeWithText("Opened")
-        with(receipt.getUnclippedBoundsInRoot()) { assertTrue(bottom - top >= 48.dp) }
+        val sender = compose.onNodeWithText("You", useUnmergedTree = true)
+        val bounds = receipt.getUnclippedBoundsInRoot()
+        assertTrue(bounds.bottom - bounds.top >= 48.dp)
+        val label = sender.getUnclippedBoundsInRoot()
+        with(compose.density) {
+            assertEquals(10.dp.roundToPx(), (label.left - bounds.left).roundToPx())
+            assertEquals(8.dp.roundToPx(), (label.top - bounds.top).roundToPx())
+        }
         receipt.performClick()
         details.assertIsDisplayed()
+        val expanded = receipt.getUnclippedBoundsInRoot()
+        assertEquals(label.left, sender.getUnclippedBoundsInRoot().left)
+        with(compose.density) {
+            assertEquals(8.dp.roundToPx(), (sender.getUnclippedBoundsInRoot().top - expanded.top).roundToPx())
+        }
         compose.onNodeWithText(" · Opened ", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Unopened").performClick()
         details.assertIsDisplayed()
@@ -143,7 +168,7 @@ class FriendHistoryTest {
     }
 
     @Test
-    fun sameDayOpenedRunExpandsAcrossPagesWithTheOriginalMediaTypes() {
+    fun pagingKeepsEachWhispTappableAndPreservesTheExpandedReceipt() {
         val now = LocalDate.now().atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
         val latest = FriendHistoryEntry("last", true, now, now, MediaKind.VIDEO)
         val first = FriendHistoryEntry("first", true, now.minusSeconds(90), now, MediaKind.PHOTO)
@@ -157,19 +182,20 @@ class FriendHistoryTest {
         }
         compose.onNodeWithText("Opened").performClick()
         compose.onNodeWithText("Show older whisps").performClick()
-        compose.onNodeWithText("2 opened").assertIsDisplayed()
+        compose.onAllNodes(hasText("Opened")).assertCountEquals(2)
+        compose.onAllNodes(hasText("You"), useUnmergedTree = true).assertCountEquals(1)
         val photo = compose.onNodeWithText("Photo · Sent ", substring = true, useUnmergedTree = true)
         val video = compose.onNodeWithText("Video · Sent ", substring = true, useUnmergedTree = true)
-        assertTrue(photo.getUnclippedBoundsInRoot().bottom <= video.getUnclippedBoundsInRoot().top)
-        compose.onNodeWithText("2 opened").performClick()
+        video.assertIsDisplayed()
         photo.assertDoesNotExist()
+        compose.onNodeWithContentDescription("Photo, Opened", substring = true).performClick()
+        photo.assertIsDisplayed()
         video.assertDoesNotExist()
     }
 
     @Test
-    fun runsRespectLocalDaysDirectionAndUnopenedReceipts() {
-        val zone = ZoneId.of("America/Chicago")
-        val midnight = Instant.parse("2026-12-05T06:00:00Z")
+    fun senderHeadingsRestartWhenTheDayOrSenderChanges() {
+        val midnight = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant()
         fun receipt(minute: Int, sent: Boolean = true, opened: Boolean = true): FriendHistoryEntry {
             val date = midnight.plusSeconds(minute * 60L)
             return FriendHistoryEntry(minute.toString(), sent, date, if (opened) date else null)
@@ -178,9 +204,16 @@ class FriendHistoryTest {
             receipt(6), receipt(5), receipt(4, opened = false), receipt(3, opened = false),
             receipt(2, sent = false), receipt(1), receipt(0), receipt(-1),
         )
-        val runs = historyRuns(items, zone)
-        assertEquals(listOf("6", "4", "3", "2", "1", "-1"), runs.map { it.newest.id })
-        assertEquals(items, runs.flatMap { it.entries })
+        compose.setContent {
+            WhispTheme {
+                FriendHistoryScreen(person, source = testHistory { _, _, _ ->
+                    FriendHistoryPage(7u, 1u, items, null)
+                })
+            }
+        }
+        compose.onAllNodes(hasText("You"), useUnmergedTree = true).assertCountEquals(3)
+        compose.onAllNodes(hasText("Unopened")).assertCountEquals(2)
+        compose.onAllNodes(hasText("Opened")).assertCountEquals(6)
     }
 
     @Test

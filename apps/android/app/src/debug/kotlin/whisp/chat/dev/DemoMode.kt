@@ -30,6 +30,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import whisp.chat.BuildConfig
 import whisp.chat.feature.camera.DemoCamera
 import whisp.chat.feature.camera.RecordingResult
 import whisp.chat.media.WhispPlayer
@@ -47,6 +48,10 @@ import java.io.File
  * demo path (verified by `verifyReleaseHasNoDemoMode`).
  */
 object DemoMode {
+    const val previewReceipts = BuildConfig.PREVIEW_RECEIPTS
+
+    internal fun receiptCore(context: Context, scope: kotlinx.coroutines.CoroutineScope) = if (previewReceipts) ReceiptCore(context, scope) else null
+
     /** The folder demo media is read from (app-specific external storage; adb can write it). */
     fun folder(context: Context): File? = context.getExternalFilesDir(FOLDER)
 

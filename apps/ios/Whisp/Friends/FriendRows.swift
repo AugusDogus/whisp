@@ -5,60 +5,74 @@ import WhispCore
 /// The friends list content: core rows (already merged with the inbox and
 /// outbox by the core) plus anyone with unread whisps who isn't a friend.
 struct FriendRows: Equatable, Sendable {
+  /// Only name the media when every unread direct delivery is accounted for and agrees.
+  struct DirectSummary: Hashable, Sendable {
+    var newest: InboxItem
+    var count = 1
+    var name: String?
+    var commonKind: MediaKind?
+
+    init(_ item: InboxItem) {
+      newest = item
+      name = item.senderName
+      commonKind = item.mediaKind
+    }
+
+    mutating func add(_ item: InboxItem) {
+      count += 1
+      if item.receivedAt > newest.receivedAt { newest = item }
+      if name == nil { name = item.senderName }
+      if item.mediaKind != commonKind { commonKind = nil }
+    }
+  }
+
   struct Row: Identifiable, Hashable, Sendable {
     let friend: Friend
     /// False for a sender who is not (or no longer) in the friends list.
     let isFriend: Bool
+    var direct: DirectSummary?
     var id: String { friend.id }
+
+    var status: FriendStatus {
+      let latest = FriendStatus(friend)
+      guard friend.unreadCount > 0 else { return latest }
+      if let direct {
+        let kind = direct.count == friend.unreadCount ? direct.commonKind : nil
+        return .received(kind, at: direct.newest.receivedAt, unread: true)
+      }
+      if case .received(let kind, let at, true) = latest {
+        return .received(friend.unreadCount == 1 ? kind : nil, at: at, unread: true)
+      }
+      return .received(nil, at: nil, unread: true)
+    }
   }
 
   let rows: [Row]
 
   init(friends: [Friend], inbox: [InboxItem]) {
-    var newestDirect: [String: InboxItem] = [:]
-    newestDirect.reserveCapacity(min(inbox.count, 32))
-    var known = Set<String>()
-    known.reserveCapacity(friends.count)
-    for friend in friends { known.insert(friend.id) }
-
-    var strangerSummary: [String: (count: Int, latest: InboxItem, name: String?)] = [:]
-    for item in inbox {
-      if item.groupId == nil {
-        if let existing = newestDirect[item.senderId] {
-          if item.receivedAt > existing.receivedAt { newestDirect[item.senderId] = item }
-        } else {
-          newestDirect[item.senderId] = item
-        }
-      }
-      if !known.contains(item.senderId) {
-        if var existing = strangerSummary[item.senderId] {
-          existing.count += 1
-          if item.receivedAt > existing.latest.receivedAt { existing.latest = item }
-          if existing.name == nil { existing.name = item.senderName }
-          strangerSummary[item.senderId] = existing
-        } else {
-          strangerSummary[item.senderId] = (1, item, item.senderName)
-        }
+    var direct: [String: DirectSummary] = [:]
+    direct.reserveCapacity(min(inbox.count, 32))
+    for item in inbox where item.groupId == nil {
+      if direct[item.senderId] == nil {
+        direct[item.senderId] = DirectSummary(item)
+      } else {
+        direct[item.senderId]?.add(item)
       }
     }
-
-    var rows: [Row] = []
-    rows.reserveCapacity(friends.count + strangerSummary.count)
+    var rows = friends.map { friend in
+      let summary = direct.removeValue(forKey: friend.id)
+      return Row(friend: friend.showingUnread(summary?.newest), isFriend: true, direct: summary)
+    }
     // Preserve prior tie-breaking order: strangers sorted descending by senderId appear first.
-    if !strangerSummary.isEmpty {
-      for (senderId, info) in strangerSummary.sorted(by: { $0.key > $1.key }) {
-        rows.append(
-          Row(
-            friend: Friend(
-              id: senderId, name: info.name ?? "Someone", imageUrl: nil, streak: 0,
-              unreadCount: UInt32(info.count),
-              activity: .received(mediaKind: info.latest.mediaKind, at: info.latest.receivedAt, unread: true)),
-            isFriend: false))
-      }
+    let strangers = direct.sorted(by: { $0.key > $1.key }).map { senderId, info in
+      Row(
+        friend: Friend(
+          id: senderId, name: info.name ?? "Someone", imageUrl: nil, streak: 0,
+          unreadCount: UInt32(info.count),
+          activity: .received(mediaKind: info.newest.mediaKind, at: info.newest.receivedAt, unread: true)),
+        isFriend: false, direct: info)
     }
-    for friend in friends {
-      rows.append(Row(friend: friend.showingUnread(newestDirect[friend.id]), isFriend: true))
-    }
+    rows.insert(contentsOf: strangers, at: 0)
     self.rows = Self.ordered(rows)
   }
 
@@ -72,7 +86,7 @@ struct FriendRows: Equatable, Sendable {
   /// (as on Android); the incoming order breaks any remaining tie.
   static func ordered(_ rows: [Row]) -> [Row] {
     func rank(_ row: Row) -> (tier: Int, date: Date) {
-      let status = FriendStatus(row.friend)
+      let status = row.status
       switch status {
       case .received(_, let at, true): return (0, at ?? .distantPast)
       case .sending, .failed, .notDelivered: return (1, .distantPast)
@@ -145,10 +159,7 @@ enum FriendStatus: Equatable {
     }
   }
 
-  /// Unread whisps win over the latest activity: someone whose whisps are
-  /// waiting reads "New whisp", never "Sent" or "Opened" under a lit ring.
-  /// Your own sends in flight or stuck keep their line (the count capsule and
-  /// bold name still say something waits).
+  /// Preserve pending sends in the profile. The list uses Row.status to prioritize the open action.
   init(_ friend: Friend) {
     let latest = FriendStatus(friend.activity, encryptionReady: friend.encryptionReady)
     switch latest {
@@ -157,7 +168,9 @@ enum FriendStatus: Equatable {
     }
   }
 
-  var text: String {
+  var text: String { text(unreadCount: 1) }
+
+  func text(unreadCount: UInt32) -> String {
     switch self {
     case .sending(.uploading), .sending(.delivering): "Sending"
     case .sending(.retrying): "Waiting to retry"
@@ -165,14 +178,31 @@ enum FriendStatus: Equatable {
     case .failed: "Failed to send"
     case .notDelivered: "Not delivered"
     case .needsUpdate: "Needs to update whisp"
-    case .sent(_, _, let opened): opened ? "Opened" : "Sent"
-    case .received(let kind, _, let unread): unread ? (kind == .video ? "New video" : "New whisp") : "Received"
+    case .sent(_, _, let opened): opened ? "They opened" : "Sent"
+    case .received(_, _, false): "You opened"
+    case .received(_, _, true): unreadCount > 1 ? "\(unreadCount) new \(mediaName)s" : "New \(mediaName)"
     case .idle: "Tap to send a whisp"
+    }
+  }
+
+  func spokenText(unreadCount: UInt32) -> String {
+    switch self {
+    case .sent(_, _, let opened): opened ? "They opened your \(mediaName)" : "You sent a \(mediaName)"
+    case .received(_, _, false): "You opened a \(mediaName)"
+    default: text(unreadCount: unreadCount)
     }
   }
 
   /// A paused send the friends list can retry in place.
   var isPaused: Bool { self == .sending(.blocked) }
+
+  private var mediaName: String {
+    switch mediaKind {
+    case .photo: "photo"
+    case .video: "video"
+    case nil: "whisp"
+    }
+  }
 
   var mediaKind: MediaKind? {
     switch self {

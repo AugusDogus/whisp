@@ -26,6 +26,7 @@
       var session: SessionState = .unknown
       var stored: SessionState
       var inbox: [InboxItem]
+      var histories: [String: FriendHistoryPage]
       var groupInbox: [String: [InboxItem]]
       var outbox: [OutboxItem]
       var friends: [Friend]
@@ -68,14 +69,15 @@
       friends: [Friend] = PreviewData.friends(), inbox: [InboxItem] = PreviewData.inbox(),
       outbox: [OutboxItem] = [], requests: [FriendRequest] = PreviewData.requests,
       groups: [GroupSummary] = PreviewData.groups(), safety: SafetyStatus = .allowed,
-      latency: Duration = .milliseconds(450), profiles: [String: DiscordProfile] = [:]
+      latency: Duration = .milliseconds(450), profiles: [String: DiscordProfile] = [:],
+      histories: [String: FriendHistoryPage] = [:]
     ) {
       self.behavior = behavior
       self.profiles = profiles
       self.latency = latency
       state = Mutex(
         State(
-          stored: storedSession, inbox: inbox, groupInbox: groups.isEmpty ? [:] : PreviewData.groupInbox(),
+          stored: storedSession, inbox: inbox, histories: histories, groupInbox: groups.isEmpty ? [:] : PreviewData.groupInbox(),
           outbox: outbox, friends: friends, requests: requests, groups: groups,
           groupDetails: PreviewData.groupDetails, directory: PreviewData.directory, blocked: PreviewData.blocked,
           safety: safety, devices: PreviewData.devices()))
@@ -193,7 +195,7 @@
     func historyMedia(friendId: String, page: FriendHistoryPage) async throws -> FriendHistoryPage { page }
     func friendHistory(friendId: String, filter: HistoryFilter, cursor: String?) async throws -> FriendHistoryPage {
       try await network("friend_history")
-      let page = PreviewData.history()
+      let page = state.withLock { $0.histories[friendId] } ?? PreviewData.history()
       return page.filtered(by: filter)
     }
 
@@ -475,6 +477,9 @@
         if let item = state.inbox.first(where: { $0.deliveryId == deliveryId }),
           let index = state.friends.firstIndex(where: { $0.id == item.senderId }), state.friends[index].unreadCount > 0
         {
+          if let receipt = state.histories[item.senderId]?.entries.firstIndex(where: { $0.id == deliveryId }) {
+            state.histories[item.senderId]?.entries[receipt].openedAt = AppClock.now
+          }
           state.friends[index].unreadCount -= 1
           if state.friends[index].unreadCount == 0, case .received(let kind, let at, true)? = state.friends[index].activity {
             state.friends[index].activity = .received(mediaKind: kind, at: at, unread: false)

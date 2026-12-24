@@ -30,11 +30,8 @@ struct RailEntry: Identifiable, Equatable {
     count > 0 ? RingState(ring: .unread(kind, count: count)) : .none
   }
 
-  /// "1 new whisp", or "2 new videos" when the newest is a video.
-  var countText: String {
-    let noun = kind == .video ? "video" : "whisp"
-    return count == 1 ? "1 new \(noun)" : "\(count) new \(noun)s"
-  }
+  /// A rail entry can contain several media types.
+  var countText: String { count == 1 ? "1 new whisp" : "\(count) new whisps" }
 
   var accessibilityLabel: String { "\(name), \(countText)" }
 

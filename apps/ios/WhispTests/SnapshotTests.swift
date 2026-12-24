@@ -59,6 +59,13 @@ import WhispCore
     }
   }
 
+  @Test func friendHistoryScrolled() async throws {
+    let friend = Friend(id: "u-maya", name: "Maya Chen", imageUrl: nil, streak: 12, unreadCount: 0)
+    try await render("friend-history-scrolled", style: .dark, capturing: .whenStill) {
+      FriendHistory(friend: friend).environment(makeModel(LongHistoryCore()))
+    }
+  }
+
   @Test func signIn() async throws {
     try await render("sign-in") {
       let model = signedOut()
@@ -389,7 +396,7 @@ import WhispCore
     try await render("friend-row-statuses") {
       List {
         ForEach(friends, id: \.id) { friend in
-          FriendRowView(friend: friend, retry: {}) {}
+          FriendRowView(row: .init(friend: friend, isFriend: true), retry: {}) {}
         }
       }
       .previewEnvironment(.signedIn)
@@ -403,7 +410,7 @@ import WhispCore
         List {
           Section("Friends") {
             ForEach(PreviewData.friends(), id: \.id) { friend in
-              FriendRowView(friend: friend, retry: {}) {}
+              FriendRowView(row: .init(friend: friend, isFriend: true), retry: {}) {}
             }
           }
         }
@@ -530,25 +537,25 @@ import WhispCore
   }
 
   @Test func friendProfile() async throws {
-    try await render("friend-profile", settle: .seconds(2)) {
+    try await render("friend-profile", settle: .seconds(5), capturing: .whenStill) {
       Color(.systemBackground)
         .sheet(isPresented: .constant(true)) {
           FriendProfileSheet(person: Person(id: "u-maya", name: "Maya Chen", imageURL: nil))
             .presentationDetents([.large])
         }
-        .previewEnvironment(.signedIn)
+        .previewEnvironment(.signedIn, latency: .zero)
     }
   }
 
   /// A direct conversation downgraded from post-quantum by the friend's device.
   @Test func friendProfileDowngraded() async throws {
-    try await render("friend-profile-downgraded", settle: .seconds(2)) {
+    try await render("friend-profile-downgraded", settle: .seconds(5), capturing: .whenStill) {
       Color(.systemBackground)
         .sheet(isPresented: .constant(true)) {
           FriendProfileSheet(person: Person(id: "u-noah", name: "Noah Kim", imageURL: nil))
             .presentationDetents([.large])
         }
-        .previewEnvironment(.signedIn)
+        .previewEnvironment(.signedIn, latency: .zero)
     }
   }
 
@@ -583,7 +590,7 @@ import WhispCore
 
   @Test func group() async throws {
     try await render("group", settle: .seconds(2)) {
-      NavigationStack { GroupScreen(groupId: "g-climb") }.previewEnvironment(.signedIn)
+      NavigationStack { GroupScreen(groupId: "g-climb") }.previewEnvironment(.signedIn, latency: .zero)
     }
   }
 
@@ -888,7 +895,7 @@ import WhispCore
       ProfileScreen().previewEnvironment(.signedIn).dynamicTypeSize(.accessibility5)
     }
     try await render("group-ax5", settle: .seconds(2)) {
-      NavigationStack { GroupScreen(groupId: "g-climb") }.previewEnvironment(.signedIn).dynamicTypeSize(.accessibility5)
+      NavigationStack { GroupScreen(groupId: "g-climb") }.previewEnvironment(.signedIn, latency: .zero).dynamicTypeSize(.accessibility5)
     }
     try await render("add-friends-ax5", settle: .seconds(1.5)) {
       Color(.systemBackground)
@@ -903,7 +910,7 @@ import WhispCore
   /// The rollout screens in dark.
   @Test func rolloutScreensDark() async throws {
     try await render("group-dark", style: .dark, settle: .seconds(2)) {
-      NavigationStack { GroupScreen(groupId: "g-climb") }.previewEnvironment(.signedIn)
+      NavigationStack { GroupScreen(groupId: "g-climb") }.previewEnvironment(.signedIn, latency: .zero)
     }
     try await render("group-empty-dark", style: .dark, settle: .seconds(2)) {
       NavigationStack { GroupScreen(groupId: "g-fam") }.previewEnvironment(.signedIn)
@@ -920,12 +927,12 @@ import WhispCore
     try await render("add-friends-dark", style: .dark, settle: .seconds(1.5)) {
       Color(.systemBackground).sheet(isPresented: .constant(true)) { AddFriendsSheet() }.previewEnvironment(.signedIn)
     }
-    try await render("friend-profile-dark", style: .dark, settle: .seconds(2)) {
+    try await render("friend-profile-dark", style: .dark, settle: .seconds(5), capturing: .whenStill) {
       Color(.systemBackground)
         .sheet(isPresented: .constant(true)) {
           FriendProfileSheet(person: Person(id: "u-maya", name: "Maya Chen", imageURL: nil)).presentationDetents([.large])
         }
-        .previewEnvironment(.signedIn)
+        .previewEnvironment(.signedIn, latency: .zero)
     }
     try await render("report-dark", style: .dark, settle: .seconds(1.5), capturing: .whenStill) {
       Color(.systemBackground)
@@ -1043,7 +1050,7 @@ import WhispCore
   @Test func friendsListDetail() async throws {
     guard UIDevice.current.userInterfaceIdiom == .pad else { return }
     try await render("friends-list-detail", landscape: true, settle: .seconds(4)) {
-      let model = PreviewEnvironment.signedIn.makeModel()
+      let model = PreviewEnvironment.signedIn.makeModel(latency: .zero)
       model.router.tab = .friends
       model.router.friendsPath = [.group("g-climb")]
       return MainTabView().environment(model).environment(model.router)
@@ -1219,6 +1226,17 @@ import WhispCore
       try #require(image.cgImage), named: name,
       references: tests.appending(path: "__Snapshots__/\(isPad ? "iPad" : "iPhone")", directoryHint: .isDirectory),
       failures: directory.appending(path: "Failures", directoryHint: .isDirectory), changeThreshold: changeThreshold)
+  }
+}
+
+private final class LongHistoryCore: StubCore, @unchecked Sendable {
+  override func cachedFriendHistory(friendId: String) -> FriendHistoryPage? {
+    let now = Calendar.current.startOfDay(for: PreviewData.clock).addingTimeInterval(6 * 3600)
+    let entries = (0..<40).map { i in
+      FriendHistoryEntry(id: String(i), sentByMe: i.isMultiple(of: 2),
+        sentAt: now.addingTimeInterval(-60 * Double(i)), openedAt: i == 0 ? nil : now)
+    }
+    return FriendHistoryPage(sent: 20, received: 20, entries: entries, nextCursor: nil)
   }
 }
 

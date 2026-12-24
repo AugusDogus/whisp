@@ -19,7 +19,7 @@ struct FriendHistory: View {
   @State private var history: HistoryModel
   @State private var showFilters: Bool
   @State private var expandedID: String?
-  @State private var compact = false
+  private let fade: CGFloat = 35
   @Environment(\.isStill) private var isStill
 
   init(friend: Friend, filter: HistoryFilter = .all) {
@@ -33,25 +33,37 @@ struct FriendHistory: View {
 
   var body: some View {
     VStack(spacing: 0) {
+      VStack(spacing: 8) {
+        summary
+        if showFilters {
+          Picker("History", selection: Binding(get: { filter }, set: { select($0) })) {
+            Text("All").tag(HistoryFilter.all)
+            Text("Sent").tag(HistoryFilter.sent)
+            Text("Received").tag(HistoryFilter.received)
+          }
+          .pickerStyle(.segmented).controlSize(.large)
+        }
+      }
+      .padding(.top, 8)
       ScrollView {
         LazyVStack(spacing: 0) {
-          olderReceipts.padding(.top, 12)
+          olderReceipts.padding(.top, fade)
           if let entries = page?.entries {
             if entries.isEmpty {
               ContentUnavailableView(emptyTitle, systemImage: "clock")
             } else {
-              let runs = HistoryRun.group(entries)
-              ForEach(runs.enumerated().reversed(), id: \.element.id) { index, run in
-                let first = index == runs.count - 1 || runs[index + 1].day != run.day
-                let last = index == 0 || runs[index - 1].day != run.day
+              // Delivery IDs stay stable when either end of the timeline grows.
+              ForEach(entries.enumerated().reversed(), id: \.element.id) { i, entry in
+                let older = i + 1 < entries.count ? entries[i + 1] : nil
+                let heading = entry.heading(after: older)
                 VStack(spacing: 0) {
-                  if first { day(run.day) }
+                  if heading == .day { day(entry.sentAt) }
                   HistoryReceipt(
-                    run: run, friendName: friend.name, first: first, last: last,
-                    expanded: expandedID == run.id
+                    entry: entry, friendName: friend.name, showSender: heading != .none,
+                    expanded: expandedID == entry.id
                   ) {
                     withAnimation(isStill ? nil : .snappy(duration: 0.2)) {
-                      expandedID = expandedID == run.id ? nil : run.id
+                      expandedID = expandedID == entry.id ? nil : entry.id
                     }
                   }
                 }
@@ -61,35 +73,19 @@ struct FriendHistory: View {
         }
         .padding(.bottom, 4)
       }
-      .defaultScrollAnchor(page?.entries.isEmpty == false ? .bottom : .top)
+      .defaultScrollAnchor(.bottom)
+      .defaultScrollAnchor(.top, for: .alignment)
       .onScrollGeometryChange(for: Bool.self) { geometry in
         geometry.contentSize.height > geometry.containerSize.height &&
           geometry.contentOffset.y + geometry.contentInsets.top < 240
       } action: { _, nearTop in
         if nearTop, page?.nextCursor != nil, history.problem == nil { history.fetchMore() }
       }
-      .onScrollGeometryChange(for: Bool.self) { geometry in
-        geometry.contentSize.height - geometry.visibleRect.maxY > 56
-      } action: { _, scrolled in
-        compact = scrolled
-      }
       .id(filter)
-      .safeAreaBar(edge: .top, spacing: 0) {
-        VStack(spacing: 8) {
-          summary
-          if showFilters {
-            Picker("History", selection: Binding(get: { filter }, set: { select($0) })) {
-              Text("All").tag(HistoryFilter.all)
-              Text("Sent").tag(HistoryFilter.sent)
-              Text("Received").tag(HistoryFilter.received)
-            }
-            .pickerStyle(.segmented).controlSize(.large)
-          }
-        }
-        .padding(.vertical, 8)
+      .overlay(alignment: .top) {
+        edgeFade(from: .top, to: .bottom).frame(height: fade)
       }
       .safeAreaInset(edge: .bottom, spacing: 0) {
-        let surface = Color(.systemBackground)
         Button(action: model.router.composeFromHistory) {
           HStack(spacing: 9) {
             Image(systemName: "camera.fill").font(.title3)
@@ -104,13 +100,9 @@ struct FriendHistory: View {
         .buttonStyle(.plain)
         .disabled(model.camera.capture != nil || model.camera.isCapturing)
         .shadow(color: .black.opacity(0.13), radius: 6, y: 3)
-        .padding(.top, 35).padding(.bottom, 8)
+        .padding(.top, fade).padding(.bottom, 8)
         .frame(maxWidth: .infinity)
-        .background {
-          LinearGradient(colors: [surface.opacity(0), surface.opacity(0.68), surface],
-            startPoint: .top, endPoint: .bottom)
-            .allowsHitTesting(false)
-        }
+        .background { edgeFade(from: .bottom, to: .top) }
       }
     }
     .padding(.horizontal, 16)
@@ -121,6 +113,14 @@ struct FriendHistory: View {
       guard phase != .background, !model.router.isComposingFromHistory else { return }
       await history.follow(friendID: friend.id, core: model.core, active: phase == .active)
     }
+  }
+
+  private func edgeFade(from start: UnitPoint, to end: UnitPoint) -> some View {
+    let surface = Color(.systemBackground)
+    return LinearGradient(colors: [surface, surface.opacity(0.68), surface.opacity(0)],
+      startPoint: start, endPoint: end)
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
   }
 
   private struct LoadKey: Equatable {
@@ -159,44 +159,40 @@ struct FriendHistory: View {
   }
 
   private var summary: some View {
-    let totals = history.totals
-    return VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 12) {
-        Button {
-          model.router.history.reset()
-          model.router.friendsSheet = .profile(Person(friend))
-        } label: {
-          HStack(spacing: 10) {
-            Avatar(Person(friend), size: compact ? 30 : 40)
-              .overlay { if friend.unreadCount > 0 { Circle().stroke(Theme.signal, lineWidth: 2).padding(-3) } }
-            Text(friend.name).font(compact ? .headline : .title3.bold()).lineLimit(1)
+    HStack(spacing: 12) {
+      Button {
+        model.router.history.reset()
+        model.router.friendsSheet = .profile(Person(friend))
+      } label: {
+        HStack(spacing: 10) {
+          Avatar(Person(friend), size: 40)
+            .overlay { if friend.unreadCount > 0 { Circle().stroke(Theme.signal, lineWidth: 2).padding(-3) } }
+          VStack(alignment: .leading, spacing: 2) {
+            Text(friend.name).font(.headline).lineLimit(1)
+            if let totals = history.totals {
+              Text("\(totals.sent.formatted()) sent · \(totals.received.formatted()) received")
+                .font(.subheadline).foregroundStyle(Theme.ash).monospacedDigit()
+            }
           }
-          .padding(.leading, 8).padding(.trailing, 16)
-          .frame(minHeight: compact ? 46 : 58)
-          .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .accessibilityHint("View profile")
-        Spacer(minLength: 0)
-        Button {
-          showFilters.toggle()
-          if !showFilters { select(.all) }
-        } label: {
-          Image(systemName: "line.3.horizontal.decrease")
-            .frame(width: 46, height: 46).contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .accessibilityLabel(showFilters ? Text("Hide history filters") : Text("Show history filters"))
+        .padding(.leading, 10).padding(.trailing, 20).padding(.vertical, 9)
+        .contentShape(Capsule())
       }
-      if !compact, let totals {
-        Text("\(totals.sent.formatted()) sent · \(totals.received.formatted()) received")
-          .font(.subheadline).foregroundStyle(Theme.ash).monospacedDigit()
-          .padding(.leading, 6)
+      .buttonStyle(.plain)
+      .glassEffect(.regular.interactive(), in: .capsule)
+      .accessibilityHint("View profile")
+      Spacer(minLength: 0)
+      Button {
+        showFilters.toggle()
+        if !showFilters { select(.all) }
+      } label: {
+        Image(systemName: "line.3.horizontal.decrease")
+          .frame(width: 46, height: 46).contentShape(Circle())
       }
+      .buttonStyle(.plain)
+      .glassEffect(.regular.interactive(), in: .circle)
+      .accessibilityLabel(showFilters ? Text("Hide history filters") : Text("Show history filters"))
     }
-    .animation(isStill ? nil : .snappy(duration: 0.22), value: compact)
   }
 
   private func day(_ date: Date) -> some View {
@@ -205,101 +201,67 @@ struct FriendHistory: View {
     let label: Text = switch days {
     case 0: Text("Today")
     case 1: Text("Yesterday")
-    default: Text(date, format: .dateTime.weekday(.abbreviated))
+    default: Text(date, format: .dateTime.weekday(.wide))
     }
     let stamp = Text(date, format: .dateTime.month().day())
-    return Text("\(label), \(stamp)").font(.subheadline.weight(.medium)).foregroundStyle(Theme.ash)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .accessibilityAddTraits(.isHeader)
-      .padding(.leading, 6).padding(.top, 18).padding(.bottom, 8)
+    return HStack(spacing: 12) {
+      Color(uiColor: .separator).frame(height: 0.5).accessibilityHidden(true)
+      Text("\(label), \(stamp)").font(.caption.weight(.semibold)).foregroundStyle(Theme.ash)
+        .layoutPriority(1)
+      Color(uiColor: .separator).frame(height: 0.5).accessibilityHidden(true)
+    }
+    .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+    .padding(.top, 18)
   }
 }
 
 private struct HistoryReceipt: View {
-  let run: HistoryRun
+  let entry: FriendHistoryEntry
   let friendName: String
-  let first: Bool
-  let last: Bool
+  let showSender: Bool
   let expanded: Bool
   let toggle: () -> Void
 
-  private var entry: FriendHistoryEntry { run.newest }
-  private var many: Bool { run.entries.count > 1 }
-  private var unopened: Bool { entry.openedAt == nil }
-  private var status: Text {
-    if many { return Text("\(run.entries.count) opened") }
-    return unopened ? Text("Unopened") : Text("Opened")
-  }
-
-  private var time: String {
-    let end = entry.sentAt.formatted(date: .omitted, time: .shortened)
-    guard many, let oldest = run.entries.last else { return end }
-    let start = oldest.sentAt.formatted(date: .omitted, time: .shortened)
-    return start == end ? end : "\(start)–\(end)"
-  }
-
   var body: some View {
     let name = entry.sentByMe ? Text("You") : Text(friendName)
-    let uniform = run.entries.allSatisfy { $0.mediaKind == entry.mediaKind }
-    let glyph: ReceiptGlyph = uniform ? ReceiptGlyph(entry)
-      : entry.sentByMe ? .sent(opened: true, video: false) : .received(unread: false, video: false)
-    let summary = uniform ? kind(entry).map { Text("\($0), \(status)") } ?? status : status
-    VStack(alignment: .leading, spacing: 0) {
-      Button(action: toggle) {
-        HStack(spacing: 10) {
-          glyph.frame(width: 20, height: 20)
-          ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) {
-              name.font(.body.weight(.medium))
-              Text("·").foregroundStyle(Theme.ash)
-              statusLabel
-              Spacer(minLength: 4)
-              stamp
-            }.fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 3) {
-              name.font(.body.weight(.medium)).lineLimit(2)
-              statusLabel
-              stamp
-            }
+    let sender = entry.sentByMe ? Accent.current.historyYou : Accent.current.historyFriend
+    let unopened = entry.openedAt == nil
+    let sent = Text(entry.sentAt, style: .time)
+    let status = unopened ? Text("Unopened") : Text("Opened")
+    let summary = kind.map { Text("\($0), \(status)") } ?? status
+    Button(action: toggle) {
+      VStack(alignment: .leading, spacing: 2) {
+        if showSender {
+          HStack {
+            name.font(.caption.weight(.semibold)).foregroundStyle(sender).lineLimit(1)
+            Spacer(minLength: 0)
+            sent.foregroundStyle(Theme.ash).monospacedDigit().layoutPriority(1)
+          }
+          .font(.caption2.weight(.medium))
+        }
+        VStack(alignment: .leading, spacing: 0) {
+          HStack(spacing: 6) {
+            ReceiptGlyph(entry).frame(width: 18, height: 18)
+            status.font(.subheadline.weight(unopened ? .semibold : .regular)).foregroundStyle(Theme.primary)
+          }
+          .frame(minHeight: showSender ? 32 : 44)
+          if expanded {
+            details.font(.caption).foregroundStyle(Theme.ash).padding(.bottom, 8)
           }
         }
-        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-        .padding(.horizontal, 14).padding(.vertical, 1)
-        .contentShape(Rectangle())
+        .padding(.leading, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .leading) { sender.frame(width: 1).accessibilityHidden(true) }
       }
-      .buttonStyle(.plain)
-      .accessibilityLabel(Text("\(name), \(time), \(summary)"))
-      .accessibilityHint(expanded ? Text("Hide times") : Text("Show times"))
-      if expanded {
-        ForEach(run.entries.reversed(), id: \.id) { item in
-          details(item).font(.footnote).foregroundStyle(Theme.ash)
-            .padding(.leading, 44).padding(.trailing, 12).padding(.bottom, 12)
-        }
-      }
+      .contentShape(Rectangle())
     }
-    .background(Color(uiColor: expanded ? .tertiarySystemFill : .secondarySystemBackground),
-      in: UnevenRoundedRectangle(
-        topLeadingRadius: first ? 22 : 5, bottomLeadingRadius: last ? 22 : 5,
-        bottomTrailingRadius: last ? 22 : 5, topTrailingRadius: first ? 22 : 5))
-    .padding(.top, first ? 0 : 2)
+    .buttonStyle(.plain)
+    .padding(.top, showSender ? 9 : 0)
+    .accessibilityLabel(expanded ? Text("\(name), \(status), \(details)") : Text("\(name), \(sent), \(summary)"))
+    .accessibilityHint(expanded ? Text("Hide times") : Text("Show times"))
   }
 
-  private var statusLabel: some View {
-    status.font(.subheadline.weight(unopened ? .semibold : .regular))
-      .foregroundStyle(unopened ? Theme.signalInk : Theme.ash)
-  }
-
-  private var stamp: some View {
-    HStack(spacing: 4) {
-      Text(time).monospacedDigit()
-      if many {
-        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2.weight(.semibold))
-      }
-    }
-    .font(.footnote).foregroundStyle(Theme.ash)
-  }
-
-  private func kind(_ entry: FriendHistoryEntry) -> Text? {
+  private var kind: Text? {
     switch entry.mediaKind {
     case .photo: Text("Photo")
     case .video: Text("Video")
@@ -307,16 +269,17 @@ private struct HistoryReceipt: View {
     }
   }
 
-  private func details(_ entry: FriendHistoryEntry) -> Text {
-    let sent = Text(entry.sentAt, style: .time)
-    var times = Text("Sent \(sent)")
-    if let opened = entry.openedAt {
-      let sameDay = Calendar.current.isDate(opened, inSameDayAs: entry.sentAt)
-      let stamp = sameDay ? opened.formatted(date: .omitted, time: .shortened)
-        : opened.formatted(.dateTime.month().day().hour().minute())
-      times = Text("Sent \(sent) · Opened \(stamp)")
-    }
-    if let kind = kind(entry) { return Text("\(kind) · \(times)") }
+  private var details: Text {
+    if let kind { return Text("\(kind) · \(times)") }
     return times
+  }
+
+  private var times: Text {
+    let sent = Text(entry.sentAt, style: .time)
+    guard let opened = entry.openedAt else { return Text("Sent \(sent)") }
+    let sameDay = Calendar.current.isDate(opened, inSameDayAs: entry.sentAt)
+    let stamp = sameDay ? opened.formatted(date: .omitted, time: .shortened)
+      : opened.formatted(.dateTime.month().day().hour().minute())
+    return Text("Sent \(sent) · Opened \(stamp)")
   }
 }

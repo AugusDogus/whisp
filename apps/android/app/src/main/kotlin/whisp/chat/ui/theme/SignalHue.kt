@@ -26,8 +26,7 @@ import kotlin.math.sqrt
  * keeps each stop's guarantee (the signal 3:1 on light and dark surfaces,
  * white digits 4.5:1 on it, the inks 7:1). Chroma stays whisp's, as far as
  * sRGB allows at that hue and luminance, so the signal stays vivid against the
- * brand neutrals. Surfaces and actions never take the hue. Photos and videos
- * share it.
+ * brand neutrals. Surfaces and actions never take the hue. Known media receipts use their own colors.
  */
 @Immutable
 sealed interface SignalHue {

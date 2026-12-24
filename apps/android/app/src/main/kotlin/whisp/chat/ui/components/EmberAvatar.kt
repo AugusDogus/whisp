@@ -99,7 +99,7 @@ fun EmberAvatar(
     val ambient = pageAmbientMotion
     val unread = ring as? AvatarRing.Unread
     val darkSurface = scheme.surface.luminance() < 0.5f
-    // Photo and video share the accent; the play glyph in the status line tells them apart.
+    // The ring marks unread count. The receipt in the status line identifies the media.
     val accent = brand.signal
     // The sweep's sheen stays at 3:1 on its surface: deeper on light, lilac on dark.
     val sheen = if (darkSurface) brand.signalLight else brand.signalDeep

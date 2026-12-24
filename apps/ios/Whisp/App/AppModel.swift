@@ -530,7 +530,7 @@ final class AppModel {
   /// out of the avatar registered as `source` when there is one.
   func openWhisps(from senderId: String, source: String? = nil) {
     let sender = person(for: senderId)
-    let entries = inbox.filter { $0.senderId == senderId }.map { ViewerEntry(item: $0, sender: sender) }
+    let entries = inbox.filter { $0.senderId == senderId && $0.groupId == nil }.map { ViewerEntry(item: $0, sender: sender) }
     if let request = ViewerRequest(entries: entries) { router.view(request, from: source) }
   }
 
@@ -617,21 +617,10 @@ final class AppModel {
     access(keyPath: \.inbox)
     access(keyPath: \.groups)
     if let cachedRailEntries { return cachedRailEntries }
-    var directSummary: [String: (count: Int, newest: InboxItem)] = [:]
-    directSummary.reserveCapacity(min(inbox.count, 32))
-    for item in inbox where item.groupId == nil {
-      if var existing = directSummary[item.senderId] {
-        existing.count += 1
-        if item.receivedAt > existing.newest.receivedAt { existing.newest = item }
-        directSummary[item.senderId] = existing
-      } else {
-        directSummary[item.senderId] = (1, item)
-      }
-    }
     var entries: [RailEntry] = []
-    entries.reserveCapacity(directSummary.count + groups.count)
+    entries.reserveCapacity(min(inbox.count, 32) + groups.count)
     for row in friendRows.rows {
-      guard let summary = directSummary[row.id] else { continue }
+      guard let summary = row.direct else { continue }
       entries.append(
         RailEntry(
           id: row.id, name: row.friend.name, count: summary.count,
@@ -729,7 +718,7 @@ final class AppModel {
 
   /// Tapping a friend: open their unread whisps, or reply with the camera.
   func select(_ friend: Friend, source: String? = nil) {
-    if inbox.contains(where: { $0.senderId == friend.id }) {
+    if inbox.contains(where: { $0.senderId == friend.id && $0.groupId == nil }) {
       openWhisps(from: friend.id, source: source)
     } else {
       router.compose(to: .friends([friend.id]))

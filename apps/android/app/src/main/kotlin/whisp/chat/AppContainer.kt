@@ -16,6 +16,8 @@ import whisp.chat.core.LegacyImporter
 import whisp.chat.core.Platform
 import whisp.chat.core.TransportSecurity
 import whisp.chat.core.WhispCore
+import whisp.chat.core.WhispCoreInterface
+import whisp.chat.dev.DemoMode
 import whisp.chat.data.AuthCallbacks
 import whisp.chat.data.KeystoreSecureStore
 import whisp.chat.data.ListRefreshes
@@ -66,7 +68,8 @@ class AppContainer(context: Context) {
     )
 
     /** The shared Rust core. Construction validates the config and does no I/O. */
-    val core: WhispCore = WhispCore(coreConfig(appContext), KeystoreSecureStore(appContext))
+    val core: WhispCoreInterface = DemoMode.receiptCore(appContext, applicationScope)
+        ?: WhispCore(coreConfig(appContext), KeystoreSecureStore(appContext))
 
     val authCallbacks = AuthCallbacks(BuildConfig.AUTH_CALLBACK_SCHEME)
 
@@ -78,17 +81,21 @@ class AppContainer(context: Context) {
         SendScheduler(work)
     }
 
-    val captures = CaptureStore(File(appContext.cacheDir, "captures"))
+    val captures = CaptureStore(File(appContext.cacheDir, if (DemoMode.previewReceipts) "sample-captures" else "captures"))
 
-    val preferences = AppPreferences(appContext)
+    val preferences = if (DemoMode.previewReceipts) {
+        AppPreferences(appContext, "whisp.samples").apply { completeOnboarding() }
+    } else {
+        AppPreferences(appContext)
+    }
 
     val push = PushRegistrar(core, FirebasePushEnvironment(appContext, preferences))
 
     /** Imports the shipping Expo app's data before the session is first restored. */
-    val legacyMigration = LegacyMigration(LegacyImporter(core), ExpoInstall(appContext))
+    private val legacyMigration = if (core is WhispCore) LegacyMigration(LegacyImporter(core), ExpoInstall(appContext)) else null
 
     /** What the import has to tell the person on this launch. */
-    val migrationNotices = MigrationNotices(legacyMigration.outcome)
+    val migrationNotices = MigrationNotices(legacyMigration?.outcome ?: MutableStateFlow(null))
 
     /** List refreshes shared by the foreground follow-up and the Friends page. */
     val refreshes = ListRefreshes(core)
@@ -97,9 +104,9 @@ class AppContainer(context: Context) {
         core,
         sends = { jobId, start -> sendScheduler.enqueue(jobId, start) },
         applicationScope,
-        registerPush = { push.register() },
+        registerPush = { if (!DemoMode.previewReceipts) push.register() },
         beforeRestore = {
-            if (!preferences.legacyMigrationDone) {
+            if (legacyMigration != null && !preferences.legacyMigrationDone) {
                 legacyMigration.run()
                 // Someone who finished onboarding in the Expo app is not asked again.
                 if (legacyMigration.expoOnboardingComplete && !preferences.onboardingComplete.value) {

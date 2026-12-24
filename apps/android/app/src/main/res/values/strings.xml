@@ -242,7 +242,6 @@
     <string name="friends_history">History</string>
     <string name="history_summary">Last 90 days</string>
     <string name="history_totals">%1$s sent · %2$s received</string>
-    <string name="history_n_opened">%1$d opened</string>
     <string name="history_you">You</string>
     <string name="history_photo">Photo</string>
     <string name="history_video">Video</string>
@@ -287,8 +286,20 @@
     <string name="activity_sent">Sent</string>
     <string name="activity_opened">Opened</string>
     <string name="activity_received">Received</string>
-    <string name="activity_new_whisp">New whisp</string>
-    <string name="activity_new_video">New video</string>
+    <plurals name="activity_new_whisps">
+        <item quantity="one">New whisp</item>
+        <item quantity="other">%d new whisps</item>
+    </plurals>
+    <plurals name="activity_new_videos">
+        <item quantity="one">New video</item>
+        <item quantity="other">%d new videos</item>
+    </plurals>
+    <plurals name="activity_new_photos">
+        <item quantity="one">New photo</item>
+        <item quantity="other">%d new photos</item>
+    </plurals>
+    <string name="activity_they_opened">They opened</string>
+    <string name="activity_you_opened">You opened</string>
     <string name="activity_none">Tap to send a whisp</string>
     <plurals name="streak_at_risk">
         <item quantity="one">%1$d day streak, ends in %2$d hours</item>

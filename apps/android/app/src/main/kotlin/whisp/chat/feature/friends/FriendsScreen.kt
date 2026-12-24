@@ -401,6 +401,7 @@ private fun FriendsList(
             itemsIndexed(friends, key = { _, friend -> "friend-${friend.id}" }) { index, friend ->
                 FriendRow(
                     friend = friend.showingUnread(state.newestDirectUnread(friend.id)),
+                    unreadKind = state.unreadKind(friend),
                     index = index,
                     count = friends.size,
                     now = now,

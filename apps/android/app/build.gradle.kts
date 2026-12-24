@@ -147,8 +147,14 @@ android {
         }
     }
 
+    val previewReceipts = providers.gradleProperty("whisp.debug.receipts").orNull == "true"
+    if (previewReceipts) {
+        sourceSets.getByName("debug").assets.srcDirs("src/test/resources/avatars", "src/test/resources/receiptMedia")
+    }
+
     buildTypes {
         debug {
+            buildConfigField("boolean", "PREVIEW_RECEIPTS", previewReceipts.toString())
             applicationIdSuffix = ".dev"
             // Discord must return to whisp dev even when the store app owns whisp://.
             val authScheme = "whisp-preview"
@@ -258,7 +264,12 @@ abstract class VerifyNoDemoMode : DefaultTask() {
 
     @TaskAction
     fun verify() {
-        val forbidden = listOf("whisp.chat.dev.FolderDemoCamera", "whisp.chat.dev.DemoMedia", "whisp.chat.dev.DemoModeKt")
+        val forbidden = listOf(
+            "whisp.chat.dev.FolderDemoCamera",
+            "whisp.chat.dev.DemoMedia",
+            "whisp.chat.dev.DemoModeKt",
+            "whisp.chat.dev.ReceiptCore",
+        )
         val leaked = mapping.get().asFile.readLines()
             .filter { line -> !line.startsWith(" ") && !line.startsWith("#") }
             .map { it.substringBefore(" -> ") }

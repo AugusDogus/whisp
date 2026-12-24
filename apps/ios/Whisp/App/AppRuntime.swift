@@ -19,6 +19,15 @@ enum Launch {
   @MainActor
   static func make(processInfo: ProcessInfo = .processInfo, bundle: Bundle = .main) -> Launch {
     if processInfo.environment["XCTestConfigurationFilePath"] != nil { return .testing }
+    #if DEBUG && WHISP_RECEIPT_DEMO
+      return .ready(DemoRuntime.receipts())
+    #else
+      return configured(processInfo: processInfo, bundle: bundle)
+    #endif
+  }
+
+  @MainActor
+  private static func configured(processInfo: ProcessInfo, bundle: Bundle) -> Launch {
     #if DEBUG
       if processInfo.arguments.contains("-WhispDemo") { return .ready(DemoRuntime.make()) }
     #endif
