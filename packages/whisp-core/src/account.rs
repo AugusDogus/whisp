@@ -214,9 +214,6 @@ impl WhispCore {
     async fn wipe_account(&self, session: &ActiveSession) -> Result<(), CoreError> {
         let _maintenance = self.maintenance.lock().await;
         let paths = AccountPaths::new(&self.config.app_data_dir, &session.account.id);
-        let account_dir = paths.root.parent().map(Path::to_path_buf).ok_or_else(|| {
-            CoreError::storage("account wipe", "the account directory is invalid")
-        })?;
         let lease = crate::device::lease(&paths.root).await?;
         let store = Arc::clone(&self.secure_store);
         let receipts = self.config.transfer_receipt_dir();
@@ -228,7 +225,7 @@ impl WhispCore {
             store.delete(paths.storage_key_name.clone())?;
             drop(lease);
             // The lease's lock file lives next to `mls`; nothing holds it now.
-            remove_dir(&account_dir)
+            remove_dir(&paths.directory)
         })
         .await?;
         // The session is gone on the server; delete it if still stored.

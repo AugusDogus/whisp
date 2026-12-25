@@ -50,6 +50,8 @@ const LAST_RESORT_RENEWAL: Duration = Duration::from_secs(7 * 86_400);
 
 /// Where one account's encryption state lives.
 pub(crate) struct AccountPaths {
+    /// `app_data_dir/accounts/<base64url(user id)>`, which holds everything below.
+    pub directory: PathBuf,
     /// `app_data_dir/accounts/<base64url(user id)>/mls` (lock file next to it).
     pub root: PathBuf,
     /// `SecureStore` key of the age identity sealing this account's MLS state.
@@ -74,6 +76,7 @@ impl AccountPaths {
             receipts: directory.join("receipts"),
             sent_kinds: directory.join("sent-kinds.json"),
             storage_key_name: format!("whisp.core.mls.v1.{account}"),
+            directory,
         }
     }
 }
