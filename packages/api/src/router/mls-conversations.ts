@@ -791,7 +791,7 @@ async function authorizeDelivery(
     .where(eq(MlsDraft.id, delivery.messageId));
   if (!draft) return { kind: "legacy" } as const;
   const scope = draft.groupId
-    ? JSON.stringify(["group", draft.groupId])
+    ? groupScope(draft.groupId)
     : directScope(draft.senderId, userId);
   // Each publication of the descriptor reached the devices in the group
   // then. Resolve one this device was in; the original comes first.
