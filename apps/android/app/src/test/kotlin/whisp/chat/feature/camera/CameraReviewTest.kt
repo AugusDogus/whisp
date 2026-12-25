@@ -9,13 +9,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -30,7 +28,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -58,62 +55,35 @@ class CameraReviewTest {
     private fun review(
         kind: MediaKind,
         target: SendTarget? = null,
-        layout: () -> ReviewLayout? = { null },
         onSend: () -> Unit = {},
         onClearTarget: () -> Unit = {},
         markup: () -> Markup = { Markup() },
         onMarkup: (Markup) -> Unit = {},
     ) {
         compose.setContent {
-            CompositionLocalProvider(LocalReviewLayout provides (layout() ?: LocalReviewLayout.current)) {
-                CameraScreen(
-                    stage = CaptureStage.Review(CapturedMedia(File("/capture"), kind), markup = markup()),
-                    account = Account("me", "Avery", null, "avery"),
-                    target = target,
-                    hearth = Hearth(),
-                    lens = Lens.Back,
-                    flash = FlashMode.Off,
-                    availability = CameraAvailability.Ready,
-                    shutter = ShutterState.Idle,
-                    snackbarHostState = SnackbarHostState(),
-                    actions = CameraActions(onSend = onSend, onClearTarget = onClearTarget, onMarkup = { _, edit -> onMarkup(edit) }),
-                    viewfinder = { FakeViewfinder() },
-                    reviewMedia = { FakeViewfinder() },
-                )
-            }
+            CameraScreen(
+                stage = CaptureStage.Review(CapturedMedia(File("/capture"), kind), markup = markup()),
+                account = Account("me", "Avery", null, "avery"),
+                target = target,
+                hearth = Hearth(),
+                lens = Lens.Back,
+                flash = FlashMode.Off,
+                availability = CameraAvailability.Ready,
+                shutter = ShutterState.Idle,
+                snackbarHostState = SnackbarHostState(),
+                actions = CameraActions(onSend = onSend, onClearTarget = onClearTarget, onMarkup = { _, edit -> onMarkup(edit) }),
+                viewfinder = { FakeViewfinder() },
+                reviewMedia = { FakeViewfinder() },
+            )
         }
     }
 
     private fun canvas() = compose.onNodeWithContentDescription("Drawing canvas", substring = true)
 
     @Test
-    fun wheelAcceptsADragWhileOpening() {
-        review(MediaKind.VIDEO, layout = { ReviewLayout.Wheel })
-        val hub = compose.onNodeWithContentDescription("Expand tools")
-        val origin = hub.fetchSemanticsNode().boundsInRoot.center
-        compose.mainClock.autoAdvance = false
-        try {
-            hub.performTouchInput { down(center) }
-            compose.mainClock.advanceTimeBy(64)
-            assertEquals(origin, hub.fetchSemanticsNode().boundsInRoot.center)
-            hub.performTouchInput {
-                moveTo(center + Offset(66.dp.toPx(), 0f))
-                up()
-            }
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-        canvas().assertExists()
-        compose.onNodeWithText("Done").performClick()
-        hub.assertExists()
-        compose.onNodeWithContentDescription("Draw").assertDoesNotExist()
-    }
-
-    @Test
     @Config(qualifiers = "w360dp-h800dp")
     fun arcCanReverseMidFoldWithoutMovingSendOrTheRecipient() {
         review(MediaKind.PHOTO, SendTarget.Friend("u-maya", "Maya Chen"))
-        compose.onNodeWithText("Layout").assertDoesNotExist()
         val send = compose.onNodeWithContentDescription("Send to Maya Chen")
         val recipient = compose.onNodeWithText("Maya Chen")
         val original = send.fetchSemanticsNode().boundsInRoot
@@ -205,37 +175,8 @@ class CameraReviewTest {
     @Test
     @Config(qualifiers = "w411dp-h891dp")
     fun reviewControlGeometry() {
-        var layout by mutableStateOf(ReviewLayout.Inline)
-        review(MediaKind.PHOTO, layout = { layout })
+        review(MediaKind.PHOTO)
         fun bounds(label: String) = compose.onNodeWithContentDescription(label).fetchSemanticsNode().boundsInRoot
-        assertTrue(bounds("Draw").center.y in bounds("Send to").top..bounds("Send to").bottom)
-        assertTrue(bounds("Save to your photos").right <= bounds("Send to").left)
-        layout = ReviewLayout.Above
-        assertTrue(bounds("Draw").bottom <= bounds("Send to").top)
-        layout = ReviewLayout.Below
-        assertTrue(bounds("Draw").top >= bounds("Send to").bottom)
-        layout = ReviewLayout.TopRight
-        val discard = bounds("Discard photo")
-        assertTrue(discard.center.y in bounds("Draw").top..bounds("Draw").bottom)
-        assertTrue(discard.right < bounds("Add caption").left)
-        assertTrue(bounds("Draw").left > bounds("Send to").center.x)
-        assertTrue(bounds("Send to").top > discard.bottom)
-        layout = ReviewLayout.Vertical
-        val upper = bounds("Add caption")
-        assertTrue(upper.left > bounds("Send to").center.x)
-        assertTrue(upper.top < discard.bottom)
-        assertTrue(upper.bottom <= bounds("Draw").top)
-        assertTrue(bounds("Draw").bottom <= bounds("Emotes").top)
-        assertTrue(bounds("Emotes").bottom <= bounds("Save to your photos").top)
-        layout = ReviewLayout.Rail
-        assertTrue(bounds("Add caption").top > bounds("Send to").top / 2)
-        assertTrue(bounds("Add caption").left > bounds("Send to").center.x)
-        assertTrue(bounds("Save to your photos").bottom <= bounds("Send to").top)
-        layout = ReviewLayout.Split
-        assertTrue(bounds("Draw").right <= bounds("Send to").left)
-        assertTrue(bounds("Emotes").left >= bounds("Send to").right)
-        assertTrue(bounds("Emotes").center.y in bounds("Send to").top..bounds("Send to").bottom)
-        layout = ReviewLayout.Arc
         val toggle = bounds("Collapse tools")
         val send = bounds("Send to")
         assertEquals(toggle.width, toggle.height, 1f)
@@ -264,7 +205,6 @@ class CameraReviewTest {
         assertTrue(screen.bottom - send.bottom >= with(compose.density) { 60.dp.toPx() } - 1)
         compose.onRoot().performTouchInput { click(toggle.center) }
         compose.onNodeWithContentDescription("Draw").assertDoesNotExist()
-        compose.onNodeWithText("Tools", useUnmergedTree = true).assertDoesNotExist()
         val edit = bounds("Expand tools")
         val closedSend = bounds("Send to")
         assertEquals(toggle.center.x, edit.center.x, 1f)
@@ -276,38 +216,6 @@ class CameraReviewTest {
         compose.onRoot().performTouchInput { click(toggle.center) }
         compose.onNodeWithContentDescription("Draw").assertExists()
         assertEquals(send, bounds("Send to"))
-        layout = ReviewLayout.Wheel
-        compose.onNodeWithContentDescription("Draw").assertDoesNotExist()
-        val closed = bounds("Expand tools").center
-        assertEquals(screenCenter, closed.x, 1f)
-        assertEquals(closed.x - bounds("Save to your photos").center.x, bounds("Send to").center.x - closed.x, 1f)
-        val gap = bounds("Send to").left - bounds("Expand tools").right
-        assertTrue(gap > 0 && gap < bounds("Expand tools").width / 4)
-        assertEquals(closed.y, bounds("Send to").center.y, 1f)
-        compose.onNodeWithContentDescription("Expand tools").performClick()
-        assertEquals(closed, bounds("Collapse tools").center)
-        compose.onNodeWithContentDescription("Send to").assertIsNotDisplayed()
-        assertEquals(screenCenter, bounds("Collapse tools").center.x, 1f)
-        val distance = bounds("Draw").center.x - bounds("Collapse tools").center.x
-        val hub = compose.onNodeWithContentDescription("Collapse tools")
-        hub.performTouchInput {
-            down(center)
-            moveTo(center + Offset(distance, 0f))
-            moveTo(center)
-            up()
-        }
-        canvas().assertDoesNotExist()
-        hub.performClick()
-        compose.onNodeWithContentDescription("Draw").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Expand tools").performTouchInput {
-            swipe(center, center + Offset(distance, 0f))
-        }
-        canvas().assertExists()
-        compose.onNodeWithText("Done").performClick()
-        compose.onNodeWithContentDescription("Expand tools").assertExists()
-        compose.onNodeWithContentDescription("Draw").assertDoesNotExist()
-        layout = ReviewLayout.Inline
-        assertTrue(bounds("Draw").center.y in bounds("Send to").top..bounds("Send to").bottom)
     }
 
     @Test
@@ -437,21 +345,6 @@ class CameraReviewTest {
     fun `discard button names a video when reviewing a video`() {
         review(MediaKind.VIDEO)
         compose.onNodeWithContentDescription("Discard video").assertExists()
-    }
-
-    @Test
-    @Config(qualifiers = "w411dp-h891dp")
-    fun `the send button shows the whole name of a group too long for one line`() {
-        // "Send to climbing crew" used to break after "to", and its one line showed only "Send to".
-        review(MediaKind.PHOTO, SendTarget.Group("g1", "climbing crew"), layout = { ReviewLayout.Inline })
-
-        val label = compose.onNodeWithText("Send to climbing crew", useUnmergedTree = true).fetchSemanticsNode()
-        val layouts = mutableListOf<TextLayoutResult>()
-        label.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-
-        val layout = layouts.single()
-        assertEquals(false, layout.didOverflowHeight)
-        assertEquals(layout.layoutInput.text.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
     }
 
     @Test

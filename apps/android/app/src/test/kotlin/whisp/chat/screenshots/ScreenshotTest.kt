@@ -9,9 +9,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -512,25 +509,6 @@ class ScreenshotTest {
         CameraNotice(string(R.string.review_saved), CameraNotice.Tone.Done),
     )
 
-    /** Review aimed at maya: the ember FAB names her; the toolbar is neutral dark. */
-    @Test
-    fun reviewTarget() = capture("review_target") {
-        CameraScreen(
-            stage = CaptureStage.Review(PreviewMedia, Captions(), RecipientPicker(FriendsState.Loaded(Friends, Groups)), gallerySave = GallerySave.Saved),
-            account = Account,
-            target = SendTarget.Friend("u-maya", "Maya Chen"),
-            hearth = Hearth(),
-            lens = Lens.Back,
-            flash = FlashMode.Off,
-            availability = CameraAvailability.Ready,
-            shutter = ShutterState.Idle,
-            snackbarHostState = SnackbarHostState(),
-            actions = CameraActions(),
-            viewfinder = { FakeViewfinder() },
-            reviewMedia = { FakeViewfinder() },
-        )
-    }
-
     /** A whisp code in the viewfinder: Add them, above the zoom stops. */
     @Test
     fun viewfinderFriendCode() = capture("viewfinder_friend_code") {
@@ -662,6 +640,7 @@ class ScreenshotTest {
         }
     }
 
+    /** Three people waiting: the New rail, the hearth at its warmest, the shell's badge. */
     @Test
     fun friends() = capture("friends") {
         Shell(TopLevel.Friends, unread = FriendsList.totalUnread) {
@@ -754,21 +733,6 @@ class ScreenshotTest {
         FriendsScreen(FriendsUiState(loading = false), Account, SnackbarHostState(), FriendsActions(), now = Now)
     }
 
-    /** Three people waiting: the New rail, the hearth at its warmest, the shell's badge. */
-    @Test
-    fun friendsRail() = capture("friends_rail") {
-        Shell(TopLevel.Friends, unread = RailState.totalUnread) {
-            FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
-        }
-    }
-
-    @Test
-    fun friendsRailDark() = capture("friends_rail_dark", dark = true) {
-        Shell(TopLevel.Friends, unread = RailState.totalUnread) {
-            FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
-        }
-    }
-
     // Material You: the signal takes each wallpaper's accent hue; surfaces and actions stay whisp's.
     @Test fun friendsRailBlue() = wallpaperRail(Wallpaper.Blue, dark = false)
     @Test fun friendsRailBlueDark() = wallpaperRail(Wallpaper.Blue, dark = true)
@@ -779,9 +743,8 @@ class ScreenshotTest {
     @Test fun sendSheetBlue() = wallpaperSendSheet(Wallpaper.Blue)
     @Test fun sendSheetGreen() = wallpaperSendSheet(Wallpaper.Green)
     @Test fun sendSheetPink() = wallpaperSendSheet(Wallpaper.Pink)
+    // Sign-in has no signal color, so one wallpaper shows that none leaks in.
     @Test fun signInBlue() = wallpaperSignIn(Wallpaper.Blue)
-    @Test fun signInGreen() = wallpaperSignIn(Wallpaper.Green)
-    @Test fun signInPink() = wallpaperSignIn(Wallpaper.Pink)
 
     private fun wallpaperRail(wallpaper: Wallpaper, dark: Boolean) {
         val name = "friends_rail_${if (dark) "dark_" else ""}${wallpaper.name.lowercase()}"
@@ -917,32 +880,6 @@ class ScreenshotTest {
 
     @Test
     fun burn75() = capture("burn_75") { BurnFrame(0.75f) { FakeViewfinder() } }
-
-    /**
-     * The same frames over a real photo, for design review beside iOS: written to
-     * build/burn-frames, never compared. Runs only where the demo photo exists.
-     */
-    @Test
-    fun burnPhotoFrames() {
-        val photo = java.io.File("/tmp/whisp-design/media/photo-1.jpg")
-        org.junit.Assume.assumeTrue("no demo photo at $photo", photo.exists())
-        val bitmap = android.graphics.BitmapFactory.decodeFile(photo.path).asImageBitmap()
-        var progress by mutableStateOf(0.25f)
-        compose.setContent {
-            WhispTheme(darkTheme = true, dynamicColor = false, reduceMotion = true) {
-                BurnFrame(progress) {
-                    androidx.compose.foundation.Image(bitmap, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                }
-            }
-        }
-        val out = java.io.File("build/burn-frames").apply { mkdirs() }
-        for (percent in listOf(25, 50, 75)) {
-            progress = percent / 100f
-            compose.waitForIdle()
-            val image = compose.onRoot().captureToImage().asAndroidBitmap()
-            java.io.FileOutputStream(java.io.File(out, "burn-$percent.png")).use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-        }
-    }
 
     /** Burnt areas are transparent: the viewer's warm ink backdrop shows through. */
     @Composable

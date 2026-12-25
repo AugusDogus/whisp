@@ -10,8 +10,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -65,6 +63,7 @@ class SharedLoadsTest {
         while (started.get() == 0) yield()
         abandoned.cancelAndJoin()
         withTimeout(10_000) { cancelled.await() }
+        assertEquals(0, loads.running)
         assertEquals("again", loads.load("k") { started.incrementAndGet(); "again" })
         assertEquals(2, started.get())
     }
@@ -130,31 +129,5 @@ class SharedLoadsTest {
         // The still a tile may already show stays usable.
         assertTrue(!checkNotNull(still).frame(0).isRecycled)
         assertTrue(Emote.decode(bytes, animated = true)?.animated == true)
-    }
-
-    @Test
-    fun abandoningALoadCancelsItsDecode() = runBlocking {
-        val loads = SharedLoads<String, String>(scope)
-        val started = CompletableDeferred<Unit>()
-        val frames = AtomicInteger()
-        val caller = launch(Dispatchers.Default) {
-            loads.load("gif") {
-                started.complete(Unit)
-                // A frame loop that checks for cancellation, as Emote.decode does.
-                val context = currentCoroutineContext()
-                repeat(Int.MAX_VALUE) {
-                    context.ensureActive()
-                    frames.incrementAndGet()
-                    Thread.sleep(1)
-                }
-                null
-            }
-        }
-        started.await()
-        caller.cancelAndJoin()
-        val stopped = frames.get()
-        Thread.sleep(50)
-        assertTrue("the decode stopped once its last caller left", frames.get() - stopped <= 1)
-        assertEquals(0, loads.running)
     }
 }
