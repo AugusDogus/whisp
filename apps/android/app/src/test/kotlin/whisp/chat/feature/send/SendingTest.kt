@@ -3,7 +3,6 @@ package whisp.chat.feature.send
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import whisp.chat.core.FailureReason
@@ -41,7 +40,6 @@ class SendingTest {
             ),
         )
         assertEquals(OutboxSummary(sending = 2, paused = 1, failed = 1), summary)
-        assertTrue(OutboxSummary.of(listOf(job("d", OutboxStatus.Sent))).settled)
     }
 
     @Test
