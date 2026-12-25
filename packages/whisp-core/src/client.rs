@@ -95,6 +95,8 @@ pub struct WhispCore {
     /// Counts list updates from any source (`lists_updated`), so a poll knows
     /// whether the lists are still the ones it published.
     pub(crate) list_updates: std::sync::atomic::AtomicU64,
+    /// Loads the icons of listed whisps after their rows (`inbox/icons.rs`).
+    pub(crate) icons: Mutex<crate::inbox::Icons>,
     /// Users blocked or unfriended in this account epoch, in order. Fetches
     /// capture `forget_mark` before their request and drop users forgotten
     /// after it when they publish, so a fetch that raced a block or removal
@@ -164,6 +166,7 @@ impl WhispCore {
             unverified: Mutex::new(HashSet::new()),
             listed: Mutex::new(None),
             list_updates: std::sync::atomic::AtomicU64::new(0),
+            icons: Mutex::default(),
             forgotten: Mutex::new(Vec::new()),
             maintenance: AsyncMutex::default(),
             account_epoch: Mutex::new(0),

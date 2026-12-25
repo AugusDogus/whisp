@@ -191,14 +191,14 @@ must be serialized and lets everything else run in parallel.
 
 What Rust serializes:
 
-| Lock                                                                                                | Held by                                                                                                                                                                                                                          | Effect on other callers                                                                                                     |
-| --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Device lease: an OS file lock on `<account dir>.lock`, shared with background workers and processes | Opening the device, KeyPackage generation (not publication), the descriptor lookup and conversation sync in `openWhisp`, key retirement in `acknowledgeViewed`, media-kind checks in `refreshInbox`, send preparation and commit | They wait, never fail. A holder may be waiting on the network (conversation sync, commit), so waits can last that long.     |
-| Send job lease, per job                                                                             | `advanceSend` of that job                                                                                                                                                                                                        | One step of a job runs at a time; other jobs proceed.                                                                       |
-| View state, per opened whisp                                                                        | `confirmUnviewed` during the claim and receipt write, or a concurrent acknowledgment                                                                                                                                             | `releaseWhisp` of the same whisp waits for it, then decides whether to request cleanup.                                     |
-| View receipt delivery                                                                               | `acknowledgeViewed`, `releaseWhisp` and `refreshInbox` while they send a receipt's next step (`markRead`, cleanup)                                                                                                               | One delivery at a time, so no step is sent twice. A release may wait for an acknowledgment's `markRead` round trip.         |
-| Maintenance                                                                                         | `prepareDevice`                                                                                                                                                                                                                  | A concurrent `prepareDevice` waits, then finds the inventory topped up.                                                     |
-| In-memory snapshots (inbox, deliveries, acknowledgments)                                            | Short, synchronous sections; never across a network request                                                                                                                                                                      | None in practice. A refresh fetched before an acknowledgment never republishes the acknowledged whisp (sequence numbering). |
+| Lock                                                                                                | Held by                                                                                                                                                                                                                                                          | Effect on other callers                                                                                                     |
+| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Device lease: an OS file lock on `<account dir>.lock`, shared with background workers and processes | Opening the device, KeyPackage generation (not publication), the descriptor lookup and conversation sync in `openWhisp`, key retirement in `acknowledgeViewed`, media-kind checks after `refreshInbox` (one conversation at a time), send preparation and commit | They wait, never fail. A holder may be waiting on the network (conversation sync, commit), so waits can last that long.     |
+| Send job lease, per job                                                                             | `advanceSend` of that job                                                                                                                                                                                                                                        | One step of a job runs at a time; other jobs proceed.                                                                       |
+| View state, per opened whisp                                                                        | `confirmUnviewed` during the claim and receipt write, or a concurrent acknowledgment                                                                                                                                                                             | `releaseWhisp` of the same whisp waits for it, then decides whether to request cleanup.                                     |
+| View receipt delivery                                                                               | `acknowledgeViewed`, `releaseWhisp` and `refreshInbox` while they send a receipt's next step (`markRead`, cleanup)                                                                                                                                               | One delivery at a time, so no step is sent twice. A release may wait for an acknowledgment's `markRead` round trip.         |
+| Maintenance                                                                                         | `prepareDevice`                                                                                                                                                                                                                                                  | A concurrent `prepareDevice` waits, then finds the inventory topped up.                                                     |
+| In-memory snapshots (inbox, deliveries, acknowledgments)                                            | Short, synchronous sections; never across a network request                                                                                                                                                                                                      | None in practice. A refresh fetched before an acknowledgment never republishes the acknowledged whisp (sequence numbering). |
 
 Everything else runs concurrently: API requests, media downloads, decryption,
 and plaintext files. Two `openWhisp` calls for different whisps overlap except
@@ -983,21 +983,22 @@ write never prevents sign-in, sending or the next refresh.
 | `subscribeInboxCounts`    | `onInboxCountsChanged(counts:)`      | any of `refreshInbox`, `groups`, `friendRequests` | all of the above                                         |
 
 While a `startLiveUpdates()` subscription is held and an account is signed in,
-the core reads `messages.listVersion` every 5 seconds (never overlapping; the
-first run comes one interval after the call). When the version moved, it runs
-`refreshInbox`, `friendRequests`, and `groups`, so the inbox, friends,
-requests, groups, group inbox, and counts channels update live in the
-foreground. It also runs them after any other list update, an incomplete run,
-or a minute, while a view receipt is pending, and on every poll against a
-server without the version. Changes the version does not cover (a friend's
-name, avatar, or devices, suspensions) therefore appear within about a minute.
-The version is read before the lists and kept only if all of them loaded. A
-failed run changes nothing and the next one retries;
-user-initiated refreshes are where failures are shown. A poll syncs a direct
-conversation for an encrypted whisp's media kind only the first time that whisp
-is listed: one this device cannot verify (no key after a reinstall or on a new
-device) keeps a generic tile until an explicit `refreshInbox` or a notification
-refresh tries again.
+the core checks `messages.listVersion` every 5 seconds. The first check runs
+one interval after the call. When the version changes, the core refreshes
+the inbox, friends, requests, and groups. It reads the version before loading
+the lists, so changes during a refresh trigger another refresh on the next poll.
+Pending receipts, an incomplete refresh, or another list update also trigger a
+refresh. Older servers without list versions get a full refresh every poll.
+The core refreshes at least once a minute to pick up changes such as names,
+avatars, devices, and suspensions. Only user-initiated refreshes display errors.
+
+`refreshInbox` publishes rows and counts before fetching missing photo or
+video icons. It allows up to 100 ms for local lookups. A whisp with an unknown
+`mediaKind` can already be opened. One background task fills in the missing
+icons one conversation at a time without adding, removing, or reordering rows.
+After a lost connection the next poll retries, even if the version is unchanged.
+A whisp this device cannot verify keeps a generic icon until an explicit
+`refreshInbox` or a notification refresh tries again.
 
 Friend rows are derived in Rust (ported from Expo `useFriendRows`): server
 streak and last-activity fields, unread direct whisps from the inbox snapshot,
