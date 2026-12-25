@@ -65,7 +65,5 @@
       }
     }
   },
-  "trustedDependencies": [
-    "esbuild"
-  ]
+  "trustedDependencies": []
 }

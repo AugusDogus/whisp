@@ -2,11 +2,7 @@
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
   "printWidth": 80,
   "sortPackageJson": false,
-  "ignorePatterns": [
-    "**/*.hbs",
-    "apps/ios/**/*.xcassets/**",
-    "apps/ios/**/*.icon/**"
-  ],
+  "ignorePatterns": ["apps/ios/**/*.xcassets/**", "apps/ios/**/*.icon/**"],
   "sortImports": {
     "newlinesBetween": true,
     "customGroups": [
