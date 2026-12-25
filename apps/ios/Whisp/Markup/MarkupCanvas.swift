@@ -43,11 +43,6 @@ import SwiftUI
 
   var committedVisible: [Markup] { erasePreview ?? history.items }
 
-  var visible: [Markup] {
-    if let activeStroke { return committedVisible + [.stroke(activeStroke)] }
-    return committedVisible
-  }
-
   /// The active stroke at `canvas` size, as `Stroke.path(in:)` draws it on commit,
   /// split so a touch sample costs O(`ActiveSegments.samples`) however long the
   /// stroke: a freehand stroke seals every run of samples into a path that is
@@ -448,8 +443,6 @@ struct MarkupInput: UIViewRepresentable {
 /// built once, the outline only when a sample lands inside the stroke's bounds.
 private final class EraseTarget {
   static let radius: CGFloat = 10
-  private let item: Markup
-  private let canvas: CGSize
   private let bounds: CGRect
   private let path: CGPath?
   private let width: CGFloat
@@ -457,8 +450,6 @@ private final class EraseTarget {
     strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 1)
 
   init(_ item: Markup, canvas: CGSize) {
-    self.item = item
-    self.canvas = canvas
     switch item {
     case .stroke(let stroke):
       let path = stroke.path(in: canvas)
