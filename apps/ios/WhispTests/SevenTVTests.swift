@@ -289,7 +289,7 @@
       defer { try? FileManager.default.removeItem(at: dir) }
       let bytes = try #require(Data(base64Encoded:
         "UklGRoQAAABXRUJQVlA4WAoAAAACAAAABwAABwAAQU5JTQYAAAD/////AABBTk1GJgAAAAAAAAAAAAcAAAcAAMgAAABWUDhMDgAAAC8HwAEABxAR/Q9ERP8DQU5NRioAAAAAAAAAAAAHAAAHAACQAQAAVlA4TBEAAAAvB8ABAAfQ//73v/+BiOh/AAA="))
-      let items = (0..<20).map { item(id.dropLast(2) + String(format: "%02d", $0), animated: true) }
+      let items = (0..<20).map { item(String(id.dropLast(2)) + String(format: "%02d", $0), animated: true) }
       let emotes = try page(items).emotes
       #expect(emotes.count == 20)
       held.answer("search:", with: catalog(items))
