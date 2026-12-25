@@ -56,8 +56,14 @@ jobs:
       - name: Typecheck
         run: bun typecheck
 
+      - name: Install sqld
+        run: tooling/ci/install-sqld.sh
+
       - name: API tests
-        run: bun --filter @acme/api test
+        run: |
+          # The transaction suites skip locally when sqld isn't on PATH.
+          sqld --version
+          bun --filter @acme/api test
 
       - name: Auth tests
         run: bun test packages/auth/src
