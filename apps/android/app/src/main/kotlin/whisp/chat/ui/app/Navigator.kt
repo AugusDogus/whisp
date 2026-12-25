@@ -197,14 +197,6 @@ class Navigator(
         current.value = TopLevel.Friends
     }
 
-    /** Pops back to the first [route] on the current stack, if any. */
-    fun popTo(route: Route) {
-        val index = stack.indexOf(route)
-        if (index < 0) return
-        lastChange.value = NavChange.Pop
-        while (stack.size > index + 1) stack.removeAt(stack.lastIndex)
-    }
-
     private fun popToRoot(stack: MutableList<NavKey>) {
         while (stack.size > 1) stack.removeAt(stack.lastIndex)
     }

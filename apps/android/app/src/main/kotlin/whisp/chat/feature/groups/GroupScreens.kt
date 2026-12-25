@@ -33,13 +33,11 @@ import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.GroupAdd
-import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,7 +48,6 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumFlexibleTopAppBar
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarHost
@@ -364,14 +361,6 @@ private fun GroupHeader(group: GroupDetails, myId: String, onOpenMember: (GroupM
             }
         }
     }
-}
-
-/** "a, b and c": names in reading order. */
-@Composable
-private fun joinNames(names: List<String>): String = when (names.size) {
-    0 -> ""
-    1 -> names.single()
-    else -> stringResource(R.string.list_and, names.dropLast(1).joinToString(", "), names.last())
 }
 
 /** Nothing waiting: a calm card, not an empty list. */

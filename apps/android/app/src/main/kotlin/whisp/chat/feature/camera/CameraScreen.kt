@@ -1591,6 +1591,3 @@ fun FakeViewfinder() {
             ),
     )
 }
-
-/** Stand-in capture file for previews and screenshot tests; never read. */
-internal val PreviewCapture = CapturedMedia(File("/preview.jpg"), MediaKind.PHOTO)
