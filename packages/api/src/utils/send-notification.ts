@@ -25,6 +25,8 @@ interface NotificationPayload {
   title: string;
   body: string;
   data?: Record<string, unknown>;
+  /** Android channel. FCM drops an alert that names one the app never created. */
+  channelId?: string;
 }
 
 interface PushNotificationResult {
@@ -43,6 +45,10 @@ export async function sendPushNotification(
     title: payload.title,
     body: payload.body,
     data: payload.data,
+    // Expo defaults Android to normal priority, which Doze delays.
+    priority:
+      payload.data?.type === NOTIFICATION_TYPE.MESSAGE ? "high" : undefined,
+    channelId: payload.channelId,
     // Expo forwards this Android-only tag to FCM. Background alerts bypass
     // WhispMessagingService, so their extras don't contain our delivery ID.
     tag:
@@ -61,6 +67,8 @@ export async function sendPushNotification(
         "Content-Type": "application/json",
       },
       body: JSON.stringify(message),
+      // Upload callbacks wait for their pushes, so a stalled request must end.
+      signal: AbortSignal.timeout(10_000),
     });
 
     if (!response.ok) {
@@ -92,6 +100,13 @@ export async function sendPushNotification(
   }
 }
 
+/** Waits for every push. One that fails is reported and never rejects. */
+export async function settlePushes(pushes: Promise<unknown>[]) {
+  for (const result of await Promise.allSettled(pushes))
+    if (result.status === "rejected")
+      reportFailure("push.transport", result.reason);
+}
+
 export async function sendNotificationToUser(
   database: typeof db,
   userId: string,
@@ -119,6 +134,10 @@ export async function sendNotificationToUser(
     return { success: false, reason: "no_tokens" };
   }
 
+  const friendActivity =
+    data?.type === NOTIFICATION_TYPE.FRIEND_REQUEST ||
+    data?.type === NOTIFICATION_TYPE.FRIEND_ACCEPT;
+
   // Send notification to all user's devices
   const results = await Promise.allSettled(
     userTokens.map((token) =>
@@ -127,6 +146,12 @@ export async function sendNotificationToUser(
         title,
         body,
         data,
+        // Only native apps name their device, and all of them create this
+        // channel. The Expo app never did.
+        channelId:
+          friendActivity && token.deviceId !== null
+            ? "whisp-friends"
+            : undefined,
       }),
     ),
   );

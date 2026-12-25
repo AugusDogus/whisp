@@ -21,6 +21,7 @@ import { MlsResharing } from "../services/mls-reshare";
 import { retainedMlsMessages } from "../services/mls-retention";
 import { stagedCopies, receiptCopies } from "../services/receipt-copies";
 import { protectedProcedure } from "../trpc";
+import { settlePushes } from "../utils/send-notification";
 
 const ciphertext = z
   .string()
@@ -235,7 +236,13 @@ export const mlsApplicationsRouter = {
           ),
         } as const;
       });
-      void MlsResharing.announce(ctx.db, input.draftId, reached);
+      if (reached.length) {
+        // Keep notification delivery alive after the serverless response ends.
+        const notify = () =>
+          settlePushes([MlsResharing.announce(ctx.db, input.draftId, reached)]);
+        if (ctx.afterResponse) ctx.afterResponse(notify);
+        else await notify();
+      }
       return result;
     }),
 } satisfies TRPCRouterRecord;

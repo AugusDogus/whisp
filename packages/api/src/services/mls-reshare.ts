@@ -10,7 +10,7 @@ import {
   MlsKeyPackage,
 } from "@acme/db/schema";
 
-import { notifyNewMessage } from "../utils/send-notification";
+import { notifyNewMessage, settlePushes } from "../utils/send-notification";
 import { conversationUsers, type MlsDatabase } from "./mls";
 import {
   directScope,
@@ -266,7 +266,8 @@ export const MlsResharing = {
 
   /**
    * Tells the recipients' devices a reshare reached that they have a new
-   * whisp: for them it just arrived. Runs after the reshare committed.
+   * whisp: for them it just arrived. Runs after the reshare committed,
+   * so callers pass it through `settlePushes`.
    */
   async announce(database: typeof db, draftId: string, deviceIds: string[]) {
     if (!deviceIds.length) return;
@@ -292,17 +293,20 @@ export const MlsResharing = {
       columns: { name: true },
     });
     if (!sender) return;
-    for (const row of rows)
-      void notifyNewMessage(
-        database,
-        row.recipientId,
-        draft.senderId,
-        sender.name,
-        draft.id,
-        draft.groupId
-          ? { groupId: draft.groupId, groupName: "your group" }
-          : undefined,
-        reached,
-      );
+    await settlePushes(
+      rows.map((row) =>
+        notifyNewMessage(
+          database,
+          row.recipientId,
+          draft.senderId,
+          sender.name,
+          draft.id,
+          draft.groupId
+            ? { groupId: draft.groupId, groupName: "your group" }
+            : undefined,
+          reached,
+        ),
+      ),
+    );
   },
 } as const;
