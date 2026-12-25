@@ -789,11 +789,11 @@ fun DiscordBadge(label: String) {
 @Composable
 fun AccountRoute(viewModel: AccountViewModel, account: Account, onBack: () -> Unit) {
     val delete by viewModel.delete.collectAsStateWithLifecycle()
-    AccountScreen(account, delete, onBack, viewModel::deleteAccount, viewModel::clearError)
+    AccountScreen(account, delete, onBack, viewModel::deleteAccount)
 }
 
 @Composable
-fun AccountScreen(account: Account, delete: DeleteState, onBack: () -> Unit, onDelete: () -> Unit, onDismissError: () -> Unit) {
+fun AccountScreen(account: Account, delete: DeleteState, onBack: () -> Unit, onDelete: () -> Unit) {
     var confirming by rememberSaveable { mutableStateOf(false) }
     val infoTitle = stringResource(R.string.account_information)
     SettingsScaffold(stringResource(R.string.account_title), onBack) {
@@ -863,10 +863,7 @@ fun AccountScreen(account: Account, delete: DeleteState, onBack: () -> Unit, onD
     if (confirming) {
         DeleteAccountDialog(
             deleting = delete == DeleteState.Deleting,
-            onConfirm = {
-                onDismissError()
-                onDelete()
-            },
+            onConfirm = onDelete,
             onDismiss = { if (delete != DeleteState.Deleting) confirming = false },
         )
     }

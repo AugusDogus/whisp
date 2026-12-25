@@ -1534,7 +1534,7 @@ class ScreenshotTest {
 
     @Test
     fun account() = capture("account") {
-        AccountScreen(Account, DeleteState.Failed(UiError.Offline), onBack = {}, onDelete = {}, onDismissError = {})
+        AccountScreen(Account, DeleteState.Failed(UiError.Offline), onBack = {}, onDelete = {})
     }
 
     @Test
