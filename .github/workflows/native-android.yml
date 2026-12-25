@@ -120,7 +120,17 @@ jobs:
     steps:
       - *checkout
       - *jdk
-      - *sdk
+
+      # Gradle strips the core's symbols with this exact NDK (ndkVersion in
+      # apps/android/app/build.gradle.kts), even when the core itself is cached.
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: >-
+            platform-tools
+            platforms;android-37.2
+            build-tools;37.0.0
+            ndk;${{ env.NDK_VERSION }}
 
       - name: Prepare whisp-core
         uses: ./tooling/ci/prebuilt-core
