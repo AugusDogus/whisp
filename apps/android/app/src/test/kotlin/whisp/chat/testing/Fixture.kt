@@ -188,8 +188,7 @@ object Fixture {
         }
     }
 
-    /** The viewer state both apps render: the sender and the deliveries queued from them. */
-    val viewerSender: String by lazy { json.getJSONObject("viewer").getString("sender") }
+    /** The deliveries queued in the viewer state both apps render. */
     val viewerDeliveries: List<String> by lazy { json.getJSONObject("viewer").getJSONArray("deliveries").strings() }
 
     /** Discord cosmetics for the account and u-maya (Profile, friend profile), as iOS PreviewData has them. */

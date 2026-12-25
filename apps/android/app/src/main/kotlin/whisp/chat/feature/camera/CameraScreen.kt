@@ -208,7 +208,6 @@ data class CameraActions(
     val onHoldEnd: () -> Unit = {},
     val onFlipLens: () -> Unit = {},
     val onCycleFlash: () -> Unit = {},
-    val onOpenFriends: () -> Unit = {},
     /** The hearth pill: every unread whisp, direct and group, or Friends when none can be listed. */
     val onOpenHearth: () -> Unit = {},
     val onZoom: (Float) -> Unit = {},
@@ -534,7 +533,6 @@ fun CameraRoute(
                 }
             },
             onCycleFlash = { flash = flash.next() },
-            onOpenFriends = onOpenFriends,
             onOpenHearth = { openingHearth = true },
             onZoom = { stop ->
                 haptics.tick()
@@ -678,10 +676,6 @@ fun CameraScreen(
     viewfinder: @Composable () -> Unit,
     reviewMedia: @Composable (CapturedMedia) -> Unit = { media -> ReviewMedia(media) },
     zoom: ZoomState? = null,
-    /** The send sheet's thumbnail of the capture (a test can pass a stand-in). */
-    captureThumbnail: @Composable (media: CapturedMedia, poster: VideoPosterState) -> Unit = { media, poster ->
-        CaptureThumbnail(media, poster)
-    },
     /** Starts with the send sheet open (screenshots). */
     initialSheetOpen: Boolean = false,
     /** The username of a whisp code in the viewfinder. */
@@ -929,7 +923,7 @@ fun CameraScreen(
                     onSend = actions.onSend,
                     sent = sentFlash,
                     thumbnail = {
-                        ReviewThumbnail(sheet) { captureThumbnail(sheet.media, poster) }
+                        ReviewThumbnail(sheet) { CaptureThumbnail(sheet.media, poster) }
                     },
                     onAddFriends = {
                         sheetOpen = false
@@ -1125,7 +1119,6 @@ private fun BoxScope.ViewfinderControls(
                 state = shutter,
                 recordingProgress = recordingProgress,
                 enabled = ready,
-                canRecord = true,
                 addressed = target != null,
                 labels = ShutterLabels(
                     photo = stringResource(R.string.camera_capture),
@@ -1378,11 +1371,10 @@ private fun BoxScope.ReviewControls(
 }
 
 /**
- * The send button: ember CTA with a white plane. Addressed, it reads "Send to maya"
+ * The send button. Addressed, it reads "Send to maya"
  * for as long as review lasts (the only sign of who gets it) and sends on tap,
  * becoming a LoadingIndicator, then a check on a SoftBurst. Unaddressed, "Send to"
- * folds into the icon after 2 s and opens the sheet. White on emberCta is large
- * bold text only.
+ * folds into the icon after 2 s and opens the sheet.
  */
 @Composable
 private fun SendFab(
@@ -1596,6 +1588,3 @@ fun FakeViewfinder() {
             ),
     )
 }
-
-/** Stand-in capture file for previews and screenshot tests; never read. */
-internal val PreviewCapture = CapturedMedia(File("/preview.jpg"), MediaKind.PHOTO)

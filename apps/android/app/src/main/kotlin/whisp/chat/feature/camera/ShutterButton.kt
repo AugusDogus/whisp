@@ -9,7 +9,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -99,7 +98,6 @@ private val DRAG_ZOOM_DISTANCE = 280.dp
 fun ShutterButton(
     state: ShutterState,
     enabled: Boolean,
-    canRecord: Boolean,
     labels: ShutterLabels,
     onTap: () -> Unit,
     onHoldStart: () -> Unit,
@@ -190,17 +188,11 @@ fun ShutterButton(
                 }
             }
             .clip(CircleShape)
-            .pointerInput(active, canRecord) {
+            .pointerInput(active) {
                 if (!active) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     pressed = true
-                    if (!canRecord) {
-                        val up = waitForUpOrCancellation()
-                        pressed = false
-                        if (up != null) currentTap()
-                        return@awaitEachGesture
-                    }
                     // A tap, or a hold past the platform's long-press timeout that
                     // records; sliding past touch slop first is neither.
                     val press = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { awaitPressEnd(down) }
@@ -246,14 +238,12 @@ fun ShutterButton(
                         if (recording) currentHoldEnd() else currentTap()
                         true
                     }
-                    if (canRecord) {
-                        customActions = listOf(
-                            CustomAccessibilityAction(if (recording) labels.stopRecording else labels.startRecording) {
-                                if (recording) currentHoldEnd() else currentHoldStart()
-                                true
-                            },
-                        )
-                    }
+                    customActions = listOf(
+                        CustomAccessibilityAction(if (recording) labels.stopRecording else labels.startRecording) {
+                            if (recording) currentHoldEnd() else currentHoldStart()
+                            true
+                        },
+                    )
                 }
             }
             .padding(9.dp),

@@ -31,7 +31,6 @@ import coil3.PlatformContext
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
-import kotlin.math.absoluteValue
 
 /**
  * A person's picture, or their initial on a softly lit tone picked from their id
@@ -158,7 +157,7 @@ data class AvatarTone(val light: Triple<Color, Color, Color>, val dark: Triple<C
         fun of(id: String): AvatarTone {
             var hash = 5381L
             for (char in id) hash = ((hash shl 5) + hash + char.code) and 0xFFFFFFFFL
-            return All[(hash % All.size).toInt().absoluteValue]
+            return All[(hash % All.size).toInt()]
         }
     }
 }

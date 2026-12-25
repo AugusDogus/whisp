@@ -69,7 +69,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
@@ -356,33 +355,4 @@ private fun BrandMark(animate: Boolean) {
                 translationY = (1f - progress) * 24.dp.toPx()
             },
     )
-}
-
-@Preview(name = "Sign in")
-@Composable
-private fun SignInPreview() {
-    WhispTheme(dynamicColor = false) {
-        SignInScreen(SignInUiState.Idle(), onSignIn = {}, onCancel = {}, animate = false)
-    }
-}
-
-@Preview(name = "Sign in, waiting (dark)", uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
-@Composable
-private fun SignInWaitingPreview() {
-    WhispTheme(dynamicColor = false) {
-        SignInScreen(SignInUiState.WaitingForBrowser, onSignIn = {}, onCancel = {}, animate = false)
-    }
-}
-
-@Preview(name = "Sign in, error")
-@Composable
-private fun SignInErrorPreview() {
-    WhispTheme(dynamicColor = false) {
-        SignInScreen(
-            SignInUiState.Idle(SignInProblem.Core(UiError.NotAvailableYet)),
-            onSignIn = {},
-            onCancel = {},
-            animate = false,
-        )
-    }
 }

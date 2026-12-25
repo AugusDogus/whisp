@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -119,7 +118,6 @@ import whisp.chat.R
 import whisp.chat.ui.app.LocalBarOverlap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import whisp.chat.BuildConfig
 import androidx.compose.ui.text.font.FontWeight
@@ -179,8 +177,6 @@ fun SettingsScaffold(
     /** Null on a top-level root (Profile), which shows no bar. */
     onBack: (() -> Unit)?,
     snackbarHostState: SnackbarHostState? = null,
-    /** Top app bar actions. */
-    actions: @Composable RowScope.() -> Unit = {},
     /** Pull to refresh, when the page has it. */
     refreshing: Boolean = false,
     onRefresh: (() -> Unit)? = null,
@@ -199,7 +195,6 @@ fun SettingsScaffold(
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
                         }
                     },
-                    actions = actions,
                     scrollBehavior = scrollBehavior,
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -354,7 +349,10 @@ fun ProfileScreen(
             val ownColor = WhispTheme.brand.takeIf { WhispTheme.signalHue is SignalHue.Turned }
             DiscordProfileCard(
                 profile = profile,
-                account = account,
+                id = account.id,
+                fallbackName = account.name,
+                fallbackImageUrl = account.imageUrl,
+                fallbackUsername = account.discordUsername,
                 ownColor = ownColor?.let { Brush.linearGradient(listOf(it.signal, it.signalDeep)) },
             )
         }
@@ -548,17 +546,9 @@ private fun TermsCallout(accepting: Boolean, error: UiError?, onAccept: () -> Un
  * The Discord profile: banner (or accent color), avatar with its decoration,
  * nameplate behind the name, server tag, and badges, like Expo's
  * `discord-profile-card.tsx`. Badges show Discord's artwork, or their label when
- * it has none (see [DiscordBadge]).
+ * it has none (see [DiscordBadge]). [extra] sits under the badges (a friend's
+ * streak, status and actions).
  */
-@Composable
-fun DiscordProfileCard(
-    profile: DiscordProfile?,
-    account: Account,
-    /** The banner without a Discord banner or accent; null is the person's avatar tone. */
-    ownColor: Brush? = null,
-) = DiscordProfileCard(profile, account.id, account.name, account.imageUrl, account.discordUsername, ownColor = ownColor)
-
-/** [DiscordProfileCard] for anyone; [extra] sits under the badges (a friend's streak, status and actions). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiscordProfileCard(
@@ -614,7 +604,7 @@ fun DiscordProfileCard(
                     modifier = Modifier.border(4.dp, MaterialTheme.colorScheme.surface, CircleShape),
                 )
                 cosmetics?.avatarDecorationUrl?.let { decoration ->
-                    AsyncImage(model = decoration, contentDescription = null, modifier = Modifier.size(106.dp).offset(0.dp, 0.dp))
+                    AsyncImage(model = decoration, contentDescription = null, modifier = Modifier.size(106.dp))
                 }
             }
         }
@@ -662,9 +652,7 @@ fun DiscordProfileCard(
                                 Text(
                                     tag.tag,
                                     style = MaterialTheme.typography.labelMedium,
-                                    modifier = Modifier
-                                        .padding(start = 4.dp)
-                                        .semantics { },
+                                    modifier = Modifier.padding(start = 4.dp),
                                 )
                             }
                         }
@@ -793,11 +781,11 @@ fun DiscordBadge(label: String) {
 @Composable
 fun AccountRoute(viewModel: AccountViewModel, account: Account, onBack: () -> Unit) {
     val delete by viewModel.delete.collectAsStateWithLifecycle()
-    AccountScreen(account, delete, onBack, viewModel::deleteAccount, viewModel::clearError)
+    AccountScreen(account, delete, onBack, viewModel::deleteAccount)
 }
 
 @Composable
-fun AccountScreen(account: Account, delete: DeleteState, onBack: () -> Unit, onDelete: () -> Unit, onDismissError: () -> Unit) {
+fun AccountScreen(account: Account, delete: DeleteState, onBack: () -> Unit, onDelete: () -> Unit) {
     var confirming by rememberSaveable { mutableStateOf(false) }
     val infoTitle = stringResource(R.string.account_information)
     SettingsScaffold(stringResource(R.string.account_title), onBack) {
@@ -867,10 +855,7 @@ fun AccountScreen(account: Account, delete: DeleteState, onBack: () -> Unit, onD
     if (confirming) {
         DeleteAccountDialog(
             deleting = delete == DeleteState.Deleting,
-            onConfirm = {
-                onDismissError()
-                onDelete()
-            },
+            onConfirm = onDelete,
             onDismiss = { if (delete != DeleteState.Deleting) confirming = false },
         )
     }
@@ -934,7 +919,6 @@ fun DevicesScreen(
     onBack: () -> Unit,
     onRevoke: (RegisteredDevice) -> Unit,
     onRetry: () -> Unit,
-    now: Instant = Instant.now(),
 ) {
     var confirm by remember { mutableStateOf<RegisteredDevice?>(null) }
     SettingsScaffold(stringResource(R.string.devices_title), onBack, snackbarHostState) {
@@ -953,7 +937,7 @@ fun DevicesScreen(
             is Load.Failed -> item(key = "failed") { ErrorPane(stringResource(R.string.devices_failed), load.error, onRetry) }
             is Load.Loaded -> itemsIndexed(load.value, key = { _, device -> device.id }) { index, device ->
                 val name = device.name ?: stringResource(if (device.isCurrent) R.string.devices_this else R.string.devices_unnamed)
-                val added = stringResource(R.string.devices_added, AddedDate.format(device.createdAt))
+                val added = stringResource(R.string.devices_added, addedDate(device.createdAt))
                 SettingsRow(
                     icon = if (name.contains("iphone", ignoreCase = true) || name.contains("ipad", ignoreCase = true)) Icons.Rounded.PhoneIphone else Icons.Rounded.Smartphone,
                     label = name,
@@ -993,12 +977,10 @@ fun DevicesScreen(
 }
 
 /** "Dec 1, 2026": when a device was added, in the reader's locale. */
-private object AddedDate {
-    fun format(at: Instant): String =
-        java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
-            .withZone(java.time.ZoneId.systemDefault())
-            .format(at)
-}
+private fun addedDate(at: Instant): String =
+    java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
+        .withZone(java.time.ZoneId.systemDefault())
+        .format(at)
 
 // ---------------------------------------------------------------- Encryption recovery
 
@@ -1295,7 +1277,7 @@ fun NotificationSettingsScreen(
     }
 }
 
-/** Notifications are off: a state to fix, not an alarm (spec 6). A Sunny tile, one sentence and the fix. */
+/** Notifications are off: a state to fix, not an alarm (spec 6). A round tile, one sentence and the fix. */
 @Composable
 private fun NotificationsHero(canAsk: Boolean, onTurnOn: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
@@ -1334,7 +1316,6 @@ private fun NotificationsHero(canAsk: Boolean, onTurnOn: () -> Unit, modifier: M
         Button(
             onClick = onTurnOn,
             shapes = ButtonDefaults.shapes(),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
             modifier = Modifier
                 .padding(top = 20.dp)
                 .heightIn(min = 48.dp),

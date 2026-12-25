@@ -3,7 +3,6 @@ package whisp.chat.ui.components
 import android.content.res.Resources
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import whisp.chat.R
 import java.time.Duration
@@ -30,6 +29,5 @@ object RelativeTime {
 @Composable
 @ReadOnlyComposable
 fun Instant.relativeToNow(now: Instant = Instant.now()): String {
-    LocalConfiguration.current
     return RelativeTime.short(LocalResources.current, this, now)
 }

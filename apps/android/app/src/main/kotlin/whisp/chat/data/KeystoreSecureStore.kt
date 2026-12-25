@@ -241,8 +241,6 @@ class KeystoreCipher(private val alias: String, private val createIfMissing: Boo
 
     private inline fun <T> guarded(operation: String, block: () -> T): T = try {
         block()
-    } catch (e: SecureStoreException) {
-        throw e
     } catch (e: UserNotAuthenticatedException) {
         cachedKey = null
         cipherCache.remove()

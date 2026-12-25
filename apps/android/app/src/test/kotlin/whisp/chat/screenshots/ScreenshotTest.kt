@@ -269,7 +269,7 @@ class ScreenshotTest {
     /** A friends refresh that failed over a list already shown: title, cause, Try again. */
     @Test
     fun friendsRefreshProblem() = capture("friends_refresh_problem") {
-        FriendsScreen(FriendsList.copy(error = UiError.Offline), Account, SnackbarHostState(), FriendsActions(), now = Now)
+        FriendsScreen(FriendsList.copy(error = UiError.Offline), SnackbarHostState(), FriendsActions(), now = Now)
     }
 
     @Test
@@ -665,7 +665,7 @@ class ScreenshotTest {
     @Test
     fun friends() = capture("friends") {
         Shell(TopLevel.Friends, unread = FriendsList.totalUnread) {
-            FriendsScreen(FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now)
+            FriendsScreen(FriendsList, SnackbarHostState(), FriendsActions(), now = Now)
         }
     }
 
@@ -673,7 +673,7 @@ class ScreenshotTest {
     @Test
     fun friendsMigration() = capture("friends_migration") {
         FriendsScreen(
-            FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now,
+            FriendsList, SnackbarHostState(), FriendsActions(), now = Now,
             notices = listOf(MigrationNotice.OlderWhispsLocked(Account.id), MigrationNotice.RestartToFinish),
         )
     }
@@ -681,7 +681,7 @@ class ScreenshotTest {
     @Test
     fun friendsMigrationDark() = capture("friends_migration_dark", dark = true) {
         FriendsScreen(
-            FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now,
+            FriendsList, SnackbarHostState(), FriendsActions(), now = Now,
             notices = listOf(MigrationNotice.OlderWhispsLocked(Account.id)),
         )
     }
@@ -689,7 +689,7 @@ class ScreenshotTest {
     @Test
     fun friendsDark() = capture("friends_dark", dark = true) {
         Shell(TopLevel.Friends, unread = FriendsList.totalUnread) {
-            FriendsScreen(FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now)
+            FriendsScreen(FriendsList, SnackbarHostState(), FriendsActions(), now = Now)
         }
     }
 
@@ -702,7 +702,7 @@ class ScreenshotTest {
                 outbox = Fixture.outbox,
                 loading = false,
             ),
-            Account, SnackbarHostState(), FriendsActions(), now = Now,
+            SnackbarHostState(), FriendsActions(), now = Now,
         )
     }
 
@@ -726,7 +726,7 @@ class ScreenshotTest {
             loading = false,
         )
         Shell(TopLevel.Friends, unread = few.totalUnread) {
-            FriendsScreen(few, Account, SnackbarHostState(), FriendsActions(), now = Now)
+            FriendsScreen(few, SnackbarHostState(), FriendsActions(), now = Now)
         }
     }
 
@@ -745,27 +745,27 @@ class ScreenshotTest {
             inbox = emptyList(),
         )
         Shell(TopLevel.Friends) {
-            FriendsScreen(read, Account, SnackbarHostState(), FriendsActions(), now = Now)
+            FriendsScreen(read, SnackbarHostState(), FriendsActions(), now = Now)
         }
     }
 
     @Test
     fun friendsEmpty() = capture("friends_empty") {
-        FriendsScreen(FriendsUiState(loading = false), Account, SnackbarHostState(), FriendsActions(), now = Now)
+        FriendsScreen(FriendsUiState(loading = false), SnackbarHostState(), FriendsActions(), now = Now)
     }
 
     /** Three people waiting: the New rail, the hearth at its warmest, the shell's badge. */
     @Test
     fun friendsRail() = capture("friends_rail") {
         Shell(TopLevel.Friends, unread = RailState.totalUnread) {
-            FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+            FriendsScreen(RailState, SnackbarHostState(), FriendsActions(), now = Now)
         }
     }
 
     @Test
     fun friendsRailDark() = capture("friends_rail_dark", dark = true) {
         Shell(TopLevel.Friends, unread = RailState.totalUnread) {
-            FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+            FriendsScreen(RailState, SnackbarHostState(), FriendsActions(), now = Now)
         }
     }
 
@@ -787,7 +787,7 @@ class ScreenshotTest {
         val name = "friends_rail_${if (dark) "dark_" else ""}${wallpaper.name.lowercase()}"
         capture(name, dark = dark, wallpaper = wallpaper) {
             Shell(TopLevel.Friends, unread = RailState.totalUnread) {
-                FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+                FriendsScreen(RailState, SnackbarHostState(), FriendsActions(), now = Now)
             }
         }
     }
@@ -804,7 +804,7 @@ class ScreenshotTest {
 
     @Test
     fun friendsHighContrast() = capture("friends_high_contrast", contrast = WhispContrast.High) {
-        FriendsScreen(FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now)
+        FriendsScreen(FriendsList, SnackbarHostState(), FriendsActions(), now = Now)
     }
 
     /** The one add action, open: both choices named, the request count on Add friends. */
@@ -812,7 +812,7 @@ class ScreenshotTest {
     fun friendsAddMenu() {
         compose.setContent {
             WhispTheme(darkTheme = false, dynamicColor = false, reduceMotion = true, contrast = WhispContrast.Standard) {
-                FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+                FriendsScreen(RailState, SnackbarHostState(), FriendsActions(), now = Now)
             }
         }
         compose.onNodeWithContentDescription("Add, 2 friend requests").performClick()
@@ -825,7 +825,7 @@ class ScreenshotTest {
     @Config(qualifiers = "w900dp-h640dp-xhdpi")
     fun friendsRail_wide() = capture("friends_rail_wide") {
         Shell(TopLevel.Friends, unread = RailState.totalUnread) {
-            FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+            FriendsScreen(RailState, SnackbarHostState(), FriendsActions(), now = Now)
         }
     }
 
@@ -835,7 +835,7 @@ class ScreenshotTest {
     fun friendsStatuses() = capture("friends_statuses") {
         FriendsScreen(
             FriendsUiState(friends = StatusFriends, loading = false),
-            Account, SnackbarHostState(), FriendsActions(), now = Now,
+            SnackbarHostState(), FriendsActions(), now = Now,
         )
     }
 
@@ -844,30 +844,30 @@ class ScreenshotTest {
     fun friendsStatusesDark() = capture("friends_statuses_dark", dark = true) {
         FriendsScreen(
             FriendsUiState(friends = StatusFriends, loading = false),
-            Account, SnackbarHostState(), FriendsActions(), now = Now,
+            SnackbarHostState(), FriendsActions(), now = Now,
         )
     }
 
     /** Font scale 2: the rail becomes full-width rows and rows grow. */
     @Test
     fun friendsLargeText() = capture("friends_large_text", fontScale = 2f) {
-        FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+        FriendsScreen(RailState, SnackbarHostState(), FriendsActions(), now = Now)
     }
 
     @Test
     fun friendsSearchEmpty() = capture("friends_search_empty") {
-        FriendsScreen(FriendsList.copy(query = "zed"), Account, SnackbarHostState(), FriendsActions(), now = Now)
+        FriendsScreen(FriendsList.copy(query = "zed"), SnackbarHostState(), FriendsActions(), now = Now)
     }
 
     @Test
     fun friendsLoading() = capture("friends_loading") {
-        FriendsScreen(FriendsUiState(), Account, SnackbarHostState(), FriendsActions(), now = Now)
+        FriendsScreen(FriendsUiState(), SnackbarHostState(), FriendsActions(), now = Now)
     }
 
     @Test
     fun friendsEmptyDark() = capture("friends_empty_dark", dark = true) {
         Shell(TopLevel.Friends) {
-            FriendsScreen(FriendsUiState(loading = false), Account, SnackbarHostState(), FriendsActions(), now = Now)
+            FriendsScreen(FriendsUiState(loading = false), SnackbarHostState(), FriendsActions(), now = Now)
         }
     }
 
@@ -1027,7 +1027,7 @@ class ScreenshotTest {
         from = ViewerUiState.Showing(OpenedWhisp("d-1", "md-1", "u-maya", MediaKind.PHOTO, "/d1.jpg"), ViewerPosition(0, 1)),
         to = ViewerUiState.Closed,
         afterMs = 320,
-        beneath = { FriendsScreen(FriendsList, Account, SnackbarHostState(), FriendsActions(), now = Now) },
+        beneath = { FriendsScreen(FriendsList, SnackbarHostState(), FriendsActions(), now = Now) },
     )
 
     @Test
@@ -1280,7 +1280,7 @@ class ScreenshotTest {
                 onBack = {},
                 entryProvider = entryProvider {
                     entry<Route.Friends>(metadata = Panes.friendsList { FriendsDetailContent(RailState, {}, {}) }) {
-                        FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+                        FriendsScreen(RailState, SnackbarHostState(), FriendsActions(), now = Now)
                     }
                     entry<Route.Group>(metadata = Panes.friendsDetail) {
                         GroupScreen(
@@ -1311,7 +1311,7 @@ class ScreenshotTest {
                 onBack = {},
                 entryProvider = entryProvider {
                     entry<Route.Friends>(metadata = Panes.friendsList { FriendsDetailContent(RailState, {}, {}) }) {
-                        FriendsScreen(RailState, Account, SnackbarHostState(), FriendsActions(), now = Now)
+                        FriendsScreen(RailState, SnackbarHostState(), FriendsActions(), now = Now)
                     }
                 },
             )
@@ -1513,9 +1513,7 @@ class ScreenshotTest {
         val friend = Fixture.friend(id)
         FriendProfileScreen(
             state = FriendProfileUiState(
-                profile = Load.Loaded(
-                    DiscordProfile(friend.name, friend.name.substringBefore(' ').lowercase(), null, Fixture.cosmetics("u-maya"), needsRefresh = false),
-                ),
+                profile = DiscordProfile(friend.name, friend.name.substringBefore(' ').lowercase(), null, Fixture.cosmetics("u-maya"), needsRefresh = false),
                 friend = friend.copy(
                     discordId = "100000000000000001",
                     stats = whisp.chat.core.FriendshipStats(Instant.ofEpochSecond(1734264000), 142u, 128u, 21u),
@@ -1534,7 +1532,7 @@ class ScreenshotTest {
 
     @Test
     fun account() = capture("account") {
-        AccountScreen(Account, DeleteState.Failed(UiError.Offline), onBack = {}, onDelete = {}, onDismissError = {})
+        AccountScreen(Account, DeleteState.Failed(UiError.Offline), onBack = {}, onDelete = {})
     }
 
     @Test
@@ -1545,14 +1543,13 @@ class ScreenshotTest {
             ),
             SnackbarHostState(),
             onBack = {}, onRevoke = {}, onRetry = {},
-            now = Now,
         )
     }
 
     /** Loading: placeholder rows in the shape of what is coming, never a lone spinner. */
     @Test
     fun devicesLoadingDark() = capture("devices_loading_dark", dark = true) {
-        DevicesScreen(DevicesUiState(devices = Load.Loading), SnackbarHostState(), onBack = {}, onRevoke = {}, onRetry = {}, now = Now)
+        DevicesScreen(DevicesUiState(devices = Load.Loading), SnackbarHostState(), onBack = {}, onRevoke = {}, onRetry = {})
     }
 
     @Test

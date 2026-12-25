@@ -43,20 +43,14 @@ fun EncryptionRow(
     myId: String,
     modifier: Modifier = Modifier,
 ) {
-    val (icon, title, body) = when (encryption) {
+    val downgraded = when (encryption) {
         ConversationEncryption.NotEstablished, ConversationEncryption.PostQuantum, ConversationEncryption.Classical -> return
-        is ConversationEncryption.Downgraded -> {
-            val you = stringResource(R.string.encryption_you)
-            val someone = stringResource(R.string.inbox_unknown_sender)
-            val names = encryption.classicalUserIds.distinct().map { id -> if (id == myId) you else nameOf(id) ?: someone }.distinct()
-            val list = ListFormatter.getInstance(LocalConfiguration.current.locales[0]).format(names)
-            Triple(
-                Icons.Rounded.LockOpen,
-                stringResource(R.string.encryption_downgraded),
-                stringResource(R.string.encryption_downgraded_body, list),
-            )
-        }
+        is ConversationEncryption.Downgraded -> encryption
     }
+    val you = stringResource(R.string.encryption_you)
+    val someone = stringResource(R.string.inbox_unknown_sender)
+    val names = downgraded.classicalUserIds.distinct().map { id -> if (id == myId) you else nameOf(id) ?: someone }.distinct()
+    val list = ListFormatter.getInstance(LocalConfiguration.current.locales[0]).format(names)
     val scheme = MaterialTheme.colorScheme
     Row(
         verticalAlignment = Alignment.Top,
@@ -73,10 +67,10 @@ fun EncryptionRow(
                 .clip(CircleShape)
                 .background(scheme.secondaryContainer),
             contentAlignment = Alignment.Center,
-        ) { Icon(icon, contentDescription = null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(22.dp)) }
+        ) { Icon(Icons.Rounded.LockOpen, contentDescription = null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(22.dp)) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
-            Text(body, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            Text(stringResource(R.string.encryption_downgraded), style = MaterialTheme.typography.titleMediumEmphasized)
+            Text(stringResource(R.string.encryption_downgraded_body, list), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
         }
     }
 }

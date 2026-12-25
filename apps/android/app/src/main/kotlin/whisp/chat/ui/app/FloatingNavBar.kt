@@ -76,6 +76,9 @@ interface PagerScrub {
 /** The bar's height above the gesture inset: 4 + the 56dp tabs + 4, lifted 10 off the inset. */
 val FloatingNavBarHeight: Dp = 4.dp + 56.dp + 4.dp + 10.dp
 
+/** Below this [FloatingNavBar] surface the capsule (and its backdrop blur) is not drawn. */
+internal const val FloatingNavBarCapsuleThreshold = 0.005f
+
 /**
  * The phone navigation bar: Friends, Camera and Profile on a frosted floating capsule
  * (a blur of the page under a thin tonal tint, an elevation shadow and a hairline edge),
@@ -91,9 +94,6 @@ val FloatingNavBarHeight: Dp = 4.dp + 56.dp + 4.dp + 10.dp
  *
  * The capsule and selector began from Kyant's LiquidBottomTabs sample (Apache-2.0).
  */
-/** Below this [FloatingNavBar] surface the capsule (and its backdrop blur) is not drawn. */
-internal const val FloatingNavBarCapsuleThreshold = 0.005f
-
 @Composable
 fun FloatingNavBar(
     backdrop: LayerBackdrop,

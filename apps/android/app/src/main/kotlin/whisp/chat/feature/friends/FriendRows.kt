@@ -172,17 +172,17 @@ private fun RailFace(item: RailItem, index: Int, actions: FriendsActions, modifi
         when (item) {
             is RailItem.FromFriend -> PersonEmberAvatar(
                 item.friend.name, item.friend.id, item.friend.imageUrl,
-                ring = AvatarRing.Unread(item.count, item.kind), size = 64.dp, showCount = true, settle = settle,
+                ring = AvatarRing.Unread(item.count), size = 64.dp, showCount = true, settle = settle,
                 modifier = faceModifier,
             )
             is RailItem.FromStranger -> PersonEmberAvatar(
                 name, item.senderId, null,
-                ring = AvatarRing.Unread(item.count, item.kind), size = 64.dp, showCount = true, settle = settle,
+                ring = AvatarRing.Unread(item.count), size = 64.dp, showCount = true, settle = settle,
                 modifier = faceModifier,
             )
             is RailItem.FromGroup -> GroupEmberAvatar(
                 item.group.memberAvatars,
-                ring = AvatarRing.Unread(item.count, null), size = 64.dp, showCount = true, settle = settle,
+                ring = AvatarRing.Unread(item.count), size = 64.dp, showCount = true, settle = settle,
                 modifier = faceModifier,
             )
         }
@@ -209,9 +209,9 @@ fun NewRow(item: RailItem, index: Int, count: Int, actions: FriendsActions, modi
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
         leadingContent = {
             when (item) {
-                is RailItem.FromGroup -> GroupEmberAvatar(item.group.memberAvatars, AvatarRing.Unread(item.count, null), 52.dp)
-                is RailItem.FromFriend -> PersonEmberAvatar(item.friend.name, item.friend.id, item.friend.imageUrl, AvatarRing.Unread(item.count, item.kind), 52.dp)
-                is RailItem.FromStranger -> PersonEmberAvatar(name, item.senderId, null, AvatarRing.Unread(item.count, item.kind), 52.dp)
+                is RailItem.FromGroup -> GroupEmberAvatar(item.group.memberAvatars, AvatarRing.Unread(item.count), 52.dp)
+                is RailItem.FromFriend -> PersonEmberAvatar(item.friend.name, item.friend.id, item.friend.imageUrl, AvatarRing.Unread(item.count), 52.dp)
+                is RailItem.FromStranger -> PersonEmberAvatar(name, item.senderId, null, AvatarRing.Unread(item.count), 52.dp)
             }
         },
         supportingContent = {
@@ -534,7 +534,6 @@ private fun StatusRow(
     leading: @Composable () -> Unit,
     text: String,
     color: Color,
-    modifier: Modifier = Modifier,
     time: String? = null,
     bold: Boolean = false,
     kind: MediaKind? = null,
@@ -550,7 +549,6 @@ private fun StatusRow(
     Row(
         verticalAlignment = if (stacked) Alignment.Top else Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = modifier,
     ) {
         // Stacked, the glyph stays beside the first line rather than between the two.
         val glyph = if (stacked) Modifier.height(lineHeight) else Modifier

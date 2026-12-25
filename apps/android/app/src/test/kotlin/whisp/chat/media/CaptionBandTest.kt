@@ -34,24 +34,16 @@ class CaptionBandTest {
     }
 
     @Test
-    fun `without a known viewport the whole frame is visible`() {
-        assertEquals(
-            CaptionBand.Visible(left = 0f, top = 0f, width = 300f, height = 400f),
-            CaptionBand.visible(width = 300, height = 400, viewportAspect = null),
-        )
-    }
-
-    @Test
-    fun `a long caption stays inside the part of a portrait photo the viewer shows`() {
+    fun `a long caption wraps inside the side insets`() {
         val bitmap = Bitmap.createBitmap(300, 400, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }
         val caption = "a long caption that wraps across the whole band and would run off both edges"
 
-        CaptionBand.draw(Canvas(bitmap), 300, 400, caption, position = 0.5f, viewportAspect = 9f / 20f)
+        CaptionBand.draw(Canvas(bitmap), 300, 400, caption, position = 0.5f)
 
-        // Visible columns are 60..240; nothing bright may be drawn outside them.
-        val hidden = (0 until 400).flatMap { y -> (0 until 60).map { x -> bitmap.getPixel(x, y) } + (240 until 300).map { x -> bitmap.getPixel(x, y) } }
+        // The insets are 300 * 12 / 411 = 8.8 px wide; nothing bright may be drawn in them.
+        val hidden = (0 until 400).flatMap { y -> (0 until 8).map { x -> bitmap.getPixel(x, y) } + (292 until 300).map { x -> bitmap.getPixel(x, y) } }
         assertTrue(hidden.none { Color.red(it) > 128 })
-        val shown = (0 until 400).flatMap { y -> (60 until 240).map { x -> bitmap.getPixel(x, y) } }
+        val shown = (0 until 400).flatMap { y -> (8 until 292).map { x -> bitmap.getPixel(x, y) } }
         assertTrue(shown.any { Color.red(it) > 128 })
     }
 }

@@ -64,7 +64,7 @@ sealed interface UiError {
             FailureReason.STORAGE,
         )
 
-        fun from(error: Throwable): UiError = when (error) {
+        fun from(error: CoreException): UiError = when (error) {
             is CoreException.NotImplemented -> NotAvailableYet
             is CoreException.Network -> Offline
             is CoreException.NotSignedIn, is CoreException.Unauthorized -> SignedOut
@@ -82,8 +82,7 @@ sealed interface UiError {
                 }
             }
             // CoreException.toString() is the Rust Display text: safe to show.
-            is CoreException -> Problem(error.toString())
-            else -> Problem(error.message ?: error.javaClass.simpleName)
+            else -> Problem(error.toString())
         }
     }
 }

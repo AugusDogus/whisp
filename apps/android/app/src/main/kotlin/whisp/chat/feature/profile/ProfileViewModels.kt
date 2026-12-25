@@ -58,7 +58,6 @@ sealed interface ProfileMessage {
     data class Failed(val error: UiError) : ProfileMessage
 }
 
-/** Mirrors Expo `profile.tsx` and `useDiscordProfile`. */
 class ProfileViewModel(
     private val core: WhispCoreInterface,
     private val userId: String,
@@ -191,10 +190,6 @@ class AccountViewModel(
             }
         }
     }
-
-    fun clearError() {
-        if (_delete.value is DeleteState.Failed) _delete.value = DeleteState.Idle
-    }
 }
 
 // ---------------------------------------------------------------- Devices
@@ -320,10 +315,7 @@ class EncryptionRecoveryViewModel(private val core: WhispCoreInterface) : ViewMo
     }
 
     fun cancel() {
-        val state = _state.value
-        if (state is EncryptionResetState.Confirm || state is EncryptionResetState.Failed || state == EncryptionResetState.Changed) {
-            _state.value = EncryptionResetState.Idle
-        }
+        if (_state.value is EncryptionResetState.Confirm) _state.value = EncryptionResetState.Idle
     }
 }
 

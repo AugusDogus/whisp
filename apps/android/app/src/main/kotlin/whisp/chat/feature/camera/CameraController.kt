@@ -259,18 +259,13 @@ class CameraController(private val context: Context) {
                 _zoom.value = ZoomState(state.zoomRatio, state.minZoomRatio, minOf(state.maxZoomRatio, MAX_ZOOM))
             }
             _availability.value = CameraAvailability.Ready
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
             Observability.actionFailed(e, "bind camera")
             _availability.value = CameraAvailability.Failed
         }
     }
 
-    /**
-     * Focuses and meters at ([x], [y]) in the preview surface's coordinates
-     * (Expo `useCameraFocus`), then returns to continuous autofocus.
-     */
+    /** Focuses and meters at [point], then returns to continuous autofocus. */
     fun focus(point: MeteringPoint) {
         val camera = camera ?: return
         camera.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
