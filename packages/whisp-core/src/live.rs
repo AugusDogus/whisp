@@ -29,11 +29,12 @@ const FULL_REFRESH: Duration = Duration::from_secs(60);
 /// and groups.
 const POLL_UPDATES: u64 = 3;
 
-/// The lists as the last complete poll left them.
+/// The lists as the last poll that loaded them left them.
 pub(crate) struct Listed {
     epoch: u64,
-    /// `messages.listVersion`, read before the lists.
-    version: String,
+    /// `messages.listVersion`, read before the lists. `None` when that poll
+    /// cannot vouch for them, so the next one loads them again.
+    version: Option<String>,
     /// This install's device, which decides what the lists leave out.
     device: Option<Value>,
     /// `WhispCore::list_updates` once the poll had published its lists.
@@ -99,25 +100,26 @@ impl WhispCore {
             .api
             .query::<Option<String>>(&session.cookie, "messages.listVersion", None)
             .await;
-        let version = match self.authorized(&session, version).await {
+        let version = self.authorized(&session, version).await;
+        // A view receipt that is still pending is sent by the inbox refresh.
+        let due = self.refresh_due(epoch)
+            || !self
+                .pending_receipts(&session)
+                .await
+                .is_ok_and(|pending| pending.is_empty());
+        let version = match version {
             Ok(version) => version,
-            // The lists would fail too; the next poll retries.
-            Err(
-                CoreError::Network { .. }
-                | CoreError::Unauthorized
-                | CoreError::AccountChanged { .. },
-            ) => return,
+            Err(CoreError::Unauthorized | CoreError::AccountChanged { .. }) => return,
+            // Probably offline, where the lists would fail too: try them only
+            // when they are due, not on every poll.
+            Err(CoreError::Network { .. }) if !due => return,
             // Servers without the procedure (404): always load the lists.
             Err(_) => None,
         };
-        // A view receipt that is still pending is sent by the inbox refresh.
-        if version
-            .as_deref()
-            .is_some_and(|version| self.lists_current(epoch, version, device.as_ref()))
-            && self
-                .pending_receipts(&session)
-                .await
-                .is_ok_and(|pending| pending.is_empty())
+        if !due
+            && version
+                .as_deref()
+                .is_some_and(|version| self.lists_current(version, device.as_ref()))
         {
             return;
         }
@@ -134,30 +136,36 @@ impl WhispCore {
         // Any other update during this poll may have published rows older
         // than `version`, or made a refresh above drop its own.
         let updates = updates + POLL_UPDATES;
-        let listed = version
-            .filter(|_| complete && self.list_updates.load(Ordering::SeqCst) == updates)
-            .map(|version| Listed {
+        let version =
+            version.filter(|_| complete && self.list_updates.load(Ordering::SeqCst) == updates);
+        if let Ok(mut current) = self.listed.lock() {
+            *current = Some(Listed {
                 epoch,
                 version,
                 device,
                 updates,
                 since,
             });
-        if let Ok(mut current) = self.listed.lock() {
-            *current = listed;
         }
     }
 
+    /// Whether no poll of this sign-in tried to load the lists for a minute.
+    fn refresh_due(&self, epoch: u64) -> bool {
+        !self.listed.lock().is_ok_and(|listed| {
+            listed.as_ref().is_some_and(|listed| {
+                listed.epoch == epoch && listed.since.elapsed() < FULL_REFRESH
+            })
+        })
+    }
+
     /// Whether the published lists are still those a complete poll loaded for
-    /// `version`, recently enough to trust.
-    fn lists_current(&self, epoch: u64, version: &str, device: Option<&Value>) -> bool {
+    /// `version`.
+    fn lists_current(&self, version: &str, device: Option<&Value>) -> bool {
         self.listed.lock().is_ok_and(|listed| {
             listed.as_ref().is_some_and(|listed| {
-                listed.epoch == epoch
-                    && listed.version == version
+                listed.version.as_deref() == Some(version)
                     && listed.device.as_ref() == device
                     && listed.updates == self.list_updates.load(Ordering::SeqCst)
-                    && listed.since.elapsed() < FULL_REFRESH
             })
         })
     }
