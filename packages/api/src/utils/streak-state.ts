@@ -1,9 +1,4 @@
-const HOURS_PER_DAY = 24;
-const MINUTES_PER_HOUR = 60;
-const SECONDS_PER_MINUTE = 60;
-const MS_PER_SECOND = 1000;
-const MS_PER_HOUR = MINUTES_PER_HOUR * SECONDS_PER_MINUTE * MS_PER_SECOND;
-const TWENTY_FOUR_HOURS_MS = HOURS_PER_DAY * MS_PER_HOUR;
+const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 const STREAK_DISPLAY_THRESHOLD = 3;
 
 export function calculateStreakUpdate(params: {
@@ -59,7 +54,6 @@ export function deriveDisplayedStreakState(params: {
   bothSentToday: boolean;
   isStreakAtRisk: boolean;
   streakDayEndsAt: Date | null;
-  hoursRemaining: number | null;
 } {
   const {
     currentStreak,
@@ -79,14 +73,8 @@ export function deriveDisplayedStreakState(params: {
     getUtcDayKey(myLastActivity) === todayKey &&
     getUtcDayKey(partnerLastActivity) === todayKey;
   const isStreakAtRisk =
-    shouldShowStreak &&
-    streak > 0 &&
-    lastCreditedDayKey === yesterdayKey &&
-    !bothSentToday;
+    shouldShowStreak && lastCreditedDayKey === yesterdayKey && !bothSentToday;
   const streakDayEndsAt = isStreakAtRisk ? getNextUtcMidnight(now) : null;
-  const hoursRemaining = streakDayEndsAt
-    ? Math.max(streakDayEndsAt.getTime() - now.getTime(), 0) / MS_PER_HOUR
-    : null;
 
   return {
     streak,
@@ -94,7 +82,6 @@ export function deriveDisplayedStreakState(params: {
     bothSentToday,
     isStreakAtRisk,
     streakDayEndsAt,
-    hoursRemaining,
   };
 }
 

@@ -33,14 +33,7 @@ import { calculateStreakUpdate } from "./streak-state";
  * Updates the friendship streaks when a user sends a direct message to
  * `recipientIds`, with one read and one batched write whatever the number of
  * recipients (sends allow at most 100, so the parameter list stays small).
- *
- * Expected behavior, per recipient with a friendship:
- * - Updates the sender's last activity timestamp
- * - Checks if both users have now sent on the current UTC day
- * - Credits the UTC day once, even if one user sends repeatedly
- * - Increments the streak only when the newly credited day follows the
- *   previous credited UTC day
- * - Restarts at 1 when the newly credited day follows a missed UTC day
+ * Recipients without a friendship are skipped.
  */
 export async function updateStreaks(
   db: Pick<typeof Database, "select" | "update" | "batch">,

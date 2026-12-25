@@ -118,7 +118,6 @@ export const messagesRouter = {
           code: "FORBIDDEN",
           message: "Only a recipient can clean up this whisp.",
         });
-      // Verify all deliveries read
       const unread = await ctx.db
         .select()
         .from(MessageDelivery)
