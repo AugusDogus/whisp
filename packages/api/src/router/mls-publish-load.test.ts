@@ -5,13 +5,22 @@ import type { Sqld } from "../test/sqld";
 import type { Client, Transaction } from "@libsql/client";
 
 import { initTRPC } from "@trpc/server";
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  mock,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 
 import { connect } from "@acme/db/connect";
 
 import {
   outlastWriteLock,
   SQLD_TXN_TIMEOUT_MS,
+  SQLD_TEST_TIMEOUT_MS,
   sqldBinary,
   startSqld,
 } from "../test/sqld";
@@ -75,6 +84,8 @@ function stallNextTransaction(
   });
 }
 
+setDefaultTimeout(SQLD_TEST_TIMEOUT_MS);
+
 describe.skipIf(!sqldBinary)("mls.publish under a stalled API", () => {
   let sqld: Sqld;
 
@@ -99,7 +110,7 @@ describe.skipIf(!sqldBinary)("mls.publish under a stalled API", () => {
 
   afterAll(async () => {
     mock.restore();
-    await sqld.stop();
+    await sqld?.stop();
   });
 
   test(
