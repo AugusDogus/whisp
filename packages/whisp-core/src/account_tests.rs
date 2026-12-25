@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     MediaKind, SendRequest, SessionState,
-    secure_store::{keys, tests::MemoryStore},
+    secure_store::tests::MemoryStore,
     test_server::{MockServer, Response, core_at, sign_in},
 };
 use std::sync::Mutex;
@@ -199,13 +199,6 @@ async fn delete_account_wipes_local_state_only_after_the_server_confirms() {
     f.core.delete_account().await.expect("delete");
     assert!(!f.root.path().join(ACCOUNT_DIR).exists());
     assert!(f.store.values.lock().expect("values").is_empty());
-    assert!(
-        !f.store
-            .values
-            .lock()
-            .expect("values")
-            .contains_key(keys::SESSION)
-    );
     assert_eq!(f.core.session_state(), SessionState::SignedOut);
     assert_eq!(f.core.outbox.latest(), Some(Vec::new()));
     assert_eq!(f.core.delete_account().await, Err(CoreError::NotSignedIn));

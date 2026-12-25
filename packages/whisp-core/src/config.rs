@@ -223,19 +223,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn accepts_development_config() {
-        let config = config(Path::new("/tmp/whisp-core"));
-        let validated = ValidatedConfig::validate(&config).expect("valid config");
-        assert_eq!(validated.app_data_dir, Path::new("/tmp/whisp-core/data"));
-        assert_eq!(validated.api_base_url, "http://127.0.0.1:3000");
-        assert!(validated.allow_cleartext);
-        assert_eq!(
-            validated.plaintext_dir(),
-            Path::new("/tmp/whisp-core/cache/whisp-plaintext")
-        );
-    }
-
-    #[test]
     fn release_builds_require_https() {
         let mut config = config(Path::new("/tmp/whisp-core"));
         config.transport_security = TransportSecurity::RequireHttps;

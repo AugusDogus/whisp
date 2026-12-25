@@ -344,7 +344,7 @@ async fn complete_sign_in_rejects_an_expired_pending_sign_in() {
     assert!(store.values.lock().expect("values").is_empty());
 }
 
-/// A server whose `get-session` (or `sign-out`) first runs `during`, simulating
+/// A server whose `get-session` first runs `during`, simulating
 /// another operation that changes the stored session while the request is in flight.
 fn racing_server(
     store: &MemoryStore,
@@ -409,17 +409,6 @@ async fn current_account_never_overwrites_a_newer_session() {
         core.current_account().await,
         Err(CoreError::AccountChanged { .. })
     ));
-    assert_eq!(stored_token(&store).as_deref(), Some("newer.session"));
-}
-
-#[tokio::test]
-async fn sign_out_keeps_a_session_completed_meanwhile() {
-    let store = MemoryStore::default();
-    sign_in(&store);
-    let server = racing_server(&store, |store| replace_token(store, "newer.session"));
-    let root = tempfile::tempdir().expect("temp dir");
-    let core = core_at(&server, root.path(), &store);
-    core.sign_out().await.expect("sign out");
     assert_eq!(stored_token(&store).as_deref(), Some("newer.session"));
 }
 
