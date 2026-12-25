@@ -42,7 +42,6 @@
       "packages/db",
       "packages/ui",
       "packages/validators",
-      "tooling/github",
       "tooling/native-dev",
       "tooling/tailwind",
       "tooling/typescript"

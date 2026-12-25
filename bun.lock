@@ -149,9 +149,6 @@
         "typescript": "catalog:",
       },
     },
-    "tooling/github": {
-      "name": "@acme/github",
-    },
     "tooling/native-dev": {
       "name": "@acme/native-dev",
       "dependencies": {
@@ -218,8 +215,6 @@
     "@acme/auth": ["@acme/auth@workspace:packages/auth"],
 
     "@acme/db": ["@acme/db@workspace:packages/db"],
-
-    "@acme/github": ["@acme/github@workspace:tooling/github"],
 
     "@acme/native-dev": ["@acme/native-dev@workspace:tooling/native-dev"],
 
