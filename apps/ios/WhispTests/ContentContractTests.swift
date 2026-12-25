@@ -91,6 +91,7 @@ import WhispCore
   }
 }
 
+@Suite struct ContractCopyTests {
   @Test func friendsSubtitleCountsNewWhisps() {
     #expect(FriendsScreen.subtitle(unread: 0) == nil)
     #expect(FriendsScreen.subtitle(unread: 1) == "1 new whisp")

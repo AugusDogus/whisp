@@ -47,6 +47,7 @@ import WhispCore
   }
 }
 
+@Suite struct ProblemTests {
   @Test func mapsRecoverableCases() {
     #expect(Problem(CoreError.Network(reason: "timeout")).kind == .offline)
     #expect(Problem(CoreError.Unauthorized).kind == .signedOut)
