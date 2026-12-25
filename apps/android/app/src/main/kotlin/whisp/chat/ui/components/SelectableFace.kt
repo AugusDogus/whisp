@@ -64,15 +64,14 @@ fun SelectableFace(
                 },
             contentAlignment = Alignment.Center,
         ) { face() }
-        val check by animateFloatAsState(if (selected) 1f else 0f, motion.fastSpatialSpec(), label = "check")
         Box(
             Modifier
                 .align(Alignment.BottomEnd)
                 .size(24.dp)
                 .graphicsLayer {
-                    scaleX = check.coerceAtLeast(0f)
-                    scaleY = check.coerceAtLeast(0f)
-                    alpha = check.coerceIn(0f, 1f)
+                    scaleX = progress.coerceAtLeast(0f)
+                    scaleY = progress.coerceAtLeast(0f)
+                    alpha = progress.coerceIn(0f, 1f)
                 }
                 .background(background, CircleShape)
                 .padding(2.dp)
