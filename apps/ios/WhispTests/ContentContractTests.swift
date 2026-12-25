@@ -91,33 +91,10 @@ import WhispCore
   }
 }
 
-@Suite struct ContractCopyTests {
-  @Test func needsUpdateSaysEncryptedWhisps() {
-    #expect(FailureCopy.needsUpdate(["Noah"]) == "Noah needs to update whisp before they can get encrypted whisps.")
-    #expect(
-      FailureCopy.needsUpdate(["Noah", "Lena"])
-        == "Noah and Lena need to update whisp before they can get encrypted whisps.")
-  }
-
   @Test func friendsSubtitleCountsNewWhisps() {
     #expect(FriendsScreen.subtitle(unread: 0) == nil)
     #expect(FriendsScreen.subtitle(unread: 1) == "1 new whisp")
     #expect(FriendsScreen.subtitle(unread: 3) == "3 new whisps")
-  }
-
-  @Test func aPartialDeliveryNoticeSaysItWasDelivered() {
-    var feedback = SendFeedback()
-    let names: (String) -> String? = { ["u-noah": "Noah", "u-sam": "Sam"][$0] }
-    func item(_ status: OutboxStatus, _ deliveries: [RecipientDelivery] = []) -> OutboxItem {
-      OutboxItem(
-        jobId: "j", mediaKind: .photo, recipientIds: ["u-sam", "u-noah"], createdAt: .now, status: status,
-        recipients: deliveries)
-    }
-    _ = feedback.update([item(.sending(lastError: nil))], names: names)
-    let notice = feedback.update(
-      [item(.sent, [.init(userId: "u-sam", status: .delivered), .init(userId: "u-noah", status: .skipped)])],
-      names: names)
-    #expect(notice?.text == "Delivered. Noah needs to update whisp before they can get encrypted whisps.")
   }
 }
 

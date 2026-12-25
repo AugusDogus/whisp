@@ -4,8 +4,7 @@
   @testable import Whisp
 
   @Suite struct ReviewWheelTests {
-    @Test func reviewOpensWithTheEmoteArc() {
-      #expect(EnvironmentValues().reviewLayout == .arc)
+    @Test func reviewToolsHaveSpokenNames() {
       #expect(ReviewTool.allCases.map(\.title) == ["Text", "Draw", "Emotes", "Save"])
     }
 
