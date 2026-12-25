@@ -6,9 +6,10 @@ import Link from "next/link";
 
 import { Menu, X } from "lucide-react";
 
+import { cn } from "@acme/ui";
+
 import { Discord, GitHub, Logo, Twitter } from "~/app/components/icons";
 import { URLS } from "~/lib/urls";
-import { cn } from "~/lib/utils";
 
 const socialItems = [
   {
