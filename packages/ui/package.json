@@ -6,9 +6,6 @@
     ".": "./src/index.ts",
     "./button": "./src/button.tsx",
     "./dropdown-menu": "./src/dropdown-menu.tsx",
-    "./form": "./src/form.tsx",
-    "./input": "./src/input.tsx",
-    "./label": "./src/label.tsx",
     "./theme": "./src/theme.tsx",
     "./toast": "./src/toast.tsx",
     "./animated-group": "./src/animated-group.tsx"
