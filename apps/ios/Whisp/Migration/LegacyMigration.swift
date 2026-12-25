@@ -12,8 +12,6 @@ import WhispCore
 final class LegacyMigration {
   private let importer: any LegacyImporterProtocol
   private let install: ExpoInstall
-  /// The latest result, for the UI. Nil until `run` finished once.
-  private(set) var outcome: LegacyImportOutcome?
 
   init(importer: any LegacyImporterProtocol, install: ExpoInstall = .standard) {
     self.importer = importer
@@ -26,8 +24,7 @@ final class LegacyMigration {
     do {
       let importer = self.importer
       if case .finished(let report) = try await Task.detached(priority: .userInitiated, operation: { try importer.status() }).value {
-        outcome = .finished(report: report)
-        return outcome
+        return .finished(report: report)
       }
       var result = try await importOnce()
       if case .locked = result {
@@ -39,7 +36,6 @@ final class LegacyMigration {
         }
         result = try await importOnce()
       }
-      outcome = result
       log(result)
       return result
     } catch {
