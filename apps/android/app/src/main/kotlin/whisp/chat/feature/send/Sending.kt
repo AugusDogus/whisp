@@ -72,8 +72,6 @@ import java.time.Instant
  * failures. Delivered sends are history and are not counted.
  */
 data class OutboxSummary(val sending: Int, val paused: Int, val failed: Int) {
-    val settled: Boolean get() = sending + paused + failed == 0
-
     /** "2 sending, 1 paused", or "All sent". */
     fun text(resources: Resources): String {
         val parts = listOfNotNull(
