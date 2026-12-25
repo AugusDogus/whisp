@@ -53,12 +53,10 @@ export const createTRPCContext = async (opts: {
   auth: Auth;
   afterResponse?: (task: () => Promise<void>) => void;
 }) => {
-  const authApi = opts.auth.api;
-  const session = await authApi.getSession({
+  const session = await opts.auth.api.getSession({
     headers: opts.headers,
   });
   return {
-    authApi,
     session,
     db,
     headers: opts.headers,
@@ -185,7 +183,6 @@ export const protectedProcedure = t.procedure
       ctx: {
         // infers the `session` as non-nullable
         session: { ...ctx.session, user: ctx.session.user },
-        headers: ctx.headers,
       },
     });
   })
