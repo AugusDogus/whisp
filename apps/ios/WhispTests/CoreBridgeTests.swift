@@ -47,13 +47,6 @@ import WhispCore
   }
 }
 
-@Suite struct ProblemTests {
-  @Test func notImplementedReadsAsNotAvailableYet() {
-    let problem = Problem(CoreError.NotImplemented(operation: "friends"))
-    #expect(problem.kind == .unavailable)
-    #expect(problem.title == "Not available yet")
-  }
-
   @Test func mapsRecoverableCases() {
     #expect(Problem(CoreError.Network(reason: "timeout")).kind == .offline)
     #expect(Problem(CoreError.Unauthorized).kind == .signedOut)

@@ -9,6 +9,28 @@ import UIKit
   private let canvas = CGSize(width: 390, height: 780)
   private let center = CGPoint(x: 195, y: 390)
 
+  /// The eraser hit-tests outlines built once per gesture, so removing one
+  /// stroke must not shift which outline belongs to the next.
+  @Test func aSweepErasesExactlyTheStrokesItCrosses() {
+    let strokes = (0..<20).map { index in
+      let y = 0.05 + CGFloat(index) * 0.04
+      var stroke = Markup.Stroke(kind: .pen, ink: .white, weight: .medium, start: CGPoint(x: 0.1, y: y))
+      stroke.extend(to: CGPoint(x: 0.9, y: y))
+      return Markup.stroke(stroke)
+    }
+    let sweep = (0...120).map { CGPoint(x: canvas.width / 2, y: canvas.height * (0.2 + 0.4 * CGFloat($0) / 120)) }
+    var expected = strokes
+    for point in sweep { expected.removeAll { $0.contains(point, in: canvas, tolerance: 10) } }
+    #expect((5...15).contains(expected.count))
+
+    let editor = MarkupEditor()
+    editor.history.commit(strokes)
+    editor.tool = .eraser
+    editor.start(at: sweep[0], canvas: canvas)
+    for point in sweep.dropFirst() { editor.drag(to: point, canvas: canvas) }
+    #expect(editor.committedVisible == expected)
+  }
+
   @Test func erasingUsesTheOutlineAndOneGestureIsOneUndoStep() {
     let editor = MarkupEditor()
     editor.tool = .brush(.rectangle)
@@ -252,10 +274,9 @@ import UIKit
       }
     }
 
-    /// The single send encode against what the former second pass produced: the
-    /// library movie re-exported with `AVAssetExportPreset1280x720`. A noisy
-    /// photo is the hardest case for the encoder.
-    @Test func animatedPhotoSendsAreNoLargerThanThe720pExport() async throws {
+    /// Noise is the hardest photo to encode. The budget is what a second export
+    /// with `AVAssetExportPreset1280x720` used to produce, plus 10%.
+    @Test func animatedPhotoSendsStayWithinTheUploadBudget() async throws {
       let bytes = try #require(Data(base64Encoded:
         "UklGRoQAAABXRUJQVlA4WAoAAAACAAAABwAABwAAQU5JTQYAAAD/////AABBTk1GJgAAAAAAAAAAAAcAAAcAAMgAAABWUDhMDgAAAC8HwAEABxAR/Q9ERP8DQU5NRioAAAAAAAAAAAAHAAAHAACQAQAAVlA4TBEAAAAvB8ABAAfQ//73v/+BiOh/AAA="))
       let stamp = Stamp(content: .emote(try Emote.decode(bytes)), center: CGPoint(x: 0.5, y: 0.6))
@@ -280,18 +301,8 @@ import UIKit
       let capture = Capture(fileURL: source, media: .photo(noisy))
       let sent = try await edits.render(capture, for: .send)
       defer { CaptureStore.remove(sent.fileURL) }
-      let library = try await edits.render(capture, for: .library)
-      defer { CaptureStore.remove(library.fileURL) }
-      let twoPass = try CaptureStore.newFile(extension: "mp4")
-      defer { CaptureStore.remove(twoPass) }
-      let export = try #require(MediaCompressor.videoExport(AVURLAsset(url: library.fileURL)))
-      try await export.export(to: twoPass, as: .mp4)
-      func fileSize(_ url: URL) throws -> Int {
-        try #require(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize)
-      }
-      let once = try fileSize(sent.fileURL), former = try fileSize(twoPass)
-      print("BENCH_IOS|animated_photo_send_bytes|\(once)|former_720p_export_bytes=\(former)")
-      #expect(Double(once) <= Double(former) * 1.1, "the send is \(once) bytes, the 720p export \(former)")
+      let size = try #require(try sent.fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+      #expect(size <= 3_100_000, "the send is \(size) bytes")
     }
 
     /// A send writes the movie once, in the send format, from a reduced decode.

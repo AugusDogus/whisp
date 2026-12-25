@@ -44,6 +44,9 @@ extension SnapshotTests {
       }
     }
 
+    /// `dark` and `gray` are both violet, so one stands for both. The profile shows the accent itself.
+    static let distinctColors: [Me] = [.teal, .avatar, .gray]
+
     var account: Account {
       Account(
         id: PreviewData.account.id, name: name, imageUrl: AvatarFixtures.url(photo).absoluteString,
@@ -112,11 +115,11 @@ extension SnapshotTests {
     }
   }
 
-  @Test(arguments: Me.allCases) func personalFriendsLight(_ me: Me) async throws {
+  @Test(arguments: Me.distinctColors) func personalFriendsLight(_ me: Me) async throws {
     try await renderPersonal(me, "friends-light", tab: .friends) { MainTabView() }
   }
 
-  @Test(arguments: Me.allCases) func personalFriendsDark(_ me: Me) async throws {
+  @Test(arguments: Me.distinctColors) func personalFriendsDark(_ me: Me) async throws {
     try await renderPersonal(me, "friends-dark", style: .dark, tab: .friends) { MainTabView() }
   }
 
@@ -125,7 +128,7 @@ extension SnapshotTests {
   }
 
   /// Aimed at Maya: the target ring, the hearth's faces and the Friends badge wear the signal.
-  @Test(arguments: Me.allCases) func personalCamera(_ me: Me) async throws {
+  @Test(arguments: Me.distinctColors) func personalCamera(_ me: Me) async throws {
     try await renderPersonal(me, "camera", tab: .camera, target: .friends(["u-maya"])) { MainTabView() }
   }
 }

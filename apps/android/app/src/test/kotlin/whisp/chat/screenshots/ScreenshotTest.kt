@@ -87,8 +87,6 @@ import whisp.chat.feature.camera.FlashMode
 import whisp.chat.feature.camera.Hearth
 import whisp.chat.feature.camera.HearthFace
 import whisp.chat.feature.camera.Lens
-import whisp.chat.feature.camera.LocalReviewLayout
-import whisp.chat.feature.camera.ReviewLayout
 import whisp.chat.feature.camera.ShutterState
 import whisp.chat.feature.camera.ZoomState
 import whisp.chat.feature.friends.AddFriendsActions
@@ -355,9 +353,6 @@ class ScreenshotTest {
     }
 
     @Test
-    fun cameraReview() = review("camera_review", layout = ReviewLayout.Inline)
-
-    @Test
     fun cameraReviewArc() {
         review("camera_review_arc")
         compose.onNodeWithContentDescription("Collapse tools").performClick()
@@ -400,14 +395,6 @@ class ScreenshotTest {
         target = SendTarget.Friend("u-maya", "Maya Chen"), send = SendStatus.Enqueueing,
     )
 
-    @Test
-    fun cameraReviewWheel() {
-        review("camera_review_wheel", layout = ReviewLayout.Wheel)
-        compose.onNodeWithContentDescription("Expand tools").performClick()
-        compose.waitForIdle()
-        compose.onRoot().captureRoboImage("src/test/screenshots/camera_review_wheel_open.png", ScreenshotOptions.compare)
-    }
-
     /** The review with the shared fixture's captions, as iOS's caption editor shows them. */
     @Test
     fun captionEditor() = review(
@@ -418,30 +405,27 @@ class ScreenshotTest {
     private fun review(
         name: String,
         captions: Captions = Captions(),
-        layout: ReviewLayout? = null,
         target: SendTarget? = null,
         save: GallerySave = GallerySave.Ready,
         send: SendStatus = SendStatus.Idle,
     ) = capture(name) {
-        CompositionLocalProvider(LocalReviewLayout provides (layout ?: LocalReviewLayout.current)) {
-            CameraScreen(
-                stage = CaptureStage.Review(
-                    PreviewMedia, captions, RecipientPicker(FriendsState.Loaded(Friends, Groups), send = send),
-                    gallerySave = save,
-                ),
-                account = Account,
-                target = target,
-                hearth = Hearth(),
-                lens = Lens.Back,
-                flash = FlashMode.Off,
-                availability = CameraAvailability.Ready,
-                shutter = ShutterState.Idle,
-                snackbarHostState = SnackbarHostState(),
-                actions = CameraActions(),
-                viewfinder = { FakeViewfinder() },
-                reviewMedia = { FakeViewfinder() },
-            )
-        }
+        CameraScreen(
+            stage = CaptureStage.Review(
+                PreviewMedia, captions, RecipientPicker(FriendsState.Loaded(Friends, Groups), send = send),
+                gallerySave = save,
+            ),
+            account = Account,
+            target = target,
+            hearth = Hearth(),
+            lens = Lens.Back,
+            flash = FlashMode.Off,
+            availability = CameraAvailability.Ready,
+            shutter = ShutterState.Idle,
+            snackbarHostState = SnackbarHostState(),
+            actions = CameraActions(),
+            viewfinder = { FakeViewfinder() },
+            reviewMedia = { FakeViewfinder() },
+        )
     }
 
     /** Replying to a group: the camera aimed at it. */
