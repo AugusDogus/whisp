@@ -221,6 +221,37 @@ test("group membership and names move every member and nobody else", async () =>
   ]);
 });
 
+test("the last member leaving a group queues its unopened files for deletion", async () => {
+  await groupOf("alice", "bob");
+  await db.insert(schema.Message).values([
+    {
+      id: "unopened",
+      senderId: "alice",
+      groupId: "g",
+      fileKey: "group-file",
+      fileUrl: "https://test.ufs.sh/f/group-file",
+    },
+    {
+      id: "direct",
+      senderId: "alice",
+      fileKey: "direct-file",
+      fileUrl: "https://test.ufs.sh/f/direct-file",
+    },
+  ]);
+
+  await as("bob").groups.leave({ groupId: "g" });
+  expect(await db.select().from(schema.FileDeletion)).toHaveLength(0);
+
+  await as("alice").groups.leave({ groupId: "g" });
+  expect(await db.select().from(schema.Group)).toHaveLength(0);
+  expect(
+    (await db.select().from(schema.Message)).map((message) => message.id),
+  ).toEqual(["direct"]);
+  expect(
+    (await db.select().from(schema.FileDeletion)).map((file) => file.fileKey),
+  ).toEqual(["group-file"]);
+});
+
 test("membership changes write once per member, however many change", async () => {
   const members = Array.from({ length: 97 }, (_, index) => `member-${index}`);
   await db.insert(schema.user).values(
