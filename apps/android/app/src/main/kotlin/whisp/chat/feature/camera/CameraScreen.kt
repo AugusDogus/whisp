@@ -1125,7 +1125,6 @@ private fun BoxScope.ViewfinderControls(
                 state = shutter,
                 recordingProgress = recordingProgress,
                 enabled = ready,
-                canRecord = true,
                 addressed = target != null,
                 labels = ShutterLabels(
                     photo = stringResource(R.string.camera_capture),
