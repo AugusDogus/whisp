@@ -1,5 +1,6 @@
 package whisp.chat.feature.profile
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -85,6 +86,52 @@ class ProfileViewModelsTest {
 
         assertEquals(NotificationPreferences(true, true), (vm.state.value.preferences as Load.Loaded).value)
         assertEquals(UiError.Offline, vm.state.value.error)
+    }
+
+    @Test
+    fun `a notification toggle made during a save is saved next`() = runTest(main.dispatcher) {
+        val first = CompletableDeferred<Unit>()
+        val sent = mutableListOf<NotificationPreferences>()
+        core.onNotificationPreferences = { NotificationPreferences(messages = true, friendActivity = true) }
+        core.onSetNotificationPreferences = {
+            sent += it
+            first.await()
+        }
+        val vm = NotificationSettingsViewModel(core)
+        advanceUntilIdle()
+
+        vm.setMessages(false)
+        advanceUntilIdle()
+        vm.setFriendActivity(false)
+        assertEquals(Load.Loaded(NotificationPreferences(false, false)), vm.state.value.preferences)
+        first.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf(NotificationPreferences(false, true), NotificationPreferences(false, false)), sent)
+        assertEquals(NotificationsUiState(Load.Loaded(NotificationPreferences(false, false))), vm.state.value)
+    }
+
+    @Test
+    fun `a toggle that fails after another was saved reverts only itself`() = runTest(main.dispatcher) {
+        val first = CompletableDeferred<Unit>()
+        core.onNotificationPreferences = { NotificationPreferences(messages = true, friendActivity = true) }
+        core.onSetNotificationPreferences = {
+            first.await()
+            if (!it.friendActivity) throw CoreException.Network("offline")
+        }
+        val vm = NotificationSettingsViewModel(core)
+        advanceUntilIdle()
+
+        vm.setMessages(false)
+        advanceUntilIdle()
+        vm.setFriendActivity(false)
+        first.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(
+            NotificationsUiState(Load.Loaded(NotificationPreferences(messages = false, friendActivity = true)), error = UiError.Offline),
+            vm.state.value,
+        )
     }
 
     @Test
