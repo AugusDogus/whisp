@@ -33,7 +33,7 @@ struct MainTabView: View {
   private var noticeBottomClearance: CGFloat {
     // iPad's tab bar is at the top.
     guard sizeClass == .compact else { return 16 }
-    let accessory = model.activeSends > 0 || model.hasPausedSends
+    let accessory = model.activeSendsCount > 0 || model.hasPausedSends
     return 70 + (accessory ? 56 : 0)
   }
 
@@ -316,13 +316,11 @@ private struct OutboxAccessory: ViewModifier {
   @Environment(Router.self) private var router
   @State private var showsDone = false
 
-  private var hasPaused: Bool { model.hasPausedSends }
-
   func body(content: Content) -> some View {
     if #available(iOS 26.1, *) {
       content
-        .tabViewBottomAccessory(isEnabled: (model.activeSends > 0 || showsDone || hasPaused) && router.tab != .camera) {
-          OutboxAccessoryView(isDone: showsDone && model.activeSends == 0)
+        .tabViewBottomAccessory(isEnabled: (model.activeSendsCount > 0 || showsDone || model.hasPausedSends) && router.tab != .camera) {
+          OutboxAccessoryView(isDone: showsDone && model.activeSendsCount == 0)
         }
         .onChange(of: model.outbox) { old, new in
           if new.allSent(after: old) { showsDone = true }
@@ -344,8 +342,7 @@ private struct OutboxAccessoryView: View {
   @Environment(Router.self) private var router
   @Environment(\.tabViewBottomAccessoryPlacement) private var placement
 
-  /// The newest send in flight, or a paused one waiting on a retry.
-  private var paused: Bool { model.activeSends == 0 && model.hasPausedSends }
+  private var paused: Bool { model.activeSendsCount == 0 && model.hasPausedSends }
 
   /// Who the sends in flight (or paused) go to, with a short name each: a
   /// person's first name, a group's whole name.
