@@ -1052,10 +1052,9 @@ import WhispCore
     let empty = Caption(y: 0.2)
     let next = Caption(text: "keep me", y: 0.6)
     var captions = [empty, next]
-    let editor = CaptionEditor(
-      captions: Binding(get: { captions }, set: { captions = $0 }), editing: .constant(empty.id))
-    let field = editor.binding(for: empty).text
-    let survivingField = editor.binding(for: next).text
+    let binding = Binding(get: { captions }, set: { captions = $0 })
+    let field = binding.field(for: empty).text
+    let survivingField = binding.field(for: next).text
 
     captions.removeAll(where: \.isEmpty)
     #expect(field.wrappedValue == "")
