@@ -38,32 +38,23 @@ async function receiptsOf(
   checkInvitations = true,
 ): Promise<Receipt[]> {
   if (!draftIds.length) return [];
-  const published = inArray(MlsDraftConversation.draftId, draftIds);
-  // Both name the conversations by draft, so neither waits for the other.
-  const [rows, incomplete] = await Promise.all([
-    database
-      .select({
-        id: MlsDraftConversation.id,
-        draftId: MlsDraftConversation.draftId,
-        members: MlsDraftConversation.members,
-        conversation: MlsConversation,
-      })
-      .from(MlsDraftConversation)
-      .innerJoin(
-        MlsConversation,
-        eq(MlsConversation.id, MlsDraftConversation.conversationId),
-      )
-      .where(published),
-    incompleteInvitations(
-      database,
-      checkInvitations
-        ? database
-            .select({ id: MlsDraftConversation.conversationId })
-            .from(MlsDraftConversation)
-            .where(published)
-        : [],
-    ),
-  ]);
+  const rows = await database
+    .select({
+      id: MlsDraftConversation.id,
+      draftId: MlsDraftConversation.draftId,
+      members: MlsDraftConversation.members,
+      conversation: MlsConversation,
+    })
+    .from(MlsDraftConversation)
+    .innerJoin(
+      MlsConversation,
+      eq(MlsConversation.id, MlsDraftConversation.conversationId),
+    )
+    .where(inArray(MlsDraftConversation.draftId, draftIds));
+  const incomplete = await incompleteInvitations(
+    database,
+    checkInvitations ? rows.map((r) => r.conversation.id) : [],
+  );
   return rows.map((row) => {
     const missing = incomplete.get(row.conversation.id);
     return {
