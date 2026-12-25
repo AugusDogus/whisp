@@ -120,15 +120,11 @@ data class Ink(val brush: InkBrush, val points: List<Offset>) : Mark {
                 lineTo(if (points.size == 1) toX + 0.01f else toX, toY)
             }
             InkTool.Arrow -> {
-                val left = minOf(fromX, toX)
-                val top = minOf(fromY, toY)
-                val right = maxOf(fromX, toX)
-                val bottom = maxOf(fromY, toY)
                 lineTo(toX, toY)
                 val dx = fromX - toX
                 val dy = fromY - toY
                 val length = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
-                if (length > 0f && (right - left >= 0f || bottom - top >= 0f)) {
+                if (length > 0f) {
                     val scale = min(length * 0.45f, thickness * 4f) / length
                     val headX = dx * scale
                     val headY = dy * scale
