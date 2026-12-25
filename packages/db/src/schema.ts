@@ -361,10 +361,11 @@ export const Waitlist = sqliteTable("waitlist", (t) => ({
     .notNull(),
 }));
 
-// Counts the changes to one user's polled lists (`messages.listVersion`). Only
-// the list_version_* triggers of migration 0020 write it, so cascades and
-// servers of other versions move it too. Rebuilding a table drops its triggers:
-// a migration that does must create them again.
+// Counts the changes to one user's polled lists (`messages.listVersion`). The
+// list_version_* triggers of migrations 0020 and 0021 write it, so cascades and servers
+// of other versions move it too; only `groups.addMembers` adds to them.
+// Rebuilding a table drops its triggers: a migration that does must create
+// them again.
 export const ListVersion = sqliteTable("list_version", (t) => ({
   userId: t
     .text()

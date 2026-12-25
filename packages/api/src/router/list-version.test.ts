@@ -129,7 +129,9 @@ test("opening a whisp moves both sides, and repeating the read moves nobody", as
   expect(await moved(open)).toEqual([]);
 });
 
-test("a whisp removed by retention moves the account that listed it", async () => {
+// The sender's rows can change too (its last whisp is gone). Those wait for
+// the clients' periodic refresh.
+test("a whisp removed by retention moves its recipient", async () => {
   await send("m", "bob", ["alice"]);
   const later = new Date(Date.now() + 91 * 86400_000);
   expect(await moved(() => MessageRetention.purge(db, later))).toEqual([
@@ -217,6 +219,58 @@ test("group membership and names move every member and nobody else", async () =>
   expect(await moved(() => as("alice").groups.leave({ groupId }))).toEqual([
     "alice",
   ]);
+});
+
+test("membership changes write once per member, however many change", async () => {
+  const members = Array.from({ length: 97 }, (_, index) => `member-${index}`);
+  await db.insert(schema.user).values(
+    members.map((id) => ({
+      id,
+      name: id,
+      email: `${id}@example.com`,
+      emailVerified: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })),
+  );
+  await db
+    .insert(schema.Friendship)
+    .values(members.map((id) => ({ userIdA: "alice", userIdB: id })));
+  const total = async () =>
+    (await db.select().from(schema.ListVersion)).reduce(
+      (sum, row) => sum + row.version,
+      0,
+    );
+  const writes = async (change: () => Promise<unknown>) => {
+    const before = await total();
+    await change();
+    return (await total()) - before;
+  };
+  let groupId = "";
+  const add = () =>
+    as("alice").groups.addMembers({ groupId, userIds: ["carol"] });
+  const counts = {
+    create: await writes(async () => {
+      const group = await as("alice").groups.create({
+        name: "g",
+        memberIds: [...members, "bob"],
+      });
+      groupId = group.groupId;
+    }),
+    add: await writes(add),
+    addAgain: await writes(add),
+    leave: await writes(() => as("carol").groups.leave({ groupId })),
+    remove: await writes(() =>
+      db.delete(schema.Group).where(eq(schema.Group.id, groupId)),
+    ),
+  };
+  expect(counts).toEqual({
+    create: 99,
+    add: 100,
+    addAgain: 0,
+    leave: 100,
+    remove: 99,
+  });
 });
 
 test("the last open of a group whisp moves every member", async () => {

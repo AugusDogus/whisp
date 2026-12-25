@@ -5,7 +5,13 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod/v4";
 
 import { and, eq, inArray, isNull, sql } from "@acme/db";
-import { Group, GroupMember, Message, MessageDelivery } from "@acme/db/schema";
+import {
+  Group,
+  GroupMember,
+  ListVersion,
+  Message,
+  MessageDelivery,
+} from "@acme/db/schema";
 
 import { Blocking } from "../services/blocking";
 import { ContentAccess } from "../services/content-access";
@@ -290,6 +296,20 @@ export const groupsRouter = {
         }
 
         if (toAdd.length > 0) {
+          // The existing members' rows change too. Count that once here: the
+          // insert's trigger runs per new member and covers only that member.
+          await tx
+            .update(ListVersion)
+            .set({ version: sql`${ListVersion.version} + 1` })
+            .where(
+              inArray(
+                ListVersion.userId,
+                tx
+                  .select({ userId: GroupMember.userId })
+                  .from(GroupMember)
+                  .where(eq(GroupMember.groupId, input.groupId)),
+              ),
+            );
           await tx.insert(GroupMember).values(
             toAdd.map((userId) => ({
               groupId: input.groupId,

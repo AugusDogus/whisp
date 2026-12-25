@@ -23,7 +23,7 @@ export const messagesRouter = {
 
   // Foreground clients poll this instead of the inbox, friends, requests and
   // groups lists, and refresh those only when it changes. Opaque to clients.
-  // Migration 0020 lists the writes that move it; clients still refresh every
+  // Migrations 0020 and 0021 list the writes that move it; clients still refresh every
   // minute for the rest. Null (no row) means the caller cannot rely on it.
   listVersion: protectedProcedure.query(async ({ ctx }) => {
     const [row] = await ctx.db
