@@ -86,7 +86,6 @@ targets:
           UIColorName: LaunchBackground
           UIImageName: LaunchIcon
           UIImageRespectsSafeAreaInsets: false
-        UIStatusBarStyle: UIStatusBarStyleDefault
         # iPhone stays portrait. iPad supports every orientation, which iPad
         # multitasking (Split View, Slide Over, windows) requires, so it no
         # longer opts out with UIRequiresFullScreen.
