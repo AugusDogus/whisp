@@ -2,7 +2,8 @@ name: Release
 
 # Builds the native apps once, keeps the .ipa and .aab as run artifacts, then
 # uploads those exact files: iOS to TestFlight, Android to the Play beta track.
-# Native changes on main ship after post-merge checks. Manual recovery runs:
+# Native changes on main build right away; uploads wait for the post-merge checks
+# and the production deployment (the checks job). Manual recovery runs:
 #   gh workflow run release.yml                       # both platforms
 #   gh workflow run release.yml -f platforms=ios      # one platform
 # If an upload fails, fix the cause and re-run only the failed upload job of the
@@ -60,13 +61,9 @@ jobs:
   prepare:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 100
-    permissions:
-      contents: read
-      actions: read
-      statuses: read
+    timeout-minutes: 10
     outputs:
-      platforms: ${{ steps.gate.outputs.platforms || inputs.platforms }}
+      platforms: ${{ steps.select.outputs.platforms || inputs.platforms }}
       version: ${{ steps.version.outputs.version }}
       build_number: ${{ steps.version.outputs.build_number }}
       eas_project_id: ${{ steps.version.outputs.eas_project_id }}
@@ -76,19 +73,12 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Verify main checks and select affected platforms
+      - name: Select affected platforms
         if: github.event_name == 'push'
-        id: gate
+        id: select
         env:
-          GH_TOKEN: ${{ github.token }}
           BEFORE_SHA: ${{ github.event.before }}
-        run: ruby tooling/ci/release/beta_gate.rb
-
-      - name: Check production API and database
-        run: |
-          for endpoint in health health/db; do
-            curl --fail --silent --show-error --max-time 20 --retry 3 --output /dev/null "$WHISP_RELEASE_API_BASE_URL/api/$endpoint"
-          done
+        run: ruby tooling/ci/release/beta_gate.rb platforms
 
       - name: Release version and build number
         id: version
@@ -98,6 +88,34 @@ jobs:
           version="$(sed -n 's/^version=//p' <<<"$outputs")"
           build_number="$(sed -n 's/^build_number=//p' <<<"$outputs")"
           echo "### whisp $version ($build_number)" >> "$GITHUB_STEP_SUMMARY"
+
+  # Every upload needs this job, so nothing reaches testers before it passes.
+  checks:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    permissions:
+      contents: read
+      actions: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Wait for main checks and the production deployment
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: ruby tooling/ci/release/beta_gate.rb wait
+
+      - name: Check production API and database
+        run: |
+          for endpoint in health health/db; do
+            curl --fail --silent --show-error --max-time 20 --retry 3 --output /dev/null "$WHISP_RELEASE_API_BASE_URL/api/$endpoint"
+          done
 
   ios-build:
     needs: prepare
@@ -162,13 +180,15 @@ jobs:
       - name: Set up Rust
         uses: ./tooling/ci/setup-rust
         with:
-          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+          targets: aarch64-apple-ios
           workspaces: packages/whisp-core -> target
 
       - name: Install XcodeGen
         run: command -v xcodegen >/dev/null || brew install xcodegen
 
-      - name: Build whisp-core for iOS
+      - name: Build whisp-core for iOS devices
+        env:
+          WHISP_CORE_TARGETS: aarch64-apple-ios
         run: packages/whisp-core/scripts/build-apple.sh
 
       - name: Generate the Xcode project
@@ -261,7 +281,7 @@ jobs:
           fi
 
   ios-upload:
-    needs: [prepare, ios-build]
+    needs: [prepare, checks, ios-build]
     runs-on: xcode-27
     timeout-minutes: 45
     environment: release
@@ -484,7 +504,7 @@ jobs:
       - *sentry-symbols
 
   android-upload:
-    needs: [prepare, android-build]
+    needs: [prepare, checks, android-build]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: release
