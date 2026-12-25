@@ -422,10 +422,11 @@ impl WhispCore {
     }
 
     /// `{deviceId}` of this install's device, for lists that leave out whisps
-    /// it cannot open yet (`messages.inbox`, `groups.list`, `friends.list`). Reads only the
-    /// manifest. `None` before the device exists: those lists then include
-    /// every unread whisp, as for older clients. So do they when the manifest
-    /// cannot be read, and the next poll loads them again.
+    /// it cannot open yet (`messages.inbox`, `groups.list`, `groups.inbox`,
+    /// `friends.list`). Reads only the manifest. `None` before the device
+    /// exists: those lists then include every unread whisp, as for older
+    /// clients. So do they when the manifest cannot be read, and the next poll
+    /// loads them again.
     pub(crate) async fn device_input(&self, session: &ActiveSession) -> Option<Value> {
         let root = AccountPaths::new(&self.config.app_data_dir, &session.account.id).root;
         blocking(move || manifest_device_id(&root))

@@ -360,9 +360,13 @@ impl WhispCore {
         let pending = self.pending_receipts(&session).await?;
         self.remember_receipts(epoch, pending)?;
         let input = json!({"groupId": group_id});
+        let mut inbox_input = input.clone();
+        if let Some(device) = self.device_input(&session).await {
+            inbox_input["deviceId"] = device["deviceId"].clone();
+        }
         let (deliveries, details) = tokio::join!(
             self.api
-                .query::<Vec<Delivery>>(&session.cookie, "groups.inbox", Some(input.clone())),
+                .query::<Vec<Delivery>>(&session.cookie, "groups.inbox", Some(inbox_input)),
             self.api
                 .query::<Option<DetailsRow>>(&session.cookie, "groups.get", Some(input)),
         );

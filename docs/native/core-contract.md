@@ -872,12 +872,13 @@ leaving the item or backgrounding, including for unseen prepared items.
 A whisp's key (its MLS descriptor) reaches the devices in the conversation
 when it is sent. A recipient's device added later (a new phone, a reinstall,
 an encryption reset) is not one of them. Nobody sees a whisp they cannot
-open: `refreshInbox`, `friends()` and `groups()` pass this device to
-`messages.inbox`, `friends.list` and `groups.list` (`{ deviceId }`, read from
-the device manifest), which leave such whisps out of the inbox, friend rows
-(an unread one is not shown as received), group inboxes and unread counts
-until their key arrives. Opening one anyway (a stale list) fails with
-`Server(412, SentBeforeDevice)`; apps show "Not ready yet" without Try again.
+open: `refreshInbox`, `friends()`, `groups()` and `groupInbox` pass this device
+to `messages.inbox`, `friends.list`, `groups.list` and `groups.inbox`
+(`deviceId`, read from the device manifest), which leave such whisps out of the
+inbox, friend rows (an unread one is not shown as received), group inboxes and
+unread counts until their key arrives. Opening one anyway (a stale list) fails
+with `Server(412, SentBeforeDevice)`; apps show "Not ready yet" without Try
+again.
 
 Push notifications follow the same rule. `registerPushToken` names this
 install's encryption device once it exists (`push_token.deviceId`, migration
