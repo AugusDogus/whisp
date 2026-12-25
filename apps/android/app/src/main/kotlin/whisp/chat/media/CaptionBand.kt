@@ -47,41 +47,36 @@ object CaptionBand {
 
     /**
      * What a viewport of [viewportAspect] (width / height) shows of a [width] x
-     * [height] frame scaled to fill it; the whole frame when the viewport is unknown.
+     * [height] frame scaled to fill it.
      */
-    fun visible(width: Int, height: Int, viewportAspect: Float?): Visible {
+    fun visible(width: Int, height: Int, viewportAspect: Float): Visible {
         val w = width.toFloat()
         val h = height.toFloat()
         return when {
-            viewportAspect == null || viewportAspect <= 0f -> Visible(0f, 0f, w, h)
             w / h > viewportAspect -> (h * viewportAspect).let { Visible((w - it) / 2, 0f, it, h) }
             else -> (w / viewportAspect).let { Visible(0f, (h - it) / 2, w, it) }
         }
     }
 
-    /**
-     * Draws the band for [text] onto [canvas] of the given frame size, laid out for
-     * a viewport of [viewportAspect] (see [visible]).
-     */
-    fun draw(canvas: Canvas, width: Int, height: Int, text: String, position: Float, viewportAspect: Float?) {
-        val visible = visible(width, height, viewportAspect)
-        val textSize = visible.width * TEXT_SIZE
+    /** Draws the band for [text] onto [canvas] of the given frame size, already cropped to what is [visible]. */
+    fun draw(canvas: Canvas, width: Int, height: Int, text: String, position: Float) {
+        val textSize = width * TEXT_SIZE
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             this.textSize = textSize
             typeface = Typeface.DEFAULT
         }
-        val inset = visible.width * INSET
-        val wrapWidth = (visible.width - 2 * inset).roundToInt().coerceAtLeast(1)
+        val inset = width * INSET
+        val wrapWidth = (width - 2 * inset).roundToInt().coerceAtLeast(1)
         val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, wrapWidth)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
             .setIncludePad(false)
             .build()
         val bandHeight = layout.height + 2 * textSize * PADDING
-        val center = visible.top + clampedCenter(position, bandHeight, visible.height)
+        val center = clampedCenter(position, bandHeight, height.toFloat())
         val top = center - bandHeight / 2
         val band = Paint().apply { color = Color.argb((BAND_ALPHA * 255).roundToInt(), 0, 0, 0) }
         canvas.drawRect(0f, top, width.toFloat(), top + bandHeight, band)
-        canvas.withTranslation(visible.left + inset, top + textSize * PADDING) { layout.draw(this) }
+        canvas.withTranslation(inset, top + textSize * PADDING) { layout.draw(this) }
     }
 }

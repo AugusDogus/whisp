@@ -205,7 +205,7 @@ class ReviewOverlay(captions: Captions, private val marks: List<Mark>) {
         bands.forEach { caption ->
             val text = caption.text.trim()
             val style = caption.style
-            if (style == null) CaptionBand.draw(canvas, width, height, text, caption.position, null)
+            if (style == null) CaptionBand.draw(canvas, width, height, text, caption.position)
             else style.prepare(text, size).draw(canvas)
         }
     }
