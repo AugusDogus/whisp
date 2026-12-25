@@ -321,7 +321,7 @@ struct FriendsScreen: View {
           }
         }
       }
-      // Only for someone with no friends yet (groups or requests fill the list):
+      // Only for someone with no friends yet (groups or strangers' whisps fill the list):
       // with friends, an invitation under them reads as nagging (both apps).
       if !term.isEmpty, rows.isEmpty, groups.isEmpty {
         ContentUnavailableView.search(text: term)
@@ -763,7 +763,8 @@ private struct NoticeCard<Action: View>: View {
 }
 
 /// An invitation for someone with no friends yet, under their groups or
-/// requests: the mark breathing over a soft halo, in a glass card.
+/// whisps from people who aren't friends: the mark breathing over a soft
+/// halo, in a glass card.
 private struct FewFriendsCard: View {
   let add: () -> Void
   @Environment(\.isStill) private var isStill
