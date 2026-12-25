@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import whisp.chat.R
 
-/** A confirmation for an action that cannot be undone; [destructive] colors the confirm button. */
+/** A confirmation for an action that cannot be undone. */
 @Composable
 fun ConfirmDialog(
     title: String,
@@ -20,7 +20,6 @@ fun ConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     icon: ImageVector? = null,
-    destructive: Boolean = true,
     confirmEnabled: Boolean = true,
 ) {
     AlertDialog(
@@ -32,11 +31,7 @@ fun ConfirmDialog(
             TextButton(
                 onClick = onConfirm,
                 enabled = confirmEnabled,
-                colors = if (destructive) {
-                    ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                } else {
-                    ButtonDefaults.textButtonColors()
-                },
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) { Text(confirmLabel) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },

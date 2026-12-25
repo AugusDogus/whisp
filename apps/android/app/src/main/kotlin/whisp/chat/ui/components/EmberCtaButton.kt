@@ -26,7 +26,6 @@ fun EmberCtaButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
-    enabled: Boolean = true,
 ) {
     val height = ButtonDefaults.MediumContainerHeight
     val haptics = rememberWhispHaptics()
@@ -35,7 +34,6 @@ fun EmberCtaButton(
             haptics.confirm()
             onClick()
         },
-        enabled = enabled,
         shapes = ButtonDefaults.shapesFor(height),
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
         contentPadding = ButtonDefaults.contentPaddingFor(height),
