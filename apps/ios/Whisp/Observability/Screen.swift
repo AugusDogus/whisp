@@ -52,37 +52,6 @@ struct ScreenState: Equatable, Sendable {
   var viewerOpen = false
   var hasCapture = false
 
-  @MainActor
-  init(model: AppModel) {
-    switch model.session {
-    case .unknown: session = .unknown
-    case .signedOut: session = .signedOut
-    case .signedIn where !model.onboardingComplete: session = .onboarding
-    case .signedIn: session = .signedIn
-    }
-    let router = model.router
-    tab = router.tab
-    friendsRoute = router.friendsPath.last
-    profileRoute = router.profilePath.last
-    friendsSheet = router.friendsSheet
-    historyOpen = router.history.isOpen
-    viewerOpen = router.viewer != nil
-    hasCapture = model.camera.capture != nil
-  }
-
-  init(
-    session: Session, tab: AppTab = .camera, friendsRoute: FriendsRoute? = nil, profileRoute: ProfileRoute? = nil,
-    friendsSheet: FriendsSheet? = nil, viewerOpen: Bool = false, hasCapture: Bool = false
-  ) {
-    self.session = session
-    self.tab = tab
-    self.friendsRoute = friendsRoute
-    self.profileRoute = profileRoute
-    self.friendsSheet = friendsSheet
-    self.viewerOpen = viewerOpen
-    self.hasCapture = hasCapture
-  }
-
   var screen: Screen {
     switch session {
     case .unknown: return .splash
@@ -119,5 +88,25 @@ struct ScreenState: Equatable, Sendable {
       case nil: return .profile
       }
     }
+  }
+}
+
+extension ScreenState {
+  @MainActor
+  init(model: AppModel) {
+    switch model.session {
+    case .unknown: session = .unknown
+    case .signedOut: session = .signedOut
+    case .signedIn where !model.onboardingComplete: session = .onboarding
+    case .signedIn: session = .signedIn
+    }
+    let router = model.router
+    tab = router.tab
+    friendsRoute = router.friendsPath.last
+    profileRoute = router.profilePath.last
+    friendsSheet = router.friendsSheet
+    historyOpen = router.history.isOpen
+    viewerOpen = router.viewer != nil
+    hasCapture = model.camera.capture != nil
   }
 }
