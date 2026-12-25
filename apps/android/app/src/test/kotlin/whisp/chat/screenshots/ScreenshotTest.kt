@@ -1543,14 +1543,13 @@ class ScreenshotTest {
             ),
             SnackbarHostState(),
             onBack = {}, onRevoke = {}, onRetry = {},
-            now = Now,
         )
     }
 
     /** Loading: placeholder rows in the shape of what is coming, never a lone spinner. */
     @Test
     fun devicesLoadingDark() = capture("devices_loading_dark", dark = true) {
-        DevicesScreen(DevicesUiState(devices = Load.Loading), SnackbarHostState(), onBack = {}, onRevoke = {}, onRetry = {}, now = Now)
+        DevicesScreen(DevicesUiState(devices = Load.Loading), SnackbarHostState(), onBack = {}, onRevoke = {}, onRetry = {})
     }
 
     @Test
