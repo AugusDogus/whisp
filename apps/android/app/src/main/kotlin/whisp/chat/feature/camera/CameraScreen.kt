@@ -409,14 +409,8 @@ fun CameraRoute(
         if (shutter == ShutterState.Idle) {
             shutter = ShutterState.Capturing
             scope.launch {
-                val file = viewModel.newCaptureFile(MediaKind.PHOTO)
-                if (demo?.capture(file) ?: controller.capture(file)) {
-                    haptics.confirm()
-                    viewModel.onCaptured(file, MediaKind.PHOTO)
-                } else {
-                    haptics.reject()
-                    viewModel.onCaptureFailed(file)
-                }
+                val captured = viewModel.capture(MediaKind.PHOTO) { file -> demo?.capture(file) ?: controller.capture(file) }
+                if (captured) haptics.confirm() else haptics.reject()
                 shutter = ShutterState.Idle
             }
         }
@@ -490,7 +484,6 @@ fun CameraRoute(
                     shutter = ShutterState.Recording(0f)
                     recordingZoomFrom = zoom?.ratio ?: 1f
                     recordingStartedAt = System.currentTimeMillis()
-                    val file = viewModel.newCaptureFile(MediaKind.VIDEO)
                     val ticker = scope.launch {
                         var lastTen = 0L
                         while (isActive) {
@@ -506,14 +499,18 @@ fun CameraRoute(
                         }
                     }
                     recordingJob = scope.launch {
-                        val result = demo?.record(file, MAX_RECORDING_MS) ?: controller.record(file, MAX_RECORDING_MS)
+                        try {
+                            viewModel.capture(MediaKind.VIDEO) { file ->
+                                val result = demo?.record(file, MAX_RECORDING_MS) ?: controller.record(file, MAX_RECORDING_MS)
+                                result == RecordingResult.Saved
+                            }
+                        } finally {
+                            // The take outlives this screen, so end it when the screen goes.
+                            if (demo != null) demo.stopRecording() else controller.stopRecording()
+                        }
                         ticker.cancel()
                         shutter = ShutterState.Idle
                         recordingJob = null
-                        when (result) {
-                            RecordingResult.Saved -> viewModel.onCaptured(file, MediaKind.VIDEO)
-                            RecordingResult.Failed -> viewModel.onCaptureFailed(file)
-                        }
                     }
                 }
             },
