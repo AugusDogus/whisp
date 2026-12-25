@@ -972,9 +972,6 @@ val subscription = core.subscribeGroupInbox(groupId, listener)
 core.groupInbox(groupId)
 ```
 
-`groups.list` now sends `memberAvatars[].name` for every member, so
-`GroupMemberAvatar.name` is set for members who are not your friends too.
-
 ```swift
 let groups = try await core.groups()
 let groupId = try await core.createGroup(name: "climbers", memberIds: ["u2", "u3"])

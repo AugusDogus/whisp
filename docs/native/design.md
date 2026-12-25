@@ -834,7 +834,6 @@ Rules: never on scroll; never for updates the user is not looking at; every hapt
 
 - No live presence data exists; nothing in the UI may imply someone is online.
 - `FriendActivity.Sent.opened` has no `openedAt`, so the sent-to-opened transition animates only when observed live.
-- `GroupMemberAvatar.name` is `nil` for non-friends; the UI shows a person glyph. Server-provided display names for all members would improve group avatars.
 - The camera hearth pill needs sender avatars for unread direct whisps; these come from `Friend` rows with `unreadCount > 0` and stranger rows already built by `FriendRows`, so no new data.
 
 ---
