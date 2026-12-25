@@ -14,7 +14,6 @@ struct ProfileHero<Below: View>: View {
   /// edge.
   var bannerBehind = false
   @ViewBuilder var below: Below
-  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @ScaledMetric(relativeTo: .largeTitle) private var scaledAvatar: CGFloat = 96
 
   static var bannerHeight: CGFloat { 136 }
@@ -129,7 +128,7 @@ struct ProfileBanner: View {
         .accessibilityLabel("\(person.name)'s Discord banner")
     } else if let color = cosmetics?.accentColor ?? ownColor {
       LinearGradient(
-        colors: [Color(rgb: color).mix(with: .white, by: 0.15), Color(rgb: color).mix(with: .black, by: 0.2)],
+        colors: [Color(hex: color).mix(with: .white, by: 0.15), Color(hex: color).mix(with: .black, by: 0.2)],
         startPoint: .topLeading, endPoint: .bottomTrailing
       )
       .accessibilityHidden(true)
@@ -159,12 +158,6 @@ struct ProfileBanner: View {
     Avatar.mesh(Avatar.palettes[Avatar.stableIndex(person.name, count: Avatar.palettes.count)])
       .overlay(LinearGradient(colors: [.clear, .black.opacity(0.18)], startPoint: .top, endPoint: .bottom))
       .overlay { Grain(opacity: 0.05) }
-  }
-}
-
-extension ProfileHero where Below == EmptyView {
-  init(person: Person, model: DiscordProfileModel?, ring: RingState = .none) {
-    self.init(person: person, model: model, ring: ring) { EmptyView() }
   }
 }
 

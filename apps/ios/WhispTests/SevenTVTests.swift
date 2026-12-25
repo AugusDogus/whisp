@@ -392,6 +392,17 @@
       #expect(emote.renditions.first?.lastPathComponent == "4x.webp")
     }
 
+    @Test(arguments: [(90_000, ["2x.webp", "1x.webp"]), (90_001, ["1x.webp", "2x.webp"])])
+    func animatedPreviewsPreferASmall2x(size: Int, previews: [String]) throws {
+      let images = [(3, 2_000_000), (2, size), (1, 4000)].map { scale, bytes in
+        #"{"scale":\#(scale),"width":64,"height":64,"frameCount":10,"size":\#(bytes),"mime":"image/webp"}"#
+      }
+      let result = try page([#"{"images":[\#(images.joined(separator: ","))],"# + item(id, animated: true).dropFirst()])
+      let emote = try #require(result.emotes.first)
+      #expect(emote.renditions.map(\.lastPathComponent) == ["2x.webp", "1x.webp"], "3x is over the byte limit")
+      #expect(emote.previewRenditions.map(\.lastPathComponent) == previews)
+    }
+
     @Test func rejectsIneligibleEmotesAndUnsafePaths() throws {
       let result = try page([
         item(id, listed: false), item(id, hidden: true), item(id, nsfw: true), item(id, deleted: true),

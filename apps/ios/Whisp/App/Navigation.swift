@@ -145,8 +145,6 @@ final class Router {
   var isViewerUp = false
   /// Preselected recipients for the next capture (reply from friends or a group).
   var target: SendTarget?
-  /// A group screen about to open should start the viewer on its unread whisps.
-  var autoOpenGroup: String?
 
   /// Only the three root pages participate. A push keeps its own back gesture.
   func swipeDestination(from page: AppTab, forward: Bool) -> AppTab? {
@@ -169,7 +167,6 @@ final class Router {
     viewerSource = nil
     isViewerUp = false
     target = nil
-    autoOpenGroup = nil
   }
 
   /// Opens `request`, zooming out of the avatar registered as `source`.

@@ -1,5 +1,4 @@
 import Foundation
-import ImageIO
 import SwiftUI
 import Synchronization
 
@@ -176,37 +175,19 @@ final class SevenTV: @unchecked Sendable {
             && img.width * img.height * img.frameCount <= Emote.maxPixelBudget
             && img.size > 0 && img.size <= maxResponseBytes
         }
+        let fitting: ([Int]) -> [URL] = { scales in
+          scales.filter { s in webps.first(where: { $0.scale == s }).map(fits) ?? false }
+            .compactMap { URL(string: "\(base)\($0)x.webp") }
+        }
         if item.flags.animated {
-          let fullScales = [3, 2, 1].filter { s in
-            guard let m = webps.first(where: { $0.scale == s }) else { return false }
-            return fits(m)
-          }
-          if !fullScales.isEmpty {
-            renditions = fullScales.compactMap { URL(string: "\(base)\($0)x.webp") }
-          }
+          renditions = fitting([3, 2, 1])
           // Picker tile (64pt): pick 2x when small enough, else 1x so grid loads 4x lighter.
           let m2 = webps.first(where: { $0.scale == 2 })
           let prefer2x = m2.map { fits($0) && $0.size <= 90_000 && $0.width * $0.height * $0.frameCount <= 512_000 } ?? false
-          let previewOrder = prefer2x ? [2, 1] : [1, 2]
-          let eligiblePreview = previewOrder.filter { s in
-            webps.first(where: { $0.scale == s }).map(fits) ?? false
-          }
-          if !eligiblePreview.isEmpty {
-            previewRenditions = eligiblePreview.compactMap { URL(string: "\(base)\($0)x.webp") }
-          }
+          previewRenditions = fitting(prefer2x ? [2, 1] : [1, 2])
         } else {
-          let fullScales = [4, 3, 2, 1].filter { s in
-            webps.first(where: { $0.scale == s }).map(fits) ?? false
-          }
-          if !fullScales.isEmpty {
-            renditions = fullScales.compactMap { URL(string: "\(base)\($0)x.webp") }
-          }
-          let previewScales = [2, 4, 1].filter { s in
-            webps.first(where: { $0.scale == s }).map(fits) ?? false
-          }
-          if !previewScales.isEmpty {
-            previewRenditions = previewScales.compactMap { URL(string: "\(base)\($0)x.webp") }
-          }
+          renditions = fitting([4, 3, 2, 1])
+          previewRenditions = fitting([2, 4, 1])
         }
       }
       emotes.append(

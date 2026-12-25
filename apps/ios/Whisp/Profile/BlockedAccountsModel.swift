@@ -5,13 +5,9 @@ import WhispCore
 /// after that blocks them again.
 @Observable @MainActor
 final class BlockedAccountsModel {
-  /// The last unblock, which Undo reverses.
-  struct Undo: Equatable {
-    let user: BlockedUser
-  }
-
   private(set) var users: Loadable<[BlockedUser]> = .loading
-  private(set) var undo: Undo?
+  /// The last unblock, which Undo reverses.
+  private(set) var undo: BlockedUser?
 
   @ObservationIgnored private let core: any WhispCoreProtocol
 
@@ -29,7 +25,7 @@ final class BlockedAccountsModel {
 
   func unblock(_ user: BlockedUser) async throws(Problem) {
     do { try await core.unblockUser(userId: user.id) } catch { throw Problem(error, during: "unblock user") }
-    undo = Undo(user: user)
+    undo = user
     await load()
   }
 
@@ -37,7 +33,7 @@ final class BlockedAccountsModel {
   func undoUnblock() async throws(Problem) {
     guard let undo else { return }
     self.undo = nil
-    do { try await core.blockUser(userId: undo.user.id) } catch { throw Problem(error, during: "block user") }
+    do { try await core.blockUser(userId: undo.id) } catch { throw Problem(error, during: "block user") }
     await load()
   }
 

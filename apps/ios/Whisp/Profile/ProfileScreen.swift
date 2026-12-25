@@ -302,8 +302,6 @@ struct OutboxSummary: Equatable {
     self.failed = failed
   }
 
-  var isSettled: Bool { sending + paused + failed == 0 }
-
   /// "2 sending, 1 paused", or "All sent" when nothing is pending.
   var text: String {
     let parts = [(sending, "sending"), (paused, "paused"), (failed, "failed")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }
@@ -436,10 +434,6 @@ private struct BuildInfoSheet: View {
     }
     .presentationDetents([.medium, .large])
   }
-}
-
-extension AppModel {
-  var activeSends: Int { activeSendsCount }
 }
 
 #if DEBUG

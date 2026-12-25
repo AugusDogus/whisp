@@ -9,7 +9,7 @@ struct AddFriendsSheet: View {
   @Environment(\.dismiss) private var dismiss
   @State private var query: String
 
-  /// `initialQuery` starts a search right away (snapshots).
+  /// `initialQuery` starts a search right away (friend links, snapshots).
   init(initialQuery: String = "") {
     _query = State(initialValue: initialQuery)
   }
@@ -23,7 +23,6 @@ struct AddFriendsSheet: View {
   @State private var toast: Toast?
   @State private var showingCode = false
   @State private var scanning = false
-  @FocusState private var fieldFocused: Bool
 
   /// What a request or an accept did, said back.
   enum Outcome {
@@ -65,7 +64,7 @@ struct AddFriendsSheet: View {
       .navigationBarTitleDisplayMode(.inline)
       .task(id: trimmed) { await runSearch() }
       .overlay(alignment: .bottom) {
-        ToastView(toast: $toast, edge: .bottom).padding(.horizontal, 16).padding(.bottom, 8)
+        ToastView(toast: $toast).padding(.horizontal, 16).padding(.bottom, 8)
       }
       .refreshable { await model.refreshRequests() }
       .toolbar {
@@ -110,7 +109,6 @@ struct AddFriendsSheet: View {
           .autocorrectionDisabled()
           .textContentType(.username)
           .submitLabel(.search)
-          .focused($fieldFocused)
           .accessibilityLabel("Username")
         if !query.isEmpty {
           Button("Clear", systemImage: "xmark.circle.fill") { query = "" }

@@ -283,7 +283,7 @@ private final class PreferencesCore: StubCore, @unchecked Sendable {
 
     try await blocked.unblock(user)
     #expect(core.calls == ["unblock u-spam"])
-    #expect(blocked.undo == .init(user: user))
+    #expect(blocked.undo == user)
     #expect(blocked.users.value?.isEmpty == true)
 
     try await blocked.undoUnblock()

@@ -217,11 +217,11 @@ private final class StubImporter: LegacyImporterProtocol, @unchecked Sendable {
         documents: root, caches: root, applicationSupport: root, secureStore: fixture.store,
         sendVaultService: "\(fixture.base).send", uploadSessionIdentifier: "\(fixture.base).uploads"))
 
-    await migration.run()
+    let outcome = await migration.run()
 
     #expect(fixture.remaining() == ["whisp.mls.v1.kept"])
     #expect(importer.finished)
-    #expect(migration.outcome == .verified(report: report, retainSecureKeys: ["whisp.mls.v1.kept"]))
+    #expect(outcome == .verified(report: report, retainSecureKeys: ["whisp.mls.v1.kept"]))
   }
 
   @Test func aFinishedImportNeverReadsTheExpoInstallAgain() async {
@@ -229,10 +229,10 @@ private final class StubImporter: LegacyImporterProtocol, @unchecked Sendable {
     importer.statusResult = .finished(report: nil)
     let migration = LegacyMigration(importer: importer)
 
-    await migration.run()
+    let outcome = await migration.run()
 
     #expect(importer.runs == 0)
-    #expect(migration.outcome == .finished(report: nil))
+    #expect(outcome == .finished(report: nil))
   }
 
   @Test func anImportThatDidNotVerifyKeepsExpoSecrets() async {

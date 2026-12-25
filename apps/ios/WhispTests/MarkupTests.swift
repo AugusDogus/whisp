@@ -20,12 +20,12 @@ import UIKit
     editor.tool = .eraser
     #expect(editor.lastBrush == .rectangle)
     editor.start(at: center, canvas: canvas)
-    #expect(editor.visible == box)
+    #expect(editor.committedVisible == box)
     // Even a fast swipe that never samples the outline itself erases it.
     editor.drag(to: CGPoint(x: 20, y: 320), canvas: canvas)
-    #expect(editor.visible.isEmpty)
+    #expect(editor.committedVisible.isEmpty)
     editor.cancel()
-    #expect(editor.visible == box)
+    #expect(editor.committedVisible == box)
 
     editor.start(at: CGPoint(x: 90, y: 320), canvas: canvas)
     editor.commit()

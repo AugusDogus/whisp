@@ -89,7 +89,7 @@ struct FriendsScreen: View {
       presenting: leaving
     ) { group in
       Button("Leave Group", role: .destructive) {
-        perform { try await leave(group) }
+        perform { try await model.core.leaveGroup(groupId: group.id) }
       }
     } message: { _ in
       Text(
@@ -102,7 +102,7 @@ struct FriendsScreen: View {
       if !up {
         withAnimation(isStill ? nil : .snappy) { heldRail = nil }
       } else if heldRail == nil {
-        heldRail = liveRail
+        heldRail = model.railEntries
       }
     }
     .sensoryFeedback(.impact(weight: .light), trigger: refreshes)
@@ -311,7 +311,9 @@ struct FriendsScreen: View {
             }
             .accessibilityActions {
               if row.isFriend {
-                historyAction(row.friend)
+                Button("History", systemImage: "clock.arrow.circlepath") {
+                  router.history.open(row.friend, animated: !isStill)
+                }
                 Button("Send whisp") { router.compose(to: .friends([row.id])) }
               }
               Button("More") { router.friendsSheet = .actions(row) }
@@ -319,7 +321,7 @@ struct FriendsScreen: View {
           }
         }
       }
-      // Only for someone with no friends yet (groups or requests fill the list):
+      // Only for someone with no friends yet (groups or strangers' whisps fill the list):
       // with friends, an invitation under them reads as nagging (both apps).
       if !term.isEmpty, rows.isEmpty, groups.isEmpty {
         ContentUnavailableView.search(text: term)
@@ -350,16 +352,10 @@ struct FriendsScreen: View {
 
   // MARK: New rail
 
-  /// Everyone with unread whisps, newest first: friends, people who aren't
-  /// friends, and groups. Memoized on `AppModel` in O(F + I + G).
-  private var liveRail: [RailEntry] {
-    model.railEntries
-  }
-
   /// The held rail with live counts (a viewed sender's ring goes out at once).
   private var displayedRail: [RailEntry] {
-    guard let heldRail else { return liveRail }
-    let live = Dictionary(liveRail.map { ($0.id, $0) }) { first, _ in first }
+    guard let heldRail else { return model.railEntries }
+    let live = Dictionary(model.railEntries.map { ($0.id, $0) }) { first, _ in first }
     return heldRail.map { held in
       var entry = held
       entry.count = live[held.id]?.count ?? 0
@@ -437,7 +433,6 @@ struct FriendsScreen: View {
   }
 
   private func openGroup(_ group: GroupSummary) {
-    router.autoOpenGroup = nil
     if sizeClass == .regular {
       // Beside the list, one group at a time.
       router.friendsPath = [.group(group.id)]
@@ -475,12 +470,6 @@ struct FriendsScreen: View {
     .accessibilityHint("Opens Add Friends")
   }
 
-  private func historyAction(_ friend: Friend) -> some View {
-    Button("History", systemImage: "clock.arrow.circlepath") {
-      router.history.open(friend, animated: !isStill)
-    }
-  }
-
   @ViewBuilder
   private func groupMenu(_ group: GroupSummary) -> some View {
     Button("Open Group", systemImage: "person.3") { router.friendsPath.append(.group(group.id)) }
@@ -516,10 +505,6 @@ struct FriendsScreen: View {
       return model.groups.first { $0.id == groupId }?.memberAvatars.map(model.person(for:)) ?? []
     }
     return item.recipientIds.map { model.person(for: $0) }
-  }
-
-  private func leave(_ group: GroupSummary) async throws {
-    try await model.core.leaveGroup(groupId: group.id)
   }
 
   private func perform(_ action: @escaping @MainActor () async throws -> Void) {
@@ -777,8 +762,9 @@ private struct NoticeCard<Action: View>: View {
   }
 }
 
-/// Fills the space under a short friends list with an invitation: the mark
-/// breathing over a soft halo, in a glass card.
+/// An invitation for someone with no friends yet, under their groups or
+/// whisps from people who aren't friends: the mark breathing over a soft
+/// halo, in a glass card.
 private struct FewFriendsCard: View {
   let add: () -> Void
   @Environment(\.isStill) private var isStill
@@ -829,34 +815,31 @@ private struct FewFriendsCard: View {
 /// No friends at all: the hearth, an orbiting invitation, one action.
 private struct NoFriendsYet: View {
   let add: () -> Void
-  @Environment(\.isStill) private var isStill
 
   var body: some View {
-    ZStack {
-      VStack(spacing: 28) {
-        orbit
-        VStack(spacing: 8) {
-          Text("No friends yet")
-            .font(.system(.title2, design: .rounded, weight: .bold))
-            .accessibilityAddTraits(.isHeader)
-          Text("Add friends by their username to start sending whisps.")
-            .font(.body)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-        }
-        Button(action: add) {
-          Label("Add Friends", systemImage: "person.badge.plus")
-            .font(.headline)
-            .padding(.horizontal, 8)
-        }
-        .buttonStyle(.glassProminent)
-        .tint(Theme.primary)
-        .foregroundStyle(Theme.onPrimary)
-        .controlSize(.extraLarge)
+    VStack(spacing: 28) {
+      orbit
+      VStack(spacing: 8) {
+        Text("No friends yet")
+          .font(.system(.title2, design: .rounded, weight: .bold))
+          .accessibilityAddTraits(.isHeader)
+        Text("Add friends by their username to start sending whisps.")
+          .font(.body)
+          .foregroundStyle(.secondary)
+          .multilineTextAlignment(.center)
       }
-      .padding(32)
-      .frame(maxWidth: 480)
+      Button(action: add) {
+        Label("Add Friends", systemImage: "person.badge.plus")
+          .font(.headline)
+          .padding(.horizontal, 8)
+      }
+      .buttonStyle(.glassProminent)
+      .tint(Theme.primary)
+      .foregroundStyle(Theme.onPrimary)
+      .controlSize(.extraLarge)
     }
+    .padding(32)
+    .frame(maxWidth: 480)
   }
 
   /// `person.badge.plus` with three dotted glass circles circling it.

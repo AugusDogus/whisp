@@ -431,7 +431,6 @@ struct StampLayer: View {
   }
 }
 
-/// Consecutive static or animated stamps sharing one rendering cadence while preserving exact z-order.
 /// One animated stamp at its frame, drawn like `Stamp.draw(in:at:)`.
 private struct AnimatedStamp: View {
   let stamp: Stamp
@@ -455,6 +454,7 @@ private struct AnimatedStamp: View {
   }
 }
 
+/// Consecutive stamps that are all static or all animated, in z-order.
 struct StampRun: Identifiable {
   let id: Int
   let animated: Bool

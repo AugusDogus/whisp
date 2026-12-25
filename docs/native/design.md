@@ -142,7 +142,7 @@ Surfaces and actions are always whisp's: brand neutrals (oklch hue 285.9, chroma
 
 ### 2.3 Type
 
-iOS: system text styles only (Dynamic Type), SF Pro. SF Rounded is whisp's voice and appears only in: the wordmark (`Font.wordmark`, exists), every number (unread counts, streak days, timers, "+3": `.rounded`, `.bold`, `.monospacedDigit()`, `.contentTransition(.numericText())`), and empty-state titles (`.title2`, rounded, bold). Row name `.body.weight(.semibold)` (`.bold` when unread), status `.subheadline`, rail names `.caption.weight(.semibold)`, viewer sender `.headline`. No fixed point sizes outside the camera (clamped at `...accessibility2`, exists).
+iOS: system text styles only (Dynamic Type), SF Pro. SF Rounded is whisp's voice and appears only in: the wordmark (`SignInView`, bold, 44pt scaled with `.largeTitle`), every number (unread counts, streak days, timers, "+3": `.rounded`, `.bold`, `.monospacedDigit()`, `.contentTransition(.numericText())`), and empty-state titles (`.title2`, rounded, bold). Row name `.body.weight(.semibold)` (`.bold` when unread), status `.subheadline`, rail names `.caption.weight(.semibold)`, viewer sender `.headline`. No fixed point sizes outside the camera (clamped at `...accessibility2`, exists).
 
 Android: M3 Expressive scale. Emphasized styles mark state: `displayMediumEmphasized` wordmark, `headlineSmallEmphasized` sheet titles and empty-state titles, `titleMediumEmphasized` unread names, `titleMedium` read names, `labelLargeEmphasized` + `fontFeatureSettings = "tnum"` counts and streaks, `bodyMedium` status lines. No bundled fonts.
 
@@ -177,7 +177,6 @@ iOS: one `Motion` namespace in `Theme.swift` extending today's `Animation.glass(
 | Token     | Value                                                                               | Use                                  |
 | --------- | ----------------------------------------------------------------------------------- | ------------------------------------ |
 | `glass`   | `.bouncy(duration: 0.45, extraBounce: 0.05)` (exists)                               | glass morphs, chips, shutter to send |
-| `select`  | `.snappy(duration: 0.25)`                                                           | toggles, checkmarks, segment changes |
 | `pop`     | `.bouncy(duration: 0.3, extraBounce: 0.15)`                                         | badges, check pops, count changes    |
 | `reveal`  | `.smooth(duration: 0.45)`                                                           | viewer media reveal, `blurReplace`   |
 | `rail`    | `.bouncy(duration: 0.4)`, stagger 0.04 s, max 6 staggered (iOS: `NewRail.entrance`) | New rail entry                       |
@@ -385,7 +384,7 @@ iOS:
 ```
  [ AmbientBackground mesh, drifting (exists), always dark ]
             ( WhispMark 96pt, white )
-                       whisp                       Font.wordmark, 44pt-equivalent .largeTitle
+                       whisp                       SF Rounded bold, 44pt scaled with .largeTitle
    [ (discord) Continue with Discord ]             glass tinted ink (near-white), ink label, 56pt capsule sized to its label
    ( Developer Sign-In )                            DEBUG only (exists)
 ```
@@ -444,8 +443,8 @@ FRIENDS
 ```
 
 - List: keep `.insetGrouped` (the iOS 26 Settings look), `.scrollContentBackground(.hidden)` over `systemGroupedBackground` + the hearth (3.5). The rail is the first section with `.listRowInsets(EdgeInsets())` and `.listRowBackground(Color.clear)`.
-- Rail sources: friends with `unreadCount > 0`, strangers with unread (as `FriendRows` inserts today), groups with `unreadCount > 0`; newest first. Tap: set `router.viewerSource`, open the viewer (zoom from that avatar). Group items push the group with `autoOpenGroup` (exists).
-- Rail motion: items stagger in on first appear (`Motion.rail`, y 12 to 0, opacity 0 to 1). After viewing, the item leaves with `.scale(0.6).combined(with: .opacity)` and the rest slide over (`.animation(.snappy, value: rail.ids)`). When the last one leaves, the section collapses with `Motion.glass`.
+- Rail sources: friends with `unreadCount > 0`, strangers with unread (as `FriendRows` inserts today), groups with `unreadCount > 0`; newest first. Tap: set `router.viewerSource`, open the viewer (zoom from that avatar). Group items open the group's whisps in the viewer the same way.
+- Rail motion: items stagger in on first appear (`Motion.rail`, y 12 to 0, opacity 0 to 1). After viewing, the item leaves with `.scale(0.6).combined(with: .opacity)` and the rest slide over (`.animation(.snappy, value: rail.ids)`). When the last one leaves, the section collapses with `Animation.glass(reduceMotion:)`.
 - Rows: 52pt `EmberRing` avatar, name (bold when unread) + streak, status line from the grammar (3.1), trailing count capsule when unread. Failed rows get a 2pt red leading accent bar. Row tap semantics unchanged (unread opens, otherwise compose).
 - Swipe right on a friend to slide the History page in from the left. Drag back to cancel. Swipe left in History to return to the same spot in Friends. Group rows keep Send whisp. Wide layouts also offer trailing More.
 - Context menu (exists) gains a preview: a 280pt card with 96pt avatar, streak, last activity line.
@@ -735,8 +734,8 @@ Every empty state: a hero (iOS SF Symbol with `drawOn`, Android `MaterialShapes`
 | Count change            | `.numericText()`                                     | crossfade             |
 | Shutter press           | scale 0.92, `.snappy(0.2)`                           | none                  |
 | Record start            | disc to rounded square, `.bouncy(0.35)`              | instant               |
-| Shutter to send         | `glassEffectID("primary")`, `Motion.glass`           | fade                  |
-| Recipient select        | check `Motion.pop`; chips `Motion.glass`             | fade                  |
+| Shutter to send         | `glassEffectID("primary")`, `Animation.glass`        | fade                  |
+| Recipient select        | check `Motion.pop`; chips `Animation.glass`          | fade                  |
 | Send                    | compress 0.9 80 ms, plane out 260 ms                 | fade                  |
 | Viewer open             | `.zoom`                                              | system cross-dissolve |
 | Decrypt ring            | 2.6 s/turn                                           | static                |

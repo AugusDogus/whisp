@@ -132,7 +132,7 @@ struct EmberRing<Content: View>: View {
     case .none:
       Color.clear
     case .unread(_, let count):
-      let colors = UnreadAccent.colors
+      let colors = (Theme.signal, Theme.signalLight)
       let weight = UnreadWeight(
         count: count, diameter: diameter, dark: colorScheme == .dark, increasedContrast: contrast == .increased)
       let halo = reduceTransparency ? 0 : weight.halo
@@ -176,12 +176,6 @@ struct EmberRing<Content: View>: View {
     }
   }
 
-}
-
-/// The unread ring's gradient stops: the accent and its sheen, for photos and
-/// videos alike (the play glyph tells a video apart).
-@MainActor enum UnreadAccent {
-  static var colors: (Color, Color) { (Theme.signal, Theme.signalLight) }
 }
 
 /// How much accent an unread ring spends (design.md 3.2). The accent reads
