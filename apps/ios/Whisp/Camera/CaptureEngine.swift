@@ -138,7 +138,7 @@ actor CaptureEngine {
   }
 
   func stop() {
-    if movieOutput.isRecording { movieOutput.stopRecording() }
+    stopRecording()
     if session.isRunning { session.stopRunning() }
   }
 
@@ -184,7 +184,7 @@ actor CaptureEngine {
     setTorch(torch)
     let (stream, continuation) = AsyncThrowingStream<URL, any Error>.makeStream()
     let delegate = MovieRecordingDelegate(continuation) { [weak self] delegate in
-      Task { await self?.didStart(delegate) }
+      Task { [weak self] in await self?.didStart(delegate) }
     }
     recording = delegate
     stopRequested = false
