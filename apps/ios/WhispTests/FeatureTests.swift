@@ -895,7 +895,7 @@ import WhispCore
     #expect(Set(core.released) == ["d-1", "d-2"])
   }
 
-  @Test func videosOpenAsVideoWithTheirDuration() async throws {
+  @Test func videosOpenAsVideo() async throws {
     let core = PreviewCore(latency: .zero)
     let item = PreviewData.inbox()[2]
     let viewer = ViewerModel(
@@ -904,12 +904,11 @@ import WhispCore
 
     await viewer.open()
 
-    guard case .showing(.video(let url, let duration)) = viewer.phase else {
+    guard case .showing(.video(let url)) = viewer.phase else {
       Issue.record("expected a video, got \(viewer.phase)")
       return
     }
     #expect(FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
-    #expect(duration == .seconds(2))
     #expect(AVAudioSession.sharedInstance().category == .playback, "sound plays with the silent switch on")
     await viewer.close()
     #expect(!FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
