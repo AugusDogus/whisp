@@ -40,6 +40,14 @@ pub(crate) struct IconWork {
     pub markers: PendingMarkers,
 }
 
+#[cfg(test)]
+impl Icons {
+    /// No icon work is running or waiting.
+    pub(crate) fn idle(&self) -> bool {
+        self.next.is_none() && self.task.is_none()
+    }
+}
+
 impl WhispCore {
     /// Loads icons in the background. Newer work replaces older work that is
     /// waiting, because it lists the same rows or their successors.

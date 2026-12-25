@@ -237,14 +237,20 @@ async fn polls_sync_a_whisp_this_device_cannot_verify_once_but_pull_to_refresh_r
         .await
         .expect("device");
 
+    // Icons load after a refresh returns.
+    let settled = || eventually("icon work", || core.icons.lock().expect("icons").idle());
+
     for _ in 0..3 {
         core.poll().await;
+        settled().await;
     }
-    eventually("first background sync", || syncs(&server) == 1).await;
+    assert_eq!(syncs(&server), 1, "polls sync an unverifiable whisp once");
 
     core.refresh_inbox().await.expect("refresh");
-    eventually("pull to refresh retries it", || syncs(&server) == 2).await;
+    settled().await;
+    assert_eq!(syncs(&server), 2, "pull to refresh retries it");
     core.poll().await;
+    settled().await;
     assert_eq!(syncs(&server), 2);
 }
 

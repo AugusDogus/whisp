@@ -110,6 +110,15 @@ fn server_with(senders: usize, with_receipt: bool) -> Server {
                 status => Response::trpc_error(status, "unavailable"),
             }
         }
+        // Fails like the sync, so nothing becomes readable without one.
+        "/api/trpc/mls.acknowledgeWelcome" => {
+            let status = *answer.lock().expect("status");
+            match status {
+                200 => Response::trpc(json!({"ok": true}), None),
+                0 => Response::bytes(200, b"").with_header("Transfer-Encoding", "chunked"),
+                status => Response::trpc_error(status, "unavailable"),
+            }
+        }
         "/api/trpc/friends.incomingRequests" | "/api/trpc/groups.list" => {
             Response::trpc(json!([]), None)
         }
@@ -281,7 +290,10 @@ async fn a_failed_sync_keeps_the_row_and_an_explicit_refresh_retries_it() {
     core.refresh_inbox()
         .await
         .expect("a failed icon never fails the refresh");
-    eventually("both attempts", || server.count("/api/trpc/mls.sync") == 2).await;
+    eventually("both attempts", || {
+        server.count("/api/trpc/mls.acknowledgeWelcome") == 2
+    })
+    .await;
     assert_eq!(kinds(&core), [None; 2]);
     assert!(
         core.deliveries
@@ -348,7 +360,7 @@ async fn a_connection_lost_while_icons_load_is_retried_by_the_next_poll() {
     })
     .await;
     assert_eq!(kinds(&core), [None; 3]);
-    assert!(server.count("/api/trpc/mls.sync") > 0);
+    assert!(server.count("/api/trpc/mls.acknowledgeWelcome") > 0);
     *server.status.lock().expect("status") = 200;
     core.poll().await;
     eventually("every icon", || kinds(&core) == [Some(MediaKind::Video); 3]).await;
