@@ -183,6 +183,16 @@ test("removing a friend moves both and not the other friend", async () => {
   ).toEqual(["alice", "bob"]);
 });
 
+test("removing a friend deletes a request left over from before the friendship", async () => {
+  await db.insert(schema.FriendRequest).values([
+    { fromUserId: "bob", toUserId: "alice", status: "pending" },
+    { fromUserId: "bob", toUserId: "carol", status: "pending" },
+  ]);
+  await as("bob").friends.removeFriend({ friendId: "alice" });
+  expect(await as("alice").friends.incomingRequests()).toEqual([]);
+  expect(await as("carol").friends.incomingRequests()).toHaveLength(1);
+});
+
 test("blocking and unblocking move both, even without a friendship", async () => {
   expect(
     await moved(() => as("bob").safety.block({ userId: "carol" })),

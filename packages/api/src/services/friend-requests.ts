@@ -9,6 +9,20 @@ type Database = Pick<typeof db, "select" | "insert" | "delete">;
 
 // Call inside a transaction so a concurrent block cannot resurrect a friendship.
 export const FriendRequests = {
+  /** Requests in either direction between two people. */
+  between(first: string, second: string) {
+    return or(
+      and(
+        eq(FriendRequest.fromUserId, first),
+        eq(FriendRequest.toUserId, second),
+      ),
+      and(
+        eq(FriendRequest.fromUserId, second),
+        eq(FriendRequest.toUserId, first),
+      ),
+    );
+  },
+
   async send(database: Database, senderId: string, recipientId: string) {
     if (
       senderId === recipientId ||
@@ -83,7 +97,11 @@ export const FriendRequests = {
       );
     if (!existing)
       await database.insert(Friendship).values({ userIdA, userIdB });
-    await database.delete(FriendRequest).where(eq(FriendRequest.id, requestId));
+    // Both may have asked before either saw the other's request. One left
+    // behind could restore the friendship after either removes it.
+    await database
+      .delete(FriendRequest)
+      .where(FriendRequests.between(recipientId, request.fromUserId));
     return { status: "accepted", senderId: request.fromUserId } as const;
   },
 };
