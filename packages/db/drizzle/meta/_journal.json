@@ -141,6 +141,13 @@
       "when": 1797961367739,
       "tag": "0019_friendship_record",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1798164754173,
+      "tag": "0020_list_version",
+      "breakpoints": true
     }
   ]
 }

@@ -361,6 +361,18 @@ export const Waitlist = sqliteTable("waitlist", (t) => ({
     .notNull(),
 }));
 
+// Counts the changes to one user's polled lists (`messages.listVersion`). Only
+// the list_version_* triggers of migration 0020 write it, so cascades and
+// servers of other versions move it too. Rebuilding a table drops its triggers:
+// a migration that does must create them again.
+export const ListVersion = sqliteTable("list_version", (t) => ({
+  userId: t
+    .text()
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  version: t.integer().notNull().default(0),
+}));
+
 // MLS device keys are immutable. Reinstalls register a new device; revoked
 // devices cannot receive future whisps. The server never stores private keys.
 export type ReceiptPublicKey = { publicKey: string; signature: string };
