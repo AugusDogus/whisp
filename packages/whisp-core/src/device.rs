@@ -604,11 +604,7 @@ impl WhispCore {
     pub(crate) async fn reshare_sent_keys_impl(&self) -> Result<u32, CoreError> {
         let session = self.active_session().await?;
         let device = self.device(&session, DeviceAccess::Existing).await?;
-        let config = device.mls_config(
-            &session.cookie,
-            self.api.base_url(),
-            self.config.allow_cleartext,
-        );
+        let config = self.mls_config(&session, &device);
         let lease = lease(&device.root).await?;
         let result = whisp_mls::reshare_held_whisps(config)
             .await
