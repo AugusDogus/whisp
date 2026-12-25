@@ -534,7 +534,6 @@ private fun StatusRow(
     leading: @Composable () -> Unit,
     text: String,
     color: Color,
-    modifier: Modifier = Modifier,
     time: String? = null,
     bold: Boolean = false,
     kind: MediaKind? = null,
@@ -550,7 +549,6 @@ private fun StatusRow(
     Row(
         verticalAlignment = if (stacked) Alignment.Top else Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = modifier,
     ) {
         // Stacked, the glyph stays beside the first line rather than between the two.
         val glyph = if (stacked) Modifier.height(lineHeight) else Modifier
