@@ -20,10 +20,9 @@ protocol SendScheduling: Sendable {
 final class SendScheduler: SendScheduling {
   static let processingTaskIdentifier = "whisp.chat.send"
 
-  let transfers: TransferQueue
   let backgroundEvents: BackgroundEventsRelay
   private let runner: SendRunner
-  private let foregroundRetryPending = Mutex(false)
+  @MainActor private var foregroundRetryPending = false
 
   @MainActor
   init(core: any WhispCoreProtocol, receiptDirectory: URL) {
@@ -34,7 +33,6 @@ final class SendScheduler: SendScheduling {
       core: core, receiptDirectory: receiptDirectory, events: events,
       onFinished: { Task { @MainActor in target.scheduler?.runNow(jobIds: nil) } })
     self.backgroundEvents = events
-    self.transfers = transfers
     self.runner = SendRunner(
       core: core,
       compress: { kind, source, output in try await MediaCompressor.compress(kind, from: source, to: output) },
@@ -106,15 +104,11 @@ final class SendScheduler: SendScheduling {
   @MainActor
   private func retryWhileForeground() {
     guard UIApplication.shared.applicationState == .active else { return }
-    let shouldSchedule = foregroundRetryPending.withLock { pending in
-      if pending { return false }
-      pending = true
-      return true
-    }
-    guard shouldSchedule else { return }
+    guard !foregroundRetryPending else { return }
+    foregroundRetryPending = true
     Task { @MainActor in
       do { try await Task.sleep(for: .seconds(10)) } catch { return }
-      foregroundRetryPending.withLock { $0 = false }
+      foregroundRetryPending = false
       if UIApplication.shared.applicationState == .active { runNow(jobIds: nil) }
     }
   }
