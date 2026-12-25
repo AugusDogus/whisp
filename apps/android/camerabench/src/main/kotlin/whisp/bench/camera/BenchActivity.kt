@@ -204,7 +204,7 @@ class BenchActivity : ComponentActivity() {
         val useCases = buildList<UseCase> {
             add(preview)
             add(imageCapture)
-            if (scenario.video == VideoBinding.Always) add(videoCapture)
+            add(videoCapture)
             analysis?.let(::add)
         }
         val bindStart = SystemClock.elapsedRealtime()
@@ -237,7 +237,7 @@ class BenchActivity : ComponentActivity() {
         copier?.cancel()
 
         val photoMs = if (detection) emptyList() else List(3) { takePhoto(imageCapture).also { delay(500) } }
-        val video = if (detection) null else recordOnce(provider, scenario, videoCapture, analysis)
+        val video = if (detection) null else recordOnce(scenario, videoCapture)
         val sorted = counters.latenciesMs.toList().sorted()
         val frames = counters.sessionFrames.get()
         return json(
@@ -375,21 +375,9 @@ class BenchActivity : ComponentActivity() {
         return SystemClock.elapsedRealtime() - started
     }
 
-    /**
-     * One 1.5 s clip. Returns the time from asking to record to recording, which
-     * for [VideoBinding.OnRecord] includes swapping analysis out for video.
-     */
-    private suspend fun recordOnce(
-        provider: ProcessCameraProvider,
-        scenario: Scenario,
-        videoCapture: VideoCapture<Recorder>,
-        analysis: ImageAnalysis?,
-    ): Pair<Long, String> {
+    /** One 1.5 s clip. Returns the time from asking to record to recording, and the clip's size. */
+    private suspend fun recordOnce(scenario: Scenario, videoCapture: VideoCapture<Recorder>): Pair<Long, String> {
         val started = SystemClock.elapsedRealtime()
-        if (scenario.video == VideoBinding.OnRecord) {
-            analysis?.let { provider.unbind(it) }
-            provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, videoCapture)
-        }
         val file = File(cacheDir, "bench-${scenario.name}.mp4")
         val recording = CompletableDeferred<Long>()
         val finalized = CompletableDeferred<Unit>()
@@ -414,10 +402,6 @@ class BenchActivity : ComponentActivity() {
             text
         }
         file.delete()
-        if (scenario.video == VideoBinding.OnRecord) {
-            provider.unbind(videoCapture)
-            analysis?.let { provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, it) }
-        }
         return startMs to size
     }
 
@@ -440,13 +424,10 @@ class BenchActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    enum class VideoBinding { Always, OnRecord }
-
     enum class Decoder { None, MlKit, Zxing }
 
     data class Scenario(
         val name: String,
-        val video: VideoBinding = VideoBinding.Always,
         val analysis: Size? = null,
         val decoder: Decoder = Decoder.MlKit,
         val minIntervalMs: Long = 0,
