@@ -14,8 +14,8 @@ import { db } from "@acme/db/client";
 import { MlsDraft, Message, FileDeletion } from "@acme/db/schema";
 
 import { FileDeletions } from "../services/file-deletions";
-import { validateDraft } from "../services/mls";
 import { MlsDelivery } from "../services/mls-delivery";
+import { DraftAuthorization } from "./draft-authorization";
 import { PreviewScope } from "./preview-scope";
 import { PreviewUploads } from "./preview-uploads";
 
@@ -46,7 +46,7 @@ export function createUploadRouter({ getSession }: CreateDeps) {
         const scope = PreviewScope.fromEnvironment(process.env);
         const [, draft] = await Promise.all([
           PreviewUploads.assertOpen(db, scope),
-          validateDraft(db, session.user.id, input.draftId),
+          DraftAuthorization.require(db, session.user.id, input.draftId),
         ]);
         if (draft.completedAt)
           throw new UploadThingError("This whisp has already been uploaded.");
