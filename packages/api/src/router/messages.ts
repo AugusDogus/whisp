@@ -5,7 +5,7 @@ import { UTApi } from "uploadthing/server";
 import { z } from "zod/v4";
 
 import { and, eq, isNotNull, isNull, or, sql } from "@acme/db";
-import { Message, MessageDelivery } from "@acme/db/schema";
+import { ListVersion, Message, MessageDelivery } from "@acme/db/schema";
 
 import { reportFailure } from "../diagnostics";
 import { getMessageInbox } from "../services/message-inbox";
@@ -20,6 +20,21 @@ export const messagesRouter = {
     .query(({ ctx, input }) =>
       getMessageInbox(ctx.db, ctx.session.user.id, input?.deviceId),
     ),
+
+  // Foreground clients poll this instead of the inbox, friends, requests and
+  // groups lists, and refresh those only when it changes. Opaque to clients.
+  // Migration 0020 lists the writes that move it; clients still refresh every
+  // minute for the rest. Null (no row) means the caller cannot rely on it.
+  listVersion: protectedProcedure.query(async ({ ctx }) => {
+    const [row] = await ctx.db
+      .select({ version: ListVersion.version })
+      .from(ListVersion)
+      .where(eq(ListVersion.userId, ctx.session.user.id));
+    // Displayed streaks change at UTC midnight without a write.
+    return row
+      ? `${row.version}:${new Date().toISOString().slice(0, 10)}`
+      : null;
+  }),
 
   outbox: protectedProcedure.query(async ({ ctx }) => {
     const me = ctx.session.user.id;
