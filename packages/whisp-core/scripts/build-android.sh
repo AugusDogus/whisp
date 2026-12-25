@@ -27,6 +27,8 @@ targets=()
 for abi in "${abis[@]}"; do targets+=(-t "$abi"); done
 rm -rf "$module/src/main/jniLibs"
 echo "==> cargo ndk build --release (${abis[*]})"
+# Keep a matching build ID in the stripped library and its crash symbols.
+RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,--build-id=sha1" \
 cargo ndk --platform "$min_sdk" "${targets[@]}" -o "$module/src/main/jniLibs" \
   build --locked --release --lib
 # cargo-ndk copies every .so in the target dir, including the whisp_mls
