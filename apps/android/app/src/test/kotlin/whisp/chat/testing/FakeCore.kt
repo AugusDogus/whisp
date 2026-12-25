@@ -290,7 +290,9 @@ open class FakeCore : WhispCoreInterface {
         onLeaveGroup(groupId)
     }
 
-    override suspend fun groupInbox(groupId: String): List<InboxItem> = onGroupInbox(groupId)
+    /** Publishes what it loaded before returning it, as the core does. */
+    override suspend fun groupInbox(groupId: String): List<InboxItem> =
+        onGroupInbox(groupId).also { items -> groupInboxListeners[groupId].orEmpty().forEach { it.onGroupInboxChanged(items) } }
 
     override fun subscribeGroupInbox(groupId: String, listener: GroupInboxListener): Subscription {
         groupInboxListeners.getOrPut(groupId) { mutableListOf() } += listener

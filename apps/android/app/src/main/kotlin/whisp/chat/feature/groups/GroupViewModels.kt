@@ -85,7 +85,7 @@ class GroupViewModel(private val core: WhispCoreInterface, private val groupId: 
         viewModelScope.launch {
             core.groupInboxSnapshots(groupId)
                 .catch { error ->
-                    // Only InvalidInput (an empty id) is documented: pull to refresh still loads.
+                    // Only InvalidInput (an empty id) is documented, and groupInbox rejects that too.
                     if (error !is CoreException) throw error
                     Observability.record(error, "group inbox subscribe")
                 }
@@ -94,20 +94,20 @@ class GroupViewModel(private val core: WhispCoreInterface, private val groupId: 
         refresh()
     }
 
-    /** Opening and pull to refresh: details and the group inbox (which also names senders). */
+    /**
+     * Opening and pull to refresh: details and the group inbox (which also names senders).
+     * The core publishes the loaded inbox to the subscription, the only writer of `unread`:
+     * the result returned here can be older than a whisp viewed or received meanwhile.
+     */
     fun refresh() {
         if (_state.value.refreshing) return
         _state.update { it.copy(refreshing = true) }
         viewModelScope.launch {
             val details = async { CoreOutcome.of("group") { core.group(groupId) } }
             val inbox = async { CoreOutcome.of("groupInbox") { core.groupInbox(groupId) } }
-            _state.update { current ->
-                current.copy(
-                    details = merge(current.details, details.await()),
-                    unread = (inbox.await() as? CoreOutcome.Success)?.value ?: current.unread,
-                    refreshing = false,
-                )
-            }
+            val loaded = details.await()
+            inbox.await()
+            _state.update { it.copy(details = merge(it.details, loaded), refreshing = false) }
         }
     }
 
