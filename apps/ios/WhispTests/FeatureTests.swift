@@ -92,6 +92,7 @@ import WhispCore
   }
 }
 
+@Suite @MainActor struct GroupAndRoutingTests {
   /// Dragging a friend's row mounts their history beside Friends before the swipe settles.
   @Test func historyMountsOnceADragBegins() async throws {
     let model = PreviewEnvironment.signedIn.makeModel()
@@ -107,7 +108,8 @@ import WhispCore
     func scrolls(_ view: UIView) -> Bool { view is UIScrollView || view.subviews.contains(where: scrolls) }
     #expect(!scrolls(host.view))
 
-    try #require(navigation.begin(try #require(PreviewData.friends().first)))
+    let friend = try #require(PreviewData.friends().first)
+    try #require(navigation.begin(friend))
     navigation.track(0.4)
     try await waitUntil { scrolls(host.view) }
   }
