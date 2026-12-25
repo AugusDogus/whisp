@@ -125,7 +125,7 @@ class SessionBootstrapper(
         // Reapply the local send journal before prepareDevice uses the network, while
         // independent inbox/requests/groups refreshes and push registration start immediately.
         coroutineScope {
-            val deviceMaintenance = async {
+            launch {
                 var pending = emptyList<String>()
                 ignoring("resume sends") {
                     pending = refreshes.outbox().filter { it.status is OutboxStatus.Sending }.map { it.jobId }
@@ -137,15 +137,10 @@ class SessionBootstrapper(
                     pending.forEach { sends.enqueue(it, SendStart.Resume) }
                 }
             }
-            val inbox = async { ignoring("refresh inbox") { refreshes.refreshInbox() } }
-            val requests = async { ignoring("refresh friend requests") { refreshes.friendRequests() } }
-            val groups = async { ignoring("refresh groups") { refreshes.groups() } }
-            val push = async { registerPush() }
-            deviceMaintenance.await()
-            inbox.await()
-            requests.await()
-            groups.await()
-            push.await()
+            launch { ignoring("refresh inbox") { refreshes.refreshInbox() } }
+            launch { ignoring("refresh friend requests") { refreshes.friendRequests() } }
+            launch { ignoring("refresh groups") { refreshes.groups() } }
+            launch { registerPush() }
         }
     }
 
