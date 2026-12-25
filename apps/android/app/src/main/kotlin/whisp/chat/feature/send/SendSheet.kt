@@ -777,14 +777,6 @@ fun SentBurst(modifier: Modifier = Modifier.size(44.dp)) {
     }
 }
 
-internal val PreviewFriends = listOf(
-    Friend("u1", "Avery", null, 12u),
-    Friend("u2", "Jordan", null, 3u),
-    Friend("u3", "Sam", null, 0u),
-    Friend("u4", "Riley", null, 41u),
-    Friend("u5", "Morgan", null, 0u),
-)
-
 /** Expo "Accept terms to send": shown once, before the first send under a new policy. */
 @Composable
 fun TermsDialog(terms: SendStatus.TermsRequired, onAccept: () -> Unit, onDismiss: () -> Unit) {

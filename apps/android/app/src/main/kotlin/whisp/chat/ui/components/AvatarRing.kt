@@ -5,7 +5,6 @@ import androidx.compose.ui.unit.dp
 import whisp.chat.core.FailureReason
 import whisp.chat.core.Friend
 import whisp.chat.core.FriendActivity
-import whisp.chat.core.GroupSummary
 import whisp.chat.core.MediaKind
 import whisp.chat.core.PendingSendState
 import whisp.chat.ui.theme.WhispContrast
@@ -53,11 +52,6 @@ sealed interface AvatarRing {
                 activity is FriendActivity.Sent && !activity.opened -> Sent
                 else -> None
             }
-        }
-
-        fun of(group: GroupSummary): AvatarRing {
-            val unread = group.unreadCount.toInt()
-            return if (unread > 0) Unread(unread, null) else None
         }
     }
 }
