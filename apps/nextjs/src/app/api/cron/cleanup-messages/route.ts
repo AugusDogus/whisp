@@ -18,7 +18,6 @@ import { env } from "~/env";
  * This endpoint is triggered by Vercel Cron (see vercel.json).
  */
 export async function GET(request: Request) {
-  // Verify the request is from Vercel Cron
   const authHeader = request.headers.get("authorization");
   const cronSecret = env.CRON_SECRET;
 
