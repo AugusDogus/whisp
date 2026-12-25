@@ -33,10 +33,7 @@ type Registration = {
   callbackUrl: string;
   callbackSlug: string;
   awaitServerData: boolean;
-  registeredAt: number;
 };
-
-type StoredFile = { name: string; type: string; size: number };
 
 /**
  * The `file` part of a multipart body, read from the raw bytes. Bun 1.2's
@@ -96,7 +93,7 @@ export function createIngest(options: IngestOptions) {
   const log = options.log ?? (() => undefined);
   const registrations = new Map<string, Registration>();
   const pending = new Map<string, Pending>();
-  const files = new Map<string, StoredFile>();
+  const files = new Map<string, string>();
   const timeoutMs = options.callbackTimeoutMs ?? 60_000;
   mkdirSync(options.uploadsDir, { recursive: true });
 
@@ -133,7 +130,6 @@ export function createIngest(options: IngestOptions) {
         callbackUrl: body.callbackUrl,
         callbackSlug: body.callbackSlug,
         awaitServerData: body.awaitServerData !== false,
-        registeredAt: Date.now(),
       });
     }
     log(
@@ -235,11 +231,7 @@ export function createIngest(options: IngestOptions) {
       );
 
     await Bun.write(filePath(presigned.key), bytes);
-    files.set(presigned.key, {
-      name: presigned.name,
-      type: presigned.type,
-      size: bytes.byteLength,
-    });
+    files.set(presigned.key, presigned.type);
     const fileUrl = ufsUrl(presigned.key);
     const file = {
       name: presigned.name,
@@ -357,8 +349,6 @@ export function createIngest(options: IngestOptions) {
       if (request.method === "POST" && pathname === "/v6/deleteFiles")
         return deleteFiles(request);
       if (request.method === "PUT") return upload(request);
-      if (request.method === "GET" && pathname === "/health")
-        return Response.json({ ok: true });
       return error(
         404,
         `The native-dev UploadThing fake does not implement ${request.method} ${pathname}`,
@@ -377,7 +367,7 @@ export function createIngest(options: IngestOptions) {
         return error(404, "File not found or deleted");
       return new Response(stored, {
         headers: {
-          "content-type": files.get(key)?.type ?? "application/octet-stream",
+          "content-type": files.get(key) ?? "application/octet-stream",
         },
       });
     },
