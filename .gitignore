@@ -13,10 +13,6 @@ coverage
 out/
 next-env.d.ts
 
-# nitro
-.nitro/
-.output/
-
 # signing and service credentials (sensitive!)
 credentials.json
 *.jks
