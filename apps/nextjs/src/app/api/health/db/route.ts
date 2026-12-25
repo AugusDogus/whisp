@@ -14,8 +14,6 @@ export async function GET() {
   try {
     const startTime = Date.now();
 
-    // Test database connection with a simple query
-    // Using db.get() which is available in the Drizzle libsql adapter
     await db.get<{ result: number }>(sql`SELECT 1 as result`);
 
     const responseTime = Date.now() - startTime;
