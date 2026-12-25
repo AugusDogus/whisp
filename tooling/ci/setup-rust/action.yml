@@ -13,6 +13,10 @@ inputs:
     description: "Cache name to share between jobs (default: one cache per job)"
     required: false
     default: ""
+  save:
+    description: "Set to false in a job that builds only part of what a shared cache holds"
+    required: false
+    default: "true"
 
 runs:
   using: composite
@@ -40,4 +44,4 @@ runs:
         shared-key: ${{ inputs.shared-key }}
         # Pull requests read main's cache. Their own copies (about 700 MB each)
         # pushed it out of the repository's 10 GB.
-        save-if: ${{ github.event_name != 'pull_request' }}
+        save-if: ${{ inputs.save == 'true' && github.event_name != 'pull_request' }}
