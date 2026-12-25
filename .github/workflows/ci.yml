@@ -56,6 +56,23 @@ jobs:
       - name: Typecheck
         run: bun typecheck
 
+      - name: Verify schema migrations are committed
+        working-directory: packages/db
+        run: |
+          bunx --no-install drizzle-kit generate
+          if [[ -n "$(git status --porcelain -- drizzle)" ]]; then
+            echo "Schema changes need a migration. Run bun db:generate and commit packages/db/drizzle."
+            exit 1
+          fi
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup
+        uses: ./tooling/github/setup
+
       - name: Install sqld
         run: tooling/ci/install-sqld.sh
 
@@ -78,12 +95,3 @@ jobs:
         run: |
           bun test tooling/ci
           for test in tooling/ci/release/test/*_test.rb; do ruby "$test"; done
-
-      - name: Verify schema migrations are committed
-        working-directory: packages/db
-        run: |
-          bunx --no-install drizzle-kit generate
-          if [[ -n "$(git status --porcelain -- drizzle)" ]]; then
-            echo "Schema changes need a migration. Run bun db:generate and commit packages/db/drizzle."
-            exit 1
-          fi
