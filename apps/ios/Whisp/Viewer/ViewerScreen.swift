@@ -109,7 +109,7 @@ struct ViewerScreen: View {
           revealed(kind: "Photo")
         }
         .id(model.current.item.deliveryId)
-    case .showing(.video(let url, _)):
+    case .showing(.video(let url)):
       // Captured now: a late ready callback acknowledges this video, never its successor.
       let deliveryId = model.current.item.deliveryId
       LoopingVideo(

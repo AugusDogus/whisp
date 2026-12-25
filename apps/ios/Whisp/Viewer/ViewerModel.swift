@@ -15,8 +15,7 @@ import WhispCore
 final class ViewerModel {
   enum Media: Equatable {
     case photo(UIImage)
-    /// `duration` comes from the MP4 header, before the player is ready.
-    case video(URL, duration: Duration?)
+    case video(URL)
   }
 
   enum Phase: Equatable {
@@ -101,7 +100,7 @@ final class ViewerModel {
     if let failed = opened {
       if failed.mediaKind == .video {
         let url = URL(fileURLWithPath: failed.plaintextPath)
-        show(.ready(failed, .video(url, duration: failed.durationMs.map { .milliseconds(Int64($0)) })))
+        show(.ready(failed, .video(url)))
         return
       }
       phase = .opening
@@ -162,7 +161,7 @@ final class ViewerModel {
         }
         return .ready(opened, .photo(image))
       case .video:
-        return .ready(opened, .video(url, duration: opened.durationMs.map { .milliseconds(Int64($0)) }))
+        return .ready(opened, .video(url))
       }
     } catch {
       return .failed(nil, FailureCopy.open(error, claiming: attempted), .viewerFailure(error))
