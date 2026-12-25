@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -605,7 +604,7 @@ fun DiscordProfileCard(
                     modifier = Modifier.border(4.dp, MaterialTheme.colorScheme.surface, CircleShape),
                 )
                 cosmetics?.avatarDecorationUrl?.let { decoration ->
-                    AsyncImage(model = decoration, contentDescription = null, modifier = Modifier.size(106.dp).offset(0.dp, 0.dp))
+                    AsyncImage(model = decoration, contentDescription = null, modifier = Modifier.size(106.dp))
                 }
             }
         }
@@ -653,9 +652,7 @@ fun DiscordProfileCard(
                                 Text(
                                     tag.tag,
                                     style = MaterialTheme.typography.labelMedium,
-                                    modifier = Modifier
-                                        .padding(start = 4.dp)
-                                        .semantics { },
+                                    modifier = Modifier.padding(start = 4.dp),
                                 )
                             }
                         }
