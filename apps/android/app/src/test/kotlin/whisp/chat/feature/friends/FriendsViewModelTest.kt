@@ -58,7 +58,7 @@ class FriendsViewModelTest {
 
         val state = vm.state.value
         assertEquals(listOf("a"), state.friends.map { it.id })
-        assertEquals(1, state.unreadCount)
+        assertEquals(listOf("d1"), state.inbox.map { it.deliveryId })
         assertEquals(2, state.requestCount)
         assertFalse(state.loading)
     }

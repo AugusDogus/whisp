@@ -77,8 +77,6 @@ data class FriendsUiState(
         outbox.filter { it.status is OutboxStatus.Blocked || it.status is OutboxStatus.Failed }
     }
 
-    val unreadCount: Int get() = inbox.size
-
     /**
      * Every unopened whisp on the rail, direct and group: the header line and the
      * hearth's warmth. Summed from the rail so the header never disagrees with it.
