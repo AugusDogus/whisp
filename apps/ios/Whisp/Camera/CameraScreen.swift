@@ -830,7 +830,7 @@ struct CameraScreen: View {
   /// Up to three faces: the people a target names, or a group's members.
   private func chipFaces(_ target: SendTarget) -> [Person] {
     switch target {
-    case .friends: Array(model.people(in: target).prefix(3))
+    case .friends(let ids): ids.prefix(3).map { model.person(for: $0) }
     case .group(let id):
       Array((model.groups.first { $0.id == id }?.memberAvatars ?? []).prefix(3).map(model.person(for:)))
     }
