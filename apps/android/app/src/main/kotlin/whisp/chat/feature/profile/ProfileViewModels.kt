@@ -58,7 +58,6 @@ sealed interface ProfileMessage {
     data class Failed(val error: UiError) : ProfileMessage
 }
 
-/** Mirrors Expo `profile.tsx` and `useDiscordProfile`. */
 class ProfileViewModel(
     private val core: WhispCoreInterface,
     private val userId: String,

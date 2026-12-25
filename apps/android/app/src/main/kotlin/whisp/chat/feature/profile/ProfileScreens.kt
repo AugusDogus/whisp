@@ -1277,7 +1277,7 @@ fun NotificationSettingsScreen(
     }
 }
 
-/** Notifications are off: a state to fix, not an alarm (spec 6). A Sunny tile, one sentence and the fix. */
+/** Notifications are off: a state to fix, not an alarm (spec 6). A round tile, one sentence and the fix. */
 @Composable
 private fun NotificationsHero(canAsk: Boolean, onTurnOn: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme

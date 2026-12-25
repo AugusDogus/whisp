@@ -267,10 +267,7 @@ class CameraController(private val context: Context) {
         }
     }
 
-    /**
-     * Focuses and meters at ([x], [y]) in the preview surface's coordinates
-     * (Expo `useCameraFocus`), then returns to continuous autofocus.
-     */
+    /** Focuses and meters at [point], then returns to continuous autofocus. */
     fun focus(point: MeteringPoint) {
         val camera = camera ?: return
         camera.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(point).build())

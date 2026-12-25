@@ -261,7 +261,6 @@ sealed interface MemberPickerResult {
     data object Added : MemberPickerResult
 }
 
-/** Mirrors Expo `create-group.tsx` and `group-add-members.tsx`. */
 class MemberPickerViewModel(
     private val core: WhispCoreInterface,
     val mode: MemberPickerMode,
