@@ -208,7 +208,6 @@ data class CameraActions(
     val onHoldEnd: () -> Unit = {},
     val onFlipLens: () -> Unit = {},
     val onCycleFlash: () -> Unit = {},
-    val onOpenFriends: () -> Unit = {},
     /** The hearth pill: every unread whisp, direct and group, or Friends when none can be listed. */
     val onOpenHearth: () -> Unit = {},
     val onZoom: (Float) -> Unit = {},
@@ -534,7 +533,6 @@ fun CameraRoute(
                 }
             },
             onCycleFlash = { flash = flash.next() },
-            onOpenFriends = onOpenFriends,
             onOpenHearth = { openingHearth = true },
             onZoom = { stop ->
                 haptics.tick()
