@@ -2,8 +2,11 @@ package whisp.chat.feature.viewer
 
 import android.util.Log
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,6 +79,7 @@ class ViewerViewModel(
     // Keep the uncertainty across retries of this delivery.
     private var claimAttempted = false
     private var failedPlayback: ViewerUiState.Showing? = null
+    private var recreation: Job? = null
 
     /** Opens that finished for a queue position that was not on screen yet. */
     private val ahead = mutableMapOf<Int, OpenedWhisp>()
@@ -212,6 +216,25 @@ class ViewerViewModel(
         }
     }
 
+    /** The viewer is on screen, perhaps in a recreated activity. */
+    fun onStart() {
+        recreation?.cancel()
+        recreation = null
+    }
+
+    /**
+     * The viewer left the screen. While its activity is [recreating] the viewing goes on,
+     * unless the new one never shows it (the screen turned off meanwhile).
+     */
+    fun onStop(recreating: Boolean) {
+        if (!recreating) return close()
+        recreation?.cancel()
+        recreation = viewModelScope.launch {
+            delay(RECREATION_MS)
+            close()
+        }
+    }
+
     /** Close the viewer: deletes the current plaintext, and any opened ahead. Idempotent. */
     fun close() {
         if (_state.value == ViewerUiState.Closed) return
@@ -334,5 +357,8 @@ class ViewerViewModel(
 
     private companion object {
         const val TAG = "WhispViewer"
+
+        /** Ample for a new activity to start, short enough that plaintext never lingers. */
+        const val RECREATION_MS = 5_000L
     }
 }

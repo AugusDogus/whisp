@@ -1,6 +1,8 @@
 package whisp.chat.feature.viewer
 
+import android.content.Context
 import android.net.Uri
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.scaleIn
@@ -51,6 +53,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -88,6 +91,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.ui.draw.drawWithContent
@@ -215,8 +219,7 @@ fun ViewerRoute(
     val upNext by viewModel.upNext.collectAsStateWithLifecycle()
     // Blocking the sender drops their whisps, so the viewer closes (Expo `onBlocked`).
     SafetyPrompts(safety) { message -> if (message is SafetyMessage.Blocked) viewModel.close() }
-    // Leaving the app ends the viewing: plaintext must not outlive the screen.
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.close() }
+    CloseWhenStopped(viewModel)
     val reduceMotion = LocalReduceMotion.current
     // Tapping past the last photo burns it over the screen the viewer returns to.
     var burnsAway by remember { mutableStateOf(false) }
@@ -259,6 +262,19 @@ fun ViewerRoute(
             }
         },
     )
+}
+
+/**
+ * Leaving the app ends the viewing: plaintext must not outlive the screen. A rotation,
+ * resize or fold also stops the activity, but the user never left.
+ */
+@Composable
+internal fun CloseWhenStopped(viewModel: ViewerViewModel) {
+    val activity = LocalActivity.current
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onStart() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        viewModel.onStop(recreating = activity?.isChangingConfigurations == true)
+    }
 }
 
 @Composable
@@ -852,24 +868,37 @@ private fun LoadedImage(file: File, description: String, onDisplayed: () -> Unit
 /**
  * Plays [file] from the private plaintext path, looping while it is open (it can
  * only be opened once). [onDisplayed] fires on the first rendered frame. No cache:
- * ExoPlayer reads the local file directly.
+ * ExoPlayer reads the local file directly. When playback pauses for good (headphones
+ * unplugged, audio focus lost or refused), a tap plays it again instead of moving on.
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun DisplayedVideo(file: File, description: String, onDisplayed: () -> Unit, onProgress: (Float) -> Unit) {
+internal fun DisplayedVideo(
+    file: File,
+    description: String,
+    onDisplayed: () -> Unit,
+    onProgress: (Float) -> Unit,
+    createPlayer: (Context) -> Player = WhispPlayer::create,
+) {
     val context = LocalContext.current
     val onUnreadable = LocalMediaUnreadable.current
     val player = remember(file) {
-        WhispPlayer.create(context).apply {
+        createPlayer(context).apply {
             repeatMode = Player.REPEAT_MODE_ONE
             setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
             prepare()
             playWhenReady = true
         }
     }
+    // A brief interruption resumes by itself and leaves playWhenReady on.
+    var paused by remember(player) { mutableStateOf(false) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() = onDisplayed()
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                paused = !playWhenReady
+            }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) = onUnreadable()
         }
@@ -879,6 +908,8 @@ private fun DisplayedVideo(file: File, description: String, onDisplayed: () -> U
             player.release()
         }
     }
+    // Nothing recomposes while stopped, so the player would play on behind the lock screen.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.stop() }
     LaunchedEffect(player) {
         while (true) {
             val duration = player.duration
@@ -893,7 +924,38 @@ private fun DisplayedVideo(file: File, description: String, onDisplayed: () -> U
             contentScale = if (isWideViewer(maxWidth, maxHeight)) ContentScale.Fit else ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
+                // The screen timing out would close the viewer partway through the clip.
+                .then(if (paused) Modifier else Modifier.keepScreenOn())
                 .semantics { contentDescription = description },
+        )
+        if (paused) PlayOverlay(onPlay = player::play)
+    }
+}
+
+/** Covers the whole video, so a tap that misses the icon does not retire the whisp. */
+@Composable
+private fun PlayOverlay(onPlay: () -> Unit) {
+    val label = stringResource(R.string.viewer_play)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClick = onPlay,
+            )
+            .semantics { contentDescription = label },
+    ) {
+        Icon(
+            Icons.Rounded.PlayArrow,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier
+                .size(80.dp)
+                .background(Color.Black.copy(alpha = 0.38f), CircleShape)
+                .padding(16.dp),
         )
     }
 }
