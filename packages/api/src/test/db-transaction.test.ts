@@ -28,13 +28,14 @@ describe.skipIf(!sqldBinary)("transactions against sqld", () => {
   let sqld: Sqld;
   let client: Client;
 
+  // Longer than the 10 s startSqld waits for the server.
   beforeAll(async () => {
     sqld = await startSqld(sqldBinary ?? "sqld");
     client = sqld.client;
     await client.execute("CREATE TABLE entry (label TEXT NOT NULL)");
-  });
+  }, 30_000);
 
-  afterAll(() => sqld.stop());
+  afterAll(() => sqld?.stop());
 
   beforeEach(() => client.execute("DELETE FROM entry"));
 

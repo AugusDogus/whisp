@@ -46,6 +46,7 @@ describe.skipIf(!sqldBinary)("parallel fan-out over sqld", () => {
   let sqld: Sqld;
   let db: Database;
 
+  // Longer than the 10 s startSqld waits for the server.
   beforeAll(async () => {
     sqld = await startSqld(sqldBinary ?? "sqld");
     db = connect(sqld.client);
@@ -95,11 +96,11 @@ CREATE TABLE message_delivery (id TEXT PRIMARY KEY, messageId TEXT, recipientId 
     await db
       .insert(schema.Friendship)
       .values(friends.map((userIdB) => ({ userIdA: "alice", userIdB })));
-  });
+  }, 30_000);
 
   afterAll(async () => {
     mock.restore();
-    await sqld.stop();
+    await sqld?.stop();
   });
 
   test("each conversation reserves its own key of the sender's other device", async () => {

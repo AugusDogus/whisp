@@ -78,6 +78,7 @@ function stallNextTransaction(
 describe.skipIf(!sqldBinary)("mls.publish under a stalled API", () => {
   let sqld: Sqld;
 
+  // Longer than the 10 s startSqld waits for the server.
   beforeAll(async () => {
     sqld = await startSqld(sqldBinary ?? "sqld");
     await sqld.client.executeMultiple(
@@ -95,11 +96,11 @@ describe.skipIf(!sqldBinary)("mls.publish under a stalled API", () => {
           new URL(`../../../db/drizzle/${migration}`, import.meta.url),
         ).text(),
       );
-  });
+  }, 30_000);
 
   afterAll(async () => {
     mock.restore();
-    await sqld.stop();
+    await sqld?.stop();
   });
 
   test(

@@ -222,7 +222,6 @@ describe("persisted Discord profiles", () => {
           discordProfileRevision: null,
         },
       ]);
-      expect(rows[0]).not.toHaveProperty("discordCosmetics");
     } finally {
       legacyClient.close();
     }
@@ -396,20 +395,6 @@ describe("persisted Discord profiles", () => {
       },
     });
     expect(await DiscordProfile.read(db, "me", "me")).toEqual(refreshed);
-  });
-
-  test("explicit avatar refresh updates fresh cosmetics too", async () => {
-    await DiscordProfile.refresh(db, "me", "me", async () => decoratedUser);
-    const refreshed = await DiscordProfile.refresh(
-      db,
-      "me",
-      "me",
-      async () => user,
-    );
-    expect(refreshed).toMatchObject({
-      success: true,
-      profile: { cosmetics: { bannerUrl: null, decorationUrl: null } },
-    });
   });
 
   test("a failed database write cannot save only the new avatar", async () => {

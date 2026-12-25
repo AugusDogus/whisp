@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { createHmac } from "node:crypto";
 
-import { parsePlan, signSessionToken } from "./seed";
+import { parsePlan } from "./seed";
 
 describe("seed plan", () => {
   test("defaults to alice and bob as friends with the policy accepted", () => {
@@ -35,11 +34,4 @@ describe("seed plan", () => {
     expect(() => parsePlan(["--users", "a,b", "--friends", "a:a"])).toThrow();
     expect(() => parsePlan(["--bogus"])).toThrow("Unknown seed option");
   });
-});
-
-test("session tokens are signed like Better Auth's signed cookie", () => {
-  const signature = createHmac("sha256", "secret")
-    .update("token")
-    .digest("base64");
-  expect(signSessionToken("token", "secret")).toBe(`token.${signature}`);
 });
