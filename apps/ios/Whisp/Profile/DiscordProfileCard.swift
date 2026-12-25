@@ -84,14 +84,6 @@ enum DiscordBadge {
   }
 }
 
-extension Color {
-  /// From `0xRRGGBB`.
-  init(rgb: UInt32) {
-    self.init(
-      red: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255, blue: Double(rgb & 0xFF) / 255)
-  }
-}
-
 /// A friend's profile with actions (Expo `FriendActionsSheet`).
 struct FriendProfileSheet: View {
   let person: Person

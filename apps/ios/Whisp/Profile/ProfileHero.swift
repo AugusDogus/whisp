@@ -128,7 +128,7 @@ struct ProfileBanner: View {
         .accessibilityLabel("\(person.name)'s Discord banner")
     } else if let color = cosmetics?.accentColor ?? ownColor {
       LinearGradient(
-        colors: [Color(rgb: color).mix(with: .white, by: 0.15), Color(rgb: color).mix(with: .black, by: 0.2)],
+        colors: [Color(hex: color).mix(with: .white, by: 0.15), Color(hex: color).mix(with: .black, by: 0.2)],
         startPoint: .topLeading, endPoint: .bottomTrailing
       )
       .accessibilityHidden(true)
