@@ -190,6 +190,10 @@ impl WhispCore {
             Err(other) => return Err(other),
         };
         stored.account = account.clone();
+        // Before `SignedIn` is published: the apps then resume sends that are
+        // not blocked. A send that cannot be released keeps its manual retry,
+        // so a journal problem never prevents signing in.
+        let _released = self.release_signed_out_sends(&stored.active(now)).await;
         self.store_session(stored, Replace::Any).await?;
         Ok(account)
     }
