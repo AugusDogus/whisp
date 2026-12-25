@@ -12,16 +12,6 @@ import { join } from "node:path";
  */
 export const SQLD_TXN_TIMEOUT_MS = 5_000;
 
-/** How long a busy machine gets to start sqld. */
-const START_TIMEOUT_MS = 20_000;
-
-/**
- * Pass this to `setDefaultTimeout` in every file that calls `startSqld`. Bun stops
- * a hook after 5 s, before startSqld could finish or say what went wrong, and
- * keeps the setting per file, so it cannot be set here.
- */
-export const SQLD_TEST_TIMEOUT_MS = START_TIMEOUT_MS + 10_000;
-
 /** `sqld` on PATH; tests that need its HTTP transactions skip without it. */
 export const sqldBinary = Bun.which("sqld");
 
@@ -53,22 +43,15 @@ export async function startSqld(binary: string): Promise<Sqld> {
     { stdout: "ignore", stderr: "ignore" },
   );
   const url = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + START_TIMEOUT_MS;
-  for (;;) {
+  for (let attempt = 0; ; attempt++) {
     const ready = await fetch(`${url}/health`).then(
       (response) => response.ok,
       () => false,
     );
     if (ready) break;
-    if (server.exitCode !== null)
-      throw new Error(
-        `sqld exited with code ${server.exitCode} before it answered ${url}/health.`,
-      );
-    if (Date.now() > deadline) {
+    if (attempt > 100) {
       server.kill();
-      throw new Error(
-        `sqld did not answer ${url}/health within ${START_TIMEOUT_MS / 1000} s.`,
-      );
+      throw new Error(`sqld did not answer ${url}/health within 10 s.`);
     }
     await Bun.sleep(100);
   }

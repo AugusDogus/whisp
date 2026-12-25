@@ -1,13 +1,17 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 
 import { ReportAlerts } from "./report-alerts";
 
 const url = "https://discord.com/api/webhooks/123/secret";
 const report = { id: "report-1", reason: "harassment" } as const;
-let fetchMock = spyOn(globalThis, "fetch");
+// Mocked only while a test runs. @libsql/client keeps the fetch it finds when a
+// later test file first imports it, and a restored mock returns undefined.
+let fetchMock: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
+beforeEach(() => {
+  fetchMock = spyOn(globalThis, "fetch");
+});
 afterEach(() => {
   fetchMock.mockRestore();
-  fetchMock = spyOn(globalThis, "fetch");
 });
 
 test("posts only the report category and ID, without pinging anyone", async () => {

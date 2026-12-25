@@ -10,7 +10,6 @@ import {
   beforeEach,
   describe,
   expect,
-  setDefaultTimeout,
   test,
 } from "bun:test";
 import { sql } from "drizzle-orm";
@@ -21,12 +20,9 @@ import { Transaction, TransactionAborted } from "@acme/db/transaction";
 import {
   outlastWriteLock,
   SQLD_TXN_TIMEOUT_MS,
-  SQLD_TEST_TIMEOUT_MS,
   sqldBinary,
   startSqld,
 } from "./sqld";
-
-setDefaultTimeout(SQLD_TEST_TIMEOUT_MS);
 
 describe.skipIf(!sqldBinary)("transactions against sqld", () => {
   let sqld: Sqld;
@@ -38,7 +34,7 @@ describe.skipIf(!sqldBinary)("transactions against sqld", () => {
     await client.execute("CREATE TABLE entry (label TEXT NOT NULL)");
   });
 
-  afterAll(() => sqld?.stop());
+  afterAll(() => sqld.stop());
 
   beforeEach(() => client.execute("DELETE FROM entry"));
 

@@ -7,21 +7,13 @@ import type { Sqld } from "../test/sqld";
 // single write lock until COMMIT, so the reservations run one after another
 // and each sees the keys the previous ones claimed. Skipped without sqld.
 import { initTRPC } from "@trpc/server";
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  mock,
-  setDefaultTimeout,
-  test,
-} from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 
 import { connect } from "@acme/db/connect";
 import * as schema from "@acme/db/schema";
 import { CONTENT_POLICY_VERSION } from "@acme/validators";
 
-import { SQLD_TEST_TIMEOUT_MS, sqldBinary, startSqld } from "../test/sqld";
+import { sqldBinary, startSqld } from "../test/sqld";
 
 type Database = ReturnType<typeof connect>;
 const t = initTRPC
@@ -49,8 +41,6 @@ const keys = (count: number) =>
   }));
 
 const friends = ["bob", "carol", "dave", "erin", "frank", "grace"];
-
-setDefaultTimeout(SQLD_TEST_TIMEOUT_MS);
 
 describe.skipIf(!sqldBinary)("parallel fan-out over sqld", () => {
   let sqld: Sqld;
@@ -109,7 +99,7 @@ CREATE TABLE message_delivery (id TEXT PRIMARY KEY, messageId TEXT, recipientId 
 
   afterAll(async () => {
     mock.restore();
-    await sqld?.stop();
+    await sqld.stop();
   });
 
   test("each conversation reserves its own key of the sender's other device", async () => {
