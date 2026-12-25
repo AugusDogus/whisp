@@ -1,5 +1,6 @@
 package whisp.chat.feature.groups
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -89,6 +90,26 @@ class GroupViewModelsTest {
 
         assertEquals(listOf("b1"), vm.state.value.unread.map { it.deliveryId })
         assertEquals(1, loads)
+    }
+
+    @Test
+    fun `a whisp viewed while a refresh waits for details stays viewed`() = runTest(main.dispatcher) {
+        val slow = CompletableDeferred<GroupDetails>()
+        core.onGroup = { slow.await() }
+        core.onGroupInbox = { listOf(item("a1", "u1", 10)) }
+        val vm = GroupViewModel(core, "g1")
+        advanceUntilIdle()
+        assertEquals(listOf("a1"), vm.state.value.unread.map { it.deliveryId })
+
+        // The viewer acknowledged a1.
+        core.groupInboxListeners.getValue("g1").forEach { it.onGroupInboxChanged(emptyList()) }
+        advanceUntilIdle()
+        slow.complete(details)
+        advanceUntilIdle()
+
+        assertEquals(emptyList<InboxItem>(), vm.state.value.unread)
+        assertFalse(vm.state.value.refreshing)
+        assertEquals(Load.Loaded(details), vm.state.value.details)
     }
 
     @Test
