@@ -1,21 +1,8 @@
 import Foundation
 
 /// Hue and chroma, as Material Color Utilities defines them: CAM16 under
-/// default viewing conditions.
+/// default viewing conditions (D65, background L* 50, average surround).
 struct Hct: Equatable, Sendable {
-  let hue: Double
-  let chroma: Double
-
-  init(argb: UInt32) {
-    let cam = Cam16(argb: argb)
-    hue = cam.hue
-    chroma = cam.chroma
-  }
-}
-
-/// CAM16 under MCU's default viewing conditions (D65, background L* 50,
-/// average surround).
-struct Cam16: Sendable {
   let hue: Double
   let chroma: Double
 
@@ -147,7 +134,7 @@ enum ColorMath {
   private static let epsilon = 216.0 / 24389
   private static let kappa = 24389.0 / 27
 
-  private static func labInvF(_ ft: Double) -> Double {
+  static func labInvF(_ ft: Double) -> Double {
     let ft3 = ft * ft * ft
     return ft3 > epsilon ? ft3 : (116 * ft - 16) / kappa
   }
