@@ -1,6 +1,7 @@
 import type { MlsDatabase } from "./mls";
 
 import { and, inArray, isNull, sql } from "@acme/db";
+import type { SQLWrapper } from "@acme/db";
 import { MlsWelcome } from "@acme/db/schema";
 
 import { MlsCiphersuite } from "./mls-ciphersuite";
@@ -31,10 +32,11 @@ function tooSmallForTree(prefix: string, base64Length: number) {
 /** Only inspect framing, once per batch. Never disqualify an acknowledged join. */
 export async function incompleteInvitations(
   database: MlsDatabase,
-  conversationIds: string[],
+  /** Conversation IDs, or a subquery selecting them. */
+  conversationIds: string[] | SQLWrapper,
 ) {
   const missing = new Map<string, Set<string>>();
-  if (!conversationIds.length) return missing;
+  if (Array.isArray(conversationIds) && !conversationIds.length) return missing;
   const rows = await database
     .select({
       conversationId: MlsWelcome.conversationId,
@@ -45,7 +47,12 @@ export async function incompleteInvitations(
     .from(MlsWelcome)
     .where(
       and(
-        inArray(MlsWelcome.conversationId, [...new Set(conversationIds)]),
+        inArray(
+          MlsWelcome.conversationId,
+          Array.isArray(conversationIds)
+            ? [...new Set(conversationIds)]
+            : conversationIds,
+        ),
         isNull(MlsWelcome.acknowledgedAt),
       ),
     );
