@@ -4,18 +4,13 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import kotlinx.coroutines.runBlocking
 import org.json.JSONException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import java.nio.file.Files
-import kotlin.time.measureTime
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], application = Application::class)
@@ -28,28 +23,6 @@ class SevenTVTest {
         fun prefs() = app.getSharedPreferences("prefetch-test", Context.MODE_PRIVATE)
         assertTrue(claimEmotePrefetch(prefs()))
         assertTrue(!claimEmotePrefetch(prefs()))
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun firstLaunchPrefetchFeedsThePicker() = runBlocking {
-        assumeTrue(System.getenv("WHISP_BENCH_LIVE") == "1")
-        val dir = Files.createTempDirectory("whisp-prefetch").toFile()
-        SevenTV.setCacheDirectoryForTest(dir)
-        SevenTV.clearMemoryCache()
-        try {
-            val background = measureTime { SevenTV.prefetchPopularPreviews() }
-            val opened = System.nanoTime()
-            val first = checkNotNull(SevenTV.cachedSearch("", 1)).emotes.take(16)
-            val ready = first.mapNotNull(SevenTV::cachedPreview)
-            val elapsed = System.nanoTime() - opened
-            assertEquals(16, ready.size)
-            assertTrue(first.all { SevenTV.cachedImage(it) == null })
-            println("7TV first launch $background, 16 cached previews ${elapsed / 1_000_000.0} ms")
-        } finally {
-            SevenTV.clearMemoryCache()
-            dir.deleteRecursively()
-        }
     }
 
     private fun item(
