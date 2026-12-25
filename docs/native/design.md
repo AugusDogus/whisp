@@ -181,19 +181,19 @@ iOS: one `Motion` namespace in `Theme.swift` extending today's `Animation.glass(
 | `pop`     | `.bouncy(duration: 0.3, extraBounce: 0.15)`                                         | badges, check pops, count changes    |
 | `reveal`  | `.smooth(duration: 0.45)`                                                           | viewer media reveal, `blurReplace`   |
 | `rail`    | `.bouncy(duration: 0.4)`, stagger 0.04 s, max 6 staggered (iOS: `NewRail.entrance`) | New rail entry                       |
-| `burn`    | 0.6 s `.easeIn` (shader progress)                                                   | viewer burn                          |
+| `burn`    | 0.6 s `.easeIn` (`BurnDissolve` progress)                                           | viewer burn                          |
 | `ambient` | `TimelineView(.animation(minimumInterval: 1/30))`; ring 6 s per turn; breathe 2.4 s | rings, hearth, fuse spark            |
 
 Android: `MotionScheme.expressive()` (exists). Use scheme specs, never raw tweens, except the infinite loops.
 
-| Token                | Spring                                     | Use                                                           |
-| -------------------- | ------------------------------------------ | ------------------------------------------------------------- |
-| `fastSpatialSpec`    | damping 0.6, stiffness 800                 | press squish, shutter cookie, selection morph                 |
-| `defaultSpatialSpec` | 0.8 / 380                                  | shape morphs, FAB and toolbar, nav bar slide, shared elements |
-| `slowSpatialSpec`    | 0.8 / 200                                  | viewer bloom, sign-in hero                                    |
-| `fastEffectsSpec`    | 1.0 / 3800                                 | color, alpha                                                  |
-| `defaultEffectsSpec` | 1.0 / 1600                                 | crossfades, content swaps                                     |
-| infinite rotation    | 14 s linear (avatars), 18 s (sign-in hero) | ember cookie                                                  |
+| Token                | Spring                     | Use                                                           |
+| -------------------- | -------------------------- | ------------------------------------------------------------- |
+| `fastSpatialSpec`    | damping 0.6, stiffness 800 | press squish, shutter cookie, selection morph                 |
+| `defaultSpatialSpec` | 0.8 / 380                  | shape morphs, FAB and toolbar, nav bar slide, shared elements |
+| `slowSpatialSpec`    | 0.8 / 200                  | viewer bloom, sign-in hero                                    |
+| `fastEffectsSpec`    | 1.0 / 3800                 | color, alpha                                                  |
+| `defaultEffectsSpec` | 1.0 / 1600                 | crossfades, content swaps                                     |
+| infinite rotation    | 14 s linear (avatars)      | ember cookie                                                  |
 
 `LocalReduceMotion`: a `staticCompositionLocalOf<Boolean>` read once from `Settings.Global.ANIMATOR_DURATION_SCALE == 0f` at the root. When true, infinite transitions do not run, morphs snap, shared elements become crossfades and the burn becomes a 200 ms fade.
 
@@ -725,7 +725,7 @@ Every empty state: a hero (iOS SF Symbol with `drawOn`, Android `MaterialShapes`
 | Viewer open             | `.zoom`                                              | system cross-dissolve |
 | Decrypt ring            | 2.6 s/turn                                           | static                |
 | Reveal                  | blur 24 to 0, scale 1.04 to 1, 450 ms `.smooth`      | 200 ms fade           |
-| Burn                    | 0.6 s `.easeIn` shader                               | 200 ms fade           |
+| Burn                    | 0.6 s `.easeIn`, 0.45 s for the last photo           | 200 ms fade           |
 | Fuse spark              | opacity flicker 140 ms                               | hidden                |
 | Accessory done          | `.replace.magic` to checkmark, hold 1.2 s            | `.replace`            |
 | Sign-in ignition        | scale 0.6 to 1                                       | static                |

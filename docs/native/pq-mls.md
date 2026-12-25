@@ -273,7 +273,8 @@ soon as every device in them has published PQ KeyPackages. See
 
 Expo devices keep their conversations classical. When one updates to the native
 app, the imported device keeps its identity and gains PQ by publishing PQ
-KeyPackages; its conversations then upgrade on their next send.
+KeyPackages. Each of its conversations then upgrades on the next send once every
+device in it is PQ-capable.
 
 ### Rolling the API back
 
