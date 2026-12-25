@@ -45,7 +45,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.Scaffold
@@ -81,7 +80,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -97,7 +95,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import whisp.chat.R
-import androidx.compose.material.icons.rounded.LocalFireDepartment
 import whisp.chat.ui.components.skeletonPulse
 import whisp.chat.ui.components.SkeletonBar
 import whisp.chat.ui.components.SkeletonRows
@@ -116,6 +113,7 @@ import whisp.chat.feature.safety.SafetyMessage
 import whisp.chat.feature.safety.SafetyPrompts
 import whisp.chat.feature.safety.SafetyUser
 import whisp.chat.feature.safety.UserSafetyViewModel
+import whisp.chat.feature.send.Streak
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.AvatarRing
 import whisp.chat.ui.components.ConfirmDialog
@@ -1002,7 +1000,7 @@ private fun PickRow(friend: Friend, checked: Boolean, index: Int, count: Int, on
             }
         },
         supportingContent = if (friend.streak > 0u) {
-            { StreakLine(friend.streak.toInt()) }
+            { Streak(friend.streak, atRisk = false) }
         } else {
             null
         },
@@ -1011,25 +1009,6 @@ private fun PickRow(friend: Friend, checked: Boolean, index: Int, count: Int, on
             friend.name,
             style = if (checked) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium,
         )
-    }
-}
-
-/** Flame and day count under a friend's name, spoken as "41 day streak". */
-@Composable
-private fun StreakLine(days: Int) {
-    val description = pluralStringResource(R.plurals.send_streak, days, days)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.clearAndSetSemantics { contentDescription = description },
-    ) {
-        Icon(
-            Icons.Rounded.LocalFireDepartment,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(16.dp),
-        )
-        Text(days.toString(), style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"))
     }
 }
 
