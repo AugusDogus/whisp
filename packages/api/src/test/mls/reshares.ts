@@ -10,6 +10,7 @@ import { MlsReadability } from "../../services/mls-readability";
 import {
   db,
   sender,
+  senderWithAfterResponse,
   receiver,
   outsider,
   senderDevice,
@@ -128,8 +129,11 @@ export function registerReshareTests() {
       ],
     });
     const conversation = await revisionOf(next.conversationId);
+    const tasks: (() => Promise<void>)[] = [];
     expect(
-      await sender.publishApplication({
+      await senderWithAfterResponse((task) =>
+        tasks.push(task),
+      ).publishApplication({
         deviceId: senderDevice,
         conversationId: conversation.id,
         draftId: whisp.messageId,
@@ -138,6 +142,7 @@ export function registerReshareTests() {
         reshare: true,
       }),
     ).toMatchObject({ kind: "published" });
+    expect(tasks).toHaveLength(1);
     expect(
       await receiver.delivery({
         deviceId: recipientDevice,
@@ -237,7 +242,8 @@ export function registerReshareTests() {
     });
     if (begun.kind !== "operation") throw new Error("Expected an operation");
     expect(begun.operation.packages.map((p) => p.deviceId)).toEqual([phone]);
-    await sender.append({
+    const tasks: (() => Promise<void>)[] = [];
+    await senderWithAfterResponse((task) => tasks.push(task)).append({
       operationId: begun.operation.operationId,
       deviceId: senderDevice,
       draftId: whisp.messageId,
@@ -251,6 +257,9 @@ export function registerReshareTests() {
       ciphertext: wire,
       reshare: true,
     });
+    // The new phone's push outlives the response.
+    expect(tasks).toHaveLength(1);
+    await tasks[0]?.();
     expect(await sender.reshares({ deviceId: senderDevice })).toEqual({
       held: [whisp.messageId],
       reshare: [],

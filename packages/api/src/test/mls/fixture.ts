@@ -44,7 +44,11 @@ const db = drizzle({
   },
 });
 const t = initTRPC
-  .context<{ db: typeof db; session: { user: { id: string } } }>()
+  .context<{
+    db: typeof db;
+    session: { user: { id: string } };
+    afterResponse?: (task: () => Promise<void>) => void;
+  }>()
   .create();
 mock.module("../../trpc", () => ({
   protectedProcedure: t.procedure,
@@ -57,6 +61,16 @@ const sender: Caller = router.createCaller({
   db,
   session: { user: { id: "alice" } },
 });
+/** The sender on a host that keeps work alive after the response. */
+function senderWithAfterResponse(
+  afterResponse: (task: () => Promise<void>) => void,
+): Caller {
+  return router.createCaller({
+    db,
+    session: { user: { id: "alice" } },
+    afterResponse,
+  });
+}
 const receiver: Caller = router.createCaller({
   db,
   session: { user: { id: "bob" } },
@@ -235,6 +249,7 @@ async function begin(conversationId: string, revision = 0) {
 export {
   db,
   sender,
+  senderWithAfterResponse,
   receiver,
   outsider,
   senderDevice,
