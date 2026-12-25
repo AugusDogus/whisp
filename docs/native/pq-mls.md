@@ -1,7 +1,7 @@
 # Hybrid post-quantum MLS
 
 whisp ships hybrid post-quantum MLS with the native rewrite. Classical clients
-(the shipping Expo app) keep working, and every device's existing classical
+(installed Expo clients) keep working, and every device's existing classical
 state stays readable until its pending whisps drain.
 
 ## Suite choice
@@ -271,13 +271,10 @@ soon as every device in them has published PQ KeyPackages. See
 
 ## Migration
 
-1. Deploy the migrations (0010, then 0011) and server (selection is inert
-   until a device publishes a PQ KeyPackage).
-2. Ship native clients that publish both suites. Pairs and groups whose devices
-   are all native upgrade on their next send.
-3. Expo devices keep their conversations classical. When the Expo state
-   migration lands, a migrated device keeps its identity and gains PQ by
-   publishing PQ KeyPackages; its conversations then upgrade.
+Expo devices keep their conversations classical. When one updates to the native
+app, the imported device keeps its identity and gains PQ by publishing PQ
+KeyPackages. Each of its conversations then upgrades on the next send once every
+device in it is PQ-capable.
 
 ### Rolling the API back
 
@@ -323,55 +320,3 @@ classical group and lets a classical last-resort publish expire the PQ one.
 The `DELETE` above already removes unused PQ last-resort keys (they are never
 claimed directly; claims are copies), and native clients republish one per
 suite on their next `prepareDevice`.
-
-## Test plan
-
-Rust (`cargo test` in `packages/whisp-mls`):
-
-- PQ group create/add/send/receive, including removal and a key update.
-- Mixed suites: adding a classical KeyPackage to a PQ group (and vice versa)
-  fails with an explicit error; classical KeyPackages advertise the exact
-  pre-PQ capability list and size.
-- Upgrade: a classical group and a PQ replacement coexist on the same devices;
-  old ciphertext still decrypts after the replacement exists.
-- Classical state still readable: a fixture exported by the pre-PQ build
-  (pending Welcome, joined member with an unprocessed commit and application,
-  sender) restores and decrypts with the PQ-enabled build.
-- Native send honors the operation suite; the downgrade pin blocks a
-  classical replacement without a new device and allows it with one, and
-  still blocks it after a user is removed from the PQ group.
-
-API (`bun test` in `packages/api`):
-
-- Publish validation: declared suite must match bytes; unsupported suites and
-  non-KeyPackage bytes are rejected; capability union is recorded.
-- Capabilities: `mls.capabilities` lists both suites.
-- Selection: all PQ-capable devices gives PQ; any classical-only device
-  gives classical; begin claims only matching KeyPackages.
-- Draining: past the daily one-time claim quota a peer gets the last-resort
-  key, or `recipient_update_required` when there is none, and the device's
-  one-time inventory stays.
-- Encryption state: `mls.encryption` reports PQ, a recorded downgrade by user
-  for both sides, and `null` before a conversation or outside the group.
-- Upgrade: an active classical conversation is replaced by PQ once every
-  device is PQ-capable; a device without PQ keys makes begin fail until it
-  tops up instead of keeping the scope classical.
-- Downgrade: a PQ scope gains a new classical-only device, so it is replaced
-  by classical with a recorded `downgrade`; a PQ replacement never silently
-  falls back to classical when PQ keys run out; Welcomes with the wrong suite
-  are rejected.
-- Last resort: each suite keeps its own last-resort key, replacing one suite's
-  key leaves the other's, and a PQ conversation claims only the PQ key;
-  readiness counts only keys of the conversation's suite.
-- Migration: 0010 applies after 0003 to 0009 on existing rows, defaults them to
-  classical, and keeps the epoch trigger working; 0011 backfills live
-  operations' `createdAt`, leaves cancelled ones at 0, and accepts inserts
-  without the column.
-
-whisp-core (`cargo test` in `packages/whisp-core`):
-
-- `prepareDevice` publishes both suites to a server listing PQ, and only
-  classical KeyPackages (with a classical last-resort key) to a server whose
-  `mls.capabilities` answers 404.
-- `conversationEncryption` maps suites and downgrades and rejects unknown
-  codepoints.

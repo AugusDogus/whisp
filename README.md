@@ -43,5 +43,5 @@ More detail:
 
 - [Development](docs/development.md): local setup for the apps, Rust core, and backend.
 - [Operations](docs/operations.md): deploy and release order, previews, maintenance.
-- [whisp-core contract](docs/native/core-contract.md), [post-quantum MLS](docs/native/pq-mls.md), [Expo import](docs/native/migration.md), [releases](docs/native/release.md), [Expo parity checklist](docs/native/parity.md).
+- [whisp-core contract](docs/native/core-contract.md), [post-quantum MLS](docs/native/pq-mls.md), [Expo import](docs/native/migration.md), [releases](docs/native/release.md), [differences from the Expo app](docs/native/parity.md).
 - [MLS protocol notes](packages/whisp-mls/README.md).

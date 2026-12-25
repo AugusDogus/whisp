@@ -73,15 +73,9 @@ together in `apps/Version.xcconfig`. Changing this file releases both apps.
 The Expo app used EAS remote versioning (`appVersionSource: remote` with
 `autoIncrement`), so App Store Connect and Play already hold builds with
 EAS-assigned numbers. `BUILD_NUMBER_OFFSET` (1000) must put every native build
-above them. Check before the first native release:
+above them.
 
-- App Store Connect: the app's TestFlight tab lists every build number.
-- Play Console: **Test and release > App bundle explorer** lists every version
-  code.
-- Or run `eas build:version:get -p ios` and `-p android` in `apps/expo` of a
-  commit before the cutover (the Expo app is no longer in the tree).
-
-The workflow enforces it as well: before building, it asks App Store Connect
+The workflow enforces this: before building, it asks App Store Connect
 and every Play track (internal, alpha, beta, production) for their highest
 number and fails, with nothing built, unless the new build number is above it.
 To fix that failure, raise `BUILD_NUMBER_OFFSET` above the number it reports,
@@ -396,16 +390,10 @@ recorded frames only. They cannot recover a missing watchdog stack.
   workflow uploads builds with the current key; it does not answer the
   questionnaire.
 
-## Before the first native release
+## Before the production launch
 
-1. Server first: migrations 0010 and 0011 and the post-quantum API are live
-   (see "Order of deployment").
-2. The `release` environment has every secret above, and is limited to `main`.
-3. `BUILD_NUMBER_OFFSET` is above every Expo/EAS build number in both stores.
-4. The shared version and base run in `apps/Version.xcconfig` give a version
-   above the previous store releases.
-5. Export compliance reassessed for post-quantum MLS.
-6. After the run, test the upgrade on real devices: install the current store
+1. Export compliance reassessed for post-quantum MLS.
+2. Test the upgrade on real devices: install the current store
    Expo build, sign in, send a whisp, then install the TestFlight build (or the
    Play beta) over it. Only then submit for App Store review or promote on
    Play.

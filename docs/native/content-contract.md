@@ -2,22 +2,22 @@
 
 Source: two static audits of `apps/ios` and `apps/android`, with the user's decisions on the open questions written in (section 16). Each row says what BOTH apps show. "Exception" lists allowed platform differences. Anything not listed as an exception must match.
 
-Legend: **M** missing feature, **D** content drift, **P** platform convention (kept), **F** fixture.
+Legend: **P** platform convention (kept).
 
 ## 0. Global rules
 
-| Rule                | Contract                                                                                                                                                                                                                           | Exception                                                                                                                                                                                                        |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Brand               | Lowercase `whisp` / `whisps` everywhere, including sentence start                                                                                                                                                                  | None. Android must fix `Whisps ...` strings (encryption_warning, encryption_downgraded_body, profile_sign_out_body, group_no_unread_body_named, migration_older_whisps_body, error_finishing_update, onboarding) |
-| Casing              | Copy below is written in sentence case                                                                                                                                                                                             | iOS title-cases buttons and list rows (HIG); Android keeps sentence case (Material)                                                                                                                              |
-| Device noun         | "phone" sentence family, e.g. "Unlock your phone to use whisp's encryption keys."                                                                                                                                                  | iOS says "iPhone", Android "phone". On iPad and tablets both say "device". Migration notice always says "device"                                                                                                 |
-| Relative time       | Compact: "Just now", "2m ago", "3h ago"                                                                                                                                                                                            | None (one formatter on both)                                                                                                                                                                                     |
-| Send status grammar | "Sending" (also while no device of the friend can open it yet), "Waiting to retry", "Failed to send", "Not delivered" (none of their devices can ever open it)                                                                     | None                                                                                                                                                                                                             |
-| Failure copy        | One shared FailureCopy set (titles + bodies). Offline away from sends (sign-in, startup, devices, terms check): "Can't reach whisp. Check your connection and try again." "Anything queued is kept." only where queued sends exist | Alert vs inline card vs snackbar may differ                                                                                                                                                                      |
-| Error panes         | Title "Couldn't load X" + cause + "Try again"                                                                                                                                                                                      | None                                                                                                                                                                                                             |
-| Loading             | Use skeletons for lists and native indicators for busy controls. Keep loading labels available to screen readers.                                                                                                                  | None                                                                                                                                                                                                             |
-| Empty states        | Never a dead end: title + body + one action where one exists                                                                                                                                                                       | None                                                                                                                                                                                                             |
-| Feedback            | Every success gets visible text (toast or snackbar), haptics optional                                                                                                                                                              | Toast (iOS) vs snackbar (Android)                                                                                                                                                                                |
+| Rule                | Contract                                                                                                                                                                                                                           | Exception                                                                                                        |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Brand               | Lowercase `whisp` / `whisps` everywhere, including sentence start                                                                                                                                                                  | None                                                                                                             |
+| Casing              | Copy below is written in sentence case                                                                                                                                                                                             | iOS title-cases buttons and list rows (HIG); Android keeps sentence case (Material)                              |
+| Device noun         | "phone" sentence family, e.g. "Unlock your phone to use whisp's encryption keys."                                                                                                                                                  | iOS says "iPhone", Android "phone". On iPad and tablets both say "device". Migration notice always says "device" |
+| Relative time       | Compact: "Just now", "2m ago", "3h ago"                                                                                                                                                                                            | None (one formatter on both)                                                                                     |
+| Send status grammar | "Sending" (also while no device of the friend can open it yet), "Waiting to retry", "Failed to send", "Not delivered" (none of their devices can ever open it)                                                                     | None                                                                                                             |
+| Failure copy        | One shared FailureCopy set (titles + bodies). Offline away from sends (sign-in, startup, devices, terms check): "Can't reach whisp. Check your connection and try again." "Anything queued is kept." only where queued sends exist | Alert vs inline card vs snackbar may differ                                                                      |
+| Error panes         | Title "Couldn't load X" + cause + "Try again"                                                                                                                                                                                      | None                                                                                                             |
+| Loading             | Use skeletons for lists and native indicators for busy controls. Keep loading labels available to screen readers.                                                                                                                  | None                                                                                                             |
+| Empty states        | Never a dead end: title + body + one action where one exists                                                                                                                                                                       | None                                                                                                             |
+| Feedback            | Every success gets visible text (toast or snackbar), haptics optional                                                                                                                                                              | Toast (iOS) vs snackbar (Android)                                                                                |
 
 ## 1. Sign in and launch
 
@@ -25,7 +25,7 @@ Legend: **M** missing feature, **D** content drift, **P** platform convention (k
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Copy            | The wordmark and "Continue with Discord" only; no tagline or encryption claim                                                                                      | None                                                                                                                                                                      |
 | In progress     | Button shows progress, a11y "Signing in"                                                                                                                           | **P** Android only: "Finish signing in with your browser" + Cancel (Custom Tabs leave the app). iOS has no equivalent because ASWebAuthenticationSession stays in the app |
-| Failure         | Inline card, title "Couldn't sign in" + cause + "Try again". Offline cause: "Can't reach whisp. Check your connection and try again."                              | None (iOS moves off `.problemAlert`)                                                                                                                                      |
+| Failure         | Inline card, title "Couldn't sign in" + cause + "Try again". Offline cause: "Can't reach whisp. Check your connection and try again."                              | None                                                                                                                                                                      |
 | Appearance      |                                                                                                                                                                    | **P** iOS always dark, Android follows system                                                                                                                             |
 | Startup failure | Card "whisp couldn't start" + cause, actions "Sign out" + "Try again" (none when locked). Offline cause: "Can't reach whisp. Check your connection and try again." | None                                                                                                                                                                      |
 | Locked device   | "Unlock your phone to use whisp's encryption keys."                                                                                                                | Device noun                                                                                                                                                               |
@@ -92,7 +92,7 @@ Section order (both): refresh problem, New rail, Needs attention, requests row, 
 | Sending screen   | Rows "Photo to <names>" / "Video to <names>", status + glyph (on the first line), relative time; the full status always shows, never truncated; "Retry" (paused), "Dismiss" (sent/failed) | Swipe + context menu (iOS, its status ends "Swipe to retry.") vs visible actions (Android) |
 | Empty            | "Nothing sending" / "whisps you send show up here until they're delivered."                                                                                                               | None                                                                                       |
 | Paused copy      | "This whisp is paused until you retry it."                                                                                                                                                | None                                                                                       |
-| Needs update     | "X needs to update whisp before they can get encrypted whisps." (iOS fixes its internal mismatch)                                                                                         | None                                                                                       |
+| Needs update     | "X needs to update whisp before they can get encrypted whisps."                                                                                                                           | None                                                                                       |
 | Partial delivery | "Delivered. X needs to update whisp."                                                                                                                                                     | Toast vs snackbar                                                                          |
 
 ## 7. Add friends
@@ -229,7 +229,7 @@ Section order (both): refresh problem, New rail, Needs attention, requests row, 
 
 | Item              | Contract                                                                                                                                  |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Account           | "Alex Rivera" / @alexr (replace Android's real first name in goldens)                                                                     |
+| Account           | "Alex Rivera" / @alexr                                                                                                                    |
 | Roster            | One shared list (ids, full names, streaks, states), ideally one JSON feeding FakeCore and PreviewData                                     |
 | Groups            | "Climbing crew", 5 members, created by you; "Family", 3 members, sent by you; plus a Downgraded encryption case                           |
 | Clock             | Fixed instant 2026-12-05T12:00Z on both                                                                                                   |
@@ -243,62 +243,6 @@ Section order (both): refresh problem, New rail, Needs attention, requests row, 
 | Groups pickers    | "empty" means no friends on both; Android adds an add-members golden                                                                      |
 | Pipeline          | iOS snapshots committed and verified like Roborazzi goldens                                                                               |
 
-## 15. Prioritized fix list
-
-### P1 Missing features
-
-| #   | Platform | Fix                                                                                    |
-| --- | -------- | -------------------------------------------------------------------------------------- |
-| 1   | Android  | Profile > Sending row + Sending screen (list, Retry/Dismiss, empty state)              |
-| 2   | iOS      | Needs attention cards on Friends; make accessory "Tap to retry" retry                  |
-| 3   | Android  | Friend profile (Discord hero, status line, actions)                                    |
-| 4   | Android  | Profile suspended-sharing notice ("Check Profile for details" currently leads nowhere) |
-| 5   | iOS      | "Sign in again" action on unverified send refusal                                      |
-| 6   | Both     | Addressed review: clearable chip + Choose on both                                      |
-| 7   | Android  | Friends refresh problem "Try again" + title                                            |
-| 8   | Android  | Startup failure "Sign out"                                                             |
-| 9   | Android  | Add friends: "Send whisp" on friend result; pull to refresh                            |
-| 10  | Android  | Create group no-friends state with "Add friends"                                       |
-| 11  | Android  | Group hero member strip + member count, faces open profile                             |
-| 12  | Android  | Wide Friends detail pane with waiting-whisps summary                                   |
-| 13  | Android  | Viewer fit-over-blur on wide and landscape                                             |
-| 14  | iOS      | Viewer "Try again" for retryable failures                                              |
-| 15  | iOS      | Notifications inline failure with retry                                                |
-| 16  | Android  | Onboarding terms check "Try again" + "accept later from Profile" hint                  |
-| 17  | Android  | About this build detail + E2E footer                                                   |
-| 18  | iOS      | Add friends success text (request sent, now friends)                                   |
-| 19  | iOS      | Ultra wide 0.5 zoom                                                                    |
-| 20  | Android  | Drag up to zoom while recording; group row send swipe; Blocked pull to refresh         |
-
-### P2 Drift (highest visibility first)
-
-| #   | Fix                                                                               |
-| --- | --------------------------------------------------------------------------------- |
-| 1   | Friends section order + header subtitle on iOS                                    |
-| 2   | Row status and time copy ("Failed to send", "2m ago"), group row subtitle         |
-| 3   | Onboarding titles, bodies, allow labels, step count                               |
-| 4   | Sign-in tagline, encryption line, inline failure card                             |
-| 5   | Profile tab avatar on iOS; Profile headers, stat tiles, Discord refresh forcing   |
-| 6   | Send sheet order, first names, CTA copy; review "Send to"                         |
-| 7   | Create group two steps on Android; Add members preview and copy                   |
-| 8   | Add friends layout and @username copy; request row labels                         |
-| 9   | Friend and group menus, remove / leave / block / unblock confirms                 |
-| 10  | Report privacy line (verify server first) + 429 message                           |
-| 11  | Viewer hint, reply rule, failure copy                                             |
-| 12  | Settings copy: Account, Delete (typed DELETE), Devices, Encryption, Notifications |
-| 13  | Android brand casing sweep; remove unused strings (group_no_unread_body, etc.)    |
-| 14  | Camera chip faces, flash visibility, failure copy; FailureCopy unification        |
-
-### P3 Fixtures
-
-| #   | Fix                                                                                 |
-| --- | ----------------------------------------------------------------------------------- |
-| 1   | Commit and verify iOS snapshots                                                     |
-| 2   | Shared fake account (Alex Rivera), roster, groups from one source                   |
-| 3   | Fixed clock on iOS                                                                  |
-| 4   | Same framing and states for Friends main, statuses, Profile, Viewer, settings       |
-| 5   | Add missing goldens (Android add members, wide viewer; iOS burn frames, Downgraded) |
-
 ## 16. Decisions (were open questions)
 
 - Report privacy: one line on both, "Only the whisp team sees reports. Photos and videos aren't attached or saved." It matches what `packages/api` does (`AbuseReports.submit` stores reporter, reported account, reason and details; `ReportAlerts` sends only the reason and report ID). Android's "Your report doesn't tell them who sent it" is not true of the server, which keeps the reporter.
@@ -309,22 +253,8 @@ Section order (both): refresh problem, New rail, Needs attention, requests row, 
 - Create group: two steps on both.
 - design.md 5.7 viewer hint follows section 11.
 
-## 17. Platform status
+## 17. Known differences
 
-Each platform adds a short status note here as its fixes land.
-
-### ios status
-
-- Section 14 fixture lives in `docs/native/fixtures.json` (account, roster covering all 11 row states, groups, outbox with one sending, one paused and one needs-update send, clock 2026-12-05T12:00Z). iOS `PreviewData` mirrors it and `FixtureSpecTests` checks the match; Android can check its fixture against the same file.
-- Offline away from sends (iOS): sign-in, startup, devices and the terms check give the cause "Can't reach whisp. Check your connection and try again." (`FailureCopy.cause`), as Android's `error_offline` already does; "Anything queued is kept." stays on the generic offline message.
-
-### android status
-
-- P1: Profile > Sending row and Sending screen (Retry, Dismiss, empty state); friend profile (Discord card, streak, status, Open N whisps or Send whisp, Open in Discord, encryption, Remove / Report / Block) from the friend menu and the group member strip; suspended-sharing notice; titled refresh card with Try again; startup Sign out; Add friends Send whisp and pull to refresh; Groups need friends with Add friends; group hero count and member strip; wide Friends detail pane; viewer fit over blur on wide and landscape; onboarding account-check Try again; About this build and the encryption footer; drag up to zoom while recording; group row send swipe; Blocked pull to refresh.
-- P2: all rows of section 15 applied with the section 16 decisions (Undo after unblock, toggles only when notifications are on, streaks in pickers, two-step create group, the server-true report line and 429 copy). Android keeps sentence case and its marked platform exceptions.
-- P3: screenshot data reads `docs/native/fixtures.json` (`testing/Fixture.kt`, checked by `FixtureTest`), with the fixed clock and real camera strings; Friends main renders in the tab shell. Renders: `/tmp/whisp-final/parity/android`.
-- P1 iOS done: Needs attention cards (Retry, Dismiss, Got it) and a retrying "Tap to retry" accessory; Sign in again (and Learn more) on refused sends; addressed review with chip, "Send to maya" and Choose; viewer Try again; notifications inline failure with Try again; Add friends success notices; 0.5x ultra wide stop.
-- P2 iOS done for every row that applies to iOS. Deviations: a paused send's card offers Retry only, because whisp-core's `dismiss_send` ignores active jobs; Reply is hidden for non-friends (group whisps reply to the group).
-- P3 iOS: snapshots render on the fixture with the clock fixed and compare against 1x references in `apps/ios/WhispTests/__Snapshots__/{iPhone,iPad}` (1 px shift, 0.5% of pixels; the playing video allows 20%). Re-record with `TEST_RUNNER_WHISP_RECORD_SNAPSHOTS=1 xcodebuild test ...`.
-- Parity pass (iOS): offline viewer failure uses the section 11 title and cause; Sending rows show the full status; the + menu's request badge wears the accent; Needs attention cards use per-state rings and recipient-named spoken labels, drawn as separate cards; friend rows break sending/paused/failed ties by name; the Profile Sending summary is neutral, under the title; onboarding heroes and floor are neutral (no accent). Sign-in references hide the debug-only Developer Sign-In. New references: sign-in-failure, startup-failure, onboarding-terms-check-failed, friends-refresh-problem, friends-add-menu, add-friends-searching, create-group-name, group-loading, group-add-members-everyone, profile-suspended, send-sheet-suspended, outbox-empty, encryption-confirm, encryption-done, devices-failure. iOS has no send-sheet "sent" state: a send closes the sheet and the camera shows the notice (`camera-send-notice`).
-- Parity pass (Android): paused Needs attention cards offer Retry alone (Dismiss was a no-op on a paused job); the at-risk streak is neutral with an accent hourglass; New rail labels and send sheet chips use first names; send sheet and picker rows show flame + number; viewer says "Next"; group senders are newest first and the member strip is you, then by name; Sending rows keep the glyph on the first line and never truncate; the onboarding mark has no accent halo and its glyph stays legible mid-warmth; the personal color survives the core's Unknown session at launch. Screenshot data now also reads `cosmetics`, `camera` and `notificationPrefs` from `fixtures.json` (values as in iOS PreviewData; iOS does not read these blocks yet). New goldens: profile_sending, onboarding_microphone, friends_few, friends_nothing_unread, friend_profile_downgraded, camera_reply_target, caption_editor, viewer_finishing_update, viewer_not_available; viewer and group settings renders include the safety menus. Viewfinder art still differs (Android gradient, iOS sunset).
+- iOS has no send-sheet "sent" state: a send closes the sheet and the camera shows the notice.
+- Viewfinder art differs in snapshots (Android gradient, iOS sunset).
+- iOS `PreviewData` does not read the `cosmetics`, `camera` and `notificationPrefs` blocks of `fixtures.json`; it repeats values in code, and `FixtureSpecTests` does not check them.
