@@ -9,7 +9,9 @@ on:
       - "packages/whisp-core/**"
       - "packages/whisp-mls/**"
       - "tooling/ci/setup-rust/**"
+      - "tooling/ci/prebuilt-core/**"
       - "tooling/ci/ios-simulator.sh"
+      - "tooling/ci/ios-test-shard.py"
       - "tooling/ci/release/ios-*.sh"
       - "tooling/ci/release/ios-sdk.py"
       - ".github/workflows/release.yml"
@@ -22,7 +24,9 @@ on:
       - "packages/whisp-core/**"
       - "packages/whisp-mls/**"
       - "tooling/ci/setup-rust/**"
+      - "tooling/ci/prebuilt-core/**"
       - "tooling/ci/ios-simulator.sh"
+      - "tooling/ci/ios-test-shard.py"
       - ".github/workflows/native-ios.yml"
   workflow_dispatch:
 
@@ -36,10 +40,16 @@ env:
   RUST_TOOLCHAIN: "1.96.1"
 
 jobs:
-  # Keep the snapshot suite on its reference runtime and device.
-  native-ios:
+  # Keep the snapshot suite on its reference runtime and device. Each shard builds
+  # the app itself: a simulator's first boot takes minutes, and compiling from the
+  # caches fits inside it. A shared build job would only move that wait.
+  test:
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v5
 
@@ -53,53 +63,112 @@ jobs:
         name: Export DEVELOPER_DIR
         run: echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
 
-      - &rust
-        name: Set up Rust
-        uses: ./tooling/ci/setup-rust
+      - name: Start booting the simulator
+        run: |
+          udid="$(tooling/ci/ios-simulator.sh)"
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+
+      - name: Prepare whisp-core for the simulator
+        uses: ./tooling/ci/prebuilt-core
         with:
-          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
-          workspaces: packages/whisp-core -> target
+          platform: apple
+          toolchain: xcode26.3
+          targets: aarch64-apple-ios-sim
 
       - &xcodegen
         name: Install XcodeGen
         run: command -v xcodegen >/dev/null || brew install xcodegen
-
-      - &build-core
-        name: Build whisp-core for iOS
-        run: packages/whisp-core/scripts/build-apple.sh
 
       - &generate-project
         name: Generate the Xcode project
         working-directory: apps/ios
         run: xcodegen generate
 
+      # Cloning Sentry and PostHog takes over a minute. project.yml pins exact versions.
+      - &packages
+        name: Restore Swift packages
+        id: packages
+        uses: actions/cache/restore@v5
+        with:
+          path: apps/ios/build/SourcePackages
+          key: swift-packages-${{ runner.os }}-${{ hashFiles('apps/ios/project.yml') }}
+
+      # Xcode reuses a compile only when every input matches, so an old cache costs time, not correctness.
+      - &compilation
+        name: Restore the compilation cache
+        id: compilation
+        uses: actions/cache/restore@v5
+        with:
+          path: apps/ios/build/CompilationCache
+          key: ios-${{ github.job }}-${{ env.DEVELOPER_DIR }}-${{ hashFiles('apps/ios/**') }}
+          restore-keys: ios-${{ github.job }}-${{ env.DEVELOPER_DIR }}-
+
       # netrc: SwiftPM otherwise asks the keychain for credentials and can hang.
-      - name: Test
+      - name: Build
         working-directory: apps/ios
         run: |
-          udid="$(../../tooling/ci/ios-simulator.sh)"
-          xcodebuild test \
+          xcodebuild build-for-testing \
             -project Whisp.xcodeproj \
             -scheme Whisp \
             -packageAuthorizationProvider netrc \
-            -destination "id=$udid" \
+            -clonedSourcePackagesDirPath build/SourcePackages \
+            -destination "id=$UDID" \
             -derivedDataPath build/DerivedData \
-            -resultBundlePath build/WhispTests.xcresult
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$PWD/build/CompilationCache"
+
+      - name: Test
+        working-directory: apps/ios
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: |
+          selection="$(../../tooling/ci/ios-test-shard.py "$SHARD" "$SHARDS")"
+          tests=()
+          while read -r test; do tests+=("$test"); done <<<"$selection"
+          xcrun simctl bootstatus "$UDID"
+          xcodebuild test-without-building \
+            -project Whisp.xcodeproj \
+            -scheme Whisp \
+            -clonedSourcePackagesDirPath build/SourcePackages \
+            -destination "id=$UDID" \
+            -derivedDataPath build/DerivedData \
+            -resultBundlePath build/WhispTests.xcresult \
+            "${tests[@]}"
 
       - name: Upload snapshots and test results
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: ios-test-results
+          name: ios-test-results-${{ matrix.shard }}
           path: |
             apps/ios/Snapshots/*.png
             apps/ios/Snapshots/Failures/*.png
             apps/ios/build/WhispTests.xcresult
           if-no-files-found: ignore
 
+      # Pull requests start from main's caches. Saving their own (over 1 GB a push)
+      # would push those out of the repository's 10 GB. One shard saves for all.
+      - &save-packages
+        name: Save Swift packages
+        if: github.event_name != 'pull_request' && strategy.job-index == 0 && steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: apps/ios/build/SourcePackages
+          key: ${{ steps.packages.outputs.cache-primary-key }}
+
+      - &save-compilation
+        name: Save the compilation cache
+        if: github.event_name != 'pull_request' && strategy.job-index == 0 && steps.compilation.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: apps/ios/build/CompilationCache
+          key: ${{ steps.compilation.outputs.cache-primary-key }}
+
   # Catch release SDK and compiler issues before merge, without signing credentials.
+  # It also runs on main so pull requests start from its caches.
   ios-archive:
-    if: github.event_name == 'pull_request'
     runs-on: xcode-27
     timeout-minutes: 75
     steps:
@@ -111,16 +180,27 @@ jobs:
         with:
           xcode-version: "27.2"
       - *developer-dir
-      - *rust
+      - name: Prepare whisp-core for devices
+        uses: ./tooling/ci/prebuilt-core
+        with:
+          platform: apple
+          toolchain: xcode27.2
+          targets: aarch64-apple-ios
       - *xcodegen
-      - *build-core
       - *generate-project
+      - *packages
+      - *compilation
       - name: Verify the unsigned device archive
         working-directory: apps/ios
         run: |
           xcodebuild archive \
             -project Whisp.xcodeproj -scheme Whisp -configuration Release \
             -destination generic/platform=iOS -packageAuthorizationProvider netrc \
-            -archivePath "$RUNNER_TEMP/Whisp.xcarchive" CODE_SIGNING_ALLOWED=NO
+            -clonedSourcePackagesDirPath build/SourcePackages \
+            -archivePath "$RUNNER_TEMP/Whisp.xcarchive" CODE_SIGNING_ALLOWED=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$PWD/build/CompilationCache"
           python3 ../../tooling/ci/release/ios-sdk.py \
             < "$RUNNER_TEMP/Whisp.xcarchive/Products/Applications/Whisp.app/Info.plist"
+      - *save-packages
+      - *save-compilation
