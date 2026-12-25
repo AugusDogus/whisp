@@ -395,8 +395,7 @@ recipients: [RecipientDelivery] }`.
   `DeviceUnavailable` | `RecipientUpdateRequired` | `RecipientsChanged` |
   `Expired` | `AlreadyViewed` | `SentBeforeDevice` | `Rejected` |
   `ServerUnavailable` | `Compression` | `Storage` | `Unknown`. Stable reasons from the server
-  (`error.data.reason`) and from `whisp_mls` send jobs, matching the Expo app's
-  `FailureCopy`.
+  (`error.data.reason`) and from `whisp_mls` send jobs.
 - `SendStep`: `Compress(mediaKind, sourcePath, outputPath)` | `Upload(transfer)` |
   `AwaitDeliveryConfirmation` | `Continue` | `RetryLater(reason)` | `Blocked(reason)` |
   `Sent` | `Failed(reason)`.
@@ -779,12 +778,10 @@ func run(jobId: String, core: WhispCore) async throws -> Bool { // true = finish
 }
 ```
 
-iOS scheduling mirrors the retired Expo native sender (`WhispSendManager.swift`
-in the former React Native bridge): a
-`BGProcessingTaskRequest` (`whisp.chat.send`, requires network) as a safety net,
-an immediate run inside `beginBackgroundTask` when enqueued in the foreground,
-and a short foreground retry for `RetryLater` / pending confirmation. Android
-mirrors `WhispSendWorker.kt`: unique work per job, network constraint,
+iOS scheduling uses a `BGProcessingTaskRequest` (`whisp.chat.send`, requires
+network) as a safety net, an immediate run inside `beginBackgroundTask` when
+enqueued in the foreground, and a short foreground retry for `RetryLater` /
+pending confirmation. Android uses unique work per job, network constraint,
 exponential backoff, `REPLACE` on explicit user retry.
 
 ### Post-quantum encryption
@@ -1023,8 +1020,7 @@ fun WhispCore.counts(): Flow<InboxCounts> = callbackFlow {
 
 ## Friends
 
-Mirrors `friends.*` and Expo `add-friends-panel.tsx`, `useFriendRows.ts`,
-`useRemoveFriend.ts`. `friends()` fetches `friends.list` and publishes rows;
+Mirrors `friends.*`. `friends()` fetches `friends.list` and publishes rows;
 `refreshInbox()` refetches the list anyway (for sender names) and republishes.
 `searchUsers` matches exact Discord usernames (case-insensitive, trimmed, 1 to
 64 characters). `sendFriendRequest` succeeds silently when already friends or
@@ -1082,8 +1078,7 @@ val label = when (val activity = rows[0].activity) {
 
 ## Groups
 
-Mirrors `groups.*` and Expo `group.tsx`, `group-settings.tsx`,
-`group-add-members.tsx`, `create-group.tsx`. Names are trimmed, 1 to 64
+Mirrors `groups.*`. Names are trimmed, 1 to 64
 characters. `createGroup` returns the new group ID (call `groups()` after);
 `Server(403)` while sharing is unavailable, `Server(400)` when a member is not a
 friend. `leaveGroup` and `renameGroup` update the groups snapshot; `group` of a
@@ -1240,8 +1235,7 @@ core.unregisterPushToken(expoToken)
 
 ## Safety
 
-Mirrors `safety.*` and Expo `terms-acceptance.tsx`, `content-policy-screen.tsx`,
-`useSendWithTerms.tsx`, `safety-actions.tsx`, `blocked-accounts.tsx`.
+Mirrors `safety.*`.
 `contentPolicyVersion()` is the policy this build shows and accepts
 (`2026-09-21.1`, checked against `packages/validators` by a test). Check
 `safetyStatus()` before sharing; on `AcceptanceRequired` show the policy and
@@ -1305,8 +1299,7 @@ core.deleteAccount()
 
 ## Devices and encryption recovery
 
-Mirrors `mls.devices` / `mls.revoke` and Expo `devices.tsx`,
-`encryption-recovery.tsx`. `devices()` lists active devices oldest first and
+Mirrors `mls.devices` / `mls.revoke`. `devices()` lists active devices oldest first and
 marks this install (`isCurrent`); call `prepareDevice()` first so this install
 is registered. `revokeDevice` refuses this install (`InvalidInput(device_id)`).
 
