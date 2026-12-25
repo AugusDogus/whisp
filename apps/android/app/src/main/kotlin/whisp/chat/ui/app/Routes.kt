@@ -26,7 +26,7 @@ sealed interface Route : NavKey {
     data class AddFriends(val username: String? = null) : Route
 
     /**
-     * [source]: the avatar it was opened from ("rail-<id>", "row-<id>", "hearth"),
+     * [source]: the avatar it was opened from ("rail-<id>", "row-<id>"),
      * whose face flies into the viewer header; null opens without a shared element.
      */
     @Serializable
