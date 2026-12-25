@@ -156,7 +156,6 @@ fun FriendsRoute(
     }
     FriendsScreen(
         state = state,
-        account = account,
         snackbarHostState = snackbar,
         actions = FriendsActions(
             onRefresh = viewModel::pullToRefresh,

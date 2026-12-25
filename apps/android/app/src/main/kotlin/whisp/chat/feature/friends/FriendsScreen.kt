@@ -110,7 +110,6 @@ import whisp.chat.R
 import whisp.chat.ui.app.LocalBarOverlap
 import whisp.chat.ui.components.Tooltipped
 import whisp.chat.ui.components.SkeletonBar
-import whisp.chat.core.Account
 import whisp.chat.core.Friend
 import whisp.chat.core.GroupSummary
 import whisp.chat.migration.MigrationNotice
@@ -151,7 +150,6 @@ data class FriendsActions(
 @Composable
 fun FriendsScreen(
     state: FriendsUiState,
-    @Suppress("UNUSED_PARAMETER") account: Account,
     snackbarHostState: SnackbarHostState,
     actions: FriendsActions,
     now: Instant = Instant.now(),

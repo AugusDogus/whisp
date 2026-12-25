@@ -147,11 +147,11 @@ class PersonalColorScreenshotTest {
     }
 
     private fun friendsLight(me: Me) = capture(me, "friends_light") {
-        Shell(me, TopLevel.Friends) { FriendsScreen(Rail, me.account, SnackbarHostState(), FriendsActions(), now = Now) }
+        Shell(me, TopLevel.Friends) { FriendsScreen(Rail, SnackbarHostState(), FriendsActions(), now = Now) }
     }
 
     private fun friendsDark(me: Me) = capture(me, "friends_dark", dark = true) {
-        Shell(me, TopLevel.Friends) { FriendsScreen(Rail, me.account, SnackbarHostState(), FriendsActions(), now = Now) }
+        Shell(me, TopLevel.Friends) { FriendsScreen(Rail, SnackbarHostState(), FriendsActions(), now = Now) }
     }
 
     private fun profileLight(me: Me) = capture(me, "profile_light") {
