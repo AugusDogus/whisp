@@ -131,7 +131,7 @@ Debug builds install as `whisp.chat.dev`, next to the store app.
 Preview login uses Better Auth's OAuth proxy. Discord keeps its registered
 callback at `https://whisp.chat/api/auth/callback/discord`. Production relays
 the encrypted identity back to the preview, where the user and session are
-stored. This requires Better Auth 1.6 on both servers. The server's Expo
+stored. Both servers must run the same Better Auth version. The server's Expo
 authorization adapter (still used by the native apps' sign-in) enables proxying
 and returns the preview cookie to the app's scheme.
 
@@ -284,17 +284,6 @@ disabled. No conversion endpoint, native server binary, or schema change is need
 
 Public badges are labels. Discord does not provide profile badge icon URLs in the
 User API. Private profile themes and effects are not included.
-
-The generated forward migration is
-`packages/db/drizzle/0001_discord_cosmetics.sql`. Merge the deployment automation
-in PR #21 before this change so production applies it automatically before the
-new app builds. It preserves existing users and avatar URLs.
-
-For phone testing, use the PR preview workflow described above. It provisions
-the isolated database branch and applies these columns through Drizzle. Point a
-Debug build at that deployment (see "Testing the apps against a preview"). Recreate
-older disposable preview branches when switching them from schema push to
-migrations, since their existing cosmetic columns have no migration receipt.
 
 ### Scheduled message cleanup
 
