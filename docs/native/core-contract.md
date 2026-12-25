@@ -142,9 +142,9 @@ The module brings `net.java.dev.jna:jna:5.17.0@aar` and
    topped up), `refreshInbox()`, `friendRequests()`, `groups()`,
    `registerPushToken` (when permitted). Then hold the `Subscription` from
    `startLiveUpdates()` until the app leaves the foreground, and cancel it
-   there: it repeats those three refreshes every 5 seconds, so whisps, friend
-   requests, and group whisps that arrive while the app is open appear
-   without depending on push.
+   there: it checks every 5 seconds whether those lists changed and repeats
+   the three refreshes if so, so whisps, friend requests, and group whisps
+   that arrive while the app is open appear without depending on push.
 4. **Background workers** use the same instance and call only the worker entry
    points below. They need no prior `restoreSession()`: worker calls load the
    session themselves and fail with `ProtectedDataUnavailable` while locked.
@@ -983,10 +983,16 @@ write never prevents sign-in, sending or the next refresh.
 | `subscribeInboxCounts`    | `onInboxCountsChanged(counts:)`      | any of `refreshInbox`, `groups`, `friendRequests` | all of the above                                         |
 
 While a `startLiveUpdates()` subscription is held and an account is signed in,
-the core runs `refreshInbox`, `friendRequests`, and `groups` every 5 seconds
-(never overlapping; the first run comes one interval after the call), so the
-inbox, friends, requests, groups, group inbox, and counts channels update live
-in the foreground. A failed run changes nothing and the next one retries;
+the core reads `messages.listVersion` every 5 seconds (never overlapping; the
+first run comes one interval after the call). When the version moved, it runs
+`refreshInbox`, `friendRequests`, and `groups`, so the inbox, friends,
+requests, groups, group inbox, and counts channels update live in the
+foreground. It also runs them after any other list update, an incomplete run,
+or a minute, while a view receipt is pending, and on every poll against a
+server without the version. Changes the version does not cover (a friend's
+name, avatar, or devices, suspensions) therefore appear within about a minute.
+The version is read before the lists and kept only if all of them loaded. A
+failed run changes nothing and the next one retries;
 user-initiated refreshes are where failures are shown. A poll syncs a direct
 conversation for an encrypted whisp's media kind only the first time that whisp
 is listed: one this device cannot verify (no key after a reinstall or on a new

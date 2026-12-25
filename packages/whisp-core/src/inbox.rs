@@ -432,9 +432,11 @@ impl WhispCore {
                 .unwrap_or_default(),
         };
         let Ok(device) = self.device(session, DeviceAccess::Existing).await else {
+            self.lists_updated();
             return kinds;
         };
         let Ok(lease) = device::lease(&device.root).await else {
+            self.lists_updated();
             return kinds;
         };
         let config = self.mls_config(session, &device);

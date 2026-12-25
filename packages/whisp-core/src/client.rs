@@ -90,6 +90,11 @@ pub struct WhispCore {
     /// Listed encrypted direct whisps whose media kind a refresh could not
     /// verify on this device; foreground polls do not sync them again.
     pub(crate) unverified: Mutex<HashSet<String>>,
+    /// What the last complete foreground poll loaded (`live.rs`).
+    pub(crate) listed: Mutex<Option<crate::live::Listed>>,
+    /// Counts list updates from any source (`lists_updated`), so a poll knows
+    /// whether the lists are still the ones it published.
+    pub(crate) list_updates: std::sync::atomic::AtomicU64,
     /// Users blocked or unfriended in this account epoch, in order. Fetches
     /// capture `forget_mark` before their request and drop users forgotten
     /// after it when they publish, so a fetch that raced a block or removal
@@ -157,6 +162,8 @@ impl WhispCore {
             acknowledged: Mutex::new(crate::inbox::Acknowledged::default()),
             unrecorded_views: Mutex::new(HashSet::new()),
             unverified: Mutex::new(HashSet::new()),
+            listed: Mutex::new(None),
+            list_updates: std::sync::atomic::AtomicU64::new(0),
             forgotten: Mutex::new(Vec::new()),
             maintenance: AsyncMutex::default(),
             account_epoch: Mutex::new(0),

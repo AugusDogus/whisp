@@ -407,6 +407,7 @@ impl WhispCore {
                 Arc::clone(&inbox.channel)
             };
             channel.publish(items.clone());
+            self.lists_updated();
             drop(acknowledged);
             Ok(items)
         })
