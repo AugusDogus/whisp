@@ -1,8 +1,8 @@
 //! Photo or video, for whisps this device sent. The server stores encrypted
 //! whisps without a media type, so this record is what keeps an unopened sent
 //! whisp shown as a photo or video once its send job is gone (delivered jobs
-//! are removed from the send journal). Entries last [`MAX_AGE`], as the Expo
-//! app keeps its saved types (`MEDIA_KIND_MAX_AGE`).
+//! are removed from the send journal). Entries last [`MAX_AGE`], as the
+//! removed Expo app kept its saved types (`MEDIA_KIND_MAX_AGE` in git history).
 use crate::{CoreError, MediaKind, OutboxItem, OutboxStatus};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -12,7 +12,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-pub(crate) const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
