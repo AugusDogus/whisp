@@ -332,7 +332,7 @@ struct ViewerScreen: View {
       if burning != nil {
         isClosing = true
         Task {
-          let burn = reduceMotion ? Motion.burnDuration(true) : Self.lastBurn * Self.zoomBackAt
+          let burn = reduceMotion ? 0.2 : Self.lastBurn * Self.zoomBackAt
           do { try await Task.sleep(for: .seconds(burn)) } catch { return }
           close()
         }
