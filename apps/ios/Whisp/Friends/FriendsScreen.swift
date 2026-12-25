@@ -437,7 +437,6 @@ struct FriendsScreen: View {
   }
 
   private func openGroup(_ group: GroupSummary) {
-    router.autoOpenGroup = nil
     if sizeClass == .regular {
       // Beside the list, one group at a time.
       router.friendsPath = [.group(group.id)]
