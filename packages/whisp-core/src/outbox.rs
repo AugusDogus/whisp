@@ -65,10 +65,7 @@ impl WhispCore {
             "id": mls::new_id(),
             "deviceId": device.device_id,
             "source": source_path,
-            "kind": match media_kind {
-                MediaKind::Photo => "photo",
-                MediaKind::Video => "video",
-            },
+            "kind": media_kind,
             "recipients": recipients,
             "groupId": group_id,
         })
