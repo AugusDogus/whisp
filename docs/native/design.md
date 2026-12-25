@@ -45,7 +45,7 @@ From **Ember Loop**:
 1. **Keep Send within thumb reach.** Both platforms group editing and sending at the bottom of the capture review.
 2. The **state ring table**: one ring vocabulary per avatar (unread, sending, paused, sent, failed, needs update), with a single corner-badge priority so dense rows stay readable.
 3. The **Recent** row in the send sheet (streaks at risk first, then streaks, then recent activity).
-4. **No dead ends**: the send sheet's empty state has an Add friends action, viewer failures offer an explicit way to continue or close, and a few-friends footer fills the empty half of Friends.
+4. **No dead ends**: the send sheet's empty state has an Add friends action, viewer failures offer an explicit way to continue or close, and Friends without any friends shows an Add friends footer.
 5. **Reply from the viewer**: a Reply button in the viewer footer that arms the sender (or group) and returns to the camera.
 6. Fixed **brand tokens on Android** for surfaces and actions, with only the accent following the phone (section 2.2).
 
@@ -428,7 +428,7 @@ FRIENDS
  (!) sam                     ⓘ Failed to send
  (▫) dave                    ⬇ Needs to update whisp
  ( ) carol                   Tap to send a whisp
-[ (flame mark) whisp is better with friends.  Add someone by their username.  (Add Friends) ]   when friends < 8
+[ (flame mark) whisp is better with friends.  Add someone by their username.  (Add Friends) ]   only with no friends
 ```
 
 - List: keep `.insetGrouped` (the iOS 26 Settings look), `.scrollContentBackground(.hidden)` over `systemGroupedBackground` + the hearth (3.5). The rail is the first section with `.listRowInsets(EdgeInsets())` and `.listRowBackground(Color.clear)`.
@@ -438,15 +438,15 @@ FRIENDS
 - Swipe right on a friend to slide the History page in from the left. Drag back to cancel. Swipe left in History to return to the same spot in Friends. Group rows keep Send whisp. Wide layouts also offer trailing More.
 - Context menu (exists) gains a preview: a 280pt card with 96pt avatar, streak, last activity line.
 - Requests row opens AddFriendsSheet. Notice cards keep existing copy.
-- Footer card (friends < 8): flame mark 40pt, "whisp is better with friends.", "Add someone by their username.", `Add Friends` glass button. Fills today's empty half-screen.
+- Footer card (only with no friends): flame mark 40pt, "whisp is better with friends.", "Add someone by their username.", `Add Friends` glass button.
 - Pull to refresh: `.refreshable` (exists) + `.sensoryFeedback(.impact(weight: .light), trigger: refreshCount)`.
 
 Android:
 
 ```
-Friends                                       LargeFlexibleTopAppBar, no navigation icon
+Friends                                       small pinned TopAppBar, no navigation icon
 3 new whisps                                  subtitle, primary (from InboxCounts); hidden when 0
-                        (group_add) (person_add•2)   actions; BadgedBox on Add friend
+                        (+•2)   one add menu (Add friend, New group) with the request badge
 [ (search) Search friends and groups ]        SearchBar -> ExpandedFullScreenSearchBar
 New
  ⬢ maya    ⬢ climbing crew    ⬢ theo          LazyRow, 64dp EmberAvatar (Cookie9, turning), count badge
@@ -456,7 +456,7 @@ Needs attention
 [  ( Retry | Dismiss )  connected ButtonGroup    ]   failed: errorContainer
 Groups      SegmentedListItem rows, two overlapping avatars
 Friends     SegmentedListItem rows, EmberAvatar
-[ StatusPane-styled footer card: "whisp is better with friends." (Add friends) ]   friends < 8
+[ StatusPane-styled footer card: "whisp is better with friends." (Add friends) ]   only with no friends
 ──── FloatingNavBar: Friends(3) Camera Profile ────
 ```
 
@@ -465,7 +465,6 @@ Friends     SegmentedListItem rows, EmberAvatar
 - Rows: unread uses `titleMediumEmphasized` + Cookie9; sending shows `LoadingIndicator` (exists); live sending to sent pulses `SoftBurst` + `Confirm`; needs update dims the avatar and adds a `secondaryContainer` "update" badge; at-risk streak on `Sunny`.
 - Swipe right on a friend to bring in their History page. A short peek returns to the list. Swipe left in History or use system Back to return to Friends. Swiping left on Friends goes to Camera on phones.
 - Pull to refresh: `PullToRefreshDefaults.LoadingIndicator` (exists). Migration notices: `MigrationNoticeCard` (exists), shape extraLargeIncreased, `animateItem()`.
-- The large title moves only with the list (`exitUntilCollapsedScrollBehavior`): it opens only once the list is back at its top, never over a scrolled list. The bar's own drag is off (the behavior reports `isPinned`, which in Material only gates that drag), and the bar's nested-scroll connection sits inside `PullToRefreshBox`, so scrolling back to the top opens the title before a pull starts a refresh.
 
 States (both): loading (redacted rows + 3 shimmering rail circles / `LoadingIndicator`), empty (no friends, 6.1), friends with nothing unread (no rail, no hearth lift, no filler), unread direct, unread group, unread stranger, every row status in 3.1, streak and streak at risk, requests pending, migration notices (each variant), inbox refresh problem, search with results and with no results, offline paused send, partial delivery (needs update row after a send), large text, dark.
 
@@ -476,7 +475,6 @@ AC:
 - S: count capsules are the accent with white digits; dark Friends shows thinner rings, faint halos and a neutral header count.
 - S: a failed row has a red ring and a red leading bar; a needs-update row is visibly desaturated with a down-arrow badge; a paused row reads "Send paused · Tap to retry".
 - S: at-risk streak shows the drained flame and hourglass (iOS) / flame on Sunny and hourglass (Android).
-- S: with 3 friends, the footer card fills the space under the list; there is no blank lower half.
 - S: Android Friends has no back arrow and no FAB; actions show a request badge.
 - S (large text AX5 / font scale 2.0): the rail turns into full-width rows in a "New" section; nothing truncates mid-word in rows; rows grow.
 - R: rail items stagger in; after viewing a sender's whisps and returning, their rail item scales out and the rest close the gap; their ring is gone.
@@ -895,10 +893,9 @@ What `apps/ios` does today where the sections above are silent or say otherwise.
 These decisions supersede the matching details above.
 
 - **Android phones swipe between Friends, Camera and Profile** (the Expo app's top tabs): `Route.Home` hosts a `HorizontalPager` of the three roots, and what they push sits on top. The navigation bar (`FloatingNavBar`) stays put over the pager. On Friends and Profile it is a frosted floating capsule: a 32dp blur of the page under it (Kyant's Backdrop) behind a 55% `surfaceContainer` tint, a level-2 elevation shadow and a hairline `outlineVariant` edge, 20dp in from the sides and 10dp above the gesture inset. The pages run under it and pad their lists to clear it (`LocalBarOverlap`). On the camera the capsule is gone and the white tabs sit on the viewfinder; it fades and settles in (94% to 100%) as the pages turn away. The tabs never move. A `secondaryContainer` selector the size of a tab rides the pager's position, stretches a little with its speed and swells 6% with a pressed state layer under a finger, also on the current tab; on the camera it rests hidden and shows while the pages move or the bar is touched. Inside the selector the glyphs are filled and bright, outside outlined and dim, so a glyph changes as the selector's edge crosses it. Dragging along the bar turns the pages. The bar's height is computed (tabs plus gesture inset), not measured, and the app reads window insets from its root, so the camera's shutter is placed right on its first frame; the shutter also ignores the keyboard inset. Chosen on device from prototypes (Material, Haze frosted and glass, a liquid-glass lens): glass read as iOS, a bar over the camera as obtrusive. The viewfinder takes pinches only, so one-finger swipes on the camera turn pages; it slides away only while recording, in review and in the viewer. On both platforms, swipe right on a friend for History. Tap and long-press keep their actions. iOS also keeps the leading Send swipe on groups. Wide windows keep the rail and list-detail panes.
-- **Headers**: Friends uses a small pinned `TopAppBar` with the "N new whisps" subtitle; Profile has no bar (its card heads the page and scrolls with it) and no refresh button (pull to refresh); settings pages use a small bar.
+- **Headers**: Profile has no bar (its card heads the page and scrolls with it) and no refresh button (pull to refresh); settings pages use a small bar.
 - **Icons**: settings rows show plain icons, as Android settings lists do. Small icon chips are circles; the expressive shapes stay on avatars, empty states and the streak.
 - **Encryption**: every whisp is end-to-end encrypted, so no screen says so. Only a post-quantum downgrade shows a line.
-- **Few-friends footer**: only with no friends.
 - **Discard**: your own capture just goes, no burn or fade, on both platforms.
 - **Captions** (Android): the Expo look iOS already had, regular 18dp text with 6dp padding on 60% black. Tap a caption to edit it or tap the text button to add another. Done sits at the top while typing.
 - **Sign-in in progress** (Android): the button folds to a circle of progress, as on iOS, with "Finish signing in with your browser" and Cancel beneath.
