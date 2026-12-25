@@ -129,7 +129,7 @@ struct ViewerScreen: View {
         url: url, isPlaying: scenePhase == .active && reporting == nil && blocking == nil,
         fits: sizeClass == .regular || isLandscape,
         onReadyForDisplay: { Task { await model.didDisplay(deliveryId) } },
-        onProgress: { model.updateProgress($0) },
+        onProgress: { model.updateProgress($0, for: deliveryId) },
         onFailure: { model.videoFailed(deliveryId) }
       )
       .modifier(ViewerReveal(ready: model.canTapToAdvance))

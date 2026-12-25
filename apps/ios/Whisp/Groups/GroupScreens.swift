@@ -541,7 +541,7 @@ struct AddMembersScreen: View {
   @Environment(AppModel.self) private var model
   @Environment(Router.self) private var router
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var members: [Person]?
+  @State private var members: Loadable<[Person]> = .loading
   @State private var selection: [String] = []
   @State private var query = ""
   @State private var isAdding = false
@@ -549,12 +549,18 @@ struct AddMembersScreen: View {
   @State private var problem: Problem?
 
   var body: some View {
-    let memberIds = Set((members ?? []).map(\.id))
+    let current = members.value ?? []
+    let memberIds = Set(current.map(\.id))
     let addable = (model.friends.value ?? []).filter { !memberIds.contains($0.id) }
       .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     let visible = addable.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
     Group {
-      if members == nil {
+      if let failure = members.problem {
+        EmptyState(systemImage: failure.systemImage, title: "Couldn't load this group", message: failure.message) {
+          Button("Try Again") { Task { await load() } }.buttonStyle(.glass)
+        }
+        .frame(maxHeight: .infinity)
+      } else if members.value == nil {
         FriendPicker(friends: Friend.placeholders, selection: .constant([])) { EmptyView() }
           .redacted(reason: .placeholder)
           .disabled(true)
@@ -568,7 +574,7 @@ struct AddMembersScreen: View {
       } else {
         FriendPicker(friends: visible, selection: $selection) {
           GroupPreview(
-            members: (members ?? []) + selection.compactMap { id in addable.first { $0.id == id }.map(Person.init) },
+            members: current + selection.compactMap { id in addable.first { $0.id == id }.map(Person.init) },
             caption: selection.isEmpty
               ? "Choose friends to add"
               : selection.count == 1 ? "Adding 1 friend" : "Adding \(selection.count) friends")
@@ -608,16 +614,18 @@ struct AddMembersScreen: View {
     }
     .navigationTitle("Add Members")
     .navigationBarTitleDisplayMode(.inline)
-    .task {
-      do {
-        members = try await model.core.group(groupId: groupId).members.map(Person.init)
-      } catch {
-        problem = Problem(error)
-        members = []
-      }
-    }
+    .task { await load() }
     .sensoryFeedback(.success, trigger: added)
     .problemAlert($problem)
+  }
+
+  private func load() async {
+    members = .loading
+    do {
+      members = .loaded(try await model.core.group(groupId: groupId).members.map(Person.init))
+    } catch {
+      members = .failed(Problem(error))
+    }
   }
 
   private func add() async {
