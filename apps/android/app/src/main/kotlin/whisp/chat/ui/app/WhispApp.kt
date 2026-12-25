@@ -290,7 +290,6 @@ private fun SignedInGraph(container: AppContainer, account: Account, notices: Li
             } else {
                 TrackScreen(Screen.ONBOARDING)
                 val context = LocalContext.current
-                val scope = rememberCoroutineScope()
                 OnboardingRoute(
                     viewModel = viewModel {
                         // Only app-scoped state here: this view model outlives the composition.
@@ -298,7 +297,8 @@ private fun SignedInGraph(container: AppContainer, account: Account, notices: Li
                             container.preferences.completeOnboarding()
                         }
                     },
-                    onNotificationsGranted = { scope.launch { container.push.register() } },
+                    // App-scoped: this can be the last step, and leaving must not cancel it.
+                    onNotificationsGranted = { container.applicationScope.launch { container.push.register() } },
                 )
             }
         }
@@ -721,15 +721,11 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                 }
             }
             entry<Route.Notifications>(metadata = Panes.profileDetail) {
-                val scope = rememberCoroutineScope()
                 NotificationSettingsRoute(
                     viewModel = viewModel { NotificationSettingsViewModel(container.core) },
                     pushConfigured = container.push.configured,
-                    onBack = {
-                        // The permission may have just been granted.
-                        scope.launch { container.push.register() }
-                        navigator.pop(Route.Notifications)
-                    },
+                    onNotificationsGranted = { container.applicationScope.launch { container.push.register() } },
+                    onBack = { navigator.pop(Route.Notifications) },
                 )
             }
             entry<Route.Viewer>(metadata = ViewerTransitions) { route ->
