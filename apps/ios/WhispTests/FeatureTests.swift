@@ -509,6 +509,25 @@ import WhispCore
     #expect(await viewer.advance() == false, "no more whisps")
   }
 
+  @Test func aVideoThatIsFadingOutLeavesTheNextPhotosProgressAlone() async throws {
+    let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)
+    let inbox = PreviewData.inbox()
+    let viewer = ViewerModel(
+      request: ViewerRequest(ViewerEntry(item: inbox[2], sender: maya), [ViewerEntry(item: inbox[1], sender: maya)]),
+      core: PreviewCore(latency: .zero))
+
+    await viewer.open()
+    await viewer.didDisplay("d-3")
+    viewer.updateProgress(0.5, for: "d-3")
+    #expect(viewer.progress == 0.5)
+    #expect(await viewer.advance())
+    await viewer.didDisplay("d-2")
+    viewer.updateProgress(0.7, for: "d-3")
+
+    #expect(viewer.progress == 1)
+    await viewer.close()
+  }
+
   @Test func tapsWaitForTheFirstFrameAndNeverQueueAnAdvance() async throws {
     let core = GatedOpenCore()
     let maya = Person(id: "u-maya", name: "Maya", imageURL: nil)

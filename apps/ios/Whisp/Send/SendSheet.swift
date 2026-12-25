@@ -111,7 +111,7 @@ struct SendSheet: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
-            Button(role: .close) { dismiss() }
+            Button(role: .close) { dismiss() }.disabled(isSending)
           }
           ToolbarItem(placement: .topBarTrailing) {
             CaptureThumbnail(capture: capture, edits: edits)
@@ -220,6 +220,7 @@ struct SendSheet: View {
             } subtitle: {
               Text(group.memberCount == 1 ? "1 member" : "\(group.memberCount) members")
             } toggle: {
+              guard !isSending else { return }
               groupId = groupId == group.id ? nil : group.id
               friendIds = []
             }
@@ -397,6 +398,7 @@ struct SendSheet: View {
 
   private func groupChip(_ id: String) -> some View {
     Button {
+      guard !isSending else { return }
       groupId = nil
     } label: {
       HStack(spacing: 6) {
@@ -467,6 +469,8 @@ struct SendSheet: View {
   }
 
   private func toggle(_ id: String) {
+    // The recipients are fixed once sending starts.
+    guard !isSending else { return }
     groupId = nil
     if let index = friendIds.firstIndex(of: id) {
       friendIds.remove(at: index)

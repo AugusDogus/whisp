@@ -394,6 +394,7 @@ final class AppModel {
   /// returns the callback URL.
   func signIn(authenticate: (_ url: URL, _ callbackScheme: String) async throws -> URL) async {
     guard !isSigningIn else { return }
+    signInProblem = nil
     isSigningIn = true
     defer { isSigningIn = false }
     do {

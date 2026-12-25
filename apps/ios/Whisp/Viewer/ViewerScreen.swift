@@ -119,7 +119,7 @@ struct ViewerScreen: View {
           Task { await model.didDisplay(deliveryId) }
           revealed(kind: "Video")
         },
-        onProgress: { model.updateProgress($0) },
+        onProgress: { model.updateProgress($0, for: deliveryId) },
         onFailure: { model.videoFailed(deliveryId) }
       )
       .ignoresSafeArea()
