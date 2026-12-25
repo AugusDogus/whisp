@@ -898,42 +898,6 @@ Streaks: `streak` is 0 unless the server shows it (3 days or more);
 `streakExpiresAt` is set only while the streak is at risk (show the hourglass
 and the time left); `bothSentToday` means today is already safe.
 
-```swift
-let rows = try await core.friends()
-let results = try await core.searchUsers(query: "bea")
-if let match = results.first(where: { $0.relationship == .none }) {
-  try await core.sendFriendRequest(userId: match.id)
-}
-let requests = try await core.friendRequests()
-try await core.acceptFriendRequest(requestId: requests[0].requestId)
-try await core.declineFriendRequest(requestId: requests[1].requestId)
-try await core.removeFriend(friendId: rows[0].id)
-switch rows[0].activity {
-case let .sending(kind, state)?: showPending(kind, state)
-case let .sendFailed(kind, failure)?: showFailed(kind, failure)
-case let .sent(kind, at, opened)?: showSent(kind, at, opened)
-case let .received(kind, at, unread)?: showReceived(kind, at, unread)
-case nil: showNew()
-}
-```
-
-```kotlin
-val rows = core.friends()
-val match = core.searchUsers("bea").firstOrNull { it.relationship == Relationship.NONE }
-if (match != null) core.sendFriendRequest(match.id)
-val requests = core.friendRequests()
-core.acceptFriendRequest(requests[0].requestId)
-core.declineFriendRequest(requests[1].requestId)
-core.removeFriend(rows[0].id)
-val label = when (val activity = rows[0].activity) {
-    is FriendActivity.Sending -> "Sending"
-    is FriendActivity.SendFailed -> "Failed"
-    is FriendActivity.Sent -> if (activity.opened) "Opened" else "Sent"
-    is FriendActivity.Received -> if (activity.unread) "New whisp" else "Received"
-    null -> ""
-}
-```
-
 ## Groups
 
 Mirrors `groups.*`. Names are trimmed, 1 to 64
@@ -962,42 +926,6 @@ from the group's last `groupInbox` load, else from the friend list, else
 switches publish an empty list; keep the `Subscription` in the screen's view
 model and cancel it when the screen closes.
 
-```swift
-let subscription = try core.subscribeGroupInbox(groupId: groupId, listener: forwarder)
-_ = try await core.groupInbox(groupId: groupId) // names senders, publishes
-```
-
-```kotlin
-val subscription = core.subscribeGroupInbox(groupId, listener)
-core.groupInbox(groupId)
-```
-
-```swift
-let groups = try await core.groups()
-let groupId = try await core.createGroup(name: "climbers", memberIds: ["u2", "u3"])
-let details = try await core.group(groupId: groupId)
-try await core.addGroupMembers(groupId: groupId, userIds: ["u4"])
-try await core.renameGroup(groupId: groupId, name: "boulderers")
-let unread = try await core.groupInbox(groupId: groupId)
-let opened = try await core.openWhisp(deliveryId: unread[0].deliveryId)
-let jobId = try await core.enqueueGroupSend(request: GroupSendRequest(
-  sourcePath: captureURL.path, mediaKind: .video, groupId: groupId))
-try await core.leaveGroup(groupId: groupId)
-```
-
-```kotlin
-val groups = core.groups()
-val groupId = core.createGroup("climbers", listOf("u2", "u3"))
-val details = core.group(groupId)
-core.addGroupMembers(groupId, listOf("u4"))
-core.renameGroup(groupId, "boulderers")
-val unread = core.groupInbox(groupId)
-val opened = core.openWhisp(unread[0].deliveryId)
-val jobId = core.enqueueGroupSend(GroupSendRequest(capture.absolutePath, MediaKind.VIDEO, groupId))
-SendWorker.enqueue(context, jobId)
-core.leaveGroup(groupId)
-```
-
 ## Media
 
 No core change is needed for captions or compression: captions are rendered
@@ -1020,11 +948,13 @@ exactly like `expo-notifications`' `getExpoPushTokenAsync`
 deviceToken, projectId}`; no whisp cookies), then calls
 `notifications.registerPushToken {token, platform}`. It returns the Expo token.
 Registration belongs to the session: sign-out revokes it server-side, so there
-is no unregister on sign-out. Call it after sign-in, on every foreground
-activation, and when the OS rotates the token (Expo does the same). A failed
-exchange is `Server(operation: "push token exchange")` and registers nothing.
-If another session was signed in while the exchange ran, it throws
-`AccountChanged` and registers nothing; call it again for the new session.
+is no unregister on sign-out. Call `unregisterPushToken(expoPushToken)` with
+that token when the person turns notifications off. Call `registerPushToken`
+after sign-in, on every foreground activation, and when the OS rotates the token
+(Expo does the same). A failed exchange is
+`Server(operation: "push token exchange")` and registers nothing. If another
+session was signed in while the exchange ran, it throws `AccountChanged` and
+registers nothing; call it again for the new session.
 
 - iOS: `deviceToken` is the APNs token as lowercase hex; `environment` follows
   the `aps-environment` entitlement (`.development` for debug builds).
@@ -1048,46 +978,6 @@ results (Expo `useMessageFromNotification`), so an old push cannot bypass a bloc
 | `FriendRequest(requestId?)`    | Friends with the add-friends panel                                       |
 | `FriendAccepted`               | Friends                                                                  |
 
-```swift
-// UIApplicationDelegate
-func application(_ app: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
-  let hex = token.map { String(format: "%02x", $0) }.joined()
-  Task {
-    expoToken = try await core.registerPushToken(registration: PushRegistration(
-      deviceToken: hex, service: .apns(environment: .development),
-      installationId: Installation.id, appId: "whisp.chat", expoProjectId: BuildConfig.easProjectId))
-  }
-}
-// UNUserNotificationCenterDelegate
-func userNotificationCenter(_ center: UNUserNotificationCenter,
-                            didReceive response: UNNotificationResponse) async {
-  let userInfo = response.notification.request.content.userInfo
-  guard let data = try? JSONSerialization.data(withJSONObject: userInfo),
-        let target = parseNotification(payload: String(decoding: data, as: UTF8.self)) else { return }
-  try? await core.refreshForNotification(target: target)
-  await router.open(target)
-}
-let preferences = try await core.notificationPreferences()
-try await core.setNotificationPreferences(preferences: NotificationPreferences(messages: true, friendActivity: false))
-try await core.unregisterPushToken(expoPushToken: expoToken) // notifications turned off
-```
-
-```kotlin
-override fun onNewToken(token: String) {
-    scope.launch {
-        expoToken = core.registerPushToken(PushRegistration(
-            token, PushService.Fcm, installationId, "whisp.chat", BuildConfig.EAS_PROJECT_ID))
-    }
-}
-override fun onMessageReceived(message: RemoteMessage) {
-    val target = parseNotification(JSONObject(message.data as Map<*, *>).toString()) ?: return
-    scope.launch { core.refreshForNotification(target) }
-}
-val preferences = core.notificationPreferences()
-core.setNotificationPreferences(preferences.copy(friendActivity = false))
-core.unregisterPushToken(expoToken)
-```
-
 ## Safety
 
 Mirrors `safety.*`.
@@ -1101,24 +991,6 @@ also from a `refreshInbox`, `groupInbox`, `friends`, or `friendRequests` already
 in flight when the block finished; `unblockUser` does not restore the friendship. `reportUser` details are
 trimmed, at most 2000 characters; a duplicate report succeeds, and
 `Server(429)` means the daily limit was reached.
-
-```swift
-if case .acceptanceRequired = try await core.safetyStatus() {
-  try await core.acceptContentPolicy()
-}
-try await core.blockUser(userId: "u5")
-try await core.reportUser(report: ReportRequest(userId: "u5", reason: .harassment, details: ""))
-let blocked = try await core.blockedUsers()
-try await core.unblockUser(userId: blocked[0].id)
-```
-
-```kotlin
-if (core.safetyStatus() is SafetyStatus.AcceptanceRequired) core.acceptContentPolicy()
-core.blockUser("u5")
-core.reportUser(ReportRequest("u5", ReportReason.HARASSMENT, ""))
-val blocked = core.blockedUsers()
-core.unblockUser(blocked[0].id)
-```
 
 ## Account and profile
 
@@ -1138,20 +1010,6 @@ session) and publish `SignedOut`. If the server call fails, nothing local
 changes. Unregister the push token before calling if you want the native token
 released immediately.
 
-```swift
-let profile = try await core.discordProfile(userId: account.id)
-if profile.needsRefresh {
-  _ = try? await core.refreshDiscordProfile(userId: account.id, mode: .ifStale)
-}
-try await core.deleteAccount() // after the confirmation dialog
-```
-
-```kotlin
-val profile = core.discordProfile(account.id)
-if (profile.needsRefresh) runCatching { core.refreshDiscordProfile(account.id, ProfileRefresh.IF_STALE) }
-core.deleteAccount()
-```
-
 ## Devices and encryption recovery
 
 Mirrors `mls.devices` / `mls.revoke`. `devices()` lists active devices oldest first and
@@ -1167,23 +1025,6 @@ queued whisps, and storage key, then creates and registers a new device. If
 the device changed since the preview, nothing is deleted and it throws
 `AccountChanged`. Whisps received before the reset open here once their
 sender's whisp shares their keys again (see "Resharing keys").
-
-```swift
-let devices = try await core.devices()
-if let other = devices.first(where: { !$0.isCurrent }) {
-  try await core.revokeDevice(deviceId: other.id)
-}
-let preview = try await core.encryptionResetPreview()
-// "Reset keys? \(preview.unsentWhisps) unsent whisps will be deleted."
-let device = try await core.resetEncryption(confirmedDeviceId: preview.deviceId)
-```
-
-```kotlin
-val devices = core.devices()
-devices.firstOrNull { !it.isCurrent }?.let { core.revokeDevice(it.id) }
-val preview = core.encryptionResetPreview()
-val device = core.resetEncryption(preview.deviceId)
-```
 
 ## Direct History
 
@@ -1230,22 +1071,12 @@ with copies are lost, the server cannot recover the type.
 
 `inboxCounts()` (no I/O) and `subscribeInboxCounts` give badge counts:
 `directUnread` (inbox snapshot), `groupUnread` (sum over the groups snapshot),
-`friendRequests`. Per-friend and per-group counts are `Friend.unreadCount` and
-`GroupSummary.unreadCount`. `sentWhisps()` lists whisps you sent that the
-server still has (`messages.outbox`), newest first; `openedByAll` means every
-recipient opened it. `mediaKind` is known for legacy whisps and for jobs still
-in this device's outbox (the encrypted type is private to recipients).
-
-```swift
-let counts = core.inboxCounts()
-UNUserNotificationCenter.current().setBadgeCount(Int(counts.directUnread + counts.groupUnread))
-let sent = try await core.sentWhisps()
-```
-
-```kotlin
-val counts = core.inboxCounts()
-val sent = core.sentWhisps()
-```
+`friendRequests`. The iOS icon badge is `directUnread + groupUnread`. Per-friend
+and per-group counts are `Friend.unreadCount` and `GroupSummary.unreadCount`.
+`sentWhisps()` lists whisps you sent that the server still has
+(`messages.outbox`), newest first; `openedByAll` means every recipient opened
+it. `mediaKind` is known for legacy whisps and for jobs still in this device's
+outbox (the encrypted type is private to recipients).
 
 ## Implementation
 
