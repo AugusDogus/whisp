@@ -284,22 +284,10 @@ struct GroupScreen: View {
     router.view(request, from: "group-sender-\(group.id)")
   }
 
-  /// Everything waiting, oldest first, with no zoom source (the auto-open
-  /// from a push or the rail's face).
-  private func openAll(_ items: [InboxItem]) {
-    let entries = items.sorted { $0.receivedAt < $1.receivedAt }.map { ViewerEntry(item: $0, sender: sender(of: $0)) }
-    guard let request = ViewerRequest(entries: entries) else { return }
-    router.view(request, from: nil)
-  }
-
   private func load() async {
     async let details: Void = loadDetails()
     async let inbox = groupInbox.load(core: model.core)
-    let (_, items) = await (details, inbox)
-    if router.autoOpenGroup == groupId, let items, !items.isEmpty {
-      router.autoOpenGroup = nil
-      openAll(items)
-    }
+    _ = await (details, inbox)
   }
 
   private func loadDetails() async {
