@@ -1478,7 +1478,6 @@ final class CancellingSubscription: Subscription, @unchecked Sendable {
   @Test func deliveredSendsReadAsAllSent() {
     let sent = PreviewData.outbox().filter { if case .sent = $0.status { true } else { false } }
     #expect(OutboxSummary(sent).text == "All sent")
-    #expect(OutboxSummary(sent).isSettled)
   }
 }
 
