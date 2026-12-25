@@ -89,7 +89,7 @@ struct FriendsScreen: View {
       presenting: leaving
     ) { group in
       Button("Leave Group", role: .destructive) {
-        perform { try await leave(group) }
+        perform { try await model.core.leaveGroup(groupId: group.id) }
       }
     } message: { _ in
       Text(
@@ -102,7 +102,7 @@ struct FriendsScreen: View {
       if !up {
         withAnimation(isStill ? nil : .snappy) { heldRail = nil }
       } else if heldRail == nil {
-        heldRail = liveRail
+        heldRail = model.railEntries
       }
     }
     .sensoryFeedback(.impact(weight: .light), trigger: refreshes)
@@ -311,7 +311,9 @@ struct FriendsScreen: View {
             }
             .accessibilityActions {
               if row.isFriend {
-                historyAction(row.friend)
+                Button("History", systemImage: "clock.arrow.circlepath") {
+                  router.history.open(row.friend, animated: !isStill)
+                }
                 Button("Send whisp") { router.compose(to: .friends([row.id])) }
               }
               Button("More") { router.friendsSheet = .actions(row) }
@@ -350,16 +352,10 @@ struct FriendsScreen: View {
 
   // MARK: New rail
 
-  /// Everyone with unread whisps, newest first: friends, people who aren't
-  /// friends, and groups. Memoized on `AppModel` in O(F + I + G).
-  private var liveRail: [RailEntry] {
-    model.railEntries
-  }
-
   /// The held rail with live counts (a viewed sender's ring goes out at once).
   private var displayedRail: [RailEntry] {
-    guard let heldRail else { return liveRail }
-    let live = Dictionary(liveRail.map { ($0.id, $0) }) { first, _ in first }
+    guard let heldRail else { return model.railEntries }
+    let live = Dictionary(model.railEntries.map { ($0.id, $0) }) { first, _ in first }
     return heldRail.map { held in
       var entry = held
       entry.count = live[held.id]?.count ?? 0
@@ -474,12 +470,6 @@ struct FriendsScreen: View {
     .accessibilityHint("Opens Add Friends")
   }
 
-  private func historyAction(_ friend: Friend) -> some View {
-    Button("History", systemImage: "clock.arrow.circlepath") {
-      router.history.open(friend, animated: !isStill)
-    }
-  }
-
   @ViewBuilder
   private func groupMenu(_ group: GroupSummary) -> some View {
     Button("Open Group", systemImage: "person.3") { router.friendsPath.append(.group(group.id)) }
@@ -515,10 +505,6 @@ struct FriendsScreen: View {
       return model.groups.first { $0.id == groupId }?.memberAvatars.map(model.person(for:)) ?? []
     }
     return item.recipientIds.map { model.person(for: $0) }
-  }
-
-  private func leave(_ group: GroupSummary) async throws {
-    try await model.core.leaveGroup(groupId: group.id)
   }
 
   private func perform(_ action: @escaping @MainActor () async throws -> Void) {
