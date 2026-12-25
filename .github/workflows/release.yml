@@ -388,6 +388,8 @@ jobs:
         with:
           targets: aarch64-linux-android,x86_64-linux-android,armv7-linux-androideabi
           workspaces: packages/whisp-core -> target
+          # The same build as lint-assemble in Native Android, so they share one cache.
+          shared-key: whisp-core-ndk${{ env.NDK_VERSION }}
 
       - name: Install cargo-ndk
         run: |

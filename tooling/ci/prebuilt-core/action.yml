@@ -11,6 +11,10 @@ inputs:
   targets:
     description: "Comma-separated Rust targets to build"
     required: true
+  save-rust-cache:
+    description: "Set to false in a job that builds only some of the platform's targets"
+    required: false
+    default: "true"
 
 runs:
   using: composite
@@ -42,7 +46,8 @@ runs:
       with:
         targets: ${{ inputs.targets }}
         workspaces: packages/whisp-core -> target
-        shared-key: whisp-core-${{ inputs.toolchain }}-${{ steps.build.outputs.targets }}
+        shared-key: whisp-core-${{ inputs.toolchain }}
+        save: ${{ inputs.save-rust-cache }}
 
     # The runner image sets ANDROID_NDK_HOME to its own NDK, so point it at the pinned one.
     - name: Install the Android NDK
