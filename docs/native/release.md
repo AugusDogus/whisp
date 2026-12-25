@@ -95,11 +95,13 @@ to either shared Rust package ship both. The workflow skips documentation,
 app test directories and the Android benchmark app when selecting platforms.
 Each run has a unique build number. Runs queue in order.
 
-Before automatic signing, `prepare` checks the push workflows for the exact
-commit, including CI, the affected native tests and any applicable core and
-end-to-end tests. It waits for the Vercel production deployment, then checks
-the API and database health endpoints. If checks fail, fix or rerun the failed
-checks first, then rerun the failed release jobs. No public launch is automated.
+The builds start right away. Meanwhile `checks` waits for the push workflows of
+the exact commit, including CI, the affected native tests and any applicable core
+and end-to-end tests, then for the Vercel production deployment and the API and
+database health endpoints. Both uploads need `checks`, so a build that fails them
+stays an unused run artifact. If checks fail, fix or rerun the failed checks
+first, then rerun the failed release jobs, which upload the builds already made.
+No public launch is automated.
 
 A manual run from `main` is still available for a deliberate new build, including
 a single-platform recovery. It checks production health and uses the selected
@@ -112,7 +114,8 @@ gh workflow run release.yml -f platforms=ios # or android
 
 | Job              | Runner   | What it does                                                                                                                                    |
 | ---------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `prepare`        | Ubuntu   | Reads the version, build number and EAS project ID (`tooling/ci/release-version.sh`).                                                           |
+| `prepare`        | Ubuntu   | Selects the platforms and reads the version, build number and EAS project ID (`tooling/ci/release-version.sh`).                                 |
+| `checks`         | Ubuntu   | Waits for every check of the commit, the production deployment and API health. Both uploads need it.                                            |
 | `ios-build`      | xcode-27 | Checks the build number against App Store Connect, archives a signed Release build, exports `Whisp.ipa`, verifies it, stores it with its dSYMs. |
 | `ios-upload`     | xcode-27 | Downloads that `.ipa` and uploads it to App Store Connect for TestFlight (`fastlane ios upload`).                                               |
 | `ios-distribute` | Ubuntu   | Waits for the exact TestFlight build to process, links it to Public Beta and submits it for external beta review.                               |
