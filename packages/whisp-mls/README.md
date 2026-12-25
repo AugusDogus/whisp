@@ -74,9 +74,10 @@ IDs, with a fallback to the separate retention endpoint. Deploy the API before
 the updated mobile client: delivery authorization now includes the message ID,
 and the client rejects missing or mismatched IDs before using a cached descriptor.
 
-whisp-core downloads ciphertext when a whisp is opened, into a private cache
-that is removed after use, account changes, or restart. Downloading never
-decrypts, authorizes a view, or sends read receipts.
+whisp-core prefetches up to two encrypted attachments into memory. Prefetching
+never decrypts, authorizes a view, or sends read receipts. Others are decrypted
+as they stream when a whisp is opened. Only plaintext is written to
+disk, in a private temporary file removed after use, account changes, or restart.
 
 Run `cargo run --release --example media_benchmark` in this directory for reproducible attachment timings. These measure local crypto
 and file I/O, not server latency, compression, upload, or download time.
@@ -117,14 +118,14 @@ Failures have explicit retry, blocked, or terminal dispositions. Connection
 failures and commit conflicts retry automatically. Missing keys, authorization
 problems, and compression failures keep their recovery reason and wait for a
 foreground retry; expiry still applies. Terminal reasons reach the outbox.
-Execution remains subject to OS scheduling: iOS preparation pauses while
-protected keys are locked, and force-quitting iOS can prevent background work
-until the app is reopened. Relaunch resumes the durable queue.
+Execution remains subject to OS scheduling: iOS preparation pauses before
+the first unlock after a restart, and force-quitting iOS can prevent background
+work until the app is reopened. Relaunch resumes the durable queue.
 
 ## Storage and media
 
 - The device storage key is held in the platform secure store (the iOS
-  Keychain, `WhenUnlockedThisDeviceOnly`, or Android Keystore-encrypted
+  Keychain, `AfterFirstUnlockThisDeviceOnly`, or Android Keystore-encrypted
   preferences) through whisp-core's `SecureStore`. MLS snapshots and pending operations
   are encrypted with age and written using fsync, atomic rename, and directory
   fsync. Private KeyPackages are persisted before their public halves are sent.

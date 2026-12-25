@@ -86,9 +86,8 @@ are `final class`es with immutable or lock-protected state.
 `packages/whisp-core/android` is an Android library module (namespace
 `whisp.chat.core`, compileSdk 36, minSdk 29, Java 17). It applies
 `com.android.library` without a version, so the including build must declare
-the plugin in its root `build.gradle.kts` with `apply false`. With AGP 9+
-(built-in Kotlin) nothing else is needed; with older AGP also declare
-`org.jetbrains.kotlin.android` with `apply false`, and the module applies it.
+the plugin in its root `build.gradle.kts` with `apply false`. It needs AGP 9+
+(built-in Kotlin).
 
 ```kotlin
 // apps/android/settings.gradle.kts
@@ -253,7 +252,7 @@ CoreConfig {
 `app_data_dir` holds send jobs, MLS state, and transfer receipts. On iOS keep it
 at the default `completeUntilFirstUserAuthentication` protection (not
 `.complete`): background `URLSession` must read upload bodies while locked. On
-Android use `filesDir/whisp` with backups disabled.
+Android use `noBackupFilesDir/whisp`.
 
 ### Methods
 
@@ -1477,10 +1476,10 @@ HTTP server (`src/test_server.rs`). Summary of behavior native code can rely on:
   conversation sync if missing); `nil` means not verified yet.
 - **Opening**: `openWhisp` registers the device if needed, always reauthorizes
   with `mls.delivery`, requires matching message, sender, and group IDs
-  between delivery and descriptor, downloads ciphertext (no cookies, https
-  only unless `AllowCleartextForDevelopment`) into `cache_dir/whisp-ciphertext`,
-  decrypts to `cache_dir/whisp-plaintext/<uuid>.jpg|mp4`, deletes the
-  ciphertext, and rechecks account and device before returning. Calling it again
+  between delivery and descriptor, streams the download (no cookies, https
+  only unless `AllowCleartextForDevelopment`) through decryption into
+  `cache_dir/whisp-plaintext/<uuid>.jpg|mp4`, and rechecks account and device
+  before returning. Ciphertext never touches disk. Calling it again
   (or concurrently) for an open delivery returns the same file. Opened plaintext
   belongs to its account: sign-out or an account switch deletes it, and a whisp
   opened by another account is never returned. Legacy (pre-MLS) plaintext

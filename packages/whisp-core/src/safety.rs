@@ -125,7 +125,7 @@ impl WhispCore {
     /// and requests snapshots (and the delivery cache), even before the next
     /// refresh. Refresh group screens afterwards.
     pub async fn block_user(&self, user_id: String) -> Result<(), CoreError> {
-        validate_user(&user_id)?;
+        require_id("user_id", &user_id)?;
         let epoch = self.account_epoch();
         self.safety_mutation("safety.block", json!({"userId": user_id}))
             .await?;
@@ -135,7 +135,7 @@ impl WhispCore {
 
     /// Unblocks a user. The friendship is not restored.
     pub async fn unblock_user(&self, user_id: String) -> Result<(), CoreError> {
-        validate_user(&user_id)?;
+        require_id("user_id", &user_id)?;
         self.safety_mutation("safety.unblock", json!({"userId": user_id}))
             .await
     }
@@ -143,7 +143,7 @@ impl WhispCore {
     /// Reports a user to the whisp team. A duplicate report succeeds.
     /// `Server(429)` after the daily report limit.
     pub async fn report_user(&self, report: ReportRequest) -> Result<(), CoreError> {
-        validate_user(&report.user_id)?;
+        require_id("user_id", &report.user_id)?;
         let details = report.details.trim();
         if details.encode_utf16().count() > 2000 {
             return Err(CoreError::input(
@@ -173,10 +173,6 @@ impl WhispCore {
         let result = self.api.mutate::<Value>(&session.cookie, path, input).await;
         self.authorized(&session, result).await.map(drop)
     }
-}
-
-fn validate_user(user_id: &str) -> Result<(), CoreError> {
-    require_id("user_id", user_id)
 }
 
 #[cfg(test)]

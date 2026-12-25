@@ -260,7 +260,7 @@ pub fn write_private_file(path: String, text: String) -> Result<(), MlsError> {
 pub fn write_private_files(files: Vec<(String, String)>) -> Result<(), MlsError> {
     let mut directories: Vec<std::path::PathBuf> = Vec::new();
     for (path, text) in files {
-        replace_flushed(&path, &text)?;
+        replace(&path, &text, Durability::Flushed)?;
         if let Some(parent) = Path::new(&path).parent()
             && !directories.iter().any(|known| known == parent)
         {
@@ -287,10 +287,6 @@ pub fn write_disposable_private_file(path: String, text: String) -> Result<(), M
 enum Durability {
     Flushed,
     Disposable,
-}
-
-fn replace_flushed(path: &str, text: &str) -> Result<(), MlsError> {
-    replace(path, text, Durability::Flushed)
 }
 
 fn replace(path: &str, text: &str, durability: Durability) -> Result<(), MlsError> {

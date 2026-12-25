@@ -586,10 +586,7 @@ fn import_account(
     account: &LegacyAccount,
 ) -> Result<LegacyAccountResult, CoreError> {
     let failed = |reason| Ok(LegacyAccountResult::Failed { reason });
-    let Ok(legacy_device) = manifest_device_id(&account.dir) else {
-        return failed(LegacyAccountFailure::DamagedState);
-    };
-    let Some(legacy_device) = legacy_device else {
+    let Ok(Some(legacy_device)) = manifest_device_id(&account.dir) else {
         return failed(LegacyAccountFailure::DamagedState);
     };
     let key = match items.get(&format!("{LEGACY_KEY_PREFIX}{}", account.name)) {
@@ -601,8 +598,7 @@ fn import_account(
         return failed(LegacyAccountFailure::WrongKey);
     }
     let paths = AccountPaths::new(&config.app_data_dir, &account.user_id);
-    let account_dir = account_dir(&paths)?;
-    fs::create_dir_all(&account_dir)
+    fs::create_dir_all(&paths.directory)
         .map_err(|e| CoreError::storage("legacy account directory creation", e))?;
     match manifest_device_id(&paths.root) {
         Ok(Some(native)) if native == legacy_device => {
@@ -632,7 +628,7 @@ fn import_account(
     // A native root without an identity only holds empty key/conversation
     // directories (identity is written first); it is safe to replace.
     remove_path(&paths.root)?;
-    let staging = account_dir.join(STAGING_DIR);
+    let staging = paths.directory.join(STAGING_DIR);
     remove_path(&staging)?;
     copy_tree(&account.dir, &staging).map_err(|e| CoreError::storage("legacy state copy", e))?;
     if manifest_device_id(&staging).ok().flatten().as_ref() != Some(&legacy_device)
@@ -648,7 +644,7 @@ fn import_account(
     store.set(paths.storage_key_name.clone(), key.into_bytes())?;
     fs::rename(&staging, &paths.root)
         .map_err(|e| CoreError::storage("legacy state activation", e))?;
-    sync_dir(&account_dir).map_err(|e| CoreError::storage("legacy state activation", e))?;
+    sync_dir(&paths.directory).map_err(|e| CoreError::storage("legacy state activation", e))?;
     Ok(LegacyAccountResult::Imported {
         device_id: legacy_device,
         queued_sends: queued_sends(&paths.root),
@@ -793,9 +789,7 @@ fn legacy_session(items: &SecureItems, now: SystemTime) -> LegacySession {
                 None => return LegacySession::Unreadable,
             },
         };
-        let token = name
-            .trim_start_matches("__Secure-")
-            .ends_with(".session_token");
+        let token = crate::session::is_session_token(&name);
         had_token |= token && !cookie.value.is_empty();
         if expires_at_ms.is_some_and(|at| at <= now_ms) {
             continue;
@@ -976,13 +970,6 @@ impl LegacyPaths {
     }
 }
 
-/// `app_data_dir/accounts/<account>`, which holds the `mls` root and its lock.
-fn account_dir(paths: &AccountPaths) -> Result<PathBuf, CoreError> {
-    paths.root.parent().map(Path::to_path_buf).ok_or_else(|| {
-        CoreError::storage("legacy account directory", "the account root has no parent")
-    })
-}
-
 /// Native roots the import may write: one per Expo account, before any
 /// marker check (taking an unneeded lease is harmless). Creates their parents,
 /// where the lease's lock file lives.
@@ -998,7 +985,7 @@ fn native_roots(
         .into_iter()
         .map(|account| {
             let paths = AccountPaths::new(&config.app_data_dir, &account.user_id);
-            fs::create_dir_all(account_dir(&paths)?)
+            fs::create_dir_all(&paths.directory)
                 .map_err(|e| CoreError::storage("legacy account directory creation", e))?;
             Ok(paths.root)
         })

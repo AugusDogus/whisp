@@ -2,7 +2,7 @@
 use crate::CoreError;
 use std::path::{Path, PathBuf};
 
-/// Which native shell hosts the core. Used for device naming and diagnostics.
+/// Which native shell hosts the core. Sets `x-trpc-source` and the push platform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum Platform {
     Ios,
@@ -26,10 +26,10 @@ pub struct CoreConfig {
     /// Never hard-code production: inject per build configuration.
     pub api_base_url: String,
     /// Absolute, private, backup-excluded directory that survives app restarts
-    /// (iOS: Application Support/whisp; Android: `filesDir/whisp`).
+    /// (iOS: Application Support/whisp-core; Android: `noBackupFilesDir/whisp`).
     pub app_data_dir: String,
-    /// Absolute private cache directory for decrypted temp files and ciphertext
-    /// downloads (iOS: Caches/whisp; Android: `cacheDir/whisp`).
+    /// Absolute private cache directory for decrypted temp files
+    /// (iOS: Caches/whisp-core; Android: `cacheDir/whisp`).
     pub cache_dir: String,
     pub platform: Platform,
     /// Marketing version, e.g. `1.0.0 (42)`. Sent as diagnostics only.
