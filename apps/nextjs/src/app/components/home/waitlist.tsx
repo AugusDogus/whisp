@@ -1,16 +1,11 @@
 import { appRouter, createTRPCContext } from "@acme/api";
 
 import { auth } from "~/auth/server";
-import { cn } from "~/lib/utils";
 import { TRPCReactProvider } from "~/trpc/react";
 
 import { WaitlistButton } from "./waitlist-button";
 
-interface WaitlistFormProps {
-  className?: string;
-}
-
-export async function WaitlistForm({ className }: WaitlistFormProps) {
+export async function WaitlistForm() {
   // Fetch count on the server using the router directly
   const ctx = await createTRPCContext({
     headers: new Headers(),
@@ -20,12 +15,7 @@ export async function WaitlistForm({ className }: WaitlistFormProps) {
   const { count } = await caller.waitlist.getCount();
 
   return (
-    <div
-      className={cn(
-        "mx-auto flex w-full max-w-3xl flex-col items-center justify-center gap-4",
-        className,
-      )}
-    >
+    <div className="mx-auto flex w-full max-w-3xl flex-col items-center justify-center gap-4">
       <TRPCReactProvider>
         <WaitlistButton />
       </TRPCReactProvider>
