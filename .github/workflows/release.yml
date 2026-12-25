@@ -403,9 +403,19 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          cache-provider: basic
-          # A release build must not reuse or leave state for other workflows.
-          cache-read-only: true
+          cache-disabled: true
+
+      # Native Android's cache from main. Never saved here, so a release build
+      # leaves no state for other workflows.
+      - name: Restore the Gradle cache
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: gradle-lint-assemble-${{ runner.os }}-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle.properties', 'apps/android/gradle/**', 'packages/whisp-core/android/build.gradle.kts') }}
+          restore-keys: gradle-lint-assemble-${{ runner.os }}-
 
       - name: Build whisp-core for Android
         run: packages/whisp-core/scripts/build-android.sh

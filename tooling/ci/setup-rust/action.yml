@@ -9,6 +9,10 @@ inputs:
   workspaces:
     description: "Newline-separated `<crate dir> -> <target dir>` pairs to cache (Swatinem/rust-cache syntax)"
     required: true
+  shared-key:
+    description: "Cache name to share between jobs (default: one cache per job)"
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -33,3 +37,7 @@ runs:
     - uses: Swatinem/rust-cache@v2
       with:
         workspaces: ${{ inputs.workspaces }}
+        shared-key: ${{ inputs.shared-key }}
+        # Pull requests read main's cache. Their own copies (about 700 MB each)
+        # pushed it out of the repository's 10 GB.
+        save-if: ${{ github.event_name != 'pull_request' }}

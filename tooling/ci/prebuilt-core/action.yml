@@ -1,0 +1,85 @@
+name: "Prebuilt whisp-core"
+description: "Restores the compiled whisp-core for one platform, or builds and caches it when its sources changed"
+
+inputs:
+  platform:
+    description: "apple or android"
+    required: true
+  toolchain:
+    description: "Platform toolchain, such as xcode26.3 or ndk27.1.12297006; part of the cache key"
+    required: true
+  targets:
+    description: "Comma-separated Rust targets to build"
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Cache keys cannot contain commas.
+    - name: Name the build
+      id: build
+      shell: bash
+      env:
+        TARGETS: ${{ inputs.targets }}
+      run: echo "targets=${TARGETS//,/+}" >> "$GITHUB_OUTPUT"
+
+    # The key covers every input of the build, and there are no restore-keys: a hit
+    # is the output of exactly these sources, anything else is built from scratch.
+    - name: Restore whisp-core
+      id: cache
+      uses: actions/cache/restore@v5
+      with:
+        path: |
+          packages/whisp-core/apple/WhispCoreFFI.xcframework
+          packages/whisp-core/apple/Sources/WhispCore/WhispCore.swift
+          packages/whisp-core/android/src/main/jniLibs
+          packages/whisp-core/android/src/main/kotlin
+        key: whisp-core-${{ inputs.platform }}-${{ runner.os }}-${{ inputs.toolchain }}${{ env.CARGO_NDK_VERSION && format('-cargo-ndk{0}', env.CARGO_NDK_VERSION) }}-rust${{ env.RUST_TOOLCHAIN }}-${{ steps.build.outputs.targets }}-${{ hashFiles('packages/whisp-core/Cargo.*', 'packages/whisp-core/uniffi.toml', 'packages/whisp-core/src/**', 'packages/whisp-core/macros/Cargo.*', 'packages/whisp-core/macros/src/**', 'packages/whisp-core/scripts/**', 'packages/whisp-mls/Cargo.*', 'packages/whisp-mls/src/**', 'tooling/ci/prebuilt-core/**') }}
+
+    - name: Set up Rust
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: ./tooling/ci/setup-rust
+      with:
+        targets: ${{ inputs.targets }}
+        workspaces: packages/whisp-core -> target
+        shared-key: whisp-core-${{ inputs.toolchain }}-${{ steps.build.outputs.targets }}
+
+    # The runner image sets ANDROID_NDK_HOME to its own NDK, so point it at the pinned one.
+    - name: Install the Android NDK
+      if: steps.cache.outputs.cache-hit != 'true' && inputs.platform == 'android'
+      shell: bash
+      env:
+        TOOLCHAIN: ${{ inputs.toolchain }}
+      run: |
+        version="${TOOLCHAIN#ndk}"
+        yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" >/dev/null || true
+        grep -q "Pkg.Revision = $version" "$ANDROID_HOME/ndk/$version/source.properties"
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$version" >> "$GITHUB_ENV"
+
+    # The Rust cache keeps ~/.cargo/bin, so this only compiles on a cache miss.
+    - name: Install cargo-ndk
+      if: steps.cache.outputs.cache-hit != 'true' && inputs.platform == 'android'
+      shell: bash
+      run: |
+        if [[ "$(cargo ndk --version 2>/dev/null)" != "cargo-ndk $CARGO_NDK_VERSION" ]]; then
+          cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked --force
+        fi
+
+    - name: Build whisp-core
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        PLATFORM: ${{ inputs.platform }}
+        WHISP_CORE_TARGETS: ${{ inputs.targets }}
+      run: packages/whisp-core/scripts/build-"$PLATFORM".sh
+
+    - name: Cache whisp-core
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: |
+          packages/whisp-core/apple/WhispCoreFFI.xcframework
+          packages/whisp-core/apple/Sources/WhispCore/WhispCore.swift
+          packages/whisp-core/android/src/main/jniLibs
+          packages/whisp-core/android/src/main/kotlin
+        key: ${{ steps.cache.outputs.cache-primary-key }}
