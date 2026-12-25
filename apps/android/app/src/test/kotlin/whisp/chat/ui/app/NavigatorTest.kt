@@ -94,6 +94,29 @@ class NavigatorTest {
     }
 
     @Test
+    fun `a friend notification over a viewer does not leave it to reopen`() {
+        navigator.select(TopLevel.Profile)
+        navigator.openNotification(listOf(Route.Friends, viewer))
+
+        navigator.openNotification(listOf(Route.Friends, Route.AddFriends()))
+
+        assertEquals(listOf(Route.Camera, Route.Friends, Route.AddFriends()), navigator.entries)
+        navigator.select(TopLevel.Profile)
+        assertEquals(listOf(Route.Camera, Route.Profile), navigator.entries)
+    }
+
+    @Test
+    fun `an add link over a viewer does not leave it to reopen`() {
+        navigator.push(Route.Camera, viewer)
+
+        navigator.openFromFriends(Route.AddFriends("maya"))
+
+        assertEquals(listOf(Route.Camera, Route.Friends, Route.AddFriends("maya")), navigator.entries)
+        navigator.select(TopLevel.Camera)
+        assertEquals(listOf(Route.Camera), navigator.entries)
+    }
+
+    @Test
     fun `on the home pager the roots are one page and pushed screens sit on it`() {
         assertEquals(listOf(Route.Home), navigator.pagedEntries)
         navigator.select(TopLevel.Friends)
