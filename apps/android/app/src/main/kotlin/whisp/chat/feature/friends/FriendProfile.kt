@@ -1,6 +1,5 @@
 package whisp.chat.feature.friends
 
-import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,7 +33,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -66,6 +64,7 @@ import whisp.chat.feature.safety.SafetyMessage
 import whisp.chat.feature.safety.SafetyPrompts
 import whisp.chat.feature.safety.SafetyUser
 import whisp.chat.feature.safety.UserSafetyViewModel
+import whisp.chat.feature.send.openUrl
 import whisp.chat.ui.components.AvatarRing
 import whisp.chat.ui.components.ConfirmDialog
 import whisp.chat.ui.components.EncryptionRow
@@ -181,7 +180,7 @@ fun FriendProfileRoute(
         onSend = onSend,
         onHistory = onHistory,
         onDiscord = state.friend?.discordId?.let { id ->
-            { context.startActivity(Intent(Intent.ACTION_VIEW, "https://discord.com/users/$id".toUri())) }
+            { context.openUrl("https://discord.com/users/$id") }
         },
         onRemove = viewModel::remove,
         onReport = { safety.requestReport(SafetyUser(userId, state.friend?.name ?: name)) },
