@@ -316,10 +316,7 @@ class EncryptionRecoveryViewModel(private val core: WhispCoreInterface) : ViewMo
     }
 
     fun cancel() {
-        val state = _state.value
-        if (state is EncryptionResetState.Confirm || state is EncryptionResetState.Failed || state == EncryptionResetState.Changed) {
-            _state.value = EncryptionResetState.Idle
-        }
+        if (_state.value is EncryptionResetState.Confirm) _state.value = EncryptionResetState.Idle
     }
 }
 
