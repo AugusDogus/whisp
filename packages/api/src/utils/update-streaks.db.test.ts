@@ -1,3 +1,5 @@
+import type { TransactionMode } from "@libsql/client";
+
 import { createClient } from "@libsql/client";
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -18,7 +20,7 @@ const client = createClient({ url: `file:${join(directory, "test.db")}` });
 const queries: string[] = [];
 let transactions = 0;
 const transaction = client.transaction.bind(client);
-client.transaction = (mode) => {
+client.transaction = (mode?: TransactionMode) => {
   transactions++;
   return transaction(mode);
 };
@@ -94,6 +96,7 @@ test.skipIf(!sqldBinary)(
   async () => {
     const sqld = await startSqld(sqldBinary ?? "sqld");
     let reads = 0;
+    const bothRead = Promise.withResolvers<void>();
     // Holds each read's response until the other send has read too. A send
     // waiting for the write lock cannot read, so stop holding after a second.
     const overlapping = createClient({
@@ -102,8 +105,8 @@ test.skipIf(!sqldBinary)(
         const body = await request.clone().text();
         const response = await fetch(request);
         if (body.includes("select")) {
-          reads++;
-          for (let i = 0; i < 50 && reads < 2; i++) await Bun.sleep(20);
+          if (++reads === 2) bothRead.resolve();
+          await Promise.race([bothRead.promise, Bun.sleep(1000)]);
         }
         return response;
       },
