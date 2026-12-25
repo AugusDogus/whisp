@@ -225,7 +225,7 @@ final class CameraModel {
     }
     shutterCount += 1
     recordingStarted = .now
-    recordingDone = Task { await self.complete(recorded) }
+    recordingDone = Task { await self.complete(recorded, url: url) }
     // Released while the camera was starting the file.
     if pendingStart == .stopRequested { await stopRecording() }
   }
@@ -251,7 +251,7 @@ final class CameraModel {
 
   func clearRecordingProblem() { recordingProblem = nil }
 
-  private func complete(_ recorded: Task<URL, any Error>) async {
+  private func complete(_ recorded: Task<URL, any Error>, url: URL) async {
     defer {
       recordingStarted = nil
       recordingDone = nil
@@ -265,6 +265,7 @@ final class CameraModel {
       }
       capture = Capture(fileURL: url, media: media)
     } catch {
+      CaptureStore.remove(url)
       Observability.record(error, during: "record video")
       Logger.camera.error("Recording failed: \(error.localizedDescription, privacy: .private)")
       recordingProblem = Problem(kind: .failure, title: "Video not recorded", message: error.localizedDescription)

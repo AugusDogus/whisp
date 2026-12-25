@@ -990,7 +990,13 @@ struct CameraScreen: View {
   /// kept until the send is queued, so backing out keeps the captions editable.
   private func send(_ capture: Capture, edits: CaptureEdits, to target: SendTarget) async throws(Problem) -> Bool {
     preparation = .send
-    defer { preparation = nil }
+    // Queueing holds its own assertion. The export before it needs one too.
+    let assertion = BackgroundAssertion()
+    assertion.begin(name: "Prepare whisp")
+    defer {
+      assertion.end()
+      preparation = nil
+    }
     let rendered: Capture
     do {
       rendered = try await edits.render(capture, for: .send)
