@@ -89,6 +89,78 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun `the picker shows the known friends and groups while fresh ones load`() = runTest(main.dispatcher) {
+        val fetched = CompletableDeferred<List<Friend>>()
+        val climbing = GroupSummary("g", "Climbing", 3u, emptyList(), null, false, 0u)
+        core.onFriends = { fetched.await() }
+        core.onGroups = { listOf(climbing) }
+        target.value = SendTarget.Group("g", "Climbing")
+        val vm = viewModel()
+        vm.capturePhoto()
+        advanceUntilIdle()
+        assertEquals(FriendsState.Loading, vm.review().picker.friends)
+
+        core.publishFriends(listOf(Friend("a", "Avery", null, 1u), Friend("r", "Riley", null, 9u)))
+        advanceUntilIdle()
+        // Groups are not known yet: showing none would drop the preselected one.
+        assertEquals(FriendsState.Loading, vm.review().picker.friends)
+
+        core.publishGroups(listOf(climbing))
+        advanceUntilIdle()
+        val known = vm.review().picker.friends as FriendsState.Loaded
+        assertEquals(listOf("r", "a"), known.friends.map { it.id })
+        assertEquals("g", vm.review().picker.selectedGroupId)
+
+        fetched.complete(listOf(Friend("s", "Sam", null, 2u)))
+        advanceUntilIdle()
+        assertEquals(listOf("s"), (vm.review().picker.friends as FriendsState.Loaded).friends.map { it.id })
+    }
+
+    @Test
+    fun `a failed refresh keeps the known friends and groups`() = runTest(main.dispatcher) {
+        val climbing = GroupSummary("g", "Climbing", 3u, emptyList(), null, false, 0u)
+        val fetched = CompletableDeferred<List<Friend>>()
+        core.onFriends = { fetched.await() }
+        core.onGroups = { throw CoreException.Network("offline") }
+        val vm = viewModel()
+        vm.capturePhoto()
+        advanceUntilIdle()
+        core.publishFriends(listOf(Friend("a", "Avery", null, 1u)))
+        core.publishGroups(listOf(climbing))
+        advanceUntilIdle()
+
+        fetched.completeExceptionally(CoreException.Network("offline"))
+        advanceUntilIdle()
+
+        val kept = vm.review().picker.friends as FriendsState.Loaded
+        assertEquals(listOf("a"), kept.friends.map { it.id })
+        assertEquals(listOf(climbing), kept.groups)
+    }
+
+    @Test
+    fun `fresh friends keep the known groups when groups fail to load`() = runTest(main.dispatcher) {
+        val climbing = GroupSummary("g", "Climbing", 3u, emptyList(), null, false, 0u)
+        val fetched = CompletableDeferred<List<Friend>>()
+        core.onFriends = { fetched.await() }
+        core.onGroups = { throw CoreException.Network("offline") }
+        target.value = SendTarget.Group("g", "Climbing")
+        val vm = viewModel()
+        vm.capturePhoto()
+        advanceUntilIdle()
+        core.publishFriends(emptyList())
+        core.publishGroups(listOf(climbing))
+        advanceUntilIdle()
+
+        fetched.complete(listOf(Friend("s", "Sam", null, 2u)))
+        advanceUntilIdle()
+
+        val shown = vm.review().picker.friends as FriendsState.Loaded
+        assertEquals(listOf("s"), shown.friends.map { it.id })
+        assertEquals(listOf(climbing), shown.groups)
+        assertEquals("g", vm.review().picker.selectedGroupId)
+    }
+
+    @Test
     fun `a photo of someone's whisp code offers to add them, and other captures don't`() = runTest(main.dispatcher) {
         val vm = viewModel()
         val photo = vm.newCaptureFile(MediaKind.PHOTO).apply { writeText("jpeg") }
