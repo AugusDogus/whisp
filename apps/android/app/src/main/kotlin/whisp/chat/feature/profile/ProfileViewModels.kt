@@ -191,10 +191,6 @@ class AccountViewModel(
             }
         }
     }
-
-    fun clearError() {
-        if (_delete.value is DeleteState.Failed) _delete.value = DeleteState.Idle
-    }
 }
 
 // ---------------------------------------------------------------- Devices
