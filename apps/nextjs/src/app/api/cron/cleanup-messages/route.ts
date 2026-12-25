@@ -26,7 +26,6 @@ function matchesBearer(header: string | null, secret: string | undefined) {
  * This endpoint is triggered by Vercel Cron (see vercel.json).
  */
 export async function GET(request: Request) {
-  // Verify the request is from Vercel Cron
   if (!matchesBearer(request.headers.get("authorization"), env.CRON_SECRET)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
