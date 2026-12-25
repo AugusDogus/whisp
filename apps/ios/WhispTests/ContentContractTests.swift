@@ -188,6 +188,20 @@ final class RecordedSends: SendScheduling {
     await viewer.close()
   }
 
+  @Test func aVideoOpenedBeforeItsRowKnowsTheKindShowsProgress() async throws {
+    var item = PreviewData.inbox()[0]
+    item.mediaKind = nil
+    let core = GatedOpenCore()
+    let viewer = ViewerModel(request: ViewerRequest(ViewerEntry(item: item, sender: maya)), core: core)
+    let opening = Task { await viewer.open() }
+    try await waitUntil { core.pendingOpens == ["d-1"] }
+    #expect(!viewer.showsFuse)
+    core.resolve("d-1")
+    await opening.value
+    #expect(viewer.showsFuse)
+    await viewer.close()
+  }
+
   @Test func anAlreadyOpenedWhispCannotBeRetried() async throws {
     let viewer = ViewerModel(
       request: ViewerRequest(ViewerEntry(item: PreviewData.inbox()[0], sender: maya)), core: AlreadyOpenedCore())

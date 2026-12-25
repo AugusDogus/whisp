@@ -213,7 +213,7 @@ struct ViewerScreen: View {
     VStack(spacing: 12) {
       // The fuse row keeps its height when there is no fuse, so the chrome
       // never shifts between whisps.
-      let showsFuse = model.request.entries.count > 1 || model.current.item.mediaKind == .video
+      let showsFuse = model.showsFuse
       // Reads playback progress itself, so video ticks redraw the fuse, not the viewer.
       LiveFuse(model: model, burning: !isFailed)
         .opacity(showsFuse ? 1 : 0)
