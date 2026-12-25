@@ -689,7 +689,7 @@ import WhispCore
       model.sendGate.cancel()
       pending.cancel()
     }
-    try await render("send-sheet-suspended", settle: .seconds(1.5)) {
+    try await render("send-sheet-suspended", settle: .seconds(1.5), capturing: .whenStill) {
       captureBackdrop(PreviewData.capture).sendGatePrompt(model.sendGate).environment(model)
     }
   }
@@ -701,7 +701,7 @@ import WhispCore
       model.sendGate.cancel()
       pending.cancel()
     }
-    try await render("terms-prompt", settle: .seconds(1.5)) {
+    try await render("terms-prompt", settle: .seconds(1.5), capturing: .whenStill) {
       Color.black.sendGatePrompt(model.sendGate).environment(model)
     }
   }
