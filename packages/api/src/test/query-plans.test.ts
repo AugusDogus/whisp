@@ -103,3 +103,29 @@ test("MLS retention reads only the conversation's drafts and each one's own deli
   );
   expect(detail).not.toMatch(/SCAN (mls_draft|message_delivery)\b/);
 });
+
+// SQLite's plan depends on how many values are listed, so use a send that
+// reaches many devices. KeyPackages of every user share one table.
+test("sending to many devices never reads every user's KeyPackages", async () => {
+  const { reserveKeyPackages } = await import("../services/mls-operation");
+  const { suiteDevices } = await import("../services/mls-preparation");
+  const { drizzle } = await import("drizzle-orm/libsql");
+  const schema = await import("@acme/db/schema");
+  let statement = "";
+  const database = drizzle({
+    client,
+    schema,
+    logger: { logQuery: (query) => (statement = query) },
+  });
+  const many = Array.from({ length: 11 }, (_, index) => `id-${index}`);
+
+  await reserveKeyPackages(database, many, "operation");
+  expect(await plan(statement.replaceAll("?", "'x'"))).toContain(
+    "SEARCH mls_key_package USING INDEX sqlite_autoindex_mls_key_package_1 (id=?)",
+  );
+
+  await suiteDevices(database, many, "device");
+  const devices = await plan(statement.replaceAll("?", "'x'"));
+  expect(devices).toContain("mls_key_package_device_idx (deviceId=?)");
+  expect(devices).not.toMatch(/SCAN mls_(key_package|device)\b/);
+});
