@@ -98,6 +98,9 @@ export function initAuth(options: {
       expiresIn: 60 * 60 * 24 * 400, // 400 days (max cookie lifetime browsers allow)
       updateAge: 60 * 60 * 24 * 30, // roll the window forward on use, at most monthly
     },
+    // Load a session and its user in one round trip, on every authenticated
+    // request. Uses the relations in packages/db/src/auth-schema.ts.
+    advanced: { database: { joins: true } },
     plugins: [
       oAuthProxy({
         currentURL: options.baseUrl,

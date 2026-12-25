@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import { index, sqliteTable } from "drizzle-orm/sqlite-core";
 
 export const user = sqliteTable(
@@ -86,4 +86,17 @@ export const verification = sqliteTable("verification", (t) => ({
   expiresAt: t.integer({ mode: "timestamp" }).notNull(),
   createdAt: t.integer({ mode: "timestamp" }),
   updatedAt: t.integer({ mode: "timestamp" }),
+}));
+
+export const userRelations = relations(user, ({ many }) => ({
+  sessions: many(session),
+  accounts: many(account),
+}));
+
+export const sessionRelations = relations(session, ({ one }) => ({
+  user: one(user, { fields: [session.userId], references: [user.id] }),
+}));
+
+export const accountRelations = relations(account, ({ one }) => ({
+  user: one(user, { fields: [account.userId], references: [user.id] }),
 }));
