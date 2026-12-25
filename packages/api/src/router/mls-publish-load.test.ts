@@ -99,7 +99,7 @@ describe.skipIf(!sqldBinary)("mls.publish under a stalled API", () => {
 
   afterAll(async () => {
     mock.restore();
-    await sqld?.stop();
+    await sqld.stop();
   });
 
   test(

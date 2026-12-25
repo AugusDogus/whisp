@@ -99,7 +99,7 @@ CREATE TABLE message_delivery (id TEXT PRIMARY KEY, messageId TEXT, recipientId 
 
   afterAll(async () => {
     mock.restore();
-    await sqld?.stop();
+    await sqld.stop();
   });
 
   test("each conversation reserves its own key of the sender's other device", async () => {
