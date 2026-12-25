@@ -17,7 +17,6 @@ export function authEnv() {
       DISCORD_BOT_TOKEN: z.string().min(1),
     },
     experimental__runtimeEnv: {},
-    skipValidation:
-      !!process.env.CI || process.env.npm_lifecycle_event === "lint",
+    skipValidation: !!process.env.CI,
   });
 }
