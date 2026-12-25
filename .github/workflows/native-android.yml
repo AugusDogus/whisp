@@ -66,6 +66,7 @@ jobs:
           platform: android
           toolchain: ndk${{ env.NDK_VERSION }}
           targets: aarch64-linux-android
+          save-rust-cache: false
 
       # Cached below instead: this action's basic cache starts empty whenever a Gradle file changes.
       - &gradle
