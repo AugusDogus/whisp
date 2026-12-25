@@ -580,4 +580,34 @@ class ViewerViewModelTest {
 
         assertEquals(listOf("d1"), releasedAfterOpen)
     }
+
+    @Test
+    fun `recreating the activity keeps the whisp open`() = runTest(main.dispatcher) {
+        val releases = mutableListOf<String>()
+        core.onRelease = { releases += it }
+        val vm = viewModel("d1")
+        runCurrent()
+        vm.onStop(recreating = true)
+        vm.onStart()
+        advanceUntilIdle()
+        assertEquals(true, vm.state.value is ViewerUiState.Showing)
+        assertEquals(emptyList<String>(), releases)
+
+        vm.onStop(recreating = false)
+        advanceUntilIdle()
+        assertEquals(ViewerUiState.Closed, vm.state.value)
+        assertEquals(listOf("d1"), releases)
+    }
+
+    @Test
+    fun `a recreated activity that never shows the viewer still releases the whisp`() = runTest(main.dispatcher) {
+        val releases = mutableListOf<String>()
+        core.onRelease = { releases += it }
+        val vm = viewModel("d1")
+        runCurrent()
+        vm.onStop(recreating = true)
+        advanceUntilIdle()
+        assertEquals(ViewerUiState.Closed, vm.state.value)
+        assertEquals(listOf("d1"), releases)
+    }
 }

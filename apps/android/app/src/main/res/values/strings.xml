@@ -601,6 +601,7 @@
     <string name="send_selected">Selected</string>
     <string name="send_capture_preview">Your capture</string>
     <string name="viewer_reply">Reply</string>
+    <string name="viewer_play">Play video</string>
     <string name="viewer_in_group">in %1$s</string>
     <string name="viewer_hint_next">Viewing once · tap for next</string>
     <string name="viewer_hint_close">Viewing once · tap to close</string>
