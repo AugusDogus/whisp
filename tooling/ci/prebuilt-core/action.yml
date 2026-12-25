@@ -6,7 +6,7 @@ inputs:
     description: "apple or android"
     required: true
   toolchain:
-    description: "Platform toolchain version (Xcode or NDK); part of the cache key"
+    description: "Platform toolchain, such as xcode26.3 or ndk27.1.12297006; part of the cache key"
     required: true
   targets:
     description: "Comma-separated Rust targets to build"
@@ -34,7 +34,7 @@ runs:
           packages/whisp-core/apple/Sources/WhispCore/WhispCore.swift
           packages/whisp-core/android/src/main/jniLibs
           packages/whisp-core/android/src/main/kotlin
-        key: whisp-core-${{ inputs.platform }}-${{ runner.os }}-${{ inputs.toolchain }}-rust${{ env.RUST_TOOLCHAIN }}-${{ steps.build.outputs.targets }}-${{ hashFiles('packages/whisp-core/Cargo.*', 'packages/whisp-core/uniffi.toml', 'packages/whisp-core/src/**', 'packages/whisp-core/macros/Cargo.*', 'packages/whisp-core/macros/src/**', 'packages/whisp-core/scripts/**', 'packages/whisp-mls/Cargo.*', 'packages/whisp-mls/src/**', 'tooling/ci/prebuilt-core/**') }}
+        key: whisp-core-${{ inputs.platform }}-${{ runner.os }}-${{ inputs.toolchain }}${{ env.CARGO_NDK_VERSION && format('-cargo-ndk{0}', env.CARGO_NDK_VERSION) }}-rust${{ env.RUST_TOOLCHAIN }}-${{ steps.build.outputs.targets }}-${{ hashFiles('packages/whisp-core/Cargo.*', 'packages/whisp-core/uniffi.toml', 'packages/whisp-core/src/**', 'packages/whisp-core/macros/Cargo.*', 'packages/whisp-core/macros/src/**', 'packages/whisp-core/scripts/**', 'packages/whisp-mls/Cargo.*', 'packages/whisp-mls/src/**', 'tooling/ci/prebuilt-core/**') }}
 
     - name: Set up Rust
       if: steps.cache.outputs.cache-hit != 'true'
@@ -43,6 +43,18 @@ runs:
         targets: ${{ inputs.targets }}
         workspaces: packages/whisp-core -> target
         shared-key: whisp-core-${{ inputs.toolchain }}-${{ steps.build.outputs.targets }}
+
+    # The runner image sets ANDROID_NDK_HOME to its own NDK, so point it at the pinned one.
+    - name: Install the Android NDK
+      if: steps.cache.outputs.cache-hit != 'true' && inputs.platform == 'android'
+      shell: bash
+      env:
+        TOOLCHAIN: ${{ inputs.toolchain }}
+      run: |
+        version="${TOOLCHAIN#ndk}"
+        yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" >/dev/null || true
+        grep -q "Pkg.Revision = $version" "$ANDROID_HOME/ndk/$version/source.properties"
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$version" >> "$GITHUB_ENV"
 
     # The Rust cache keeps ~/.cargo/bin, so this only compiles on a cache miss.
     - name: Install cargo-ndk
