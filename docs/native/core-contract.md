@@ -463,50 +463,8 @@ every channel (friends, requests, groups, and zero counts too). The `Subscriptio
 stays active until `cancel()`, or until its last reference is released (Swift
 `deinit`, Kotlin `close()`). Keep it in the view model.
 
-Swift (`AsyncStream` bridge):
-
-```swift
-import WhispCore
-
-private final class SessionForwarder: SessionListener {
-  let continuation: AsyncStream<SessionState>.Continuation
-  init(_ continuation: AsyncStream<SessionState>.Continuation) { self.continuation = continuation }
-  func onSessionChanged(state: SessionState) { continuation.yield(state) }
-}
-
-extension WhispCore {
-  func sessionStates() -> AsyncStream<SessionState> {
-    AsyncStream { continuation in
-      let subscription = subscribeSession(listener: SessionForwarder(continuation))
-      continuation.onTermination = { _ in subscription.cancel() }
-    }
-  }
-}
-
-@Observable @MainActor
-final class RootModel {
-  var session: SessionState = .unknown
-  func observe(_ core: WhispCore) async {
-    for await state in core.sessionStates() { session = state }
-  }
-}
-```
-
-Kotlin (`callbackFlow` into `StateFlow`):
-
-```kotlin
-fun WhispCore.sessionStates(): Flow<SessionState> = callbackFlow {
-    val subscription = subscribeSession(object : SessionListener {
-        override fun onSessionChanged(state: SessionState) { trySend(state) }
-    })
-    awaitClose { subscription.close() }
-}
-
-class RootViewModel(core: WhispCore) : ViewModel() {
-    val session: StateFlow<SessionState> = core.sessionStates()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, SessionState.Unknown)
-}
-```
+Every channel is bridged to a stream in `apps/ios/Whisp/Core/CoreStreams.swift`
+(`AsyncStream`) and `apps/android/app/src/main/kotlin/whisp/chat/data/CoreStreams.kt` (`Flow`).
 
 ## Secure storage
 
@@ -534,23 +492,8 @@ read the session and the MLS storage key to confirm delivery.
   Throw `Locked` only for `UserNotAuthenticatedException` or when credential
   storage is unavailable (before first unlock, direct boot).
 
-```swift
-final class KeychainStore: SecureStore {
-  private let service = "whisp.core"
-  func get(key: String) throws -> Data? { /* SecItemCopyMatching; nil on errSecItemNotFound;
-    throw SecureStoreError.Locked on errSecInteractionNotAllowed */ }
-  func set(key: String, value: Data) throws { /* SecItemUpdate, else SecItemAdd */ }
-  func delete(key: String) throws { /* SecItemDelete; ignore errSecItemNotFound */ }
-}
-```
-
-```kotlin
-class KeystoreStore(context: Context) : SecureStore {
-    override fun get(key: String): ByteArray? = TODO("decrypt with the Keystore key")
-    override fun set(key: String, value: ByteArray) = TODO("encrypt and write atomically")
-    override fun delete(key: String) = TODO("remove; missing is fine")
-}
-```
+Implementations: `apps/ios/Whisp/Core/KeychainStore.swift` and
+`apps/android/app/src/main/kotlin/whisp/chat/data/KeystoreSecureStore.kt`.
 
 ## Sign-in (Better Auth expo flow)
 
@@ -712,68 +655,8 @@ redirects; do not log the URL. Rust decides success from the status code.
   file with `HttpURLConnection` and fixed-length streaming mode, then record the
   result and continue the loop.
 
-```kotlin
-class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        val core = (applicationContext as WhispApplication).container.core
-        val jobId = inputData.getString("jobId") ?: return Result.failure()
-        return try {
-            run(core, jobId)
-        } catch (e: CoreException.ProtectedDataUnavailable) {
-            Result.retry()
-        } catch (e: CoreException.Network) {
-            Result.retry()
-        } catch (e: CoreException.NotSignedIn) {
-            Result.success()
-        }
-    }
-
-    private suspend fun run(core: WhispCore, jobId: String): Result {
-        var confirmations = 0
-        while (true) {
-            when (val step = core.advanceSend(jobId)) {
-                is SendStep.Compress -> try {
-                    compress(step.mediaKind, step.sourcePath, step.outputPath)
-                } catch (e: IOException) {
-                    return outcome(core.reportSendInterruption(jobId, SendInterruption.COMPRESSION))
-                }
-                is SendStep.Upload -> core.recordTransferResult(step.transfer.tag, upload(step.transfer))
-                SendStep.AwaitDeliveryConfirmation -> {
-                    if (confirmations == 3) return Result.retry()
-                    delay(250L shl confirmations++)
-                }
-                SendStep.Continue -> Unit
-                else -> return outcome(step)
-            }
-        }
-    }
-
-    private fun outcome(step: SendStep) =
-        if (step is SendStep.RetryLater) Result.retry() else Result.success()
-}
-```
-
-```swift
-func run(jobId: String, core: WhispCore) async throws -> Bool { // true = finished
-  var confirmations = 0
-  while true {
-    switch try await core.advanceSend(jobId: jobId) {
-    case let .compress(mediaKind, sourcePath, outputPath):
-      do { try await Compressor.compress(mediaKind, from: sourcePath, to: outputPath) }
-      catch { _ = try await core.reportSendInterruption(jobId: jobId, reason: .compression); return false }
-    case let .upload(transfer):
-      try TransferQueue.shared.start(transfer)  // background URLSession; resumes later
-      return false
-    case .awaitDeliveryConfirmation:
-      guard confirmations < 3 else { return false }
-      try await Task.sleep(for: .milliseconds(250 << confirmations)); confirmations += 1
-    case .continue: continue
-    case .retryLater, .blocked: return false
-    case .sent, .failed: return true
-    }
-  }
-}
-```
+Worker loops: `apps/ios/Whisp/Send/SendRunner.swift` and
+`apps/android/app/src/main/kotlin/whisp/chat/feature/send/SendLoop.kt`.
 
 iOS scheduling uses a `BGProcessingTaskRequest` (`whisp.chat.send`, requires
 network) as a safety net, an immediate run inside `beginBackgroundTask` when
@@ -991,29 +874,7 @@ Friend rows are derived in Rust (ported from Expo `useFriendRows`): server
 streak and last-activity fields, unread direct whisps from the inbox snapshot,
 and this device's outbox (a queued, retrying, blocked, or failed job to that
 friend overrides the row; a sent job newer than the server's activity shows
-`Sent(opened: false)`). The same listener-to-stream bridge shown above works
-for every channel:
-
-```swift
-private final class FriendsForwarder: FriendsListener {
-  let continuation: AsyncStream<[Friend]>.Continuation
-  init(_ continuation: AsyncStream<[Friend]>.Continuation) { self.continuation = continuation }
-  func onFriendsChanged(friends: [Friend]) { continuation.yield(friends) }
-}
-let friendRows = AsyncStream { continuation in
-  let subscription = core.subscribeFriends(listener: FriendsForwarder(continuation))
-  continuation.onTermination = { _ in subscription.cancel() }
-}
-```
-
-```kotlin
-fun WhispCore.counts(): Flow<InboxCounts> = callbackFlow {
-    val subscription = subscribeInboxCounts(object : InboxCountsListener {
-        override fun onInboxCountsChanged(counts: InboxCounts) { trySend(counts) }
-    })
-    awaitClose { subscription.close() }
-}
-```
+`Sent(opened: false)`).
 
 ## Friends
 
