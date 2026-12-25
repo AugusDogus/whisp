@@ -1041,7 +1041,6 @@ fun DevicesScreen(
     onBack: () -> Unit,
     onRevoke: (RegisteredDevice) -> Unit,
     onRetry: () -> Unit,
-    now: Instant = Instant.now(),
 ) {
     var confirm by remember { mutableStateOf<RegisteredDevice?>(null) }
     SettingsScaffold(stringResource(R.string.devices_title), onBack, snackbarHostState) {
@@ -1060,7 +1059,7 @@ fun DevicesScreen(
             is Load.Failed -> item(key = "failed") { ErrorPane(stringResource(R.string.devices_failed), load.error, onRetry) }
             is Load.Loaded -> itemsIndexed(load.value, key = { _, device -> device.id }) { index, device ->
                 val name = device.name ?: stringResource(if (device.isCurrent) R.string.devices_this else R.string.devices_unnamed)
-                val added = stringResource(R.string.devices_added, AddedDate.format(device.createdAt))
+                val added = stringResource(R.string.devices_added, addedDate(device.createdAt))
                 SettingsRow(
                     icon = if (name.contains("iphone", ignoreCase = true) || name.contains("ipad", ignoreCase = true)) Icons.Rounded.PhoneIphone else Icons.Rounded.Smartphone,
                     label = name,
@@ -1100,12 +1099,10 @@ fun DevicesScreen(
 }
 
 /** "Dec 1, 2026": when a device was added, in the reader's locale. */
-private object AddedDate {
-    fun format(at: Instant): String =
-        java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
-            .withZone(java.time.ZoneId.systemDefault())
-            .format(at)
-}
+private fun addedDate(at: Instant): String =
+    java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
+        .withZone(java.time.ZoneId.systemDefault())
+        .format(at)
 
 // ---------------------------------------------------------------- Encryption recovery
 
