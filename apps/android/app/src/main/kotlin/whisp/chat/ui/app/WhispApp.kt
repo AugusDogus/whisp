@@ -1,5 +1,6 @@
 package whisp.chat.ui.app
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
@@ -309,10 +310,15 @@ private fun SignedInGraph(container: AppContainer, account: Account, notices: Li
 /**
  * Leaving the app ends the viewing, so the viewer leaves the back stack before that is
  * saved. Restored after process death, it would open its whisps without a tap.
+ * A recreated activity keeps the route: its closed view model is retained, and only
+ * popping the entry there clears it. Otherwise opening the same whisps would find it closed.
  */
 @Composable
 internal fun PopViewerOnStop(navigator: Navigator, route: Route.Viewer) {
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { navigator.pop(route) }
+    val activity = LocalActivity.current
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (activity?.isChangingConfigurations != true) navigator.pop(route)
+    }
 }
 
 @Composable

@@ -1,6 +1,8 @@
 package whisp.chat.ui.app
 
+import android.app.Activity
 import android.app.Application
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.Lifecycle
@@ -25,25 +27,45 @@ class PopViewerOnStopTest {
         override val lifecycle = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
     }
 
-    /** State is saved right after the stop, with no recomposition in between. */
-    @Test
-    fun `the viewer has left the back stack by the time a stop returns`() {
-        val viewer = Route.Viewer(listOf(ViewerItem("d1", "u1", "maya")))
-        val friends = mutableListOf<NavKey>(Route.Friends, Route.Group("g1", "crew"), viewer)
+    private val viewer = Route.Viewer(listOf(ViewerItem("d1", "u1", "maya")))
+    private val friends = mutableListOf<NavKey>(Route.Friends, Route.Group("g1", "crew"), viewer)
+    private val owner = Owner()
+
+    private fun show(activity: Activity) {
         val navigator = Navigator(
             TopLevel.entries.associateWith { if (it == TopLevel.Friends) friends else mutableListOf<NavKey>(it.root) },
         )
         navigator.select(TopLevel.Friends)
-        val owner = Owner()
         compose.setContent {
-            CompositionLocalProvider(LocalLifecycleOwner provides owner) { PopViewerOnStop(navigator, viewer) }
+            CompositionLocalProvider(LocalLifecycleOwner provides owner, LocalActivity provides activity) {
+                PopViewerOnStop(navigator, viewer)
+            }
         }
+    }
+
+    /** State is saved right after the stop, with no recomposition in between. */
+    @Test
+    fun `the viewer has left the back stack by the time a stop returns`() {
+        show(Activity())
 
         compose.runOnIdle {
             owner.lifecycle.currentState = Lifecycle.State.STARTED
             assertEquals(viewer, friends.last())
             owner.lifecycle.currentState = Lifecycle.State.CREATED
             assertEquals(listOf(Route.Friends, Route.Group("g1", "crew")), friends)
+        }
+    }
+
+    /** The recreated activity pops it, which clears the view model kept for it. */
+    @Test
+    fun `a stop to recreate the activity keeps the viewer`() {
+        show(object : Activity() {
+            override fun isChangingConfigurations() = true
+        })
+
+        compose.runOnIdle {
+            owner.lifecycle.currentState = Lifecycle.State.CREATED
+            assertEquals(viewer, friends.last())
         }
     }
 }
