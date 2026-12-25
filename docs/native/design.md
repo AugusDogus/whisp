@@ -325,7 +325,7 @@ TabView(selection: $router.tab)                         .tabViewStyle(.sidebarAd
 
 ### 4.2 Android (phone; rail on medium/expanded)
 
-`NavigationShell.kt` draws the navigation: a floating bar (`FloatingNavBar`) on phones and a collapsed `WideNavigationRail` from 600dp, with Friends, Camera and Profile.
+`NavigationShell.kt` draws the navigation: a floating bar (`FloatingNavBar`) on phones and a collapsed `WideNavigationRail` from 600dp, with Friends, Camera and Profile. Camera is the start.
 
 - Three top-level back stacks (the Nav3 multiple-back-stacks pattern): a `TopLevelBackStack` holds `Route.Camera`, `Route.Friends`, `Route.Profile` roots, each with its own serializable stack, flattened into `NavDisplay`. It survives process death (all keys are already `@Serializable`). `Navigator` keeps its `from`-guarded push semantics; `openCamera(target)` switches the top-level tab to Camera and clears its stack.
 - **No back arrow on any top-level root.** Friends and Profile lose their navigation icon. System back on a top-level root returns to Camera with the predictive-back scale.
