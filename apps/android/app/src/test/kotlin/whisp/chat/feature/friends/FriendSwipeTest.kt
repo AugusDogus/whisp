@@ -26,7 +26,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
-import whisp.chat.core.Account
 import whisp.chat.core.Friend
 import whisp.chat.core.FriendHistoryEntry
 import whisp.chat.core.FriendHistoryPage
@@ -78,7 +77,7 @@ class FriendSwipeTest {
                     HomePager(pager, swipeable = true, onBack = null) { tab ->
                         if (tab == TopLevel.Friends) {
                             FriendsScreen(
-                                FriendsUiState(friends = friends, loading = false), Account("me", "Avery", null, "avery"),
+                                FriendsUiState(friends = friends, loading = false),
                                 SnackbarHostState(), actions, now = Instant.EPOCH,
                             )
                         }
