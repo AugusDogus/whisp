@@ -586,10 +586,7 @@ fn import_account(
     account: &LegacyAccount,
 ) -> Result<LegacyAccountResult, CoreError> {
     let failed = |reason| Ok(LegacyAccountResult::Failed { reason });
-    let Ok(legacy_device) = manifest_device_id(&account.dir) else {
-        return failed(LegacyAccountFailure::DamagedState);
-    };
-    let Some(legacy_device) = legacy_device else {
+    let Ok(Some(legacy_device)) = manifest_device_id(&account.dir) else {
         return failed(LegacyAccountFailure::DamagedState);
     };
     let key = match items.get(&format!("{LEGACY_KEY_PREFIX}{}", account.name)) {
@@ -792,9 +789,7 @@ fn legacy_session(items: &SecureItems, now: SystemTime) -> LegacySession {
                 None => return LegacySession::Unreadable,
             },
         };
-        let token = name
-            .trim_start_matches("__Secure-")
-            .ends_with(".session_token");
+        let token = crate::session::is_session_token(&name);
         had_token |= token && !cookie.value.is_empty();
         if expires_at_ms.is_some_and(|at| at <= now_ms) {
             continue;
