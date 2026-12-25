@@ -819,7 +819,7 @@ async function authorizeDelivery(
   const draft = found.draft;
   if (!draft) return { kind: "legacy" } as const;
   const scope = draft.groupId
-    ? JSON.stringify(["group", draft.groupId])
+    ? groupScope(draft.groupId)
     : directScope(draft.senderId, userId);
   // Each publication of the descriptor reached the devices in the group
   // then. Resolve one this device was in; the original comes first.
