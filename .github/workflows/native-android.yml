@@ -50,8 +50,7 @@ jobs:
           java-version: "17"
 
       # compileSdk is 37 minor 2 (apps/android/app/build.gradle.kts).
-      - &sdk
-        name: Set up Android SDK
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
           packages: >-
