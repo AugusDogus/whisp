@@ -121,7 +121,7 @@ impl From<ProfileEnvelope> for DiscordProfile {
 /// Discord serves an animated banner (`a_` hash) as a GIF of several megabytes.
 /// Ask for animated WebP instead: a fraction of the size, still animated, and
 /// decoded by both platforms. Anything else passes through.
-pub(crate) fn animated_banner(url: &str) -> String {
+fn animated_banner(url: &str) -> String {
     let Ok(mut parsed) = reqwest::Url::parse(url) else {
         return url.to_owned();
     };
