@@ -66,6 +66,15 @@ async function authorizedConversation(
     .select()
     .from(MlsConversation)
     .where(eq(MlsConversation.id, conversationId));
+  return requireMember(database, conversation, userId);
+}
+
+/** Returns a conversation just read, checking group members as they are now. */
+async function requireMember(
+  database: MlsDatabase,
+  conversation: typeof MlsConversation.$inferSelect | undefined,
+  userId: string,
+) {
   if (
     !conversation ||
     !(await conversationUsers(database, conversation)).includes(userId)
@@ -769,26 +778,28 @@ async function authorizeDelivery(
   input: z.infer<typeof deliveryInput>,
   retryClaim?: string,
 ) {
-  await requireDevice(database, userId, input.deviceId);
-  const [delivery] = await database
-    .select()
-    .from(MessageDelivery)
-    .where(
-      and(
-        eq(MessageDelivery.id, input.deliveryId),
-        eq(MessageDelivery.recipientId, userId),
+  // The device check throws on its own; nothing read here is used before it.
+  const [, [found]] = await Promise.all([
+    requireDevice(database, userId, input.deviceId),
+    database
+      .select({ delivery: MessageDelivery, draft: MlsDraft })
+      .from(MessageDelivery)
+      .leftJoin(MlsDraft, eq(MlsDraft.id, MessageDelivery.messageId))
+      .where(
+        and(
+          eq(MessageDelivery.id, input.deliveryId),
+          eq(MessageDelivery.recipientId, userId),
+        ),
       ),
-    );
+  ]);
+  const delivery = found?.delivery;
   if (!delivery)
     throw new TRPCError({
       code: "NOT_FOUND",
       message: "This whisp is not available to your account.",
     });
   if (delivery.readAt && delivery.viewClaim !== retryClaim) alreadyViewed();
-  const [draft] = await database
-    .select()
-    .from(MlsDraft)
-    .where(eq(MlsDraft.id, delivery.messageId));
+  const draft = found.draft;
   if (!draft) return { kind: "legacy" } as const;
   const scope = draft.groupId
     ? JSON.stringify(["group", draft.groupId])
@@ -819,7 +830,7 @@ async function authorizeDelivery(
     hasConversationScope(c, scope),
   );
   if (conversation) {
-    await authorizedConversation(database, conversation.id, userId);
+    await requireMember(database, conversation, userId);
     return {
       kind: "mls" as const,
       messageId: delivery.messageId,

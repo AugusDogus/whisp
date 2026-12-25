@@ -160,9 +160,13 @@ export function registerDraftTests() {
       recipientId: "bob",
       groupId: "group",
     });
+    const before = metrics.queryCount;
     expect(
       await receiver.delivery({ deviceId: recipientDevice, deliveryId }),
     ).toMatchObject({ kind: "mls", messageId: draft.draftId });
+    // Every tap on a whisp waits for this: 7 statements when each lookup
+    // waited for the one before.
+    expect(metrics.queryCount - before).toBeLessThanOrEqual(5);
     await db
       .delete(schema.GroupMember)
       .where(eq(schema.GroupMember.userId, "bob"));
