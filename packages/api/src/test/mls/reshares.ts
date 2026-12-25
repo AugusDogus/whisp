@@ -12,6 +12,7 @@ import {
   sender,
   receiver,
   outsider,
+  receiverGroups,
   senderDevice,
   recipientDevice,
   signatureKey,
@@ -449,6 +450,23 @@ export function registerReshareTests() {
       reshare: true,
     });
     expect(await ids(phone)).toEqual([whisp.messageId]);
+  });
+
+  test("a new phone's group inbox leaves out whisps it cannot open", async () => {
+    await db.insert(schema.GroupMember).values([
+      { groupId: "reshare-group", userId: "alice" },
+      { groupId: "reshare-group", userId: "bob" },
+    ]);
+    const whisp = await sentWhisp("reshare-group");
+    const phone = await newPhone();
+    const ids = async (deviceId?: string) =>
+      (await receiverGroups.inbox({ groupId: "reshare-group", deviceId })).map(
+        (d) => d.messageId,
+      );
+    expect(await ids(phone)).toEqual([]);
+    expect(await ids(recipientDevice)).toEqual([whisp.messageId]);
+    // Older clients name no device and see every unread whisp.
+    expect(await ids()).toEqual([whisp.messageId]);
   });
 
   test("a new phone's friend row leaves out the last whisp it cannot open, unless it was read", async () => {
