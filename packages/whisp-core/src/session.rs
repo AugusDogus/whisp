@@ -98,7 +98,7 @@ impl StoredSession {
     }
 }
 
-fn is_session_token(cookie_name: &str) -> bool {
+pub(crate) fn is_session_token(cookie_name: &str) -> bool {
     cookie_name
         .trim_start_matches("__Secure-")
         .ends_with(".session_token")
