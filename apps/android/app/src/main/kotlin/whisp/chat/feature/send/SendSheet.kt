@@ -565,8 +565,9 @@ private fun RecentFace(friend: Friend, selected: Boolean, now: Instant, selected
     }
 }
 
+/** Flame and day count under a friend's name, spoken as "41 day streak". */
 @Composable
-private fun Streak(days: UInt, atRisk: Boolean) {
+internal fun Streak(days: UInt, atRisk: Boolean) {
     val description = pluralStringResource(R.plurals.send_streak, days.toInt(), days.toInt())
     Row(
         verticalAlignment = Alignment.CenterVertically,
