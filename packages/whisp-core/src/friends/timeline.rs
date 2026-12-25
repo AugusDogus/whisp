@@ -334,7 +334,11 @@ impl WhispCore {
                 Err(err @ (CoreError::Unauthorized | CoreError::AccountChanged { .. })) => {
                     return Err(err);
                 }
-                Err(_) => break, // Optional icons must never prevent inbox refresh.
+                // Optional icons must never prevent inbox refresh.
+                Err(_) => {
+                    self.lists_updated();
+                    break;
+                }
             };
             let mut envelopes: HashMap<_, _> = copies
                 .into_iter()
@@ -387,6 +391,7 @@ impl WhispCore {
             .device(session, crate::device::DeviceAccess::Existing)
             .await
         else {
+            self.lists_updated();
             return Vec::new();
         };
         device
@@ -401,6 +406,9 @@ impl WhispCore {
                     .collect()
             })
             .await
-            .unwrap_or_default()
+            .unwrap_or_else(|_| {
+                self.lists_updated();
+                Vec::new()
+            })
     }
 }

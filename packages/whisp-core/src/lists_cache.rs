@@ -98,7 +98,11 @@ impl WhispCore {
         // The blocking writer owns this guard through rename even if the
         // caller cancels its future. A subsequent update always wins.
         let mut cache = self.lists_cache.lock_owned().await;
-        let result = self.in_account(epoch, operation, update)?;
+        let result = self.in_account(epoch, operation, || {
+            let result = update()?;
+            self.lists_updated();
+            Ok(result)
+        })?;
         let Some(active) = cache.as_ref() else {
             return Ok(result);
         };
@@ -178,6 +182,7 @@ impl WhispCore {
             let _ = self.store_friend_rows(friends.clone());
         }
         self.publish_views();
+        self.lists_updated();
         if pending.is_empty() {
             active.last = Some(rows);
         }

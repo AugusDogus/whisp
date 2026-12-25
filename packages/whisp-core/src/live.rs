@@ -4,24 +4,50 @@
 //! core polls the lists push would refresh. The removed Expo app did the
 //! same by polling while Friends was visible (`apps/expo/src/app/friends.tsx`
 //! in git history).
-use crate::{SessionState, Subscription, WhispCore, inbox::KindSync};
-use std::{sync::Arc, time::Duration};
+use crate::{CoreError, SessionState, Subscription, WhispCore, inbox::KindSync};
+use serde_json::Value;
+use std::{
+    sync::{Arc, atomic::Ordering},
+    time::Duration,
+};
 use tokio::{
     sync::oneshot,
     time::{Instant, MissedTickBehavior},
 };
 
-/// How often a foreground app polls: four queries per poll, plus one MLS sync
-/// per conversation with a newly listed whisp whose media kind is not yet
-/// verified, well under the server's 60 requests per 10 seconds per user.
+/// How often a foreground app polls: one query while nothing changed, else
+/// five, plus one MLS sync per conversation with a newly listed whisp whose
+/// media kind is not yet verified, well under the server's 60 requests per 10
+/// seconds per user.
 const LIVE_INTERVAL: Duration = Duration::from_secs(5);
+
+/// How long an unchanged list version is trusted. It does not cover every
+/// input of the lists (friends' names, avatars and devices, suspensions).
+const FULL_REFRESH: Duration = Duration::from_secs(60);
+
+/// The list updates one complete poll makes: inbox with friends, requests,
+/// and groups.
+const POLL_UPDATES: u64 = 3;
+
+/// The lists as the last complete poll left them.
+pub(crate) struct Listed {
+    epoch: u64,
+    /// `messages.listVersion`, read before the lists.
+    version: String,
+    /// This install's device, which decides what the lists leave out.
+    device: Option<Value>,
+    /// `WhispCore::list_updates` once the poll had published its lists.
+    updates: u64,
+    since: Instant,
+}
 
 #[whisp_core_macros::export]
 impl WhispCore {
     /// Keeps the inbox (direct and group whisps, with friend rows), friend
     /// requests, and groups current while the returned `Subscription` is
-    /// held, by refreshing them every 5 seconds and publishing through the
-    /// usual listeners. Hold one while the app is in the foreground (from
+    /// held, by checking every 5 seconds whether they changed, refreshing them
+    /// if so (and every minute regardless), and publishing through the usual
+    /// listeners. Hold one while the app is in the foreground (from
     /// scene activation / `onStart`) and cancel it when the app backgrounds.
     ///
     /// The first poll runs one interval after the call, since activation
@@ -61,14 +87,85 @@ impl WhispCore {
         if !matches!(self.session.latest(), Some(SessionState::SignedIn { .. })) {
             return;
         }
+        let epoch = self.account_epoch();
+        let since = Instant::now();
+        let Ok(session) = self.active_session().await else {
+            return;
+        };
+        let device = self.device_input(&session).await;
+        // Read before the lists: a change made while they load moves the
+        // version past this one, so the next poll loads them again.
+        let version = self
+            .api
+            .query::<Option<String>>(&session.cookie, "messages.listVersion", None)
+            .await;
+        let version = match self.authorized(&session, version).await {
+            Ok(version) => version,
+            // The lists would fail too; the next poll retries.
+            Err(
+                CoreError::Network { .. }
+                | CoreError::Unauthorized
+                | CoreError::AccountChanged { .. },
+            ) => return,
+            // Servers without the procedure (404): always load the lists.
+            Err(_) => None,
+        };
+        // A view receipt that is still pending is sent by the inbox refresh.
+        if version
+            .as_deref()
+            .is_some_and(|version| self.lists_current(epoch, version, device.as_ref()))
+            && self
+                .pending_receipts(&session)
+                .await
+                .is_ok_and(|pending| pending.is_empty())
+        {
+            return;
+        }
+        let updates = self.list_updates.load(Ordering::SeqCst);
         // Each result is already published to listeners. A failure leaves
         // the last snapshot in place for the next poll to replace, and a
         // revoked session signs out inside `authorized`, ending the polls.
-        let _ = tokio::join!(
+        let (inbox, requests, groups) = tokio::join!(
             self.refresh_inbox_syncing(KindSync::Untried),
             self.friend_requests(),
             self.groups()
         );
+        let complete = inbox.is_ok() && requests.is_ok() && groups.is_ok();
+        // Any other update during this poll may have published rows older
+        // than `version`, or made a refresh above drop its own.
+        let updates = updates + POLL_UPDATES;
+        let listed = version
+            .filter(|_| complete && self.list_updates.load(Ordering::SeqCst) == updates)
+            .map(|version| Listed {
+                epoch,
+                version,
+                device,
+                updates,
+                since,
+            });
+        if let Ok(mut current) = self.listed.lock() {
+            *current = listed;
+        }
+    }
+
+    /// Whether the published lists are still those a complete poll loaded for
+    /// `version`, recently enough to trust.
+    fn lists_current(&self, epoch: u64, version: &str, device: Option<&Value>) -> bool {
+        self.listed.lock().is_ok_and(|listed| {
+            listed.as_ref().is_some_and(|listed| {
+                listed.epoch == epoch
+                    && listed.version == version
+                    && listed.device.as_ref() == device
+                    && listed.updates == self.list_updates.load(Ordering::SeqCst)
+                    && listed.since.elapsed() < FULL_REFRESH
+            })
+        })
+    }
+
+    /// Records that published lists changed, or that a refresh left something
+    /// out that the next one should retry, so the next poll loads every list.
+    pub(crate) fn lists_updated(&self) {
+        self.list_updates.fetch_add(1, Ordering::SeqCst);
     }
 }
 

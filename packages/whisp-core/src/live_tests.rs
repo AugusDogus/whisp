@@ -382,3 +382,315 @@ async fn offline_snapshot_is_encrypted_and_bound_to_this_origin_and_login() {
     damaged.poll().await;
     assert_eq!(damaged.inbox_counts().direct_unread, 1);
 }
+
+/// A server with `messages.listVersion`. Each test sets the state it needs.
+#[derive(Default)]
+struct Versioned {
+    /// `None` answers 404, as servers without the procedure do.
+    version: Mutex<Option<Value>>,
+    /// The one group's name.
+    group: Mutex<&'static str>,
+    /// A path that answers 503.
+    failing: Mutex<Option<&'static str>>,
+    /// Cuts the connection in the middle of every list.
+    cut: AtomicBool,
+    /// Runs once, after `groups.list` read its rows and before it answers.
+    during_groups: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+const VERSION: &str = "/api/trpc/messages.listVersion";
+const LISTS: [&str; 4] = [
+    "/api/trpc/friends.incomingRequests",
+    "/api/trpc/friends.list",
+    "/api/trpc/groups.list",
+    "/api/trpc/messages.inbox",
+];
+
+impl Versioned {
+    fn set(&self, version: &str, group: &'static str) {
+        *self.group.lock().expect("group") = group;
+        *self.version.lock().expect("version") = Some(json!(version));
+    }
+
+    fn fail(&self, path: Option<&'static str>) {
+        *self.failing.lock().expect("failing") = path;
+    }
+
+    fn during_groups(&self, run: impl FnOnce() + Send + 'static) {
+        *self.during_groups.lock().expect("hook") = Some(Box::new(run));
+    }
+
+    fn respond(&self, request: &crate::test_server::Request) -> Response {
+        let response = self.answer(request);
+        if request.path == "/api/trpc/groups.list"
+            && let Some(run) = self.during_groups.lock().expect("hook").take()
+        {
+            run();
+        }
+        if self.cut.load(Ordering::SeqCst) && LISTS.contains(&request.path.as_str()) {
+            // Announces chunks, then closes without the last one.
+            return Response::bytes(200, b"").with_header("Transfer-Encoding", "chunked");
+        }
+        response
+    }
+
+    fn answer(&self, request: &crate::test_server::Request) -> Response {
+        if *self.failing.lock().expect("failing") == Some(request.path.as_str()) {
+            return Response::trpc_error(503, "unavailable");
+        }
+        match request.path.as_str() {
+            VERSION => match &*self.version.lock().expect("version") {
+                Some(version) => Response::trpc(version.clone(), None),
+                None => Response::trpc_error(404, "No procedure"),
+            },
+            "/api/trpc/groups.list" => Response::trpc(
+                json!([{"id": "g1", "name": *self.group.lock().expect("group"), "memberCount": 2,
+                        "memberAvatars": [], "lastMessageAt": null, "lastSentByMe": false,
+                        "unreadCount": 0}]),
+                None,
+            ),
+            path if LISTS.contains(&path) => Response::trpc(json!([]), None),
+            "/api/trpc/messages.markRead" | "/api/trpc/messages.cleanupIfAllRead" => {
+                Response::trpc(json!({"ok": true}), None)
+            }
+            _ => Response::json(404, &Value::Null),
+        }
+    }
+}
+
+struct Polling {
+    state: Arc<Versioned>,
+    server: MockServer,
+    store: MemoryStore,
+    core: Arc<WhispCore>,
+    _root: tempfile::TempDir,
+}
+
+impl Polling {
+    /// A signed-in core whose first poll loaded `version`.
+    async fn at(version: &str) -> Self {
+        let state = Arc::new(Versioned::default());
+        state.set(version, "climbers");
+        let server = MockServer::start_concurrent({
+            let state = Arc::clone(&state);
+            move |request| state.respond(request)
+        });
+        let root = tempfile::tempdir().expect("temp dir");
+        let store = MemoryStore::default();
+        sign_in(&store);
+        let core = core_at(&server, root.path(), &store);
+        core.restore_session().await.expect("restore");
+        let polling = Self {
+            state,
+            server,
+            store,
+            core,
+            _root: root,
+        };
+        assert!(polling.loads().await, "the first poll loads the lists");
+        polling
+    }
+
+    /// Paths one poll requested, sorted after the first.
+    async fn poll(&self) -> Vec<String> {
+        let before = self.server.requests().len();
+        self.core.poll().await;
+        let mut paths: Vec<String> = self.server.requests()[before..]
+            .iter()
+            .map(|request| request.path.clone())
+            .collect();
+        paths[1..].sort();
+        paths
+    }
+
+    /// Whether a poll loads every list, having read the version first.
+    /// Otherwise it must make no request but the version.
+    async fn loads(&self) -> bool {
+        let paths = self.poll().await;
+        assert_eq!(paths[0], VERSION);
+        if paths.len() > 1 {
+            assert_eq!(paths[1..], LISTS);
+        }
+        paths.len() > 1
+    }
+
+    fn group(&self) -> String {
+        self.core.groups.latest().expect("groups")[0].name.clone()
+    }
+}
+
+#[tokio::test]
+async fn an_unchanged_version_costs_one_request_and_a_new_one_loads_every_list() {
+    let polling = Polling::at("1").await;
+    for _ in 0..3 {
+        assert!(!polling.loads().await);
+    }
+    polling.state.set("2", "swimmers");
+    assert!(polling.loads().await);
+    assert_eq!(polling.group(), "swimmers");
+    assert!(!polling.loads().await);
+}
+
+#[tokio::test]
+async fn a_change_while_the_lists_load_is_loaded_by_the_next_poll() {
+    let polling = Polling::at("1").await;
+    polling.state.set("2", "climbers");
+    let state = Arc::clone(&polling.state);
+    polling
+        .state
+        .during_groups(move || state.set("3", "swimmers"));
+    assert!(polling.loads().await);
+    assert_eq!(polling.group(), "climbers");
+    assert!(polling.loads().await);
+    assert_eq!(polling.group(), "swimmers");
+    assert!(!polling.loads().await);
+}
+
+#[tokio::test]
+async fn a_partly_failed_refresh_is_retried_until_every_list_loads() {
+    let polling = Polling::at("1").await;
+    for (version, path) in ["2", "3", "4", "5"].into_iter().zip(LISTS) {
+        polling.state.set(version, "climbers");
+        polling.state.fail(Some(path));
+        assert!(polling.loads().await);
+        assert!(
+            polling.loads().await,
+            "{path} failed, so nothing is current"
+        );
+        polling.state.fail(None);
+        assert!(polling.loads().await);
+        assert!(!polling.loads().await);
+    }
+}
+
+#[tokio::test]
+async fn servers_without_a_version_are_polled_as_before() {
+    let polling = Polling::at("1").await;
+    *polling.state.version.lock().expect("version") = None;
+    assert!(polling.loads().await);
+    assert!(polling.loads().await);
+    // A user without a row, and a failing check, are no reason to trust the lists.
+    *polling.state.version.lock().expect("version") = Some(Value::Null);
+    assert!(polling.loads().await);
+    assert!(polling.loads().await);
+    polling.state.set("1", "climbers");
+    polling.state.fail(Some(VERSION));
+    assert!(polling.loads().await);
+    assert!(polling.loads().await);
+}
+
+#[tokio::test]
+async fn an_unchanged_version_is_trusted_for_a_minute() {
+    let polling = Polling::at("1").await;
+    let age = |by: Duration| {
+        let mut listed = polling.core.listed.lock().expect("listed");
+        let listed = listed.as_mut().expect("a complete poll");
+        listed.since = Instant::now().checked_sub(by).expect("uptime");
+    };
+    age(FULL_REFRESH - Duration::from_secs(2));
+    assert!(!polling.loads().await);
+    age(FULL_REFRESH);
+    assert!(polling.loads().await);
+    assert!(!polling.loads().await);
+}
+
+#[tokio::test]
+async fn a_version_never_carries_over_to_another_sign_in() {
+    let polling = Polling::at("1").await;
+    polling.core.sign_out().await.expect("sign out");
+    sign_in(&polling.store);
+    polling.core.restore_session().await.expect("restore");
+    assert!(polling.loads().await, "same version, other sign-in");
+    assert!(!polling.loads().await);
+}
+
+#[tokio::test]
+async fn any_other_list_update_makes_the_next_poll_load_the_lists() {
+    let polling = Polling::at("1").await;
+    // An explicit refresh may publish rows older than the poll's.
+    polling.core.groups().await.expect("groups");
+    assert!(polling.loads().await);
+    assert!(!polling.loads().await);
+    polling.core.refresh_inbox().await.expect("inbox");
+    assert!(polling.loads().await);
+    assert!(!polling.loads().await);
+}
+
+#[tokio::test]
+async fn a_poll_that_another_refresh_overlapped_is_not_trusted() {
+    let polling = Polling::at("1").await;
+    polling.state.set("2", "swimmers");
+    let loading = Arc::new(AtomicBool::new(false));
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    polling.state.during_groups({
+        let loading = Arc::clone(&loading);
+        move || {
+            loading.store(true, Ordering::SeqCst);
+            let _ = released.recv();
+        }
+    });
+    let core = Arc::clone(&polling.core);
+    let poll = tokio::spawn(async move { core.poll().await });
+    eventually("the poll to load groups", || loading.load(Ordering::SeqCst)).await;
+    polling.core.friend_requests().await.expect("requests");
+    release.send(()).expect("release");
+    poll.await.expect("poll");
+    assert!(polling.loads().await);
+    assert!(!polling.loads().await);
+}
+
+#[tokio::test]
+async fn a_new_device_loads_the_lists_it_filters() {
+    let polling = Polling::at("1").await;
+    let session = polling.core.active_session().await.expect("session");
+    polling
+        .core
+        .device(&session, crate::device::DeviceAccess::CreateIfMissing)
+        .await
+        .expect("device");
+    assert!(polling.loads().await);
+    assert!(!polling.loads().await);
+}
+
+#[tokio::test]
+async fn unchanged_polls_still_send_a_view_receipt_that_failed_before() {
+    let polling = Polling::at("1").await;
+    polling
+        .core
+        .record_receipt(
+            "user-1",
+            crate::receipts::Receipt::new("d1", "m1", "phone", None),
+        )
+        .await
+        .expect("view receipt");
+    polling.state.fail(Some("/api/trpc/messages.markRead"));
+    polling.core.poll().await;
+    polling.core.poll().await;
+    polling.state.fail(None);
+    let sent = |polling: &Polling| {
+        polling
+            .server
+            .requests()
+            .iter()
+            .filter(|request| request.path == "/api/trpc/messages.markRead")
+            .count()
+    };
+    let failed = sent(&polling);
+    assert!(failed >= 2, "retried on every poll");
+    polling.core.poll().await;
+    assert_eq!(sent(&polling), failed + 1);
+    assert!(!polling.loads().await, "nothing is pending any more");
+}
+
+#[tokio::test]
+async fn a_connection_lost_during_a_refresh_keeps_the_lists_and_retries() {
+    let polling = Polling::at("1").await;
+    polling.state.set("2", "swimmers");
+    polling.state.cut.store(true, Ordering::SeqCst);
+    assert!(polling.loads().await);
+    assert_eq!(polling.group(), "climbers");
+    polling.state.cut.store(false, Ordering::SeqCst);
+    assert!(polling.loads().await);
+    assert_eq!(polling.group(), "swimmers");
+    assert!(!polling.loads().await);
+}
