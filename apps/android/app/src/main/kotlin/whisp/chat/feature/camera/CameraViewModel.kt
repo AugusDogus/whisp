@@ -3,6 +3,7 @@ package whisp.chat.feature.camera
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -302,31 +304,47 @@ class CameraViewModel(
         }
     }
 
+    /**
+     * Shows the friends and groups the core already has, then replaces them with
+     * fresh ones. Both lists must be known first, or a preselected group would be
+     * dropped. A failed refresh matters only when there was nothing to show.
+     */
     fun loadFriends() {
         updatePicker { it.copy(friends = FriendsState.Loading) }
         viewModelScope.launch {
+            val known = launch {
+                val lists = combine(core.friendSnapshots(), core.groupSnapshots(), ::Pair).first()
+                showRecipients(lists.first, lists.second)
+            }
             val friends = async { CoreOutcome.of("friends") { core.friends() } }
             val groups = async { CoreOutcome.of("groups") { core.groups() } }
-            val loaded = when (val outcome = friends.await()) {
-                is CoreOutcome.Success -> FriendsState.Loaded(
-                    friends = outcome.value.sortedByDescending { it.streak },
-                    // Groups are optional: a failure leaves just the friends.
-                    groups = (groups.await() as? CoreOutcome.Success)?.value.orEmpty(),
-                )
-                is CoreOutcome.Failure -> FriendsState.Failed(outcome.error)
-            }
-            updatePicker { picker ->
-                if (loaded !is FriendsState.Loaded) return@updatePicker picker.copy(friends = loaded)
-                // A friend who needs to update whisp cannot be preselected (Expo's reply case).
-                val friendIds = loaded.friends.filter { it.encryptionReady }.map { it.id }.toSet()
-                val groupIds = loaded.groups.map { it.id }.toSet()
-                picker.copy(
-                    friends = loaded,
-                    selectedIds = picker.selectedIds.filter(friendIds::contains),
-                    selectedGroupId = picker.selectedGroupId?.takeIf(groupIds::contains),
-                )
+            when (val outcome = friends.await()) {
+                is CoreOutcome.Success -> {
+                    val fresh = (groups.await() as? CoreOutcome.Success)?.value
+                    known.cancelAndJoin()
+                    showRecipients(outcome.value, fresh)
+                }
+                is CoreOutcome.Failure -> {
+                    known.cancelAndJoin()
+                    updatePicker {
+                        if (it.friends is FriendsState.Loaded) it else it.copy(friends = FriendsState.Failed(outcome.error))
+                    }
+                }
             }
         }
+    }
+
+    /** Groups are optional: when they failed to load ([groups] null), any already shown stay. */
+    private fun showRecipients(friends: List<Friend>, groups: List<GroupSummary>?) = updatePicker { picker ->
+        val shownGroups = groups ?: (picker.friends as? FriendsState.Loaded)?.groups.orEmpty()
+        // A friend who needs to update whisp cannot be preselected (Expo's reply case).
+        val friendIds = friends.filter { it.encryptionReady }.map { it.id }.toSet()
+        val groupIds = shownGroups.map { it.id }.toSet()
+        picker.copy(
+            friends = FriendsState.Loaded(friends.sortedByDescending { it.streak }, shownGroups),
+            selectedIds = picker.selectedIds.filter(friendIds::contains),
+            selectedGroupId = picker.selectedGroupId?.takeIf(groupIds::contains),
+        )
     }
 
     fun setQuery(query: String) = updatePicker { it.copy(query = query) }
