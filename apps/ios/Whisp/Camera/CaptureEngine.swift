@@ -86,6 +86,8 @@ actor CaptureEngine {
   private var isConfigured = false
   private var inFlight: PhotoCaptureDelegate?
   private var recording: MovieRecordingDelegate?
+  /// Set by a stop, which can arrive before the output starts the file.
+  private var stopRequested = false
 
   /// Longest video a hold on the shutter records.
   static let maxRecordingDuration = CMTime(seconds: 60, preferredTimescale: 600)
@@ -181,8 +183,11 @@ actor CaptureEngine {
     attachMicrophoneIfAllowed()
     setTorch(torch)
     let (stream, continuation) = AsyncThrowingStream<URL, any Error>.makeStream()
-    let delegate = MovieRecordingDelegate(continuation)
+    let delegate = MovieRecordingDelegate(continuation) { [weak self] delegate in
+      Task { await self?.didStart(delegate) }
+    }
     recording = delegate
+    stopRequested = false
     movieOutput.startRecording(to: url, recordingDelegate: delegate)
     return Task {
       defer { finishRecording() }
@@ -192,11 +197,19 @@ actor CaptureEngine {
   }
 
   func stopRecording() {
+    guard recording != nil else { return }
+    stopRequested = true
     if movieOutput.isRecording { movieOutput.stopRecording() }
+  }
+
+  private func didStart(_ delegate: MovieRecordingDelegate) {
+    guard recording === delegate, stopRequested, movieOutput.isRecording else { return }
+    movieOutput.stopRecording()
   }
 
   private func finishRecording() {
     recording = nil
+    stopRequested = false
     setTorch(false)
     detachMicrophone()
   }
@@ -337,9 +350,18 @@ private final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegat
 
 private final class MovieRecordingDelegate: NSObject, AVCaptureFileOutputRecordingDelegate, Sendable {
   private let continuation: AsyncThrowingStream<URL, any Error>.Continuation
+  private let onStart: @Sendable (MovieRecordingDelegate) -> Void
 
-  init(_ continuation: AsyncThrowingStream<URL, any Error>.Continuation) {
+  init(
+    _ continuation: AsyncThrowingStream<URL, any Error>.Continuation,
+    onStart: @escaping @Sendable (MovieRecordingDelegate) -> Void
+  ) {
     self.continuation = continuation
+    self.onStart = onStart
+  }
+
+  func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo fileURL: URL, from connections: [AVCaptureConnection]) {
+    onStart(self)
   }
 
   func fileOutput(
