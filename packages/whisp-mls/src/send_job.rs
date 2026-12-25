@@ -753,7 +753,7 @@ mod publish_all_tests {
             Condvar, Mutex,
             atomic::{AtomicUsize, Ordering},
         },
-        time::{Duration, Instant},
+        time::Duration,
     };
 
     fn ids(count: usize) -> Vec<String> {
@@ -768,7 +768,6 @@ mod publish_all_tests {
         let calls = AtomicUsize::new(0);
         let peak = AtomicUsize::new(0);
         let published = Mutex::new(Vec::new());
-        let started = Instant::now();
         publish_all(&conversations, |id| {
             let mut now = active.lock().unwrap();
             *now += 1;
@@ -793,17 +792,12 @@ mod publish_all_tests {
             Ok(())
         })
         .unwrap();
-        let elapsed = started.elapsed();
         let mut published = published.into_inner().unwrap();
         published.sort();
         let mut expected = conversations.clone();
         expected.sort();
         assert_eq!(published, expected);
         assert_eq!(peak.load(Ordering::SeqCst), PARALLEL_PUBLISHES);
-        println!(
-            "BENCH_MLS|fanout_10_conversations_40ms_rtt_ms|{:.1}|sequential_ms=400",
-            elapsed.as_secs_f64() * 1000.0
-        );
     }
 
     #[test]

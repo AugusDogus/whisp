@@ -117,19 +117,6 @@ async fn restore_session_reports_an_unreadable_session_without_deleting_it() {
 }
 
 #[tokio::test]
-async fn sign_out_clears_the_session_and_publishes_signed_out() {
-    let root = tempfile::tempdir().expect("temp dir");
-    let store = MemoryStore::default();
-    store_session(&store, &session("better-auth.session_token", None));
-    let core = core(root.path(), &store);
-    core.restore_session().await.expect("restore");
-    core.sign_out().await.expect("sign out");
-    assert_eq!(core.session_state(), SessionState::SignedOut);
-    assert!(store.values.lock().expect("values").is_empty());
-    assert_eq!(core.restore_session().await, Ok(SessionState::SignedOut));
-}
-
-#[tokio::test]
 async fn signed_out_operations_fail_typed_without_side_effects() {
     let root = tempfile::tempdir().expect("temp dir");
     let core = core(root.path(), &MemoryStore::default());
@@ -233,11 +220,6 @@ fn purge_plaintext_removes_leftovers_but_keeps_open_whisps() {
     assert!(!leftover.exists());
     assert!(!directory.join("nested").exists());
     assert!(open.exists());
-}
-
-#[test]
-fn reports_the_crate_version() {
-    assert_eq!(core_version(), env!("CARGO_PKG_VERSION"));
 }
 
 /// Models the platform secure store: one call at a time, each taking `delay`

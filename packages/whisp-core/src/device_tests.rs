@@ -517,8 +517,7 @@ async fn reshare_sent_keys_asks_only_when_holding_keys_and_forgets_unneeded_ones
 
 /// First-run provisioning generates up to 64 KeyPackages. Each private file
 /// must still hold the identity plus exactly its own KeyPackage, restorable
-/// with the storage key. Prints the former per-package path (decrypt identity
-/// and flush the directory for every key) next to the batch for comparison.
+/// with the storage key.
 #[test]
 fn provisioning_decrypts_the_identity_once_and_keeps_one_key_per_private_file() {
     let root = tempfile::tempdir().expect("temp dir");
@@ -544,37 +543,8 @@ fn provisioning_decrypts_the_identity_once_and_keeps_one_key_per_private_file() 
         .map(|s| s.one_time_wanted() + usize::from(s.renew_last_resort))
         .sum();
 
-    let legacy = std::time::Instant::now();
-    for inventory in &suites {
-        for _ in 0..inventory.one_time_wanted() + usize::from(inventory.renew_last_resort) {
-            let participant = device.restore_identity().expect("restore");
-            participant
-                .key_package_for(inventory.suite)
-                .expect("key package");
-            write_private_file(
-                paths
-                    .root
-                    .join("packages")
-                    .join(format!("legacy-{}.age", new_id()))
-                    .to_string_lossy()
-                    .into_owned(),
-                encode_base64(
-                    participant
-                        .export_state(device.storage_key.clone())
-                        .expect("export"),
-                ),
-            )
-            .expect("write");
-        }
-    }
-    let legacy_ms = legacy.elapsed().as_secs_f64() * 1000.0;
-
-    let batched = std::time::Instant::now();
     let batches =
         maintain_packages(&device, &HashSet::new(), &suites, SystemTime::now()).expect("maintain");
-    let batched_ms = batched.elapsed().as_secs_f64() * 1000.0;
-    println!("BENCH_CORE|provision_{total}_key_packages_per_package_ms|{legacy_ms:.1}");
-    println!("BENCH_CORE|provision_{total}_key_packages_batched_ms|{batched_ms:.1}");
 
     let uploads: Vec<&PackageUpload> = batches.iter().flatten().collect();
     assert_eq!(uploads.len(), total);
