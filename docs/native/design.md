@@ -283,7 +283,7 @@ Segments 3pt/3dp tall with 4 gaps, track white 25%, fill white. The active segme
 
 ### 3.7 Burn
 
-- iOS `BurnDissolve` (`DesignSystem/Burn.metal`, added to the XcodeGen sources; a `[[stitchable]] half4 burn(float2 pos, SwiftUI::Layer layer, float2 size, float t)`): two-octave value noise biased so the burn rises from the bottom; pixels with noise below `t` are cleared; pixels within 0.07 of the threshold mix toward `flare`; surviving pixels sample 18pt upward times `t`. Applied with `.layerEffect(ShaderLibrary.burn(...), maxSampleOffset: CGSize(width: 0, height: 18))`, driven by an `Animatable` modifier over 0.6 s. **Photos only**: `AVPlayerLayer` is not rendered through SwiftUI shaders, so video uses the fallback (blur 0 to 16, offset y 0 to -24, scale 1.03, opacity 0, 0.45 s).
+- iOS `BurnDissolve` (`DesignSystem/BurnEffect.swift`, drawn as section 13 describes): an `Animatable` modifier over 0.6 s, 0.45 s for the last photo. **Photos only**: video advances without a burn.
 - Android `BurnOut` (`ui/components/BurnOut.kt`): the same noise as an AGSL `RuntimeShader`, applied through `graphicsLayer { renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect() }` on API 33+, photos only. Fallback on API 29 to 32 and for video: alpha 1 to 0, translationY 0 to -24dp, scale 1.03 (plus `Modifier.blur` on API 31 and 32).
 - Both now burn along one ragged front rising from the bottom (iOS `BurnEffect.swift`, Android `BurnOut.kt`, the Android shader rebuilt to match iOS): a char rim, a hot line, an ember glow and sparks in the burn's own fire colors (`Fire` / `fireEmber`, `fireFlare`), the one place whisp keeps orange.
 - Both: skipped under Reduce Motion / animations off (200 ms fade). Never blocks input or acknowledgement.
@@ -573,7 +573,7 @@ iOS
 
 - While editing a caption, Send hides. Tap the keyboard’s Done key or tap outside the caption to finish.
 - Save: `square.and.arrow.down` magic-replaces to `checkmark` with `.success` and the toast (exists).
-- Discard: `.impact(weight: .light)`. Photos burn (3.7, at 60% duration 0.36 s) while the viewfinder fades back in beneath; video uses the fallback (scale 0.96, opacity 0, `.smooth(duration: 0.3)`).
+- Discard: the capture just goes, no burn or fade.
 - Tap Send with a target: sends directly (existing behavior). Without a target: opens the send sheet.
 
 States: photo, video (looping), caption editing, saving, saved, save failed (toast), target set, no target, send gate (terms / suspended / unverified prompt, exists).
@@ -582,7 +582,6 @@ AC:
 
 - S: the bottom controls fit above the system gesture area. With a recipient selected, the name and clear button remain accessible.
 - R: folding the arc leaves Send in place. Reopening it restores Text, Draw, Emotes and Save.
-- R: discard burns a photo upward with an ember edge (iOS 26 / Android 13+); video discards with a fade.
 - S: iOS uses the keyboard’s Done key with no duplicate button over the photo. Android keeps Done above the keyboard.
 
 ### 5.6 Send sheet
@@ -646,7 +645,7 @@ iOS:
 1. **Arrival**: `.navigationTransition(.zoom(sourceID:))` from the tapped avatar; default cover when no live source.
 2. **Decrypting** (`.opening`): backdrop is a blurred MeshGradient of the sender's avatar palette (never flat black). Center: the sender's 96pt avatar in an `EmberRing` spinning at 2.6 s/turn with a small `lock.fill` badge. The ring shows progress. VoiceOver announces the sender and decryption.
 3. **Reveal**: the badge magic-replaces `lock.fill` to `lock.open.fill` (250 ms), the avatar shrinks into the header pill, the media goes from `blur(24)` + `scaleEffect(1.04)` to sharp over 450 ms (`Motion.reveal`), `.sensoryFeedback(.impact(flexibility: .soft, intensity: 0.6))`. `didDisplay` timing is unchanged (onAppear of the decoded image).
-4. **Advance**: tap after the first frame. The outgoing photo burns (3.7) while the next one decrypts beneath. Ignore taps until that whisp appears. `.selection` (exists). Video advances with the fallback dissolve.
+4. **Advance**: tap after the first frame. The outgoing photo burns (3.7) while the next one decrypts beneath. Ignore taps until that whisp appears. `.selection` (exists).
 5. **Video**: `LoopingVideo` with the active segment filled from playback `progress` (exists); the fuse spark rides its head.
 6. **Reply**: the footer Reply button calls `router.compose(to: .friends([senderId]))` or `.group(groupId)` for group whisps; the cover dismisses and the camera shows the target chip. `.impact(weight: .medium)`.
 7. **Exit**: tapping past the last photo burns it, then the cover zooms back into the source avatar (which no longer has a ring). X and swipe-down dismiss immediately with the zoom (no burn).
@@ -849,7 +848,7 @@ What shipped in `apps/ios` for the key flows, and where it departs from the text
 
 - **Tokens** live in `DesignSystem/Theme.swift` as code (light, dark and Increase Contrast resolve through a `UIColor` provider), not color sets. `AccentColor` is ink (`primary`, `#212124` light, `#E4E4E8` dark): every default prominent button and the selected tab label are monochrome. The accent (`Theme.signal`, from `Accent.current`) is only for rings, halos, count fills and "New whisp" ink.
 - **Motion** is `DesignSystem/Motion.swift` (`Motion.*` tokens, `AmbientClock`, `\.motionFrozen`, `\.isStill`). `SnapshotTests.render` freezes motion.
-- **Burn** is not a Metal shader: Xcode 26 ships without the Metal toolchain, and requiring it would add a CI download step. `BurnEffect.swift` masks the whisp with one ragged front (`BurnFront`, a path with a height per x: a slow swell, teeth and grain of value noise) that rises from the bottom, so the burn is always a single front, never patches. Just below the surviving edge: a 3.5 pt char rim, then white-hot and flare lines added (`plusLighter`) to whatever is beneath (the next whisp or the sender backdrop) over a soft ember glow, a few deterministic sparks rising from the front, and an 18 pt upward drift. Same timings and fallbacks as 3.7.
+- **Burn** is not a Metal shader: Xcode 26 ships without the Metal toolchain, and requiring it would add a CI download step. `BurnEffect.swift` masks the whisp with one ragged front (`BurnFront`, a path with a height per x: a slow swell, teeth and grain of value noise) that rises from the bottom, so the burn is always a single front, never patches; its profile shifts as it climbs because the noise is sampled at the front's height. Just below the surviving edge: a 3.5 pt char rim, then white-hot and flare lines added (`plusLighter`) to whatever is beneath (the next whisp or the sender backdrop) over a soft ember glow, a few deterministic sparks rising from the front, and an 18 pt upward drift. Same timings as 3.7.
 - **Banding**: dark mesh and radial gradients posterize in 8 bits. `AmbientBackground` blends in extended range (`drawingGroup(colorMode: .extendedLinear)`) and lays `Grain` (a seeded 128 px black and white noise tile, about 3.5 percent) over it; `.dithered()` does the same for a single gradient shape such as the sign-in halo. Sign-in uses a calm smoke and dusk mesh; its only hot spot is the halo centered on the mark.
 - **Sign in** pins the encrypted capsule and the Discord button in a bottom safe-area inset, so they are on screen at every text size while the hero and notices scroll. The mark drops to 56 pt at accessibility sizes.
 - **Rows** are 75 pt: the ringed 52 pt avatar (63 pt frame) plus 6 pt row insets (`FriendRowView.insets`). The failed mark is a 3 pt capsule inside the row's leading edge, inset 12 pt top and bottom, so it never meets a card corner. The failed ring shakes only on a live change to failed, never on appear.
@@ -880,7 +879,6 @@ What shipped in `apps/ios` for the key flows, and where it departs from the text
 
 What `apps/ios` does today where the sections above are silent or say otherwise.
 
-- **Burn front**: a path, not a luminance threshold (13). `BurnFront` is a height per x, so the burn is always one front climbing from the bottom; its profile shifts as it climbs because the noise is sampled at the front's height.
 - **Open ahead**: `ViewerModel` opens the next whisp as soon as the current one is on screen, so a tap can claim it while the old one burns. Opening ahead consumes nothing. Keep at most one plaintext ahead and release it on close or when the viewer moves past it. Acknowledge once from `didDisplay`.
 - **Camera pill counts**: the pill shows the same number as the Friends badge (direct and group whisps) and a tap opens all of them, oldest first, zooming from the pill. Its faces and its VoiceOver label come from `AppModel.waitingPeople`: direct senders newest first, then groups; people by first name, groups by their whole name ("maya, priya and climbing crew", or "maya, theo and 3 others").
 - **Send notices on the camera**: a notice takes the hearth pill's place at the top leading corner and morphs back into it; in review it drops in from the top center. Never at the bottom, where the shutter and Send are.
