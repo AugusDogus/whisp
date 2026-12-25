@@ -1,15 +1,11 @@
 import { createClient } from "@libsql/client";
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 const migration = (name: string) =>
   Bun.file(new URL(`../../../db/drizzle/${name}.sql`, import.meta.url)).text();
 
 test("0012 queues leftover background upload test files and keeps the table the running API reads", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "whisp-migration-"));
-  const client = createClient({ url: `file:${join(directory, "test.db")}` });
+  const client = createClient({ url: ":memory:" });
   try {
     for (const name of [
       "0000_baseline",
@@ -58,6 +54,5 @@ test("0012 queues leftover background upload test files and keeps the table the 
     expect(remaining.rows).toEqual([]);
   } finally {
     client.close();
-    rmSync(directory, { recursive: true });
   }
 });
