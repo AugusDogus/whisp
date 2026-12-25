@@ -349,9 +349,12 @@ impl Api {
     }
 
     fn transfers(&self) -> Result<&Client, CoreError> {
-        // Large videos may take longer than any fixed total timeout.
+        // Large videos may take longer than any fixed total timeout. Ciphertext
+        // does not compress, and prefetching needs its `Content-Length`, which
+        // reqwest hides on responses it decodes.
         client(&self.transfers, |builder| {
             builder
+                .no_gzip()
                 .connect_timeout(Duration::from_secs(30))
                 .read_timeout(Duration::from_secs(60))
         })
@@ -830,6 +833,34 @@ mod tests {
             Err(CoreError::Network { .. })
         ));
         assert_eq!(requests.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn api_responses_are_requested_compressed_and_media_is_not() {
+        // gzip of {"result":{"data":{"json":1}}}
+        const COMPRESSED: &[u8] =
+            b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff\xab\x56\x2a\x4a\x2d\x2e\
+            \xcd\x29\x51\xb2\xaa\x56\x4a\x49\x2c\x49\x04\xd1\x59\xc5\xf9\x79\
+            \x4a\x56\x86\xb5\xb5\xb5\x00\x82\x10\xb6\x76\x1e\x00\x00\x00";
+        let server = crate::test_server::MockServer::start(|request| {
+            let mut response = crate::test_server::Response::bytes(200, COMPRESSED);
+            if request.path == "/api/trpc/first" {
+                response
+                    .headers
+                    .push(("Content-Encoding".into(), "gzip".into()));
+            }
+            response
+        });
+        let api = Api::new(&server.base_url, "native-ios", "whisp", true);
+        assert_eq!(api.query::<i64>("", "first", None).await, Ok(1));
+        let media = api
+            .media_response(&format!("{}/media", server.base_url))
+            .await
+            .expect("media");
+        assert_eq!(media.content_length(), Some(COMPRESSED.len() as u64));
+        let requests = server.requests();
+        assert_eq!(requests[0].header("accept-encoding"), Some("gzip"));
+        assert_eq!(requests[1].header("accept-encoding"), None);
     }
 
     #[tokio::test]
