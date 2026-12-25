@@ -45,7 +45,7 @@ const randomToken = () =>
     (byte) => TOKEN_ALPHABET[byte % TOKEN_ALPHABET.length],
   ).join("");
 
-export const slugOf = (name: string) => {
+const slugOf = (name: string) => {
   const slug = name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")

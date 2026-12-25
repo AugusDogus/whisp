@@ -40,7 +40,7 @@ type Registration = {
  * `Request.formData()` returns an empty file for some binary parts (for
  * example all-zero bytes), and encrypted uploads are arbitrary binary.
  */
-export function multipartFilePart(
+function multipartFilePart(
   body: Uint8Array,
   contentType: string,
 ): Uint8Array | undefined {
@@ -77,7 +77,7 @@ type Pending = {
 const KEY_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
 const SIGNATURE_PREFIX = "hmac-sha256=";
 
-export const sign = (payload: string, apiKey: string) =>
+const sign = (payload: string, apiKey: string) =>
   `${SIGNATURE_PREFIX}${createHmac("sha256", apiKey).update(payload).digest("hex")}`;
 
 const signatureMatches = (expected: string, actual: string) => {
