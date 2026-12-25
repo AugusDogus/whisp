@@ -437,20 +437,26 @@ export const friendsRouter = {
       if (me === input.friendId) return { ok: false };
 
       // Delete the friendship (handles both userIdA and userIdB cases)
-      await ctx.db
-        .delete(Friendship)
-        .where(
-          or(
-            and(
-              eq(Friendship.userIdA, me),
-              eq(Friendship.userIdB, input.friendId),
-            ),
-            and(
-              eq(Friendship.userIdB, me),
-              eq(Friendship.userIdA, input.friendId),
+      // A request left over from before the friendship could restore it.
+      await ctx.db.batch([
+        ctx.db
+          .delete(Friendship)
+          .where(
+            or(
+              and(
+                eq(Friendship.userIdA, me),
+                eq(Friendship.userIdB, input.friendId),
+              ),
+              and(
+                eq(Friendship.userIdB, me),
+                eq(Friendship.userIdA, input.friendId),
+              ),
             ),
           ),
-        );
+        ctx.db
+          .delete(FriendRequest)
+          .where(FriendRequests.between(me, input.friendId)),
+      ]);
 
       return { ok: true };
     }),

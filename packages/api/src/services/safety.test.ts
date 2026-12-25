@@ -203,6 +203,26 @@ test("blocked requests cannot be sent, accepted, or used to recreate a friendshi
   expect(await database.select().from(schema.Friendship)).toHaveLength(0);
 });
 
+test("accepting one of two crossed requests leaves none that could restore a removed friendship", async () => {
+  await database.delete(schema.Friendship);
+  const send = (from: string, to: string) =>
+    database.transaction((tx) => FriendRequests.send(tx, from, to));
+  const request = await send("alice", "bob");
+  await send("bob", "alice");
+  await send("carol", "bob");
+  if (request.status !== "requested")
+    throw new Error("Expected a pending request");
+  expect(
+    await database.transaction((tx) =>
+      FriendRequests.accept(tx, "bob", request.requestId),
+    ),
+  ).toEqual({ status: "accepted", senderId: "alice" });
+  expect(await database.select().from(schema.Friendship)).toHaveLength(1);
+  expect(await database.select().from(schema.FriendRequest)).toMatchObject([
+    { fromUserId: "carol", toUserId: "bob" },
+  ]);
+});
+
 test("moderation actions are atomic and stop sharing without disabling reports", async () => {
   await database.insert(schema.AbuseReport).values({
     id: "report",
