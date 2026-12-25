@@ -257,9 +257,12 @@ jobs:
           if [[ "$RUNNER_OS" == macOS ]]; then
             "$cli" debug-files upload "$RUNNER_TEMP/Whisp.xcarchive/dSYMs"
           else
-            "$cli" proguard upload --require-one --uuid "$(cat "$RUNNER_TEMP/artifact/mapping-uuid.txt")" "$RUNNER_TEMP/artifact/mapping.txt"
+            # Upload both even if one fails, then report the failure.
+            status=0
+            "$cli" proguard upload --require-one --uuid "$(cat "$RUNNER_TEMP/artifact/mapping-uuid.txt")" "$RUNNER_TEMP/artifact/mapping.txt" || status=$?
             # The bundle ships stripped; these copies still have their symbols.
-            "$cli" debug-files upload packages/whisp-core/android/src/main/jniLibs
+            "$cli" debug-files upload packages/whisp-core/android/src/main/jniLibs || status=$?
+            exit "$status"
           fi
 
   ios-upload:
