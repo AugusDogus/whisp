@@ -114,6 +114,10 @@ android {
         version = release(37) { minorApiLevel = 2 }
     }
 
+    // Gradle strips native libraries only when it finds this exact NDK; without it
+    // libwhisp_core.so ships its symbol table. The same version builds the core.
+    ndkVersion = "27.1.12297006"
+
     defaultConfig {
         applicationId = "whisp.chat"
         minSdk = 29
@@ -169,6 +173,8 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (releaseSigning != null) signingConfig = signingConfigs.getByName("release")
+            // Play keeps the symbols from the bundle for crash reports; phones never download them.
+            ndk { debugSymbolLevel = "SYMBOL_TABLE" }
             buildConfigField("String", "API_BASE_URL", "\"${releaseApiBaseUrl.orEmpty()}\"")
             buildConfigField("boolean", "ALLOW_CLEARTEXT_API", "false")
             resValue("string", "app_name", "whisp")
