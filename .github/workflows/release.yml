@@ -258,6 +258,8 @@ jobs:
             "$cli" debug-files upload "$RUNNER_TEMP/Whisp.xcarchive/dSYMs"
           else
             "$cli" proguard upload --require-one --uuid "$(cat "$RUNNER_TEMP/artifact/mapping-uuid.txt")" "$RUNNER_TEMP/artifact/mapping.txt"
+            # The bundle ships stripped; these copies still have their symbols.
+            "$cli" debug-files upload packages/whisp-core/android/src/main/jniLibs
           fi
 
   ios-upload:
