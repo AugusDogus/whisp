@@ -25,10 +25,13 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let server = MockServer::start(|request| match request.path.as_str() {
+        Self::with_server(MockServer::start(|request| match request.path.as_str() {
             "/api/trpc/mls.uploadStatus" => Response::trpc(json!({"status": "sent"}), None),
             _ => Response::json(404, &Value::Null),
-        });
+        }))
+    }
+
+    fn with_server(server: MockServer) -> Self {
         let root = tempfile::tempdir().expect("temp dir");
         let store = MemoryStore::default();
         sign_in(&store);
@@ -285,6 +288,101 @@ async fn a_failed_transfer_receipt_schedules_a_retry() {
             last_failure: Some(FailureReason::Offline),
         }
     ));
+}
+
+/// Refuses the stored session; `new.sig` signs in `user-1`, `other.sig` `user-2`.
+fn server_after_revocation() -> MockServer {
+    MockServer::start(|request| {
+        let cookie = request.header("cookie").unwrap_or_default();
+        let user = if cookie.contains("session_token=new.sig") {
+            Some("user-1")
+        } else if cookie.contains("session_token=other.sig") {
+            Some("user-2")
+        } else {
+            None
+        };
+        match (request.path.as_str(), user) {
+            ("/api/auth/get-session", Some(id)) => {
+                Response::json(200, &json!({"user": {"id": id, "name": id}}))
+            }
+            ("/api/auth/sign-out", _) => Response::json(200, &json!({"success": true})),
+            ("/api/trpc/mls.uploadStatus", Some(_)) => {
+                Response::trpc(json!({"status": "sent"}), None)
+            }
+            ("/api/trpc/mls.uploadStatus", None) => Response::trpc_error(401, "UNAUTHORIZED"),
+            _ => Response::json(404, &Value::Null),
+        }
+    })
+}
+
+#[tokio::test]
+async fn a_send_refused_by_an_old_session_resumes_when_the_same_account_signs_in() {
+    let f = Fixture::with_server(server_after_revocation());
+    let compression = f.enqueue().await;
+    f.core
+        .report_send_interruption(compression.clone(), SendInterruption::Compression)
+        .await
+        .expect("interrupt");
+    let job_id = f.enqueue().await;
+    f.set_phase(&job_id, json!({"stage": "confirm"}));
+    assert!(matches!(
+        f.core.advance_send(job_id.clone()).await,
+        Ok(SendStep::Blocked { .. })
+    ));
+    let status = |items: Vec<OutboxItem>, id: &str| {
+        items
+            .into_iter()
+            .find(|item| item.job_id == id)
+            .expect("job")
+            .status
+    };
+    assert!(matches!(
+        status(f.core.outbox().await.expect("outbox"), &job_id),
+        OutboxStatus::Blocked {
+            failure: FailureReason::SignedOut,
+            ..
+        }
+    ));
+    f.core.sign_out().await.expect("sign out");
+
+    // Another account neither sees nor changes the paused send.
+    let journal = f.job_dir(&job_id).join("job.age");
+    let paused = fs::read(&journal).expect("journal");
+    f.core
+        .sign_in_with_dev_session("other.sig".into())
+        .await
+        .expect("other account");
+    assert_eq!(f.core.outbox().await, Ok(Vec::new()));
+    assert_eq!(fs::read(&journal).expect("journal"), paused);
+    f.core.sign_out().await.expect("sign out");
+
+    f.core
+        .sign_in_with_dev_session("new.sig".into())
+        .await
+        .expect("same account");
+    let items = f.core.outbox().await.expect("outbox");
+    assert_eq!(
+        status(items.clone(), &job_id),
+        OutboxStatus::Sending {
+            last_error: None,
+            last_failure: None,
+        }
+    );
+    assert!(
+        matches!(
+            status(items, &compression),
+            OutboxStatus::Blocked {
+                failure: FailureReason::Compression,
+                ..
+            }
+        ),
+        "only the refused session is resolved by signing in"
+    );
+    assert_eq!(
+        f.core.advance_send(job_id.clone()).await,
+        Ok(SendStep::Continue)
+    );
+    assert_eq!(f.core.advance_send(job_id).await, Ok(SendStep::Sent));
 }
 
 #[test]

@@ -681,10 +681,11 @@ means the job is gone (stop); anything else means
 
 Server failures inside a send step do not throw: `whisp_mls` records them and
 `advanceSend` returns `RetryLater` (connection loss, 408/409/425/429/5xx),
-`Blocked` (401/403/412, missing keys; call `retrySend` after the user acts, for
-example after signing in again), or `Failed` (400/404/410/413/422, or 24 h
-expiry). The outbox carries a `FailureReason` for each (`Sending.lastFailure`,
-`Blocked.failure`, `Failed.failure`).
+`Blocked` (401/403/412, missing keys; call `retrySend` after the user acts), or
+`Failed` (400/404/410/413/422, or 24 h expiry). Signing in again releases that
+account's `Blocked` sends whose failure is `SignedOut` before `SignedIn` is
+published, so they need no `retrySend`. The outbox carries a `FailureReason` for
+each (`Sending.lastFailure`, `Blocked.failure`, `Failed.failure`).
 
 Partial delivery: a direct send goes to every friend who can receive encrypted
 whisps now (`mls.prepare` reports per-conversation readiness) and skips the
