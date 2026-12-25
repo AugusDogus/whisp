@@ -2,11 +2,14 @@ import type { Instrumentation } from "next";
 
 import { reportFailure } from "@acme/api/diagnostics";
 
+import { reportingOptions } from "./lib/diagnostics";
+
 export async function register() {
-  if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
-    const { startReporting } = await import("./lib/diagnostics");
+  const options = reportingOptions();
+  if (options) {
+    const { init } = await import("@sentry/nextjs");
     const { vercelWaitUntil } = await import("@sentry/core/server");
-    const client = startReporting();
+    const client = init(options);
     // Keep the function alive for handled errors, including work queued with after().
     client?.on("beforeSendEvent", () => {
       vercelWaitUntil(Promise.resolve(client.flush(2000)));

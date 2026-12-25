@@ -2,6 +2,7 @@ import { appRouter, createTRPCContext } from "@acme/api";
 
 import { auth } from "~/auth/server";
 import { cn } from "~/lib/utils";
+import { TRPCReactProvider } from "~/trpc/react";
 
 import { WaitlistButton } from "./waitlist-button";
 
@@ -25,7 +26,9 @@ export async function WaitlistForm({ className }: WaitlistFormProps) {
         className,
       )}
     >
-      <WaitlistButton />
+      <TRPCReactProvider>
+        <WaitlistButton />
+      </TRPCReactProvider>
       <div className="relative mt-3 flex flex-row items-center justify-center gap-3 text-sm sm:text-base">
         <span className="size-2 animate-pulse rounded-full bg-green-600 dark:bg-green-400" />
         <span className="blur-xs absolute left-0 size-2 animate-pulse rounded-full bg-green-600 dark:bg-green-400" />

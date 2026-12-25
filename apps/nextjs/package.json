@@ -16,6 +16,7 @@
     "@acme/db": "workspace:*",
     "@acme/ui": "workspace:*",
     "@acme/validators": "workspace:*",
+    "@sentry/browser": "11.27.0",
     "@sentry/core": "11.27.0",
     "@sentry/nextjs": "11.27.0",
     "@t3-oss/env-nextjs": "^0.13.8",
