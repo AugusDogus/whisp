@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
@@ -107,7 +108,10 @@ private const val RAIL_MAX_STAGGERED = 6
 /** Faces with unopened whisps, newest first: 64dp turning ember cookies with counts. */
 @Composable
 fun NewRail(items: List<RailItem>, actions: FriendsActions, modifier: Modifier = Modifier) {
+    val list = rememberLazyListState()
+    KeepNewestInView(list, items.firstOrNull()?.key)
     LazyRow(
+        state = list,
         contentPadding = PaddingValues(horizontal = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier

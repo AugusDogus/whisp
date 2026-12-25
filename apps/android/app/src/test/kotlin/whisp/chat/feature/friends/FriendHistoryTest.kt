@@ -360,6 +360,45 @@ class FriendHistoryTest {
         compose.onNodeWithContentDescription("Video, Opened", substring = true).assertIsDisplayed()
     }
 
+    /** 50 opened receipts from the cache, then a refresh that puts an unopened one before them. */
+    private fun refreshedHistory(network: CompletableDeferred<Unit>): HistorySource {
+        val now = Instant.now()
+        val rows = List(50) { i -> FriendHistoryEntry("id-$i", true, now.minusSeconds(60L * (i + 1)), now) }
+        val cached = FriendHistoryPage(50u, 0u, rows, null)
+        return HistorySource(object : FakeCore() {
+            override fun cachedFriendHistory(friendId: String) = cached
+            override suspend fun refreshFriendHistory(friendId: String, filter: HistoryFilter, previous: FriendHistoryPage): FriendHistoryPage {
+                network.await()
+                return cached.copy(sent = 51u, entries = listOf(FriendHistoryEntry("new", true, now, null)) + rows)
+            }
+        })
+    }
+
+    @Test
+    fun aNewReceiptAppearsAboveTheSendButtonWhenAtTheNewestEnd() {
+        val network = CompletableDeferred<Unit>()
+        val source = refreshedHistory(network)
+        compose.setContent { WhispTheme(reduceMotion = true) { FriendHistoryScreen(person, source) } }
+        compose.onNodeWithText("Unopened").assertDoesNotExist()
+        network.complete(Unit)
+        val latest = compose.onNodeWithText("Unopened").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(latest.bottom < compose.onNodeWithText("Send whisp").getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    fun aNewReceiptDoesNotMoveSomeoneReadingOlderHistory() {
+        val network = CompletableDeferred<Unit>()
+        val source = refreshedHistory(network)
+        compose.setContent { WhispTheme(reduceMotion = true) { FriendHistoryScreen(person, source) } }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(20)
+        fun receipts() = compose.onAllNodes(hasText("Opened")).fetchSemanticsNodes().map { it.boundsInRoot.top }
+        val before = receipts()
+        network.complete(Unit)
+        compose.onNodeWithText("51 sent", substring = true).assertIsDisplayed()
+        assertEquals(before, receipts())
+        compose.onNodeWithText("Unopened").assertDoesNotExist()
+    }
+
     @Test
     fun scrollingNearTheTopLoadsOlderReceiptsOnceAndKeepsTheAnchor() {
         val now = Instant.now()
