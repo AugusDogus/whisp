@@ -8,9 +8,11 @@ import {
   FriendReceiptCopy,
 } from "@acme/db/schema";
 
+import { reportFailure } from "../diagnostics";
 import {
   notifyNewMessage,
   notifyUpdateRequired,
+  settlePushes,
 } from "../utils/send-notification";
 import { updateStreaks } from "../utils/update-streak";
 import { validateDraft, type MlsDatabase } from "./mls";
@@ -87,7 +89,8 @@ export const MlsDelivery = {
 
   /**
    * Streaks and notifications follow the committed deliveries. Skipped
-   * friends are asked to update so they can receive whisps.
+   * friends are asked to update so they can receive whisps. Resolves once the
+   * pushes finish: work left running is lost when the serverless response ends.
    */
   async announce(
     database: typeof db,
@@ -107,11 +110,12 @@ export const MlsDelivery = {
             database,
             draft.senderId,
             deliveries.map((delivery) => delivery.recipientId),
-          ),
+          ).catch((error: unknown) => reportFailure("upload", error)),
     ]);
-    for (const delivery of deliveries) {
-      if (sender)
-        void notifyNewMessage(
+    if (!sender) return;
+    await settlePushes([
+      ...deliveries.map((delivery) =>
+        notifyNewMessage(
           database,
           delivery.recipientId,
           draft.senderId,
@@ -120,15 +124,16 @@ export const MlsDelivery = {
           draft.groupId
             ? { groupId: draft.groupId, groupName: "your group" }
             : undefined,
-        );
-    }
-    if (sender)
-      for (const recipientId of skipped)
-        void notifyUpdateRequired(
+        ),
+      ),
+      ...skipped.map((recipientId) =>
+        notifyUpdateRequired(
           database,
           recipientId,
           draft.senderId,
           sender.name,
-        );
+        ),
+      ),
+    ]);
   },
 } as const;

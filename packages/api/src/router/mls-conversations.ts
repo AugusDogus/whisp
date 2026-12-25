@@ -41,6 +41,7 @@ import {
   receiptKey,
 } from "../services/receipt-copies";
 import { protectedProcedure } from "../trpc";
+import { settlePushes } from "../utils/send-notification";
 
 const id = z.uuid();
 const deliveryInput = z.object({ deviceId: id, deliveryId: z.string().min(1) });
@@ -662,7 +663,13 @@ export const mlsConversationsRouter = {
           .where(eq(MlsOperation.id, operation.id));
         return { revision };
       });
-      void MlsResharing.announce(ctx.db, input.draftId, reached);
+      if (reached.length) {
+        // Keep notification delivery alive after the serverless response ends.
+        const notify = () =>
+          settlePushes([MlsResharing.announce(ctx.db, input.draftId, reached)]);
+        if (ctx.afterResponse) ctx.afterResponse(notify);
+        else await notify();
+      }
       return result;
     }),
   descriptorPublished: protectedProcedure
