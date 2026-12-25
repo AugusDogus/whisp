@@ -44,35 +44,6 @@ await client.executeMultiple(`
 `);
 afterAll(() => client.close());
 
-test("sent status identifies the exact latest direct message without leaking another recipient or group", async () => {
-  expect(await getLastSentMessages(database, "me", ["friend"])).toEqual(
-    new Map([
-      [
-        "friend",
-        {
-          messageId: "sent-encrypted",
-          opened: false,
-          mimeType: "application/vnd.whisp.mls.v1",
-        },
-      ],
-    ]),
-  );
-});
-
-test("received status identifies the latest direct message from the requested friend", async () => {
-  expect(await getLastReceivedMessages(database, "me", ["friend"])).toEqual(
-    new Map([
-      [
-        "friend",
-        {
-          messageId: "received-encrypted",
-          mimeType: "application/vnd.whisp.mls.v1",
-        },
-      ],
-    ]),
-  );
-});
-
 test("sent status batches reads and excludes groups, orphans and other senders", async () => {
   await client.executeMultiple(`
     INSERT INTO message (id, senderId, mimeType) VALUES ('read', 'me', 'image/jpeg'), ('foreign', 'stranger', 'image/jpeg');

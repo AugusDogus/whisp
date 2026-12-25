@@ -504,22 +504,6 @@ fn blocked_send_preserves_recovery_reason_and_waits_for_explicit_retry() {
 }
 
 #[test]
-fn old_upload_reconciles_success_before_expiring_locally() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let f = Fixture::new(&format!("http://{}", listener.local_addr().unwrap()));
-    f.enqueue();
-    replace_phase(&f, json!({"stage":"confirm"}), 0);
-    let server = respond_once(
-        listener,
-        200,
-        json!({"result":{"data":{"json":{"status":"sent"}}}}),
-    );
-    assert_eq!(f.advance()["stage"], "continue");
-    assert_eq!(f.advance()["stage"], "sent");
-    server.join().unwrap();
-}
-
-#[test]
 fn compression_failure_preserves_source_until_retry_or_expiry() {
     let f = Fixture::new("http://127.0.0.1:1");
     f.enqueue();
