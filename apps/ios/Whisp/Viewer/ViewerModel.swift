@@ -74,6 +74,13 @@ final class ViewerModel {
   var current: ViewerEntry { request.entries[index] }
   var isLast: Bool { index == request.entries.count - 1 }
 
+  /// Whether the header shows progress. A new whisp can open before its list
+  /// row says it is a video, so what is showing decides too.
+  var showsFuse: Bool {
+    if case .showing(.video) = phase { return true }
+    return request.entries.count > 1 || current.item.mediaKind == .video
+  }
+
   var canTapToAdvance: Bool {
     guard case .showing = phase else { return false }
     return acknowledged.contains(current.item.deliveryId)
