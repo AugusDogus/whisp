@@ -398,10 +398,9 @@ Android:
 
 AC:
 
-- S: wordmark is lowercase "whisp"; Discord button is full width, whisp ink (not blurple), at least 56pt / 64dp tall, in the bottom third, in a visible accent glow (violet on iOS, the dynamic accent on Android).
+- S: wordmark is lowercase "whisp"; Discord button is whisp ink (not blurple), at least 56pt / 56dp tall, in the bottom third.
 - S: iOS sign-in is dark in both system appearances; the mark has no halo or glow.
-- S: Android hero is a Cookie12 shape, not a circle or square.
-- R: iOS mark ignites on appear; Android hero morphs through at least two shapes in 5 s.
+- R: iOS mark ignites on appear.
 - S: migration and unavailable states render without overlapping the CTA at AX5 / font scale 2.0 (content scrolls).
 
 ### 5.3 Friends (home) with all friend states
@@ -729,7 +728,7 @@ Every empty state: a hero (iOS SF Symbol with `drawOn`, Android `MaterialShapes`
 | Burn                    | 0.6 s `.easeIn` shader                               | 200 ms fade           |
 | Fuse spark              | opacity flicker 140 ms                               | hidden                |
 | Accessory done          | `.replace.magic` to checkmark, hold 1.2 s            | `.replace`            |
-| Sign-in ignition        | scale 0.6 to 1, halo 600 ms                          | static                |
+| Sign-in ignition        | scale 0.6 to 1                                       | static                |
 
 ### 7.2 Android motion table
 
@@ -847,8 +846,8 @@ What shipped in `apps/ios` for the key flows, and where it departs from the text
 - **Tokens** live in `DesignSystem/Theme.swift` as code (light, dark and Increase Contrast resolve through a `UIColor` provider), not color sets. `AccentColor` is ink (`primary`, `#212124` light, `#E4E4E8` dark): every default prominent button and the selected tab label are monochrome. The accent (`Theme.signal`, from `Accent.current`) is only for rings, halos, count fills and "New whisp" ink.
 - **Motion** is `DesignSystem/Motion.swift` (`Motion.*` tokens, `AmbientClock`, `\.motionFrozen`, `\.isStill`). `SnapshotTests.render` freezes motion.
 - **Burn** is not a Metal shader: Xcode 26 ships without the Metal toolchain, and requiring it would add a CI download step. `BurnEffect.swift` masks the whisp with one ragged front (`BurnFront`, a path with a height per x: a slow swell, teeth and grain of value noise) that rises from the bottom, so the burn is always a single front, never patches; its profile shifts as it climbs because the noise is sampled at the front's height. Just below the surviving edge: a 3.5 pt char rim, then white-hot and flare lines added (`plusLighter`) to whatever is beneath (the next whisp or the sender backdrop) over a soft ember glow, a few deterministic sparks rising from the front, and an 18 pt upward drift. Same timings as 3.7.
-- **Banding**: dark mesh and radial gradients posterize in 8 bits. `AmbientBackground` blends in extended range (`drawingGroup(colorMode: .extendedLinear)`) and lays `Grain` (a seeded 128 px black and white noise tile, about 3.5 percent) over it; `.dithered()` does the same for a single gradient shape such as the sign-in halo. Sign-in uses a calm smoke and dusk mesh; its only hot spot is the halo centered on the mark.
-- **Sign in** pins the encrypted capsule and the Discord button in a bottom safe-area inset, so they are on screen at every text size while the hero and notices scroll. The mark drops to 56 pt at accessibility sizes.
+- **Banding**: dark mesh and radial gradients posterize in 8 bits. `AmbientBackground` blends in extended range (`drawingGroup(colorMode: .extendedLinear)`) and lays `Grain` (a seeded 128 px black and white noise tile, about 3.5 percent) over it; `.dithered()` does the same for a single gradient shape. Sign-in uses a calm smoke and dusk mesh.
+- **Sign in** pins the Discord button in a bottom safe-area inset, so it is on screen at every text size while the hero and notices scroll. The mark drops to 56 pt at accessibility sizes.
 - **Rows** are 75 pt: the ringed 52 pt avatar (63 pt frame) plus 6 pt row insets (`FriendRowView.insets`). The failed mark is a 3 pt capsule inside the row's leading edge, inset 12 pt top and bottom, so it never meets a card corner. The failed ring shakes only on a live change to failed, never on appear.
 - **Face piles** cut each face behind out 1.5 pt around the one in front (a `destinationOut` mask), so overlaps read on glass. Faces under 28 pt show one initial. The camera pill shows the Friends badge's count (direct and group whisps), its faces are who's waiting (direct senders newest first, then groups), each ringed in its newest whisp's color, and a tap opens all of them oldest first.
 - **Send notices** carry a tone: paused and partial deliveries fire `.warning`, failures `.error`. They sit above the tab bar (and the outbox accessory) on Friends and Profile, and at the top on the camera (see 13.2).
