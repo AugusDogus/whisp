@@ -183,6 +183,7 @@
       "name": "@acme/tsconfig",
     },
   },
+  "trustedDependencies": [],
   "catalog": {
     "@tanstack/react-query": "^5.87.1",
     "@trpc/client": "^11.5.1",
