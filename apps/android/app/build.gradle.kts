@@ -206,7 +206,11 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
-            all { it.systemProperty("robolectric.pixelCopyRenderMode", "hardware") }
+            all {
+                it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                // Test classes share no state, so spread them over the cores (CI has 4).
+                it.maxParallelForks = Runtime.getRuntime().availableProcessors().coerceAtMost(4)
+            }
         }
     }
 
