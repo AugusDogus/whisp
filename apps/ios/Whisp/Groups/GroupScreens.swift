@@ -383,7 +383,7 @@ struct GroupSettingsScreen: View {
     .safetyActions(reporting: $reporting, blocking: $blocking) { _ in Task { await load() } }
     .sensoryFeedback(.success, trigger: saved)
     .overlay(alignment: .bottom) {
-      ToastView(toast: $toast, edge: .bottom).padding(.horizontal, 16).padding(.bottom, 8)
+      ToastView(toast: $toast).padding(.horizontal, 16).padding(.bottom, 8)
     }
     .problemAlert($problem)
   }
