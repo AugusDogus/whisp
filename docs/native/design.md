@@ -325,23 +325,11 @@ TabView(selection: $router.tab)                         .tabViewStyle(.sidebarAd
 
 ### 4.2 Android (phone; rail on medium/expanded)
 
-```
-NavigationSuiteScaffold(
-  layoutType = compact -> ShortNavigationBar, medium/expanded -> WideNavigationRail (collapsed),
-  items = Friends (BadgedBox: unread), Camera, Profile,
-) {
-  SharedTransitionLayout {
-    NavDisplay(
-      backStack = topLevel.current,      // Camera is the start; back from the Friends or Profile root goes to Camera
-      transitionSpec, popTransitionSpec, predictivePopTransitionSpec = section 7.2,
-    )
-  }
-}
-```
+`NavigationShell.kt` draws the navigation: a floating bar (`FloatingNavBar`) on phones and a collapsed `WideNavigationRail` from 600dp, with Friends, Camera and Profile.
 
 - Three top-level back stacks (the Nav3 multiple-back-stacks pattern): a `TopLevelBackStack` holds `Route.Camera`, `Route.Friends`, `Route.Profile` roots, each with its own serializable stack, flattened into `NavDisplay`. It survives process death (all keys are already `@Serializable`). `Navigator` keeps its `from`-guarded push semantics; `openCamera(target)` switches the top-level tab to Camera and clears its stack.
 - **No back arrow on any top-level root.** Friends and Profile lose their navigation icon. System back on a top-level root returns to Camera with the predictive-back scale.
-- **On Camera**, the bar floats over the viewfinder: `ShortNavigationBar(containerColor = Transparent, contentColor = White)` over a 160dp bottom scrim (black 0 to 55%). It slides away (`slideOutVertically` + fade, `defaultSpatialSpec`) while recording, in review and when the send sheet is open. The camera's separate Friends button and top-left profile avatar are removed (they are tabs now).
+- **On Camera**, the bar floats over the viewfinder: white tabs without the capsule, over the camera's bottom scrim. It slides away (`slideOutVertically` + fade, `defaultSpatialSpec`) while recording, in review and when the send sheet is open. The camera's separate Friends button and top-left profile avatar are removed (they are tabs now).
 - Hidden on pushed screens that are full-bleed: `Route.Viewer` (always), and the camera review state. Shown on Friends, Profile and their pushed screens (Group, settings). The viewer covers the bar from its first frame (`ChromeMode.Covered`: the bar leaves at once rather than sliding over the viewer); a bar that slides away keeps the look it had, so the camera's floating bar never turns into the light docked one on its way out.
 - `NotificationRoutes.routesFor` results map onto the correct top-level stack: viewer routes push over the current tab, group routes go on the Friends stack.
 - `Screen.of` (observability) keeps reporting the top key.
@@ -369,7 +357,7 @@ AC:
 
 - S: iOS tab bar shows Friends with a numeric badge when unread > 0; Camera is selected at launch.
 - S: iOS Friends toolbar has exactly one trailing glass button (a `plus` menu) with the request badge.
-- S: Android Friends and Profile show a `ShortNavigationBar` with three items and **no back arrow** in the top bar. Friends has a badge when unread > 0.
+- S: Android Friends and Profile show a `FloatingNavBar` with three items and **no back arrow** in the top bar. Friends has a badge when unread > 0.
 - S: Android Camera shows the bar transparent with white icons over a dark scrim; no separate Friends button or profile avatar on the camera.
 - R: Android predictive back from the Friends root scales the page toward 0.9 with rounding corners and lands on Camera.
 - R: Android recording hides the bar; it slides back when recording stops.
@@ -469,7 +457,7 @@ Needs attention
 Groups      SegmentedListItem rows, two overlapping avatars
 Friends     SegmentedListItem rows, EmberAvatar
 [ StatusPane-styled footer card: "whisp is better with friends." (Add friends) ]   friends < 8
-──── ShortNavigationBar: Friends(3) Camera Profile ────
+──── FloatingNavBar: Friends(3) Camera Profile ────
 ```
 
 - Remove the FAB and `FloatingActionButtonMenu`; New group and Add friend live in the app bar (the primary action, camera, is in the nav bar).
@@ -522,7 +510,7 @@ Android:
                 [ viewfinder ]
                 ( 0.5 | 1x | 2 )                       connected ButtonGroup of ToggleButtons
                    ((O))          (flip)               shutter 88dp, flip 56dp
- ── ShortNavigationBar, transparent ──
+ ── FloatingNavBar, no capsule ──
 ```
 
 - Hearth pill: `Surface(shape = CircleShape, color = Black 35%)` with the same stacked avatars and count; same tap rule. Faces are the newest direct senders, then groups with unopened whisps (a group's face is its name's monogram), as on iOS, so a group-only wait still shows faces.
