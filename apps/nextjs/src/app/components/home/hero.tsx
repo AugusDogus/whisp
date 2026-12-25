@@ -70,9 +70,7 @@ export default function Hero() {
             className="z-10 ml-0 block h-auto w-full rounded-lg object-cover sm:mx-auto"
             width={1200}
             height={800}
-            unoptimized
-            loading="lazy"
-            sizes="(max-width: 768px) 100vw, 80vw"
+            sizes="(max-width: 896px) 100vw, 896px"
           />
         </div>
       </AnimatedGroup>

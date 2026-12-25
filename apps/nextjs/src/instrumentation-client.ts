@@ -1,9 +1,13 @@
+// Not @sentry/nextjs: its client entry also ships replay, feedback and tracing.
+import { init } from "@sentry/browser";
+
 import { reportFailure } from "@acme/api/diagnostics";
 
-import { startReporting } from "./lib/diagnostics";
+import { reportingOptions } from "./lib/diagnostics";
 
-if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
-  startReporting();
+const options = reportingOptions();
+if (options) {
+  init(options);
   window.addEventListener("error", (event) => {
     if (event instanceof ErrorEvent)
       reportFailure("browser.error", event.error);

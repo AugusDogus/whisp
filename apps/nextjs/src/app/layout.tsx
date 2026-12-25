@@ -3,10 +3,8 @@ import { Geist, Geist_Mono } from "next/font/google";
 
 import { cn } from "@acme/ui";
 import { ThemeProvider, ThemeToggle } from "@acme/ui/theme";
-import { Toaster } from "@acme/ui/toast";
 
 import { env } from "~/env";
-import { TRPCReactProvider } from "~/trpc/react";
 import "~/app/globals.css";
 
 export const metadata: Metadata = {
@@ -69,11 +67,10 @@ export default function RootLayout(props: { children: React.ReactNode }) {
         )}
       >
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-          <TRPCReactProvider>{props.children}</TRPCReactProvider>
+          {props.children}
           <div className="fixed bottom-4 right-4 z-50">
             <ThemeToggle />
           </div>
-          <Toaster />
         </ThemeProvider>
       </body>
     </html>
