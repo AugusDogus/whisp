@@ -289,7 +289,7 @@ private fun GroupContent(
                 shapes = ListItemDefaults.segmentedShapes(index = index, count = senders.size),
                 colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
                 leadingContent = {
-                    PersonEmberAvatar(sender.name, sender.senderId, sender.imageUrl, AvatarRing.Unread(count, kind), size = 52.dp)
+                    PersonEmberAvatar(sender.name, sender.senderId, sender.imageUrl, AvatarRing.Unread(count), size = 52.dp)
                 },
                 supportingContent = {
                     ActivityLine(FriendActivity.Received(kind, newest.receivedAt, unread = true), now)

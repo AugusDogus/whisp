@@ -5,7 +5,6 @@ import androidx.compose.ui.unit.dp
 import whisp.chat.core.FailureReason
 import whisp.chat.core.Friend
 import whisp.chat.core.FriendActivity
-import whisp.chat.core.MediaKind
 import whisp.chat.core.PendingSendState
 import whisp.chat.ui.theme.WhispContrast
 
@@ -15,8 +14,8 @@ import whisp.chat.ui.theme.WhispContrast
  * rows stay readable.
  */
 sealed interface AvatarRing {
-    /** Unopened whisps from them; [kind] is the newest one's. Photo and video share the accent. */
-    data class Unread(val count: Int, val kind: MediaKind?) : AvatarRing
+    /** Unopened whisps from them. Photo and video share the accent. */
+    data class Unread(val count: Int) : AvatarRing
 
     /** A whisp to them is uploading ([retrying] = waiting to try again). */
     data class Sending(val retrying: Boolean) : AvatarRing
@@ -40,7 +39,7 @@ sealed interface AvatarRing {
             val activity = friend.activity
             val unread = friend.unreadCount.toInt()
             return when {
-                unread > 0 -> Unread(unread, (activity as? FriendActivity.Received)?.takeIf { it.unread }?.mediaKind)
+                unread > 0 -> Unread(unread)
                 !friend.encryptionReady -> NeedsUpdate
                 activity is FriendActivity.SendFailed ->
                     if (activity.failure == FailureReason.RECIPIENT_UPDATE_REQUIRED) NeedsUpdate else Failed

@@ -108,9 +108,9 @@ fun FriendsDetailContent(state: FriendsUiState, onViewWhisps: () -> Unit, onOpen
                 Row(horizontalArrangement = Arrangement.spacedBy((-12).dp)) {
                     rail.take(4).forEach { item ->
                         when (item) {
-                            is RailItem.FromFriend -> PersonEmberAvatar(item.friend.name, item.friend.id, item.friend.imageUrl, AvatarRing.Unread(item.count, item.kind), 64.dp)
-                            is RailItem.FromStranger -> PersonEmberAvatar(item.name ?: "", item.senderId, null, AvatarRing.Unread(item.count, item.kind), 64.dp)
-                            is RailItem.FromGroup -> GroupEmberAvatar(item.group.memberAvatars, AvatarRing.Unread(item.count, null), 64.dp)
+                            is RailItem.FromFriend -> PersonEmberAvatar(item.friend.name, item.friend.id, item.friend.imageUrl, AvatarRing.Unread(item.count), 64.dp)
+                            is RailItem.FromStranger -> PersonEmberAvatar(item.name ?: "", item.senderId, null, AvatarRing.Unread(item.count), 64.dp)
+                            is RailItem.FromGroup -> GroupEmberAvatar(item.group.memberAvatars, AvatarRing.Unread(item.count), 64.dp)
                         }
                     }
                 }
