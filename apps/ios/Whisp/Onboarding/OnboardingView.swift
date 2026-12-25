@@ -7,7 +7,7 @@ import WhispCore
 /// and `terms.tsx`). Steps already granted are skipped; only notifications
 /// and the terms can be put off.
 struct OnboardingView: View {
-  enum Step: Int, CaseIterable, Hashable {
+  enum Step: Int, Hashable {
     case camera, microphone, notifications, terms
   }
 
@@ -157,18 +157,7 @@ struct OnboardingView: View {
   /// The next step that still needs the user, after `current`.
   static func firstStep(after current: Step?) async -> Step {
     let start = current.map { $0.rawValue + 1 } ?? 0
-    for step in Step.allCases.dropFirst(start) {
-      switch step {
-      case .camera where AVCaptureDevice.authorizationStatus(for: .video) != .authorized: return .camera
-      case .microphone where AVCaptureDevice.authorizationStatus(for: .audio) != .authorized: return .microphone
-      case .notifications:
-        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-        if status == .notDetermined { return .notifications }
-      case .terms: return .terms
-      default: continue
-      }
-    }
-    return .terms
+    return await missingPermissions().first { $0.rawValue >= start } ?? .terms
   }
 }
 
