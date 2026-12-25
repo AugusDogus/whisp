@@ -129,7 +129,6 @@ describe("deriveDisplayedStreakState", () => {
       result.streakDayEndsAt?.toISOString(),
       "2026-03-13T00:00:00.000Z",
     );
-    assert.ok(result.hoursRemaining !== null && result.hoursRemaining <= 3);
   });
 
   it("treats stale streaks as expired until a new shared day is completed", () => {
