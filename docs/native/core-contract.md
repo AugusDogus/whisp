@@ -86,9 +86,8 @@ are `final class`es with immutable or lock-protected state.
 `packages/whisp-core/android` is an Android library module (namespace
 `whisp.chat.core`, compileSdk 36, minSdk 29, Java 17). It applies
 `com.android.library` without a version, so the including build must declare
-the plugin in its root `build.gradle.kts` with `apply false`. With AGP 9+
-(built-in Kotlin) nothing else is needed; with older AGP also declare
-`org.jetbrains.kotlin.android` with `apply false`, and the module applies it.
+the plugin in its root `build.gradle.kts` with `apply false`. It needs AGP 9+
+(built-in Kotlin).
 
 ```kotlin
 // apps/android/settings.gradle.kts
