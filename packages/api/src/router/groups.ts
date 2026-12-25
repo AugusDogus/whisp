@@ -6,6 +6,7 @@ import { z } from "zod/v4";
 
 import { and, eq, inArray, isNull, sql } from "@acme/db";
 import {
+  FileDeletion,
   Group,
   GroupMember,
   ListVersion,
@@ -15,6 +16,7 @@ import {
 
 import { Blocking } from "../services/blocking";
 import { ContentAccess } from "../services/content-access";
+import { FileDeletions } from "../services/file-deletions";
 import { getFriendIds } from "../services/friendship";
 import { GroupMetadata } from "../services/group-metadata";
 import {
@@ -327,23 +329,40 @@ export const groupsRouter = {
     .mutation(async ({ ctx, input }) => {
       const me = ctx.session.user.id;
 
-      await ctx.db
-        .delete(GroupMember)
-        .where(
-          and(
-            eq(GroupMember.groupId, input.groupId),
-            eq(GroupMember.userId, me),
+      await ctx.db.transaction(async (tx) => {
+        await tx
+          .delete(GroupMember)
+          .where(
+            and(
+              eq(GroupMember.groupId, input.groupId),
+              eq(GroupMember.userId, me),
+            ),
+          );
+
+        const remaining = await tx
+          .select()
+          .from(GroupMember)
+          .where(eq(GroupMember.groupId, input.groupId));
+        if (remaining.length > 0) return;
+
+        // Deleting the group cascades to its messages. Queue each file before
+        // deleting the row that holds its key.
+        const files = await tx
+          .select({ fileKey: Message.fileKey, fileUrl: Message.fileUrl })
+          .from(Message)
+          .where(eq(Message.groupId, input.groupId));
+        const keys = [
+          ...new Set(
+            files.map(FileDeletions.keyOf).filter((key) => key !== undefined),
           ),
-        );
-
-      const remaining = await ctx.db
-        .select()
-        .from(GroupMember)
-        .where(eq(GroupMember.groupId, input.groupId));
-
-      if (remaining.length === 0) {
-        await ctx.db.delete(Group).where(eq(Group.id, input.groupId));
-      }
+        ];
+        if (keys.length > 0)
+          await tx
+            .insert(FileDeletion)
+            .values(keys.map((fileKey) => ({ fileKey })))
+            .onConflictDoNothing();
+        await tx.delete(Group).where(eq(Group.id, input.groupId));
+      });
 
       return { ok: true };
     }),
