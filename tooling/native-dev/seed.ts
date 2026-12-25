@@ -72,7 +72,6 @@ export function parsePlan(args: string[]): SeedPlan {
     "--users",
     "--count",
     "--friends",
-    "--all-friends",
     "--no-friends",
     "--no-policy",
   ]);
@@ -107,15 +106,8 @@ export function parsePlan(args: string[]): SeedPlan {
     );
 
   const friendsFlag = value("--friends");
-  const exclusive = [
-    friendsFlag !== undefined,
-    args.includes("--all-friends"),
-    args.includes("--no-friends"),
-  ];
-  if (exclusive.filter(Boolean).length > 1)
-    throw new Error(
-      "Use only one of --friends, --all-friends, and --no-friends.",
-    );
+  if (friendsFlag !== undefined && args.includes("--no-friends"))
+    throw new Error("Use either --friends or --no-friends, not both.");
   let friends: [string, string][];
   if (friendsFlag !== undefined) {
     friends = friendsFlag
@@ -137,7 +129,7 @@ export function parsePlan(args: string[]): SeedPlan {
   } else if (args.includes("--no-friends")) {
     friends = [];
   } else {
-    // Default and --all-friends: everyone is friends with everyone.
+    // Default: everyone is friends with everyone.
     friends = names.flatMap((a, index) =>
       names.slice(index + 1).map((b): [string, string] => [a, b]),
     );
