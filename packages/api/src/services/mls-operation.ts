@@ -133,6 +133,26 @@ export async function beginMlsOperation(
   };
 }
 
+/** Claims the still unclaimed keys of `ids` and returns those it claimed. */
+export function reserveKeyPackages(
+  tx: MlsDatabase,
+  ids: string[],
+  operationId: string,
+) {
+  return tx
+    .update(MlsKeyPackage)
+    .set({ operationId })
+    .where(
+      and(
+        inArray(MlsKeyPackage.id, ids),
+        // Unary + keeps SQLite off the operationId index: with several ids it
+        // would otherwise read every unclaimed key of every user.
+        sql`+${MlsKeyPackage.operationId} is null`,
+      ),
+    )
+    .returning({ id: MlsKeyPackage.id });
+}
+
 /**
  * Reserves one KeyPackage per joining device for `operationId` with a fixed
  * number of statements, whatever the roster size (at most 200 devices, so the
@@ -250,13 +270,7 @@ async function claimKeyPackages(
   }
   if (oneTime.length) {
     const ids = oneTime.map(({ key }) => key.id);
-    const claimed = await tx
-      .update(MlsKeyPackage)
-      .set({ operationId: input.operationId })
-      .where(
-        and(inArray(MlsKeyPackage.id, ids), isNull(MlsKeyPackage.operationId)),
-      )
-      .returning({ id: MlsKeyPackage.id });
+    const claimed = await reserveKeyPackages(tx, ids, input.operationId);
     if (claimed.length !== ids.length)
       throw new TRPCError({
         code: "CONFLICT",

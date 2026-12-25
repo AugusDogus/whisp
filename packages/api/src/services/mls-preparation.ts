@@ -1,5 +1,5 @@
 /* eslint-disable unicorn/no-array-sort -- Every sorted array is newly allocated. */
-import { and, eq, gt, inArray, isNull, or } from "@acme/db";
+import { and, eq, exists, gt, inArray, isNull, or } from "@acme/db";
 import {
   MlsConversation,
   MlsDevice,
@@ -43,7 +43,7 @@ type Conversation = typeof MlsConversation.$inferSelect;
  * still causes a recorded downgrade. The sending device is always counted, as
  * it creates groups without a KeyPackage.
  */
-async function suiteDevices(
+export async function suiteDevices(
   tx: MlsDatabase,
   users: string[],
   senderDeviceId: string,
@@ -61,9 +61,12 @@ async function suiteDevices(
         isNull(MlsDevice.revokedAt),
         or(
           eq(MlsDevice.id, senderDeviceId),
-          inArray(
-            MlsDevice.id,
-            tx.select({ deviceId: MlsKeyPackage.deviceId }).from(MlsKeyPackage),
+          // Correlated, so only these users' KeyPackages are read.
+          exists(
+            tx
+              .select({ id: MlsKeyPackage.id })
+              .from(MlsKeyPackage)
+              .where(eq(MlsKeyPackage.deviceId, MlsDevice.id)),
           ),
         ),
       ),
