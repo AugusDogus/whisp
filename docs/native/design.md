@@ -829,21 +829,6 @@ Rules: never on scroll; never for updates the user is not looking at; every hapt
 
 ## 11. Build plan
 
-### 11.1 Key flows, in order
-
-0. **Foundation** (both): tokens (2.1, 2.2), `Motion` / `LocalReduceMotion`, snapshot freeze (2.7), status grammar (3.1), `EmberRing` / `EmberAvatar` (3.2), avatar fallback and person glyph (3.3), badges (3.4), `WhispHaptics` (Android).
-1. **App shell and navigation** (5.1): iOS Add menu, accessory restyle, `viewerSource` + namespace, `.sidebarAdaptable`; Android `NavigationSuiteScaffold`, three top-level stacks, no back arrows, transparent bar on camera, predictive back, notification routes.
-2. **Friends / home with all friend states** (5.3): hearth, New rail, rows, swipe, footer card, empty and loading.
-3. **Camera** (5.4): hearth pill, shutter states, zoom control, wavy ring (Android).
-4. **Capture review** (5.5): send capsule in the shutter spot (iOS), neutral toolbar + near-white send FAB with shared bounds (Android), discard burn.
-5. **Send sheet** (5.6): Recent row, thumbnail, selection states, CTA motion, empty action.
-6. **Viewer, photo and video** (5.7): zoom / shared element, decrypt ring, reveal / bloom, fuse, burn, Reply, failure states.
-7. **Sign in** (5.2): ignition and hero morph, in-progress states.
-
-Each step lands as small commits; goldens for the touched screens are re-recorded in the same step and each new image is inspected. New goldens to add: `friends_rail` (iOS + Android), `friends_rail_dark`, `review_target`, `send_sheet_recent`, `send_sheet_empty`, `viewer_opening`.
-
-Cut order if time runs short (last cut first): Android bloom (keep the shared avatar), burn on advance (keep burn on last), sign-in hero morph (keep a static Cookie12), iOS context-menu preview.
-
 ### 11.2 Follow-up rollout
 
 - Onboarding: iOS glass step cards with drawOn symbols and `.blurReplace`; Android pager with a morphing hero (Cookie9, Clover8, Sunny, Cookie12) and a wavy step indicator; the accent glow grows brighter per granted permission.
@@ -890,7 +875,6 @@ What shipped in `apps/ios` for the key flows, and where it departs from the text
 - **Rail counts** only direct inbox items (what a tap can open). The rail is held while the viewer is up, until its cover has finished dismissing (`Router.isViewerUp`), so the zoom returns into the same face, then the viewed face scales out.
 - **Demo media**: Debug builds read real photos and videos from `WHISP_DEMO_MEDIA` or `-WhispDemoMedia <dir>` for renders. Nothing is bundled.
 - At accessibility sizes the New rail becomes full-width rows with a leading "Send whisp" swipe and a matching accessibility action, and its counts say "video" when the newest is a video.
-- Not built yet from the key flows: the zoom capsule offers 1x and 2x only (the capture engine uses the wide camera, so there is no 0.5).
 
 ### 13.1 iOS rollout notes
 
