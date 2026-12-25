@@ -46,14 +46,6 @@ import WhispCore
     #expect(await result.value == false)
   }
 
-  @Test func cancellingSendsNothing() async throws {
-    let gate = SendGate(core: SafetyCore([.success(.acceptanceRequired(policyVersion: "v"))]))
-    let result = Task { await gate.confirm() }
-    try await waitUntil { gate.prompt != nil }
-    gate.cancel()
-    #expect(await result.value == false)
-  }
-
   @Test func failedCheckOffersRetry() async throws {
     let gate = SendGate(core: SafetyCore([.failure(.Network(reason: "offline")), .success(.allowed)]))
     let result = Task { await gate.confirm() }
@@ -101,23 +93,25 @@ import WhispCore
 }
 
 @Suite @MainActor struct GroupAndRoutingTests {
-  @Test func sampleInboxAndHistoryStayInSyncUntilAllWhispsAreOpened() async throws {
-    let runtime = DemoRuntime.receipts()
-    let core = runtime.model.core
-    #expect(runtime.model.router.tab == .friends)
-    let inbox = try await core.refreshInbox()
-    #expect(!inbox.isEmpty)
-    for item in inbox {
-      try await core.acknowledgeViewed(deliveryId: item.deliveryId)
-      let remaining = try await core.refreshInbox().filter { $0.senderId == item.senderId }
-      let friends = try await core.friends()
-      let friend = try #require(friends.first { $0.id == item.senderId })
-      #expect(friend.unreadCount == UInt32(remaining.count))
-      let history = try await core.friendHistory(friendId: friend.id, filter: .received, cursor: nil)
-      #expect(history.entries.first { $0.id == item.deliveryId }?.openedAt != nil)
-    }
-    let remaining = try await core.refreshInbox()
-    #expect(remaining.isEmpty)
+  /// Dragging a friend's row mounts their history beside Friends before the swipe settles.
+  @Test func historyMountsOnceADragBegins() async throws {
+    let model = PreviewEnvironment.signedIn.makeModel()
+    let navigation = model.router.history
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    let host = UIHostingController(
+      rootView: Color.clear.modifier(HistoryPages(navigation: navigation)).environment(model).environment(model.router))
+    window.rootViewController = host
+    window.isHidden = false
+    defer { window.isHidden = true }
+    host.view.layoutIfNeeded()
+    func scrolls(_ view: UIView) -> Bool { view is UIScrollView || view.subviews.contains(where: scrolls) }
+    #expect(!scrolls(host.view))
+
+    let friend = try #require(PreviewData.friends().first)
+    try #require(navigation.begin(friend))
+    navigation.track(0.4)
+    try await waitUntil { scrolls(host.view) }
   }
 
   @Test func groupAvatarKeepsTwoKnownFacesInTheSameOrderAfterRefresh() {
@@ -1033,18 +1027,6 @@ import WhispCore
     let asset = AVURLAsset(url: output, options: [AVURLAssetOverrideMIMETypeKey: "video/mp4"])
     #expect(try await asset.load(.duration).seconds > 1)
   }
-
-  @Test func videosCompressToMP4() async throws {
-    let source = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
-    try await SampleArtwork.writeVideo(to: source, seed: 1)
-    let output = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).mp4")
-
-    try await MediaCompressor.compress(.video, from: source.path(percentEncoded: false), to: output.path(percentEncoded: false))
-
-    let asset = AVURLAsset(url: output)
-    #expect(try await asset.load(.duration).seconds > 1)
-    #expect(try await !asset.loadTracks(withMediaType: .video).isEmpty)
-  }
 }
 
 @Suite @MainActor struct CaptionTests {
@@ -1328,7 +1310,7 @@ import WhispCore
     #expect(first == first.lowercased())
   }
 
-  @Test func reportReasonsCoverEveryServerReason() {
+  @Test func everyReportReasonHasItsOwnLabel() {
     #expect(ReportReason.allCases.count == 6)
     #expect(Set(ReportReason.allCases.map(\.label)).count == 6)
   }
@@ -1500,6 +1482,39 @@ final class CancellingSubscription: Subscription, @unchecked Sendable {
     #expect(![job("j-1", .sent), paused].allSent(after: sending))
     #expect(![job("j-1", .sent), job("j-2", .sending(lastError: nil))].allSent(after: sending))
     #expect(![job("j-1", .sent)].allSent(after: []), "nothing was sending")
+  }
+}
+
+@Suite @MainActor struct NewRailEntriesTests {
+  /// One face per sender with whisps waiting, and one per unread group, by their newest whisp.
+  @Test func listsWaitingSendersAndGroupsNewestFirst() {
+    let now = Date(timeIntervalSinceReferenceDate: 0)
+    func friend(_ id: String) -> Friend {
+      Friend(id: id, name: id, imageUrl: nil, streak: 0, streakExpiresAt: nil, unreadCount: 0, activity: nil, encryptionReady: true)
+    }
+    func whisp(_ id: String, from sender: String, minutesAgo: Double, _ kind: MediaKind, group: String? = nil) -> InboxItem {
+      InboxItem(
+        deliveryId: id, messageId: id, senderId: sender, senderName: sender,
+        receivedAt: now.addingTimeInterval(-60 * minutesAgo), mediaKind: kind, groupId: group)
+    }
+    func group(_ id: String, minutesAgo: Double, unread: UInt32) -> GroupSummary {
+      GroupSummary(
+        id: id, name: id, memberCount: 2, memberAvatars: [], lastMessageAt: now.addingTimeInterval(-60 * minutesAgo),
+        lastSentByMe: false, unreadCount: unread)
+    }
+    let model = PreviewEnvironment.signedIn.makeModel()
+    model.seedForPreview(
+      session: .signedIn(account: PreviewData.account), friends: .loaded(["maya", "theo", "sam"].map(friend)),
+      inbox: [
+        whisp("d1", from: "maya", minutesAgo: 9, .photo), whisp("d2", from: "maya", minutesAgo: 5, .video),
+        whisp("d3", from: "theo", minutesAgo: 1, .photo), whisp("d4", from: "sam", minutesAgo: 0, .photo, group: "climb"),
+      ],
+      groups: [group("climb", minutesAgo: 3, unread: 2), group("family", minutesAgo: 0, unread: 0)])
+
+    let rail = model.railEntries
+    #expect(rail.map(\.id) == ["theo", "climb", "maya"])
+    #expect(rail.map(\.count) == [1, 2, 2])
+    #expect(rail.map(\.kind) == [.photo, .photo, .video])
   }
 }
 

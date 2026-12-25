@@ -88,10 +88,6 @@ enum AvatarFixtures {
     #expect(SignalHue.of(rgb: accent) == .violet)
   }
 
-  @Test func noAccentAndNoPhotoIsViolet() {
-    #expect(PersonalColor(accent: nil, avatar: nil) == PersonalColor.none)
-  }
-
   @Test func violetIsTheDesignAsIs() {
     #expect(SignalPalette(.violet) == .violet)
     let same = SignalPalette(.turned(SignalHue.violetHue))

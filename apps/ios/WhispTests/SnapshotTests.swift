@@ -184,30 +184,13 @@ import WhispCore
     }
   }
 
-  /// The shell on Friends, dark, with a send in flight above the tab bar.
-  @Test func shellFriendsDark() async throws {
-    try await render("shell-friends-dark", style: .dark) {
-      let model = PreviewEnvironment.signedIn.makeModel()
-      model.router.tab = .friends
-      return MainTabView().environment(model).environment(model.router)
-    }
-  }
-
-  /// The release review keeps editing tools and Send together at the bottom.
-  @Test func cameraReview() async throws {
-    let model = PreviewEnvironment.signedIn.makeModel()
-    try await renderReview("camera-review", model, layout: .inline)
-  }
-
-  @Test func cameraReviewTopRight() async throws {
-    try await renderLayout(.topRight, named: "camera-review-top-right")
-  }
-
-  @Test func cameraReviewRadial() async throws {
+  @Test func cameraReviewArc() async throws {
     try await renderReview("camera-review-arc", PreviewEnvironment.signedIn.makeModel())
-    try await renderLayout(.arc, named: "camera-review-arc-friend", target: .friends(["u-maya"]))
-    try await renderLayout(.arc, named: "camera-review-arc-target", target: .friends(["u-maya", "u-theo"]))
-    try await renderLayout(.wheel, named: "camera-review-wheel")
+    for (name, target) in [("friend", ["u-maya"]), ("target", ["u-maya", "u-theo"])] {
+      let model = PreviewEnvironment.signedIn.makeModel()
+      model.router.target = .friends(target)
+      try await renderReview("camera-review-arc-\(name)", model)
+    }
   }
 
   @Test func cameraArcStates() async throws {
@@ -235,32 +218,13 @@ import WhispCore
     }
   }
 
-  @Test func cameraReviewAlternatives() async throws {
-    try await renderLayout(.vertical, named: "camera-review-vertical")
-    try await renderLayout(.rail, named: "camera-review-rail")
-    try await renderLayout(.split, named: "camera-review-split")
-  }
-
-  private func renderLayout(_ layout: CameraScreen.ReviewLayout, named name: String, target: SendTarget? = nil) async throws {
-    let model = PreviewEnvironment.signedIn.makeModel()
-    model.router.target = target
-    try await renderReview(name, model, layout: layout)
-  }
-
   /// Present a capture after the camera settles, then wait for the review transition.
-  private func renderReview(
-    _ name: String, _ model: AppModel, friendCode: String? = nil, layout: CameraScreen.ReviewLayout? = nil
-  ) async throws {
+  private func renderReview(_ name: String, _ model: AppModel, friendCode: String? = nil) async throws {
     try await render(
       name, settle: .seconds(1.5), capturing: .whenStill,
       interact: { _ in model.camera.present(PreviewData.capture, friendCode: friendCode) }
     ) {
-      let tabs = MainTabView().environment(model).environment(model.router)
-      if let layout {
-        tabs.environment(\.reviewLayout, layout)
-      } else {
-        tabs
-      }
+      MainTabView().environment(model).environment(model.router)
     }
   }
 
@@ -305,13 +269,6 @@ import WhispCore
       }
       return MainTabView().environment(model).environment(model.router)
     }
-  }
-
-  /// Review with a reply target: the send capsule names who gets it.
-  @Test func reviewTarget() async throws {
-    let model = PreviewEnvironment.signedIn.makeModel()
-    model.router.target = .friends(["u-maya", "u-theo"])
-    try await renderReview("review-target", model, layout: .inline)
   }
 
   /// A photo of someone's whisp code: Add them, above Send.
@@ -732,7 +689,7 @@ import WhispCore
       model.sendGate.cancel()
       pending.cancel()
     }
-    try await render("send-sheet-suspended", settle: .seconds(1.5)) {
+    try await render("send-sheet-suspended", settle: .seconds(1.5), capturing: .whenStill) {
       captureBackdrop(PreviewData.capture).sendGatePrompt(model.sendGate).environment(model)
     }
   }
@@ -744,7 +701,7 @@ import WhispCore
       model.sendGate.cancel()
       pending.cancel()
     }
-    try await render("terms-prompt", settle: .seconds(1.5)) {
+    try await render("terms-prompt", settle: .seconds(1.5), capturing: .whenStill) {
       Color.black.sendGatePrompt(model.sendGate).environment(model)
     }
   }

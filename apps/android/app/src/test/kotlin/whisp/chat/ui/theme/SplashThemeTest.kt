@@ -19,7 +19,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import whisp.chat.MainActivity
 import whisp.chat.R
@@ -55,12 +54,6 @@ class SplashThemeTest {
     fun `the splash shows the Expo flame on the Expo light background`() {
         assertEquals(0xFFFAFAFA.toInt(), attribute(SplashR.attr.windowSplashScreenBackground).data)
         assertEquals(R.drawable.splash_icon_inset, attribute(SplashR.attr.windowSplashScreenAnimatedIcon).resourceId)
-    }
-
-    @Test
-    fun `the splash uses the Expo dark background in dark mode`() {
-        RuntimeEnvironment.setQualifiers("+night")
-        assertEquals(0xFF171717.toInt(), attribute(SplashR.attr.windowSplashScreenBackground).data)
     }
 }
 

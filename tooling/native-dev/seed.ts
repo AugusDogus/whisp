@@ -36,7 +36,7 @@ const TOKEN_ALPHABET =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
 /** Better Auth signs its session cookie as better-call's `signCookieValue` does. */
-export const signSessionToken = (token: string, secret: string) =>
+const signSessionToken = (token: string, secret: string) =>
   `${token}.${createHmac("sha256", secret).update(token).digest("base64")}`;
 
 const randomToken = () =>
