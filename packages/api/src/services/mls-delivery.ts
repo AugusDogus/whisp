@@ -93,9 +93,8 @@ export const MlsDelivery = {
     database: typeof db,
     draft: Draft,
     deliveries: Delivery[],
-    skipped: string[] = [],
+    skipped: string[],
   ) {
-    if (!deliveries.length && !skipped.length) return;
     const [sender] = await Promise.all([
       database.query.user.findFirst({
         where: (u, { eq: columnEq }) => columnEq(u.id, draft.senderId),
