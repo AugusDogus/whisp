@@ -1513,9 +1513,7 @@ class ScreenshotTest {
         val friend = Fixture.friend(id)
         FriendProfileScreen(
             state = FriendProfileUiState(
-                profile = Load.Loaded(
-                    DiscordProfile(friend.name, friend.name.substringBefore(' ').lowercase(), null, Fixture.cosmetics("u-maya"), needsRefresh = false),
-                ),
+                profile = DiscordProfile(friend.name, friend.name.substringBefore(' ').lowercase(), null, Fixture.cosmetics("u-maya"), needsRefresh = false),
                 friend = friend.copy(
                     discordId = "100000000000000001",
                     stats = whisp.chat.core.FriendshipStats(Instant.ofEpochSecond(1734264000), 142u, 128u, 21u),

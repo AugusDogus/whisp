@@ -59,7 +59,6 @@ import whisp.chat.data.UiError
 import whisp.chat.data.friendSnapshots
 import whisp.chat.data.inboxSnapshots
 import whisp.chat.data.message
-import whisp.chat.feature.groups.Load
 import whisp.chat.feature.profile.DiscordProfileCard
 import whisp.chat.feature.profile.SettingsScaffold
 import whisp.chat.feature.safety.SafetyMessage
@@ -73,7 +72,7 @@ import whisp.chat.ui.components.StreakBadge
 import java.time.Instant
 
 data class FriendProfileUiState(
-    val profile: Load<DiscordProfile> = Load.Loading,
+    val profile: DiscordProfile? = null,
     /** Their friend row; null once they are no longer a friend (or before the list arrives). */
     val friend: Friend? = null,
     /** Their unread direct whisps, oldest first. */
@@ -109,12 +108,7 @@ class FriendProfileViewModel(private val core: WhispCoreInterface, private val u
         }
         viewModelScope.launch {
             val outcome = CoreOutcome.of("discordProfile") { core.discordProfile(userId) }
-            _state.update {
-                when (outcome) {
-                    is CoreOutcome.Success -> it.copy(profile = Load.Loaded(outcome.value))
-                    is CoreOutcome.Failure -> it.copy(profile = Load.Failed(outcome.error))
-                }
-            }
+            if (outcome is CoreOutcome.Success) _state.update { it.copy(profile = outcome.value) }
         }
         viewModelScope.launch {
             val outcome = CoreOutcome.of("conversationEncryption") { core.conversationEncryption(ConversationTarget.Direct(userId)) }
@@ -208,11 +202,11 @@ fun FriendProfileScreen(
 ) {
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
     val friend = state.friend
-    val shownName = (state.profile as? Load.Loaded)?.value?.name ?: friend?.name ?: name
+    val shownName = state.profile?.name ?: friend?.name ?: name
     SettingsScaffold(shownName, onBack, snackbarHostState) {
         item(key = "card") {
             DiscordProfileCard(
-                profile = (state.profile as? Load.Loaded)?.value,
+                profile = state.profile,
                 id = userId,
                 fallbackName = friend?.name ?: name,
                 fallbackImageUrl = friend?.imageUrl,
