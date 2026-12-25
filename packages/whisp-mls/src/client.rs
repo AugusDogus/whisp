@@ -62,6 +62,9 @@ impl MlsCiphersuite {
 
 const SIGNATURE_SCHEME: SignatureScheme = SignatureScheme::ED25519;
 const MAX_WIRE_BYTES: usize = 1024 * 1024;
+/// Snapshots stay on the device. A full 200-device post-quantum group needs
+/// about 6 MB, and a snapshot refused here can never be opened again.
+const MAX_SNAPSHOT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_PLAINTEXT_BYTES: usize = 64 * 1024;
 
 // whisp has no out-of-band ratchet tree. Every inviter must include it in
@@ -640,8 +643,8 @@ pub struct OpenedState {
 
 impl OpenedState {
     pub fn open(snapshot: &[u8], storage_key: &str) -> Result<Self, MlsError> {
-        if snapshot.len() > 4 * MAX_WIRE_BYTES {
-            return Err(MlsError::input("snapshot", "Maximum size is 4 MiB."));
+        if snapshot.len() > MAX_SNAPSHOT_BYTES {
+            return Err(MlsError::input("snapshot", "Maximum size is 16 MiB."));
         }
         Ok(Self {
             bytes: zeroize::Zeroizing::new(crate::attachment::open(snapshot, storage_key)?),
@@ -716,6 +719,30 @@ mod tests {
         let stored: Option<KeyPackageBundle> =
             state.provider.storage().key_package(&reference).unwrap();
         stored.is_some()
+    }
+
+    #[test]
+    fn a_snapshot_as_large_as_a_full_group_restores() {
+        let client = MlsClient::new(crate::new_id()).unwrap();
+        client
+            .lock()
+            .unwrap()
+            .provider
+            .storage()
+            .values
+            .write()
+            .unwrap()
+            .insert(b"tree".to_vec(), vec![200; 1_600_000]);
+        let storage_key = crate::generate_storage_key();
+        let snapshot = client.export_state(storage_key.clone()).unwrap();
+        assert!(snapshot.len() > 6 * 1024 * 1024);
+
+        let restored = MlsClient::restore_state(snapshot, storage_key).unwrap();
+
+        assert_eq!(
+            restored.signature_key().unwrap(),
+            client.signature_key().unwrap()
+        );
     }
 
     #[test]
