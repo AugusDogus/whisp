@@ -259,8 +259,6 @@ class CameraController(private val context: Context) {
                 _zoom.value = ZoomState(state.zoomRatio, state.minZoomRatio, minOf(state.maxZoomRatio, MAX_ZOOM))
             }
             _availability.value = CameraAvailability.Ready
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
             Observability.actionFailed(e, "bind camera")
             _availability.value = CameraAvailability.Failed
