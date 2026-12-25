@@ -260,8 +260,8 @@ directory and key of those accounts are retained as for any failed account.
 `Locked` and `Failed(Storage)` from a write are not capped: an unlock or free
 space resolves them.
 
-`LegacyMigration.outcome` (iOS property, Android `StateFlow`) holds the latest
-outcome. Both apps turn it into `MigrationNotice`s (iOS
+`LegacyMigration.run()` returns the outcome on iOS; `LegacyMigration.outcome`
+(`StateFlow`) holds the latest one on Android. Both apps turn it into `MigrationNotice`s (iOS
 `Whisp/Migration/MigrationNotice.swift`, Android
 `migration/MigrationNotice.kt`) with the same rules and wording:
 
