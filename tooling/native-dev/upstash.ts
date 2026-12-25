@@ -1,5 +1,5 @@
 // In-memory server for the Upstash Redis REST protocol, covering the commands
-// the API uses through @upstash/ratelimit (sliding window) plus basic key ops.
+// the API uses through @upstash/ratelimit (sliding window).
 // Lua is not interpreted: EVAL/EVALSHA run a TypeScript port of each known
 // script and reject any other script with an explicit error.
 import { createHash } from "node:crypto";
@@ -12,7 +12,6 @@ class CommandError extends Error {}
 type Entry = { value: string; expiresAt: number | undefined };
 
 const SLIDING_WINDOW_MARKER = "local requestsInPreviousWindow";
-const FIXED_WINDOW_MARKER = 'redis.call("INCRBY", key, incrementBy)';
 
 export class UpstashStore {
   private readonly entries = new Map<string, Entry>();
@@ -66,14 +65,6 @@ export class UpstashStore {
       if (newValue === incrementBy) this.pexpire(currentKey, window * 2 + 1000);
       return tokens - (newValue + previous);
     }
-    if (script.includes(FIXED_WINDOW_MARKER)) {
-      // Port of @upstash/ratelimit 2.x fixedWindowLimitScript.
-      const [key = ""] = keys;
-      const incrementBy = Number(args[1]);
-      const value = this.incrby(key, incrementBy);
-      if (value === incrementBy) this.pexpire(key, Number(args[0]));
-      return value;
-    }
     throw new CommandError(
       "ERR native-dev Upstash shim cannot run this Lua script. Add a TypeScript port of it to tooling/native-dev/upstash.ts.",
     );
@@ -93,67 +84,15 @@ export class UpstashStore {
       part === null ? "" : String(part),
     );
     switch ((name ?? "").toUpperCase()) {
-      case "PING":
-        return rest[0] ?? "PONG";
       case "GET":
         return this.read(rest[0] ?? "")?.value ?? null;
       case "SET": {
-        const [key = "", value = "", ...options] = rest;
-        const upper = options.map((option) => option.toUpperCase());
-        const exists = this.read(key) !== undefined;
-        if (
-          (upper.includes("NX") && exists) ||
-          (upper.includes("XX") && !exists)
-        )
-          return null;
-        let expiresAt: number | undefined;
-        const ex = upper.indexOf("EX");
-        const px = upper.indexOf("PX");
-        if (ex >= 0) expiresAt = Date.now() + Number(options[ex + 1]) * 1000;
-        if (px >= 0) expiresAt = Date.now() + Number(options[px + 1]);
-        this.entries.set(key, { value, expiresAt });
+        const [key = "", value = ""] = rest;
+        this.entries.set(key, { value, expiresAt: undefined });
         return "OK";
       }
-      case "DEL":
-        return rest.filter((key) => {
-          const existed = this.read(key) !== undefined;
-          this.entries.delete(key);
-          return existed;
-        }).length;
-      case "EXISTS":
-        return rest.filter((key) => this.read(key) !== undefined).length;
       case "INCR":
         return this.incrby(rest[0] ?? "", 1);
-      case "INCRBY":
-        return this.incrby(rest[0] ?? "", Number(rest[1]));
-      case "DECR":
-        return this.incrby(rest[0] ?? "", -1);
-      case "DECRBY":
-        return this.incrby(rest[0] ?? "", -Number(rest[1]));
-      case "PEXPIRE":
-        return this.pexpire(rest[0] ?? "", Number(rest[1]));
-      case "EXPIRE":
-        return this.pexpire(rest[0] ?? "", Number(rest[1]) * 1000);
-      case "PTTL":
-      case "TTL": {
-        const entry = this.read(rest[0] ?? "");
-        if (!entry) return -2;
-        if (entry.expiresAt === undefined) return -1;
-        const ms = entry.expiresAt - Date.now();
-        return name?.toUpperCase() === "PTTL" ? ms : Math.ceil(ms / 1000);
-      }
-      case "FLUSHALL":
-      case "FLUSHDB":
-        this.entries.clear();
-        return "OK";
-      case "SCRIPT": {
-        if (rest[0]?.toUpperCase() !== "LOAD")
-          throw new CommandError("ERR only SCRIPT LOAD is supported");
-        const script = rest[1] ?? "";
-        const hash = createHash("sha1").update(script).digest("hex");
-        this.scripts.set(hash, script);
-        return hash;
-      }
       case "EVAL": {
         const [script = "", ...tail] = rest;
         this.scripts.set(
