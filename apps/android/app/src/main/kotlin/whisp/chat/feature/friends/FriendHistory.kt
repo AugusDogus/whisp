@@ -214,6 +214,7 @@ internal fun FriendHistoryContent(
     val ink = WhispTheme.signalInk
     val senders = remember(ink) { SenderColors.from(ink) }
     val list = key(filter) { rememberLazyListState() }
+    KeepNewestInView(list, entries.firstOrNull()?.id)
     var showFilters by remember(friend.id) { mutableStateOf(filter != HistoryFilter.ALL) }
     var expandedId by remember(friend.id, filter) { mutableStateOf<String?>(null) }
     val surface = MaterialTheme.colorScheme.surface
