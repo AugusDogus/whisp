@@ -18,7 +18,12 @@ import { Moderation } from "../services/moderation";
 
 const directory = mkdtempSync(join(tmpdir(), "whisp-sign-in-"));
 const client = createClient({ url: `file:${join(directory, "test.db")}` });
-const db = drizzle({ client, schema });
+const statements: string[] = [];
+const db = drizzle({
+  client,
+  schema,
+  logger: { logQuery: (query) => statements.push(query) },
+});
 for (const name of [
   "0000_baseline",
   "0001_discord_cosmetics",
@@ -256,6 +261,32 @@ describe("Discord OAuth profile persistence", () => {
     expect(await oldRefresh).toEqual(signedIn);
     expect(await DiscordProfile.read(db, saved.id, saved.id)).toEqual(signedIn);
   });
+});
+
+// Every authenticated request starts with this lookup.
+test("a session and its user load in one statement without private profile fields", async () => {
+  discordResponse = { ...baseProfile, public_flags: 1 << 6 };
+  const cookie = (await signIn()).headers
+    .getSetCookie()
+    .map((value) => value.split(";")[0])
+    .join("; ");
+  statements.length = 0;
+
+  const current = await auth.api.getSession({
+    headers: new Headers({ Cookie: cookie }),
+  });
+
+  expect(statements).toHaveLength(1);
+  expect(current?.user).toMatchObject({
+    name: "Nelly",
+    discordUsername: "nelly",
+    email: "nelly@example.com",
+  });
+  expect(current?.user.createdAt).toBeInstanceOf(Date);
+  expect(current?.session.userId).toBe(current?.user.id ?? "missing");
+  expect(current?.session.expiresAt).toBeInstanceOf(Date);
+  expect(current?.user).not.toHaveProperty("discordPublicFlags");
+  expect(current?.session).not.toHaveProperty("user");
 });
 
 test("Better Auth logout deletes the session's push registration without contacting Expo", async () => {
