@@ -14,7 +14,6 @@ struct OnboardingView: View {
   @Environment(AppModel.self) private var model
   @Environment(\.push) private var push
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var step: Step?
   @State private var isRequesting = false
   /// Permissions given so far: each one brightens the ember below.

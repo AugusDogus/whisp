@@ -814,34 +814,31 @@ private struct FewFriendsCard: View {
 /// No friends at all: the hearth, an orbiting invitation, one action.
 private struct NoFriendsYet: View {
   let add: () -> Void
-  @Environment(\.isStill) private var isStill
 
   var body: some View {
-    ZStack {
-      VStack(spacing: 28) {
-        orbit
-        VStack(spacing: 8) {
-          Text("No friends yet")
-            .font(.system(.title2, design: .rounded, weight: .bold))
-            .accessibilityAddTraits(.isHeader)
-          Text("Add friends by their username to start sending whisps.")
-            .font(.body)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-        }
-        Button(action: add) {
-          Label("Add Friends", systemImage: "person.badge.plus")
-            .font(.headline)
-            .padding(.horizontal, 8)
-        }
-        .buttonStyle(.glassProminent)
-        .tint(Theme.primary)
-        .foregroundStyle(Theme.onPrimary)
-        .controlSize(.extraLarge)
+    VStack(spacing: 28) {
+      orbit
+      VStack(spacing: 8) {
+        Text("No friends yet")
+          .font(.system(.title2, design: .rounded, weight: .bold))
+          .accessibilityAddTraits(.isHeader)
+        Text("Add friends by their username to start sending whisps.")
+          .font(.body)
+          .foregroundStyle(.secondary)
+          .multilineTextAlignment(.center)
       }
-      .padding(32)
-      .frame(maxWidth: 480)
+      Button(action: add) {
+        Label("Add Friends", systemImage: "person.badge.plus")
+          .font(.headline)
+          .padding(.horizontal, 8)
+      }
+      .buttonStyle(.glassProminent)
+      .tint(Theme.primary)
+      .foregroundStyle(Theme.onPrimary)
+      .controlSize(.extraLarge)
     }
+    .padding(32)
+    .frame(maxWidth: 480)
   }
 
   /// `person.badge.plus` with three dotted glass circles circling it.

@@ -23,7 +23,6 @@ struct AddFriendsSheet: View {
   @State private var toast: Toast?
   @State private var showingCode = false
   @State private var scanning = false
-  @FocusState private var fieldFocused: Bool
 
   /// What a request or an accept did, said back.
   enum Outcome {
@@ -110,7 +109,6 @@ struct AddFriendsSheet: View {
           .autocorrectionDisabled()
           .textContentType(.username)
           .submitLabel(.search)
-          .focused($fieldFocused)
           .accessibilityLabel("Username")
         if !query.isEmpty {
           Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
