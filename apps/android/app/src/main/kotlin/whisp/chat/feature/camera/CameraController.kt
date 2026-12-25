@@ -113,10 +113,23 @@ data class ZoomState(val ratio: Float, val min: Float, val max: Float) {
 
 /** How a hold-to-record take ended. */
 sealed interface RecordingResult {
-    /** A playable file (also when the duration limit stopped it). */
+    /** A playable file (also when the duration limit or leaving the app stopped it). */
     data object Saved : RecordingResult
 
     data object Failed : RecordingResult
+
+    companion object {
+        /** From a [VideoRecordEvent.Finalize]'s [error] and how many bytes were recorded. */
+        fun of(error: Int, recordedBytes: Long): RecordingResult = when (error) {
+            VideoRecordEvent.Finalize.ERROR_NONE,
+            VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED,
+            -> Saved
+            // The camera stopped with the activity (Home, screen off, recreation).
+            // CameraX still finishes the file with what was recorded until then.
+            VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE -> if (recordedBytes > 0) Saved else Failed
+            else -> Failed
+        }
+    }
 }
 
 /**
@@ -377,11 +390,10 @@ class CameraController(private val context: Context) {
                 if (event !is VideoRecordEvent.Finalize) return@start
                 if (torch) camera?.cameraControl?.enableTorch(false)
                 recording = null
-                val saved = event.error == VideoRecordEvent.Finalize.ERROR_NONE ||
-                    event.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED
+                val result = RecordingResult.of(event.error, event.recordingStats.numBytesRecorded)
                 if (continuation.isActive) {
-                    if (!saved) Observability.record(TelemetryRecord.mediaFailure("record video", event.error))
-                    continuation.resume(if (saved) RecordingResult.Saved else RecordingResult.Failed)
+                    if (result == RecordingResult.Failed) Observability.record(TelemetryRecord.mediaFailure("record video", event.error))
+                    continuation.resume(result)
                 }
             }
         } catch (e: IllegalStateException) {
