@@ -29,55 +29,40 @@ import kotlin.math.sin
 
 /** Review and its editors share the same five slots. The keyboard compresses
  * the centerline vertically, leaving button size and stroke thickness alone. */
-internal class ToolArc(open: Float = 1f, private val bend: Float = 1f) {
-    private val radius = 36f + 144f * open
-    private val crown = 34f - 6f * open
-    private val cap = 16f + 12f * open
-    val height = (56 + 36 * bend).dp
+internal object ToolArc {
+    val width = 272.dp
+    val inset = 50.dp // From the bottom of the round Send button.
+    val sendPadding = 44.dp
+    private val halfSweep = asin(0.6f)
+    private val sweepDegrees = Math.toDegrees(halfSweep.toDouble()).toFloat()
+    private val slotSin = FloatArray(5) { slot -> sin((slot - 2) * halfSweep / 2) }
+    private val slotOneMinusCos = FloatArray(5) { slot -> 1f - cos((slot - 2) * halfSweep / 2) }
 
-    fun position(slot: Int): Offset {
-        if (slot in 0..4) {
-            return Offset(radius * slotSin[slot], crown + radius * slotOneMinusCos[slot] * bend)
-        }
-        val angle = (slot - 2) * halfSweep / 2
-        return Offset(radius * sin(angle), crown + radius * (1 - cos(angle)) * bend)
-    }
+    /** Allocation-free slot position for animation frames. */
+    fun slotX(open: Float, slot: Int): Float = (36f + 144f * open) * slotSin[slot]
 
-    fun draw(scope: DrawScope, color: Color) = draw(scope, (radius - 36f) / 144f, bend, color)
+    fun slotY(open: Float, bend: Float, slot: Int): Float =
+        (34f - 6f * open) + (36f + 144f * open) * slotOneMinusCos[slot] * bend
 
-    companion object {
-        val width = 272.dp
-        val inset = 50.dp // From the bottom of the round Send button.
-        val sendPadding = 44.dp
-        private val halfSweep = asin(0.6f)
-        private val sweepDegrees = Math.toDegrees(halfSweep.toDouble()).toFloat()
-        private val slotSin = FloatArray(5) { slot -> sin((slot - 2) * halfSweep / 2) }
-        private val slotOneMinusCos = FloatArray(5) { slot -> 1f - cos((slot - 2) * halfSweep / 2) }
-
-        /** Allocation-free slot position for animation frames. */
-        fun slotX(open: Float, slot: Int): Float = (36f + 144f * open) * slotSin[slot]
-
-        fun slotY(open: Float, bend: Float, slot: Int): Float =
-            (34f - 6f * open) + (36f + 144f * open) * slotOneMinusCos[slot] * bend
-
-        fun draw(scope: DrawScope, open: Float, bend: Float, color: Color) = with(scope) {
-            val radius = 36f + 144f * open
-            val crown = 34f - 6f * open
-            val cap = 16f + 12f * open
-            val r = radius.dp.toPx()
-            val y = crown.dp.toPx()
-            val stroke = 2 * cap.dp.toPx()
-            if (bend == 0f) {
-                drawLine(color, Offset(center.x - r * 0.6f, y), Offset(center.x + r * 0.6f, y), stroke, StrokeCap.Round)
-            } else {
-                drawArc(
-                    color, -90f - sweepDegrees, 2 * sweepDegrees, false,
-                    Offset(center.x - r, y), Size(2 * r, 2 * r * bend),
-                    style = Stroke(stroke, cap = StrokeCap.Round),
-                )
-            }
+    fun draw(scope: DrawScope, open: Float, bend: Float, color: Color) = with(scope) {
+        val radius = 36f + 144f * open
+        val crown = 34f - 6f * open
+        val cap = 16f + 12f * open
+        val r = radius.dp.toPx()
+        val y = crown.dp.toPx()
+        val stroke = 2 * cap.dp.toPx()
+        if (bend == 0f) {
+            drawLine(color, Offset(center.x - r * 0.6f, y), Offset(center.x + r * 0.6f, y), stroke, StrokeCap.Round)
+        } else {
+            drawArc(
+                color, -90f - sweepDegrees, 2 * sweepDegrees, false,
+                Offset(center.x - r, y), Size(2 * r, 2 * r * bend),
+                style = Stroke(stroke, cap = StrokeCap.Round),
+            )
         }
     }
+
+    fun height(bend: Float) = (56 + 36 * bend).dp
 }
 
 @Composable
@@ -111,7 +96,7 @@ internal fun EditorArc(bend: Float = 1f, doneLabel: String, onDone: () -> Unit, 
 private fun EditorStrip(bend: Float, content: @Composable () -> Unit) {
     val surface = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.96f)
     val inset = 16.dp + ToolArc.sendPadding + ToolArc.inset
-    val height = (56 + 36 * bend).dp
+    val height = ToolArc.height(bend)
     Layout(
         content = {
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content)
