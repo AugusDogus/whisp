@@ -1359,8 +1359,7 @@ import WhispCore
     let inbox = GroupInbox(groupId: "g-climb")
     let following = Task { await inbox.follow(core: core) }
 
-    let loaded = await inbox.load(core: core)
-    #expect(loaded == [Self.first])
+    await inbox.load(core: core)
     try await waitUntil { inbox.items.value == [Self.first] }
 
     // An acknowledgment, a refresh, or leaving publishes without another load.

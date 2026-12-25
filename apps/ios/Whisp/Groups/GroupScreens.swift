@@ -286,7 +286,7 @@ struct GroupScreen: View {
 
   private func load() async {
     async let details: Void = loadDetails()
-    async let inbox = groupInbox.load(core: model.core)
+    async let inbox: Void = groupInbox.load(core: model.core)
     _ = await (details, inbox)
   }
 
