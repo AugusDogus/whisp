@@ -119,7 +119,6 @@ import whisp.chat.R
 import whisp.chat.ui.app.LocalBarOverlap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import whisp.chat.BuildConfig
 import androidx.compose.ui.text.font.FontWeight
@@ -179,8 +178,6 @@ fun SettingsScaffold(
     /** Null on a top-level root (Profile), which shows no bar. */
     onBack: (() -> Unit)?,
     snackbarHostState: SnackbarHostState? = null,
-    /** Top app bar actions. */
-    actions: @Composable RowScope.() -> Unit = {},
     /** Pull to refresh, when the page has it. */
     refreshing: Boolean = false,
     onRefresh: (() -> Unit)? = null,
@@ -199,7 +196,6 @@ fun SettingsScaffold(
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
                         }
                     },
-                    actions = actions,
                     scrollBehavior = scrollBehavior,
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,

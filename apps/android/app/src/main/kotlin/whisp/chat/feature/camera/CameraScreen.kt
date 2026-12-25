@@ -678,10 +678,6 @@ fun CameraScreen(
     viewfinder: @Composable () -> Unit,
     reviewMedia: @Composable (CapturedMedia) -> Unit = { media -> ReviewMedia(media) },
     zoom: ZoomState? = null,
-    /** The send sheet's thumbnail of the capture (a test can pass a stand-in). */
-    captureThumbnail: @Composable (media: CapturedMedia, poster: VideoPosterState) -> Unit = { media, poster ->
-        CaptureThumbnail(media, poster)
-    },
     /** Starts with the send sheet open (screenshots). */
     initialSheetOpen: Boolean = false,
     /** The username of a whisp code in the viewfinder. */
@@ -929,7 +925,7 @@ fun CameraScreen(
                     onSend = actions.onSend,
                     sent = sentFlash,
                     thumbnail = {
-                        ReviewThumbnail(sheet) { captureThumbnail(sheet.media, poster) }
+                        ReviewThumbnail(sheet) { CaptureThumbnail(sheet.media, poster) }
                     },
                     onAddFriends = {
                         sheetOpen = false

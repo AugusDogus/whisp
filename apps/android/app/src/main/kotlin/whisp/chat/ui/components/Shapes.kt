@@ -32,10 +32,9 @@ internal object CachedShapes {
 class MorphShape(
     private val morph: Morph,
     private val progress: Float,
-    private val startAngle: Int = 0,
 ) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val path = morph.toPath(progress = progress, path = Path(), startAngle = startAngle)
+        val path = morph.toPath(progress = progress, path = Path(), startAngle = 0)
         val matrix = scratchMatrix.get() ?: Matrix().also(scratchMatrix::set)
         matrix.reset()
         matrix.scale(x = size.width, y = size.height)

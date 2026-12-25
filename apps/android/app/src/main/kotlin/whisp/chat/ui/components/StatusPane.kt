@@ -119,22 +119,16 @@ fun ErrorPane(
     error: UiError,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
-    body: String = error.message(),
-    heroSize: Dp = 120.dp,
-    footer: (@Composable () -> Unit)? = null,
 ) {
     StatusPane(
         icon = error.icon(),
         title = title,
-        body = body,
+        body = error.message(),
         actionLabel = if (error.retryable) stringResource(R.string.action_try_again) else null,
         onAction = onRetry,
         modifier = modifier,
         heroShape = MaterialShapes.Sunny,
-        heroSize = heroSize,
-        heroContainer = MaterialTheme.colorScheme.secondaryContainer,
-        heroContent = MaterialTheme.colorScheme.onSecondaryContainer,
-        footer = footer,
+        heroSize = 120.dp,
     )
 }
 
