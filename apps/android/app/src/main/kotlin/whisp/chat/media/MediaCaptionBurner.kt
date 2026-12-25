@@ -52,11 +52,7 @@ class MediaCaptionBurner(private val context: Context) : CaptionBurner {
             when (media.kind) {
                 MediaKind.PHOTO -> withContext(Dispatchers.Default) {
                     if (overlay.durationMs == 0L) {
-                        if (target == ExportTarget.Send) {
-                            photo(media.file, overlay, aspect, output, PhotoFormat.SEND)
-                        } else {
-                            photo(media.file, overlay, aspect, output, PhotoFormat.LIBRARY)
-                        }
+                        photo(media.file, overlay, aspect, output, if (target == ExportTarget.Send) PhotoFormat.SEND else PhotoFormat.LIBRARY)
                     } else {
                         // Feed Media3 only upright, already cropped pixels. Input JPEGs can
                         // have EXIF rotation or a different aspect ratio from the review.
