@@ -409,12 +409,10 @@ internal object SevenTV {
             val bytes = try {
                 fetch(url, limit = MAX_IMAGE_BYTES)
             } catch (_: OversizedResponse) {
-                null
+                continue
             } catch (_: IOException) {
-                IO_FAILED
+                return null
             }
-            if (bytes === IO_FAILED) return null
-            if (bytes == null) continue
             currentCoroutineContext().ensureActive()
             val emote = withContext(decodeDispatcher) {
                 // Stops between frames once every caller left (SharedLoads cancels the load).
@@ -447,8 +445,6 @@ internal object SevenTV {
     }
 
     private fun diskKey(id: String, fileName: String) = "em_${id}_$fileName"
-
-    private val IO_FAILED = ByteArray(0)
 
     /** Every catalog and emote transfer. Tests replace it to hold or count transfers. */
     @Volatile
