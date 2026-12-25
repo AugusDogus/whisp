@@ -492,10 +492,6 @@ private struct BuildInfoSheet: View {
   }
 }
 
-extension AppModel {
-  var activeSends: Int { activeSendsCount }
-}
-
 #if DEBUG
   #Preview {
     ProfileScreen().previewEnvironment(.signedIn)
