@@ -152,6 +152,10 @@ pub(crate) struct FriendResponse {
     last_receipt: Option<Marker>,
 }
 
+/// Listed rows whose latest receipt icon is not verified yet.
+#[derive(Default)]
+pub(crate) struct PendingMarkers(Vec<(FriendRow, Marker)>);
+
 /// A `friends.list` row (superjson dates decoded to Unix ms).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -461,7 +465,94 @@ impl WhispCore {
         input
     }
 
-    /// Both the inbox poll and the Friends screen publish this same snapshot.
+    /// The rows with every icon already verified in this process, and the
+    /// markers still to resolve. Never waits, so an inbox refresh can publish.
+    pub(crate) fn known_friend_rows(
+        &self,
+        responses: Vec<FriendResponse>,
+        device: Option<&Value>,
+    ) -> Result<(Vec<FriendRow>, PendingMarkers), CoreError> {
+        let device = device.and_then(|input| input["deviceId"].as_str());
+        let shown = self.friend_rows.lock().map_err(|_| poisoned())?.clone();
+        let shown: std::collections::HashMap<&str, &FriendRow> = shown
+            .iter()
+            .flatten()
+            .map(|row| (row.id.as_str(), row))
+            .collect();
+        let cache = self.history_cache.lock().map_err(|_| poisoned())?;
+        let mut pending = PendingMarkers::default();
+        let rows = responses
+            .into_iter()
+            .map(
+                |FriendResponse {
+                     mut row,
+                     last_receipt,
+                 }| {
+                    if let (Some(marker), Some(device)) = (last_receipt, device) {
+                        row.receipt_kind = marker.known(&cache, device, &row.id);
+                        if row.receipt_kind.is_none() {
+                            // The bounded cache may have dropped an icon on screen.
+                            row.receipt_kind = shown
+                                .get(row.id.as_str())
+                                .filter(|old| {
+                                    old.last_message_id.is_some()
+                                        && old.last_message_id == row.last_message_id
+                                })
+                                .and_then(|old| old.receipt_kind);
+                            pending.0.push((row.clone(), marker));
+                        }
+                    }
+                    row
+                },
+            )
+            .collect();
+        Ok((rows, pending))
+    }
+
+    /// Resolves `pending` and fills the kinds into rows still shown as they
+    /// were listed. A row a newer refresh changed keeps what that one found.
+    pub(crate) async fn publish_markers(
+        &self,
+        session: &crate::session::ActiveSession,
+        epoch: u64,
+        mark: usize,
+        device: Option<&Value>,
+        PendingMarkers(pending): PendingMarkers,
+    ) -> Result<(), CoreError> {
+        let (listed, markers): (Vec<_>, Vec<_>) = pending
+            .into_iter()
+            .map(|(row, marker)| {
+                let marker = Some((row.id.clone(), marker));
+                (row, marker)
+            })
+            .unzip();
+        let kinds = self
+            .resolve_markers(session, markers, device, epoch, mark)
+            .await?;
+        if kinds.is_empty() {
+            return Ok(());
+        }
+        let kinds: std::collections::HashMap<&str, (&FriendRow, MediaKind)> = kinds
+            .into_iter()
+            .map(|(index, kind)| (listed[index].id.as_str(), (&listed[index], kind)))
+            .collect();
+        self.update_lists(epoch, "friend icons", || {
+            if let Some(rows) = self.friend_rows.lock().map_err(|_| poisoned())?.as_mut() {
+                for row in rows {
+                    if let Some((listed, kind)) = kinds.get(row.id.as_str())
+                        && **listed == *row
+                    {
+                        row.receipt_kind = Some(*kind);
+                    }
+                }
+            }
+            self.publish_views();
+            Ok(())
+        })
+        .await
+    }
+
+    /// Resolves every icon before the Friends screen publishes its rows.
     pub(crate) async fn resolve_friend_rows(
         &self,
         session: &crate::session::ActiveSession,

@@ -240,10 +240,10 @@ async fn polls_sync_a_whisp_this_device_cannot_verify_once_but_pull_to_refresh_r
     for _ in 0..3 {
         core.poll().await;
     }
-    assert_eq!(syncs(&server), 1, "polls sync an unverifiable whisp once");
+    eventually("first background sync", || syncs(&server) == 1).await;
 
     core.refresh_inbox().await.expect("refresh");
-    assert_eq!(syncs(&server), 2, "pull to refresh retries it");
+    eventually("pull to refresh retries it", || syncs(&server) == 2).await;
     core.poll().await;
     assert_eq!(syncs(&server), 2);
 }

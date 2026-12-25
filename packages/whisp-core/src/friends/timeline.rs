@@ -65,6 +65,16 @@ pub(super) struct Marker {
 }
 
 impl Marker {
+    /// The kind verified earlier in this process for this same receipt.
+    pub(super) fn known(
+        &self,
+        cache: &crate::history_cache::HistoryCache,
+        device: &str,
+        friend: &str,
+    ) -> Option<MediaKind> {
+        cache.kind(device, friend, &self.id, self.sent_by_me)
+    }
+
     fn kind(
         &self,
         reader: &whisp_mls::history::Reader,

@@ -83,7 +83,7 @@ impl WhispCore {
         Subscription::new(move || drop(stop))
     }
 
-    async fn poll(&self) {
+    pub(crate) async fn poll(&self) {
         if !matches!(self.session.latest(), Some(SessionState::SignedIn { .. })) {
             return;
         }
