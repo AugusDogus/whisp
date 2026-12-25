@@ -33,8 +33,6 @@ data class Captions(
     /** The captions burned into the media; blank ones are dropped. */
     val burned: List<Caption> get() = items.filter { it.text.isNotBlank() }
 
-    val isEmpty: Boolean get() = burned.isEmpty()
-
     /** Starts a caption at [position] (a free default spot when null) and edits it. */
     fun add(position: Float? = null): Captions {
         val done = finishEditing()

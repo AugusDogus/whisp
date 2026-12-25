@@ -276,7 +276,7 @@ class CameraViewModelTest {
             sends = { _, _ -> },
             captionBurner = { _, captions, _, output, _ ->
                 assertEquals(0.5f, captions.viewportAspect)
-                assertTrue(captions.isEmpty)
+                assertTrue(captions.burned.isEmpty())
                 output.writeText("cropped")
             },
             gallery = { file, _ -> exports += file.readText() },
@@ -479,7 +479,7 @@ class CameraViewModelTest {
             core = core,
             captures = captures,
             sends = { _, _ -> },
-            captionBurner = { _, captions, _, output, _ -> output.writeText(if (captions.isEmpty) "framed" else "burned") },
+            captionBurner = { _, captions, _, output, _ -> output.writeText(if (captions.burned.isEmpty()) "framed" else "burned") },
             gallery = { file, kind -> saved += file.readText() to kind },
         )
         val messages = mutableListOf<CameraMessage>()
