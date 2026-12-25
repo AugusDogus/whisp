@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -313,6 +314,15 @@ private fun SignedInGraph(container: AppContainer, account: Account, notices: Li
             }
         }
     }
+}
+
+/**
+ * Leaving the app ends the viewing, so the viewer leaves the back stack before that is
+ * saved. Restored after process death, it would open its whisps without a tap.
+ */
+@Composable
+internal fun PopViewerOnStop(navigator: Navigator, route: Route.Viewer) {
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { navigator.pop(route) }
 }
 
 @Composable
@@ -778,6 +788,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                 )
             }
             entry<Route.Viewer>(metadata = ViewerTransitions) { route ->
+                PopViewerOnStop(navigator, route)
                 ViewerRoute(
                     viewModel = viewModel {
                         val app = context.applicationContext
