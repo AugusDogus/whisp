@@ -595,7 +595,7 @@ private fun Streak(days: UInt, atRisk: Boolean) {
 enum class SendFace { Label, Busy, Sent }
 
 /**
- * The send CTA: full width, 64dp, ember (#D9481F) with a white bold label that
+ * The send CTA: full width, 64dp, with a bold label that
  * names exactly who gets it. Pressed, the label becomes a LoadingIndicator, then
  * a check on a SoftBurst before the sheet hides.
  */
@@ -679,7 +679,6 @@ private fun SendBar(picker: RecipientPicker, sent: Boolean, onSend: () -> Unit) 
                                 modifier = Modifier.size(ButtonDefaults.iconSizeFor(height)),
                             )
                             Spacer(Modifier.width(12.dp))
-                            // Large bold text: white on emberCta passes at 4.29:1 only this size.
                             Text(label, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -758,7 +757,7 @@ private fun RefusedBar(reason: SendRefusal, onSignOut: () -> Unit) {
     }
 }
 
-/** The sent check: a white SoftBurst that springs open with an ember check. */
+/** The sent check: a white SoftBurst that springs open with a check. */
 @Composable
 fun SentBurst(modifier: Modifier = Modifier.size(44.dp)) {
     val grow = remember { Animatable(0.4f) }

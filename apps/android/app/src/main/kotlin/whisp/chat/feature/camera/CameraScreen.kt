@@ -1371,11 +1371,10 @@ private fun BoxScope.ReviewControls(
 }
 
 /**
- * The send button: ember CTA with a white plane. Addressed, it reads "Send to maya"
+ * The send button. Addressed, it reads "Send to maya"
  * for as long as review lasts (the only sign of who gets it) and sends on tap,
  * becoming a LoadingIndicator, then a check on a SoftBurst. Unaddressed, "Send to"
- * folds into the icon after 2 s and opens the sheet. White on emberCta is large
- * bold text only.
+ * folds into the icon after 2 s and opens the sheet.
  */
 @Composable
 private fun SendFab(
