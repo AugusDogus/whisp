@@ -362,6 +362,9 @@ the matching release artifact within 30 days. With the Sentry CLI authenticated
 for this project, extract `dSYMs.zip` and run `sentry debug-files upload dSYMs`
 for iOS. For Android run
 `sentry proguard upload --uuid "$(cat mapping-uuid.txt)" mapping.txt`.
+The Android library ships without symbols. Unzip
+`BUNDLE-METADATA/com.android.tools.build.debugsymbols` from `whisp.aab` and run
+`sentry debug-files upload` on it too.
 Keep the UUID with the mapping for that exact bundle. Symbols can decode
 recorded frames only. They cannot recover a missing watchdog stack.
 
