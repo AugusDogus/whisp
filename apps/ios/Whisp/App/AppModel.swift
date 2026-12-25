@@ -939,7 +939,7 @@ final class AppModel {
     if let viewer = router.viewer, viewer.entries.contains(where: { $0.sender.id == userId }) {
       router.viewer = nil
     }
-    UNUserNotificationCenterBridge.removeDelivered()
+    UNUserNotificationCenter.current().removeAllDeliveredNotifications()
   }
 
   // MARK: Sending
@@ -1046,13 +1046,6 @@ final class AppModel {
       await signIn(devSessionToken: token)
     }
   #endif
-}
-
-/// Clears all delivered notifications after blocking.
-enum UNUserNotificationCenterBridge {
-  @MainActor static func removeDelivered() {
-    UNUserNotificationCenter.current().removeAllDeliveredNotifications()
-  }
 }
 
 #if DEBUG
