@@ -989,8 +989,11 @@ the inbox, friends, requests, and groups. It reads the version before loading
 the lists, so changes during a refresh trigger another refresh on the next poll.
 Pending receipts, an incomplete refresh, or another list update also trigger a
 refresh. Older servers without list versions get a full refresh every poll.
-The core refreshes at least once a minute to pick up changes such as names,
-avatars, devices, and suspensions. Only user-initiated refreshes display errors.
+If the version check loses its connection, the core still tries a refresh
+when a receipt is pending or a minute has passed. This periodic refresh also
+picks up profile and device changes, suspensions, retention changes for senders
+and later group members, and sent whisps that become readable when a recipient
+device acknowledges an invitation. Only user-initiated refreshes display errors.
 
 `refreshInbox` publishes rows and counts before fetching missing photo or
 video icons. It allows up to 100 ms for local lookups. A whisp with an unknown
