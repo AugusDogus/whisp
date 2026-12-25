@@ -9,7 +9,7 @@ struct AddFriendsSheet: View {
   @Environment(\.dismiss) private var dismiss
   @State private var query: String
 
-  /// `initialQuery` starts a search right away (snapshots).
+  /// `initialQuery` starts a search right away (friend links, snapshots).
   init(initialQuery: String = "") {
     _query = State(initialValue: initialQuery)
   }

@@ -6,9 +6,8 @@ import UIKit
 /// follows Dynamic Type, dark mode, and the accessibility display settings.
 ///
 /// whisp is monochrome (brand neutrals at oklch hue 285.9, near-black and
-/// near-white actions) with one accent. Friends and History use it for every
-/// receipt and show opened ones in outline.
-/// Photos and videos share it. The play glyph tells a video apart.
+/// near-white actions) with one accent for unread rings and badges. Photo and
+/// video receipts have their own colors (`MediaKind.receiptInk`).
 /// Only the burn keeps real fire colors (`Fire`), because it
 /// is a momentary physical effect.
 enum Theme {
@@ -25,7 +24,7 @@ enum Theme {
   @MainActor static var signal: Color { Accent.current.fill }
   /// The ring gradient's sheen stop, 3:1 on the surface it sits on.
   @MainActor static var signalLight: Color { Accent.current.sheen }
-  /// Accent text on surfaces ("New whisp", "New video").
+  /// Accent text on surfaces ("New whisp" when the kind is unknown).
   @MainActor static var signalInk: Color { Accent.current.ink }
 
   // MARK: Monochrome

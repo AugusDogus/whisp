@@ -762,8 +762,8 @@ private struct NoticeCard<Action: View>: View {
   }
 }
 
-/// Fills the space under a short friends list with an invitation: the mark
-/// breathing over a soft halo, in a glass card.
+/// An invitation for someone with no friends yet, under their groups or
+/// requests: the mark breathing over a soft halo, in a glass card.
 private struct FewFriendsCard: View {
   let add: () -> Void
   @Environment(\.isStill) private var isStill
