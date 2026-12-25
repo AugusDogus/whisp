@@ -34,7 +34,7 @@ describe.skipIf(!sqldBinary)("transactions against sqld", () => {
     await client.execute("CREATE TABLE entry (label TEXT NOT NULL)");
   });
 
-  afterAll(() => sqld?.stop());
+  afterAll(() => sqld.stop());
 
   beforeEach(() => client.execute("DELETE FROM entry"));
 
