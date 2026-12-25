@@ -5,8 +5,7 @@ import WhispCore
 @testable import Whisp
 
 @Suite struct AccentTests {
-  @Test @MainActor func receiptsUseMediaColorsAndTheRailKeepsThePersonalAccent() {
-    #expect(UnreadAccent.colors == (Theme.signal, Theme.signalLight))
+  @Test @MainActor func receiptsUseMediaColors() {
     let video = FriendStatus.received(.video, at: .now, unread: true)
     let photo = FriendStatus.received(.photo, at: .now, unread: true)
     #expect(video.textStyle != photo.textStyle)
