@@ -148,7 +148,7 @@ class GroupViewModelsTest {
         advanceUntilIdle()
 
         assertTrue("addGroupMembers:g1:u4" in core.calls)
-        assertEquals(MemberPickerResult.Added(1), vm.results.first())
+        assertEquals(MemberPickerResult.Added, vm.results.first())
     }
 
     @Test

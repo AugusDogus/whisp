@@ -440,7 +440,7 @@ fun GroupSettingsRoute(
         viewModel.messages.collect { message ->
             when (message) {
                 GroupSettingsMessage.Renamed -> snackbar.showSnackbar(resources.getString(R.string.group_renamed))
-                is GroupSettingsMessage.Left -> onLeft()
+                GroupSettingsMessage.Left -> onLeft()
                 is GroupSettingsMessage.Failed -> snackbar.showSnackbar(message.error.message(resources))
             }
         }
