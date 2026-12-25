@@ -3,16 +3,6 @@ import SwiftUI
 /// Motion tokens (design.md section 2.6). Every token collapses to a short
 /// fade with Reduce Motion.
 enum Motion {
-  /// Glass morphs, chips, shutter to send.
-  static func glass(_ reduceMotion: Bool) -> Animation {
-    reduceMotion ? .easeInOut(duration: 0.2) : .bouncy(duration: 0.45, extraBounce: 0.05)
-  }
-
-  /// Toggles, checkmarks, segment changes.
-  static func select(_ reduceMotion: Bool) -> Animation {
-    reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.25)
-  }
-
   /// Badges, check pops, count changes.
   static func pop(_ reduceMotion: Bool) -> Animation {
     reduceMotion ? .easeInOut(duration: 0.2) : .bouncy(duration: 0.3, extraBounce: 0.15)
@@ -23,9 +13,6 @@ enum Motion {
     reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.45)
   }
 
-  /// Duration of the burn shader.
-  static func burnDuration(_ reduceMotion: Bool) -> Double { reduceMotion ? 0.2 : 0.6 }
-
   /// Seconds per turn of an unread ring.
   static let ringPeriod: Double = 6
   /// Seconds per halo breath.
@@ -34,7 +21,9 @@ enum Motion {
 
 extension Animation {
   /// Spring used for glass morphs; collapses to a fade with Reduce Motion.
-  static func glass(reduceMotion: Bool) -> Animation { Motion.glass(reduceMotion) }
+  static func glass(reduceMotion: Bool) -> Animation {
+    reduceMotion ? .easeInOut(duration: 0.2) : .bouncy(duration: 0.45, extraBounce: 0.05)
+  }
 }
 
 extension EnvironmentValues {

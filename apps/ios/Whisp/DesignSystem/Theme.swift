@@ -106,12 +106,6 @@ struct Accent: Sendable {
     historyFriend = palette.signalInk.map { Oklch.turn($0, by: turn + 180) }.color
   }
 
-  /// oklch(0.57 0.20 292) fill: 4.84:1 on white, 3.51:1 on #1C1C1E, white
-  /// digits 4.84:1. Sheen oklch(0.48 0.20 292) on light surfaces, lilac
-  /// oklch(0.74 0.13 292) on dark. Ink oklch(0.48 0.20 292) light (7.2:1 on
-  /// white, 6.45:1 on #F2F2F7), oklch(0.78 0.12 292) dark (8.24:1 on #1C1C1E).
-  static let violet = Accent(.violet)
-
   /// The accent every screen wears now. Reading it in a view body observes
   /// `PersonalSignal`, so screens recolor when it changes.
   @MainActor static var current: Accent { PersonalSignal.shared.accent }
@@ -144,11 +138,6 @@ extension Color {
 }
 
 extension Font {
-  /// The lowercase "whisp" wordmark.
-  static func wordmark(_ style: Font.TextStyle = .largeTitle) -> Font {
-    .system(style, design: .rounded, weight: .bold)
-  }
-
   /// whisp's voice for numbers: counts, streaks, timers.
   static func number(_ style: Font.TextStyle = .caption) -> Font {
     .system(style, design: .rounded, weight: .bold).monospacedDigit()
