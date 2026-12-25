@@ -350,7 +350,10 @@ fun ProfileScreen(
             val ownColor = WhispTheme.brand.takeIf { WhispTheme.signalHue is SignalHue.Turned }
             DiscordProfileCard(
                 profile = profile,
-                account = account,
+                id = account.id,
+                fallbackName = account.name,
+                fallbackImageUrl = account.imageUrl,
+                fallbackUsername = account.discordUsername,
                 ownColor = ownColor?.let { Brush.linearGradient(listOf(it.signal, it.signalDeep)) },
             )
         }
@@ -544,17 +547,9 @@ private fun TermsCallout(accepting: Boolean, error: UiError?, onAccept: () -> Un
  * The Discord profile: banner (or accent color), avatar with its decoration,
  * nameplate behind the name, server tag, and badges, like Expo's
  * `discord-profile-card.tsx`. Badges show Discord's artwork, or their label when
- * it has none (see [DiscordBadge]).
+ * it has none (see [DiscordBadge]). [extra] sits under the badges (a friend's
+ * streak, status and actions).
  */
-@Composable
-fun DiscordProfileCard(
-    profile: DiscordProfile?,
-    account: Account,
-    /** The banner without a Discord banner or accent; null is the person's avatar tone. */
-    ownColor: Brush? = null,
-) = DiscordProfileCard(profile, account.id, account.name, account.imageUrl, account.discordUsername, ownColor = ownColor)
-
-/** [DiscordProfileCard] for anyone; [extra] sits under the badges (a friend's streak, status and actions). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiscordProfileCard(
