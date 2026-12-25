@@ -10,7 +10,6 @@ import { AppVersion } from "../services/app-version";
 import { protectedProcedure } from "../trpc";
 
 export const notificationsRouter = {
-  // Register or update a push token for the current device
   registerPushToken: protectedProcedure
     .input(
       z.object({
@@ -100,7 +99,6 @@ export const notificationsRouter = {
       return { success: true };
     }),
 
-  // Get notification preferences
   getPreferences: protectedProcedure.query(async ({ ctx }) => {
     const userData = await ctx.db.query.user.findFirst({
       where: (users, { eq: colEq }) => colEq(users.id, ctx.session.user.id),
@@ -116,7 +114,6 @@ export const notificationsRouter = {
     };
   }),
 
-  // Update notification preferences
   updatePreferences: protectedProcedure
     .input(
       z.object({
