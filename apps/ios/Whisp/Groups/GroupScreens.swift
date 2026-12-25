@@ -620,7 +620,8 @@ struct AddMembersScreen: View {
   }
 
   private func load() async {
-    members = .loading
+    // Coming back to this screen keeps the list up while it refreshes.
+    if members.value == nil { members = .loading }
     do {
       members = .loaded(try await model.core.group(groupId: groupId).members.map(Person.init))
     } catch {
