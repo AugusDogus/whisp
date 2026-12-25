@@ -1322,7 +1322,6 @@ private fun NotificationsHero(canAsk: Boolean, onTurnOn: () -> Unit, modifier: M
         Button(
             onClick = onTurnOn,
             shapes = ButtonDefaults.shapes(),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
             modifier = Modifier
                 .padding(top = 20.dp)
                 .heightIn(min = 48.dp),
