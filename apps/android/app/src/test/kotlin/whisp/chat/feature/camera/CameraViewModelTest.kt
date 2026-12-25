@@ -1,8 +1,12 @@
 package whisp.chat.feature.camera
 
 import androidx.compose.ui.geometry.Offset
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -349,6 +353,128 @@ class CameraViewModelTest {
 
         assertFalse(photo.exists())
         assertEquals(CaptureStage.Viewfinder, vm.stage.value)
+    }
+
+    @Test
+    fun `a take that finishes after its screen is gone still reaches review`() = runTest(main.dispatcher) {
+        val finalized = CompletableDeferred<Boolean>()
+        val vm = viewModel()
+        val screen = launch {
+            vm.capture(MediaKind.VIDEO) { file -> finalized.await().also { file.writeText("clip") } }
+        }
+        runCurrent()
+
+        screen.cancel()
+        runCurrent()
+        finalized.complete(true)
+        advanceUntilIdle()
+
+        assertEquals(MediaKind.VIDEO, vm.review().media.kind)
+        assertEquals("clip", vm.review().media.file.readText())
+    }
+
+    @Test
+    fun `a take that fails after its screen is gone says so and leaves no file`() = runTest(main.dispatcher) {
+        val finalized = CompletableDeferred<Boolean>()
+        val vm = viewModel()
+        val messages = mutableListOf<CameraMessage>()
+        val collecting = launch { vm.messages.collect { messages += it } }
+        val screen = launch {
+            vm.capture(MediaKind.VIDEO) { file -> finalized.await().also { file.writeText("broken") } }
+        }
+        runCurrent()
+
+        screen.cancel()
+        runCurrent()
+        finalized.complete(false)
+        advanceUntilIdle()
+
+        assertEquals(CaptureStage.Viewfinder, vm.stage.value)
+        assertEquals(listOf<CameraMessage>(CameraMessage.CaptureFailed), messages)
+        assertTrue(captureDir.list().isNullOrEmpty())
+        collecting.cancel()
+    }
+
+    @Test
+    fun `a take that finishes after the camera is closed for good leaves no file`() = runTest(main.dispatcher) {
+        val finalized = CompletableDeferred<Boolean>()
+        val vm = viewModel()
+        launch { vm.capture(MediaKind.VIDEO) { file -> finalized.await().also { file.writeText("clip") } } }
+        runCurrent()
+
+        vm.viewModelScope.cancel()
+        runCurrent()
+        finalized.complete(true)
+        advanceUntilIdle()
+
+        assertEquals(CaptureStage.Viewfinder, vm.stage.value)
+        assertTrue(captureDir.list().isNullOrEmpty())
+    }
+
+    @Test
+    fun `a late take never replaces the one in review`() = runTest(main.dispatcher) {
+        val finalized = CompletableDeferred<Boolean>()
+        val vm = viewModel()
+        launch { vm.capture(MediaKind.VIDEO) { file -> finalized.await().also { file.writeText("late") } } }
+        runCurrent()
+        val photo = vm.capturePhoto()
+
+        finalized.complete(true)
+        advanceUntilIdle()
+
+        assertEquals(photo, vm.review().media.file)
+        assertEquals(listOf(photo.name), captureDir.list()?.toList())
+    }
+
+    @Test
+    fun `discarding during a save still saves, then deletes the capture`() = runTest(main.dispatcher) {
+        val ready = CompletableDeferred<Unit>()
+        val saved = mutableListOf<String>()
+        val vm = CameraViewModel(
+            core = core,
+            captures = captures,
+            sends = { _, _ -> },
+            captionBurner = { media, _, _, output, _ -> ready.await(); media.file.copyTo(output) },
+            gallery = { file, _ -> saved += file.readText() },
+        )
+        val messages = mutableListOf<CameraMessage>()
+        val collecting = launch { vm.messages.collect { messages += it } }
+        vm.capturePhoto()
+        vm.save()
+        runCurrent()
+
+        vm.discard()
+        assertEquals(CaptureStage.Viewfinder, vm.stage.value)
+        ready.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf("jpeg"), saved)
+        assertEquals(listOf<CameraMessage>(CameraMessage.Saved), messages)
+        assertTrue(captureDir.list().isNullOrEmpty())
+        collecting.cancel()
+    }
+
+    @Test
+    fun `a save that fails or is cut off after a discard still deletes the capture`() = runTest(main.dispatcher) {
+        for (cutOff in listOf(false, true)) {
+            val ready = CompletableDeferred<Unit>()
+            val vm = CameraViewModel(
+                core = core,
+                captures = captures,
+                sends = { _, _ -> },
+                captionBurner = { _, _, _, _, _ -> ready.await(); throw java.io.IOException("Export failed") },
+            )
+            val photo = vm.capturePhoto()
+            vm.save()
+            runCurrent()
+            vm.discard()
+            assertTrue("the save still needs it", photo.exists())
+
+            if (cutOff) vm.viewModelScope.cancel() else ready.complete(Unit)
+            advanceUntilIdle()
+
+            assertTrue(captureDir.list().isNullOrEmpty())
+        }
     }
 
     @Test

@@ -470,10 +470,15 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             )
         }
     }
+    // Not the navigation entry's: folding or unfolding swaps Route.Home and Route.Camera,
+    // and the capture must survive that.
+    val cameraOwner = checkNotNull(LocalViewModelStoreOwner.current) {
+        "The camera needs the account's ViewModelStoreOwner; host SignedInNavigation in SignedInGraph."
+    }
     val cameraRoot: @Composable () -> Unit = {
         CompositionLocalProvider(LocalCameraController provides cameraController) {
         CameraRoute(
-            viewModel = viewModel {
+            viewModel = viewModel(viewModelStoreOwner = cameraOwner) {
                 CameraViewModel(
                     core = container.core,
                     captures = container.captures,
