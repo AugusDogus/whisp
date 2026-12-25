@@ -170,6 +170,7 @@ class Navigator(
     /** Opens Friends at [route] (Add friends from an empty send sheet). */
     fun openFromFriends(route: Route) {
         if (composingFromHistory) clearCameraTarget()
+        dropViewers()
         val friends = stacks.getValue(TopLevel.Friends)
         popToRoot(friends)
         friends.add(route)
@@ -190,6 +191,7 @@ class Navigator(
             return
         }
         if (composingFromHistory) clearCameraTarget()
+        dropViewers()
         val friends = stacks.getValue(TopLevel.Friends)
         popToRoot(friends)
         friends.addAll(routes.dropWhile { it == Route.Friends })
@@ -203,6 +205,11 @@ class Navigator(
         if (index < 0) return
         lastChange.value = NavChange.Pop
         while (stack.size > index + 1) stack.removeAt(stack.lastIndex)
+    }
+
+    /** Switching away ends a viewing: returning to its stack must not open those whisps again. */
+    private fun dropViewers() {
+        stacks.values.forEach { stack -> stack.removeAll { it is Route.Viewer } }
     }
 
     private fun popToRoot(stack: MutableList<NavKey>) {

@@ -77,11 +77,11 @@ class MainActivity : ComponentActivity() {
         appContainer.developerSignIn?.let { dev ->
             dev.sessionToken(intent)?.let(dev::signIn)
         }
-        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
-            WhispNotifications.payload(intent)?.let { payload ->
-                parseNotification(payload)?.let(appContainer::openNotification)
-                intent.removeExtra(WhispNotifications.EXTRA_PAYLOAD)
-            }
+        // Recents relaunches a finished task with the intent that started it; it was handled then.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        WhispNotifications.payload(intent)?.let { payload ->
+            parseNotification(payload)?.let(appContainer::openNotification)
+            intent.removeExtra(WhispNotifications.EXTRA_PAYLOAD)
         }
         val data = intent.data ?: return
         parseAddFriendLink(data.toString())?.let { username ->

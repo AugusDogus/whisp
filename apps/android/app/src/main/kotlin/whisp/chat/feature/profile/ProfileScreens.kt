@@ -1179,7 +1179,12 @@ fun BlockedAccountsScreen(
 // ---------------------------------------------------------------- Notifications
 
 @Composable
-fun NotificationSettingsRoute(viewModel: NotificationSettingsViewModel, pushConfigured: Boolean, onBack: () -> Unit) {
+fun NotificationSettingsRoute(
+    viewModel: NotificationSettingsViewModel,
+    pushConfigured: Boolean,
+    onNotificationsGranted: () -> Unit,
+    onBack: () -> Unit,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     fun granted() = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -1188,7 +1193,9 @@ fun NotificationSettingsRoute(viewModel: NotificationSettingsViewModel, pushConf
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { permitted = granted() }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { result ->
         permitted = result
-        if (!result) {
+        if (result) {
+            onNotificationsGranted()
+        } else {
             // Denied for good: only system settings can turn it back on.
             context.startActivity(
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),

@@ -1,5 +1,6 @@
 package whisp.chat.ui.app
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
@@ -57,6 +58,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -290,7 +292,6 @@ private fun SignedInGraph(container: AppContainer, account: Account, notices: Li
             } else {
                 TrackScreen(Screen.ONBOARDING)
                 val context = LocalContext.current
-                val scope = rememberCoroutineScope()
                 OnboardingRoute(
                     viewModel = viewModel {
                         // Only app-scoped state here: this view model outlives the composition.
@@ -298,10 +299,25 @@ private fun SignedInGraph(container: AppContainer, account: Account, notices: Li
                             container.preferences.completeOnboarding()
                         }
                     },
-                    onNotificationsGranted = { scope.launch { container.push.register() } },
+                    // App-scoped: this can be the last step, and leaving must not cancel it.
+                    onNotificationsGranted = { container.applicationScope.launch { container.push.register() } },
                 )
             }
         }
+    }
+}
+
+/**
+ * Leaving the app ends the viewing, so the viewer leaves the back stack before that is
+ * saved. Restored after process death, it would open its whisps without a tap.
+ * A recreated activity keeps the route: its closed view model is retained, and only
+ * popping the entry there clears it. Otherwise opening the same whisps would find it closed.
+ */
+@Composable
+internal fun PopViewerOnStop(navigator: Navigator, route: Route.Viewer) {
+    val activity = LocalActivity.current
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (activity?.isChangingConfigurations != true) navigator.pop(route)
     }
 }
 
@@ -721,18 +737,15 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                 }
             }
             entry<Route.Notifications>(metadata = Panes.profileDetail) {
-                val scope = rememberCoroutineScope()
                 NotificationSettingsRoute(
                     viewModel = viewModel { NotificationSettingsViewModel(container.core) },
                     pushConfigured = container.push.configured,
-                    onBack = {
-                        // The permission may have just been granted.
-                        scope.launch { container.push.register() }
-                        navigator.pop(Route.Notifications)
-                    },
+                    onNotificationsGranted = { container.applicationScope.launch { container.push.register() } },
+                    onBack = { navigator.pop(Route.Notifications) },
                 )
             }
             entry<Route.Viewer>(metadata = ViewerTransitions) { route ->
+                PopViewerOnStop(navigator, route)
                 ViewerRoute(
                     viewModel = viewModel {
                         val app = context.applicationContext
