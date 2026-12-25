@@ -19,7 +19,7 @@ library-mode bindgen) as the Swift module `WhispCore` and the Kotlin package
 
 `whisp-core` depends by path on `packages/whisp-mls` (crate `whisp_mls`; its
 README describes the MLS protocol) and reuses its send-job commands, conversation sync, attachment
-crypto, and device lease. `whisp_mls` was not modified (no visibility changes).
+crypto, and device lease.
 
 ## Building the bindings
 
@@ -331,9 +331,6 @@ Android use `filesDir/whisp` with backups disabled.
 | `async release_whisp(delivery_id)`                                            | `releaseWhisp(deliveryId:)`                  | `releaseWhisp(deliveryId)`                   | real                   |
 | `purge_plaintext()`                                                           | `purgePlaintext()`                           | `purgePlaintext()`                           | real                   |
 | `core_version() -> String` (free function)                                    | `coreVersion()`                              | `coreVersion()`                              | real                   |
-
-Every method is implemented; none returns `NotImplemented` any more (the case
-stays in `CoreError` so the bindings do not change).
 
 ### Types
 
@@ -1394,7 +1391,7 @@ val sent = core.sentWhisps()
 
 ## Implementation
 
-All methods are implemented and covered by `cargo test` against a local mock
+All methods are covered by `cargo test` against a local mock
 HTTP server (`src/test_server.rs`). Summary of behavior native code can rely on:
 
 - **Session** (`whisp.core.session.v1`, JSON v1): the Better Auth cookie jar
