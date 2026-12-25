@@ -271,40 +271,9 @@ enum BurnNoise {
   }
 }
 
-/// A fading, rising dissolve for what the burn can't draw (video) and for
-/// Reduce Motion.
-private struct FadeAway: ViewModifier, Animatable {
-  var progress: Double
-  var lifts: Bool
-
-  nonisolated var animatableData: Double {
-    get { progress }
-    set { progress = newValue }
-  }
-
-  func body(content: Content) -> some View {
-    content
-      .blur(radius: lifts ? 16 * progress : 0)
-      .offset(y: lifts ? -24 * progress : 0)
-      .scaleEffect(lifts ? 1 + 0.03 * progress : 1 - 0.04 * progress)
-      .opacity(1 - progress)
-  }
-}
-
-/// What burns: a photo through the shader, or anything else as a fade.
-enum BurnStyle {
-  /// The shader; a 200 ms fade with Reduce Motion.
-  case photo
-  /// Blur, lift and fade (video can't go through SwiftUI shaders).
-  case lift
-  /// Shrink and fade (a discarded video).
-  case shrink
-}
-
 /// Shows `content` once and burns it away, then calls `onFinish`.
 struct Burning<Content: View>: View {
-  var style: BurnStyle = .photo
-  /// Burn length before Reduce Motion (the review discard runs at 60%).
+  /// Burn length before Reduce Motion.
   var duration: Double = 0.6
   var onFinish: () -> Void = {}
   @ViewBuilder var content: Content
@@ -314,23 +283,16 @@ struct Burning<Content: View>: View {
 
   var body: some View {
     Group {
-      switch (style, reduceMotion) {
-      case (.photo, false): content.modifier(BurnDissolve(progress: progress))
-      case (.photo, true), (.shrink, true), (.lift, true): content.opacity(1 - progress)
-      case (.lift, false): content.modifier(FadeAway(progress: progress, lifts: true))
-      case (.shrink, false): content.modifier(FadeAway(progress: progress, lifts: false))
+      if reduceMotion {
+        content.opacity(1 - progress)
+      } else {
+        content.modifier(BurnDissolve(progress: progress))
       }
     }
     .allowsHitTesting(false)
     .accessibilityHidden(true)
     .onAppear {
-      let animation: Animation =
-        switch (style, reduceMotion) {
-        case (_, true): .easeOut(duration: 0.2)
-        case (.photo, false): .easeIn(duration: duration)
-        case (.lift, false): .easeOut(duration: 0.45)
-        case (.shrink, false): .smooth(duration: 0.3)
-        }
+      let animation: Animation = reduceMotion ? .easeOut(duration: 0.2) : .easeIn(duration: duration)
       withAnimation(animation) { progress = 1 } completion: { onFinish() }
     }
   }

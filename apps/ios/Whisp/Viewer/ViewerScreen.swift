@@ -46,7 +46,7 @@ struct ViewerScreen: View {
       .animation(model.canTapToAdvance && !motionFrozen ? Motion.reveal(reduceMotion) : nil, value: model.canTapToAdvance)
       if let burning {
         Burning(
-          style: .photo, duration: burning.isLast ? Self.lastBurn : 0.6,
+          duration: burning.isLast ? Self.lastBurn : 0.6,
           onFinish: { if self.burning?.id == burning.id { self.burning = nil } }
         ) {
           ViewerPhoto(image: burning.image)
