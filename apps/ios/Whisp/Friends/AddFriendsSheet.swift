@@ -64,7 +64,7 @@ struct AddFriendsSheet: View {
       .navigationBarTitleDisplayMode(.inline)
       .task(id: trimmed) { await runSearch() }
       .overlay(alignment: .bottom) {
-        ToastView(toast: $toast, edge: .bottom).padding(.horizontal, 16).padding(.bottom, 8)
+        ToastView(toast: $toast).padding(.horizontal, 16).padding(.bottom, 8)
       }
       .refreshable { await model.refreshRequests() }
       .toolbar {

@@ -133,18 +133,17 @@ struct Toast: Equatable, Identifiable {
 }
 
 /// Shows `toast` in a glass capsule for a few seconds and announces it. It
-/// slides in from `edge`.
+/// slides in from the bottom.
 struct ToastView: View {
   @Binding var toast: Toast?
-  var edge: VerticalEdge = .top
 
   var body: some View {
     // A stack, not a Group: the haptic needs a view that exists while empty.
     VStack(spacing: 0) {
       if let toast {
         ToastCard(toast: toast)
-          .padding(edge == .top ? .top : .bottom, 8)
-          .transition(.move(edge: edge == .top ? .top : .bottom).combined(with: .opacity))
+          .padding(.bottom, 8)
+          .transition(.move(edge: .bottom).combined(with: .opacity))
       }
     }
     .toastLifecycle($toast)

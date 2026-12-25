@@ -79,7 +79,7 @@ struct MainTabView: View {
     .environment(\.viewerNamespace, viewerNamespace)
     .overlay(alignment: .bottom) {
       if router.tab != .camera {
-        ToastView(toast: $model.sendNotice, edge: .bottom)
+        ToastView(toast: $model.sendNotice)
           .padding(.horizontal, 16)
           .padding(.bottom, noticeBottomClearance)
       }
