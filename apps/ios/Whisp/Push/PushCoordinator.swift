@@ -141,17 +141,12 @@ final class PushCoordinator: NSObject {
     return info
   }
 
-  fileprivate func handle(payload: String?, opened: Bool) async {
-    guard let payload, let target = parseNotification(payload: payload) else { return }
-    guard let model else { return }
-    if opened {
-      model.open(target)
-    } else {
-      // In the foreground the lists update instead of a banner (as in Expo).
-      do { try await core.refreshForNotification(target: target) } catch {
-        Logger.push.notice("Refreshing for a notification failed: \(error.localizedDescription, privacy: .private)")
-        Observability.recordLater(error, during: "refresh for notification")
-      }
+  /// In the foreground the lists update instead of a banner (as in Expo).
+  private func refresh(payload: String?) async {
+    guard let payload, let target = parseNotification(payload: payload), model != nil else { return }
+    do { try await core.refreshForNotification(target: target) } catch {
+      Logger.push.notice("Refreshing for a notification failed: \(error.localizedDescription, privacy: .private)")
+      Observability.recordLater(error, during: "refresh for notification")
     }
   }
 
@@ -164,20 +159,27 @@ final class PushCoordinator: NSObject {
   }
 }
 
-extension PushCoordinator: UNUserNotificationCenterDelegate {
-  nonisolated func userNotificationCenter(
-    _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-  ) async -> UNNotificationPresentationOptions {
+// UIKit requires its completion handlers on the main thread. The async versions
+// of these methods call them from a background thread, which can crash the app.
+extension PushCoordinator: @MainActor UNUserNotificationCenterDelegate {
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
     let payload = Self.payload(notification.request.content.userInfo)
-    await handle(payload: payload, opened: false)
-    return []
+    Task { await refresh(payload: payload) }
+    completionHandler([])
   }
 
-  nonisolated func userNotificationCenter(
-    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
-  ) async {
-    guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
-    let payload = Self.payload(response.notification.request.content.userInfo)
-    await handle(payload: payload, opened: true)
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    defer { completionHandler() }
+    guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+      let payload = Self.payload(response.notification.request.content.userInfo),
+      let target = parseNotification(payload: payload)
+    else { return }
+    model?.open(target)
   }
 }
