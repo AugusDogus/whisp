@@ -73,9 +73,7 @@ export function deriveDisplayedStreakState(params: {
     getUtcDayKey(myLastActivity) === todayKey &&
     getUtcDayKey(partnerLastActivity) === todayKey;
   const isStreakAtRisk =
-    shouldShowStreak &&
-    lastCreditedDayKey === yesterdayKey &&
-    !bothSentToday;
+    shouldShowStreak && lastCreditedDayKey === yesterdayKey && !bothSentToday;
   const streakDayEndsAt = isStreakAtRisk ? getNextUtcMidnight(now) : null;
 
   return {
