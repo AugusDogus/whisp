@@ -42,18 +42,12 @@ enum SignalHue: Hashable, Sendable {
     return lch.c < minimumChroma ? .violet : .turned(clearOfError(lch.h))
   }
 
-  /// How far the violet family turns.
-  var turn: Double {
-    switch self {
-    case .violet: 0
-    case .turned(let hue): hue - Self.violetHue
-    }
-  }
-
   /// This violet-family color (`0xRRGGBB`) in this hue.
   func signal(_ rgb: UInt32) -> UInt32 {
-    if case .violet = self { return rgb }
-    return Oklch.turn(rgb, by: turn)
+    switch self {
+    case .violet: rgb
+    case .turned(let hue): Oklch.turn(rgb, by: hue - Self.violetHue)
+    }
   }
 
 }
