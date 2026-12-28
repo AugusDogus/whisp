@@ -1,5 +1,10 @@
+import type {
+  DiscordProfileDetailsResult,
+  DiscordUserApiError,
+} from "./discord-user-api";
+
 import { createClient } from "@libsql/client";
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { drizzle } from "drizzle-orm/libsql";
 
 import { eq, sql } from "@acme/db";
@@ -103,6 +108,14 @@ await db.run(sql`CREATE TABLE user (
   updatedAt INTEGER
 )`);
 await client.executeMultiple(migration);
+await client.executeMultiple(
+  await Bun.file(
+    new URL(
+      "../../../db/drizzle/0022_discord_profile_details.sql",
+      import.meta.url,
+    ),
+  ).text(),
+);
 await db.run(
   sql`CREATE TABLE account (userId TEXT, providerId TEXT, accountId TEXT)`,
 );
@@ -449,4 +462,156 @@ describe("persisted Discord profiles", () => {
       expect(await DiscordProfile.read(db, "me", "me")).toEqual(newer);
     },
   );
+});
+
+describe("Discord profile details", () => {
+  const icon = "011940fd013da3f7fb926e4a1cd2e618";
+  const found: DiscordProfileDetailsResult = {
+    ok: true,
+    value: {
+      badges: [{ id: "quest_completed", label: "Completed a Quest", icon }],
+      pronouns: "they/them",
+      themeColors: { primary: 0, accent: 0xff00ff },
+    },
+  };
+  const shown = {
+    profileBadges: [
+      {
+        label: "Completed a Quest",
+        iconUrl: `https://cdn.discordapp.com/badge-icons/${icon}.png`,
+      },
+    ],
+    pronouns: "they/them",
+    themeColors: { primary: "#000000", accent: "#ff00ff" },
+  };
+  const fetchUser = async () => ({ ...user, public_flags: 1 << 7 });
+  const refresh = (
+    result: DiscordProfileDetailsResult,
+    mode: "force" | "if-stale" = "force",
+  ) => {
+    const fetchDetails = mock(async (_discordId: string) => result);
+    return DiscordProfile.refresh(
+      db,
+      "me",
+      "me",
+      fetchUser,
+      mode,
+      fetchDetails,
+    ).then((profile) => ({ profile, requests: fetchDetails.mock.calls }));
+  };
+  const checkedAgo = (milliseconds: number) =>
+    db
+      .update(schema.user)
+      .set({ discordDetailsCheckedAt: new Date(Date.now() - milliseconds) })
+      .where(eq(schema.user.id, "me"));
+
+  test("saves every badge, pronouns and colors, and keeps released apps' labels", async () => {
+    const { profile, requests } = await refresh(found);
+    expect(requests).toEqual([[id]]);
+    expect(profile).toMatchObject({
+      success: true,
+      needsRefresh: false,
+      profile: { cosmetics: { ...shown, badges: ["HypeSquad Brilliance"] } },
+    });
+    expect(await DiscordProfile.read(db, "me", "me")).toEqual(profile);
+  });
+
+  test("shows the public badges when no user account is configured", async () => {
+    expect(
+      await DiscordProfile.refresh(db, "me", "me", fetchUser),
+    ).toMatchObject({
+      success: true,
+      needsRefresh: false,
+      profile: {
+        cosmetics: {
+          profileBadges: [{ label: "HypeSquad Brilliance", iconUrl: null }],
+          pronouns: null,
+          themeColors: null,
+        },
+      },
+    });
+  });
+
+  test.each([
+    { tag: "Skipped" },
+    { tag: "HttpError", status: 401 },
+    { tag: "UnexpectedResponse" },
+    { tag: "RequestFailed", cause: new Error("timed out") },
+  ] satisfies DiscordUserApiError[])(
+    "keeps the saved details and still updates the rest after $tag",
+    async (error) => {
+      await refresh(found);
+      await checkedAgo(25 * 60 * 60 * 1000);
+      expect(await DiscordProfile.read(db, "me", "me")).toMatchObject({
+        needsRefresh: true,
+      });
+      const { profile, requests } = await refresh(
+        { ok: false, error },
+        "if-stale",
+      );
+      expect(requests).toHaveLength(1);
+      expect(profile).toMatchObject({
+        success: true,
+        needsRefresh: false,
+        profile: { username: "nelly", cosmetics: shown },
+      });
+    },
+  );
+
+  test.each([
+    [
+      "private",
+      {
+        ok: true,
+        value: { badges: null, pronouns: null, themeColors: null },
+      },
+    ],
+    ["not visible", { ok: false, error: { tag: "NotVisible" } }],
+    ["read without an account", undefined],
+  ] satisfies [string, DiscordProfileDetailsResult | undefined][])(
+    "clears details that are now %s",
+    async (_name, result) => {
+      await refresh(found);
+      await checkedAgo(25 * 60 * 60 * 1000);
+      const profile = result
+        ? (await refresh(result)).profile
+        : await DiscordProfile.refresh(db, "me", "me", fetchUser);
+      expect(profile).toMatchObject({
+        profile: {
+          cosmetics: {
+            profileBadges: [{ label: "HypeSquad Brilliance", iconUrl: null }],
+            pronouns: null,
+            themeColors: null,
+          },
+        },
+      });
+    },
+  );
+
+  test("overlapping refreshes send one request and keep its details", async () => {
+    const response = Promise.withResolvers<DiscordProfileDetailsResult>();
+    const started = Promise.withResolvers<void>();
+    const fetchDetails = mock((_discordId: string) => {
+      started.resolve();
+      return response.promise;
+    });
+    const refreshOnce = () =>
+      DiscordProfile.refresh(db, "me", "me", fetchUser, "force", fetchDetails);
+    const first = refreshOnce();
+    await started.promise;
+    await refreshOnce();
+    response.resolve(found);
+    expect(await first).toMatchObject({ profile: { cosmetics: shown } });
+    expect(await DiscordProfile.read(db, "me", "me")).toMatchObject({
+      profile: { cosmetics: shown },
+    });
+    expect(fetchDetails).toHaveBeenCalledTimes(1);
+  });
+
+  test("spaces out forced refreshes", async () => {
+    await refresh(found);
+    expect((await refresh(found)).requests).toHaveLength(0);
+    await checkedAgo(11 * 60 * 1000);
+    expect((await refresh(found)).requests).toHaveLength(1);
+  });
 });

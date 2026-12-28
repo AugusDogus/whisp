@@ -253,8 +253,8 @@ Discord cosmetics are stored in nullable columns on `user`: `discordBannerUrl`,
 `discordProfileSyncedAt`, plus an internal `discordProfileRevision` used to reject
 outdated refresh writes. Colors and public badge flags are integers; the sync
 time is a timestamp. Badge labels and display colors are derived when reading.
-`auth.discordProfile` reads only the database. When an opened profile has never synced or its saved sync is
-at least 24 hours old, the app calls the existing `auth.refreshAvatar` mutation
+`auth.discordProfile` reads only the database. When an opened profile has never synced, or its saved sync or
+details check (`discordDetailsCheckedAt`) is missing or at least 24 hours old, the app calls the existing `auth.refreshAvatar` mutation
 in `if-stale` mode. The server checks the saved timestamp before contacting
 Discord, so all devices share the same freshness check. Syncing and retries run
 in the background, without profile sync controls or error messages. Saved
@@ -282,8 +282,30 @@ Nameplates load Discord's transparent APNG directly, using
 stays visible during loading or animation failures and is used when motion is
 disabled. No conversion endpoint, native server binary, or schema change is needed.
 
-Public badges are labels. Discord does not provide profile badge icon URLs in the
-User API. Private profile themes and effects are not included.
+The bot API only exposes public badge flags. When `DISCORD_USER_TOKEN` is set,
+`auth.refreshAvatar` also reads the full badge list, pronouns and profile colors
+from Discord's user API (`packages/api/src/services/discord-user-api.ts`). They
+are stored in
+`discordBadges`, `discordPronouns`, `discordThemePrimaryColor` and
+`discordThemeAccentColor`, and returned as `profileBadges`, `pronouns` and
+`themeColors`. `badges` keeps the public labels that released apps draw.
+
+- The token belongs to a whisp-owned Discord user account and gives full access
+  to it. Set it as a sensitive variable for Production only in Vercel. Never use
+  a personal account: Discord prohibits automated user accounts and may close it.
+- Discord only returns profiles of people who share a server with that account,
+  are friends with it, or have sent it a friend request. Everyone else shows
+  their public badges, and details saved earlier are cleared.
+- Each profile is checked at most once a day, or every ten minutes when a refresh
+  is forced. All servers share a limit of 20 requests a minute. A profile skipped
+  or failed for any other reason keeps its saved details until its next check.
+- Discord's 429 pauses all requests for as long as it asks. A 401 or 403 about the
+  account itself pauses them for a day or until the token is replaced. Failures are
+  reported as `discord.details` with their status.
+- To turn it off, remove the variable and redeploy. Saved details are cleared at
+  each profile's next check.
+
+Profile effects and connected accounts are not read.
 
 The generated forward migration is
 `packages/db/drizzle/0001_discord_cosmetics.sql`. Merge the deployment automation

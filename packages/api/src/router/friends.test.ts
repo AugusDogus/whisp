@@ -30,11 +30,13 @@ await db.run(sql`CREATE TABLE user (
   emailVerified INTEGER, image TEXT, createdAt INTEGER, updatedAt INTEGER,
   notifyOnMessages INTEGER, notifyOnFriendActivity INTEGER
 )`);
-await client.executeMultiple(
-  await Bun.file(
-    new URL("../../../db/drizzle/0001_discord_cosmetics.sql", import.meta.url),
-  ).text(),
-);
+for (const name of ["0001_discord_cosmetics", "0022_discord_profile_details"]) {
+  await client.executeMultiple(
+    await Bun.file(
+      new URL(`../../../db/drizzle/${name}.sql`, import.meta.url),
+    ).text(),
+  );
+}
 await db.run(sql`CREATE TABLE friendship (
   id TEXT, userIdA TEXT, userIdB TEXT, createdAt INTEGER, currentStreak INTEGER,
   lastActivityTimestampA INTEGER, lastActivityTimestampB INTEGER, streakUpdatedAt INTEGER
@@ -152,8 +154,9 @@ test("the friend list includes saved cosmetics and freshness before opening a pr
   await db.run(
     sql`INSERT INTO friendship (id, userIdA, userIdB) VALUES ('f', 'friend', 'me')`,
   );
+  const now = Math.floor(Date.now() / 1000);
   await db.run(sql`UPDATE user SET discordBannerUrl = 'https://example.com/banner.png',
-    discordAccentColor = 16711680, discordProfileSyncedAt = ${Math.floor(Date.now() / 1000)}
+    discordAccentColor = 16711680, discordProfileSyncedAt = ${now}, discordDetailsCheckedAt = ${now}
     WHERE id = 'friend'`);
   const friends = await caller.list();
   expect(friends.map((friend) => friend.id)).toEqual(["friend"]);

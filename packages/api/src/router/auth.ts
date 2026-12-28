@@ -9,13 +9,21 @@ import { authEnv } from "@acme/auth/env";
 
 import { AccountDeletion } from "../services/account-deletion";
 import { DiscordProfile } from "../services/discord-profile";
-import { protectedProcedure, publicProcedure } from "../trpc";
+import { DiscordUserApi } from "../services/discord-user-api";
+import { protectedProcedure, publicProcedure, redis } from "../trpc";
 import { PreviewScope } from "../uploadthing/preview-scope";
 
 const env = authEnv();
 const rest = new REST({ version: "10" }).setToken(env.DISCORD_BOT_TOKEN);
 const fetchDiscordUser = (discordId: string) =>
   rest.get(Routes.user(discordId));
+const userToken = env.DISCORD_USER_TOKEN;
+const fetchDiscordDetails = userToken
+  ? DiscordUserApi.limited(
+      userToken,
+      DiscordUserApi.redisGate(redis, userToken),
+    )
+  : undefined;
 
 export const authRouter = {
   discordProfile: protectedProcedure
@@ -59,6 +67,7 @@ export const authRouter = {
         input.userId,
         fetchDiscordUser,
         input.mode,
+        fetchDiscordDetails,
       );
       if (!result.success) return result;
       return { ...result, image: result.profile.avatarUrl };

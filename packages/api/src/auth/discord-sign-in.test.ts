@@ -35,6 +35,7 @@ for (const name of [
   "0007_account_lifecycle",
   "0008_file_deletion_attempts",
   "0013_push_token_device",
+  "0022_discord_profile_details",
 ]) {
   await client.executeMultiple(
     await Bun.file(
@@ -258,8 +259,12 @@ describe("Discord OAuth profile persistence", () => {
     await signIn();
     const signedIn = await DiscordProfile.read(db, saved.id, saved.id);
     oldResponse.resolve(baseProfile);
-    expect(await oldRefresh).toEqual(signedIn);
-    expect(await DiscordProfile.read(db, saved.id, saved.id)).toEqual(signedIn);
+    // The refresh still completes the details check, which signing in does not do.
+    const refreshed = { ...signedIn, needsRefresh: false };
+    expect(await oldRefresh).toEqual(refreshed);
+    expect(await DiscordProfile.read(db, saved.id, saved.id)).toEqual(
+      refreshed,
+    );
   });
 });
 

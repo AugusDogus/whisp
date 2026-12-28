@@ -23,6 +23,7 @@ const operations = [
   "report.alert",
   "message.delete",
   "browser.signin",
+  "discord.details",
 ] as const;
 type Operation = (typeof operations)[number];
 

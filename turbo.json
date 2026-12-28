@@ -18,6 +18,7 @@
         "AUTH_SECRET",
         "OAUTH_PROXY_SECRET",
         "DISCORD_BOT_TOKEN",
+        "DISCORD_USER_TOKEN",
         "UPLOADTHING_TOKEN",
         "PREVIEW_PR_NUMBER",
         "UPSTASH_REDIS_REST_URL",

@@ -1,9 +1,15 @@
+import type {
+  DiscordProfileDetails,
+  DiscordProfileDetailsResult,
+} from "./discord-user-api";
+
 import { DiscordProfile as DiscordProfileData } from "@acme/auth/discord-profile";
-import { and, eq, isNull } from "@acme/db";
+import { and, eq, isNull, lte, or } from "@acme/db";
 import type { db } from "@acme/db/client";
 import { account, user as User } from "@acme/db/schema";
 
 import { DISCORD_PROVIDER_ID } from "../constants";
+import { reportFailure } from "../diagnostics";
 import { checkIsFriend } from "./friendship";
 
 const publicBadges = [
@@ -42,6 +48,11 @@ const storedProfileColumns = {
   discordNameplateUrl: User.discordNameplateUrl,
   discordPublicFlags: User.discordPublicFlags,
   discordProfileSyncedAt: User.discordProfileSyncedAt,
+  discordBadges: User.discordBadges,
+  discordPronouns: User.discordPronouns,
+  discordThemePrimaryColor: User.discordThemePrimaryColor,
+  discordThemeAccentColor: User.discordThemeAccentColor,
+  discordDetailsCheckedAt: User.discordDetailsCheckedAt,
 };
 
 type StoredProfile = Pick<
@@ -50,7 +61,12 @@ type StoredProfile = Pick<
 >;
 type SavedProfile = ReturnType<typeof toSavedProfile>;
 
+const hexColor = (value: number) => `#${value.toString(16).padStart(6, "0")}`;
+
 function toSavedProfile(row: StoredProfile) {
+  const publicLabels = publicBadges
+    .filter(({ flag }) => ((row.discordPublicFlags ?? 0) & flag) !== 0)
+    .map(({ label }) => label);
   return {
     name: row.name,
     username: row.discordUsername,
@@ -63,7 +79,7 @@ function toSavedProfile(row: StoredProfile) {
             accentColor:
               row.discordAccentColor === null
                 ? null
-                : `#${row.discordAccentColor.toString(16).padStart(6, "0")}`,
+                : hexColor(row.discordAccentColor),
             decorationUrl: row.discordAvatarDecorationUrl,
             guildTag:
               row.discordGuildTag === null
@@ -73,26 +89,119 @@ function toSavedProfile(row: StoredProfile) {
                     badgeUrl: row.discordGuildBadgeUrl,
                   },
             nameplateUrl: row.discordNameplateUrl,
-            badges: publicBadges
-              .filter(
-                ({ flag }) => ((row.discordPublicFlags ?? 0) & flag) !== 0,
-              )
-              .map(({ label }) => label),
+            // Released apps draw these labels with bundled artwork.
+            badges: publicLabels,
+            // The full list, or the public badges until it has been read.
+            profileBadges:
+              row.discordBadges?.map(({ label, icon }) => ({
+                label,
+                iconUrl: `https://cdn.discordapp.com/badge-icons/${icon}.png`,
+              })) ?? publicLabels.map((label) => ({ label, iconUrl: null })),
+            pronouns: row.discordPronouns,
+            themeColors:
+              row.discordThemePrimaryColor === null ||
+              row.discordThemeAccentColor === null
+                ? null
+                : {
+                    primary: hexColor(row.discordThemePrimaryColor),
+                    accent: hexColor(row.discordThemeAccentColor),
+                  },
             lastSyncedAt: row.discordProfileSyncedAt.getTime(),
           },
   };
 }
 
 const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
+// Apps also force a refresh by themselves when an avatar fails to load. Space
+// out the user account's requests so those cannot get it rate limited.
+const FORCED_DETAILS_INTERVAL_MS = 10 * 60 * 1000;
+
+const olderThan = (time: Date | null, interval: number) =>
+  time === null || Date.now() - time.getTime() >= interval;
 
 function fromStored(row: StoredProfile) {
-  const profile = toSavedProfile(row);
   return {
-    profile,
+    profile: toSavedProfile(row),
+    // Signing in syncs the cosmetics but not the details.
     needsRefresh:
-      profile.cosmetics === null ||
-      Date.now() - profile.cosmetics.lastSyncedAt >= REFRESH_INTERVAL_MS,
+      olderThan(row.discordProfileSyncedAt, REFRESH_INTERVAL_MS) ||
+      olderThan(row.discordDetailsCheckedAt, REFRESH_INTERVAL_MS),
   };
+}
+
+const noDetails: DiscordProfileDetails = {
+  badges: null,
+  pronouns: null,
+  themeColors: null,
+};
+
+/** The details to save, or null to keep the saved ones after a failure. */
+function detailsToSave(
+  result: DiscordProfileDetailsResult,
+): DiscordProfileDetails | null {
+  if (result.ok) return result.value;
+  const { error } = result;
+  switch (error.tag) {
+    // Stop showing what Discord no longer shows us.
+    case "NotVisible":
+      return noDetails;
+    case "Skipped":
+      break;
+    case "HttpError":
+      reportFailure("discord.details", undefined, { status: error.status });
+      break;
+    case "UnexpectedResponse":
+      reportFailure("discord.details");
+      break;
+    case "RequestFailed":
+      reportFailure("discord.details", error.cause);
+      break;
+  }
+  return null;
+}
+
+/**
+ * Update the details when they are due. Claiming the check first means several
+ * viewers, or a client repeating itself, cause one request between them.
+ */
+async function refreshDetails(
+  dbClient: typeof db,
+  userId: string,
+  discordId: string,
+  interval: number,
+  fetchDetails:
+    | ((discordId: string) => Promise<DiscordProfileDetailsResult>)
+    | undefined,
+) {
+  const [claimed] = await dbClient
+    .update(User)
+    .set({ discordDetailsCheckedAt: new Date() })
+    .where(
+      and(
+        eq(User.id, userId),
+        or(
+          isNull(User.discordDetailsCheckedAt),
+          lte(User.discordDetailsCheckedAt, new Date(Date.now() - interval)),
+        ),
+      ),
+    )
+    .returning({ id: User.id });
+  if (!claimed) return;
+
+  // Without an account, saved details could never be corrected again.
+  const details = fetchDetails
+    ? detailsToSave(await fetchDetails(discordId))
+    : noDetails;
+  if (!details) return;
+  await dbClient
+    .update(User)
+    .set({
+      discordBadges: details.badges,
+      discordPronouns: details.pronouns,
+      discordThemePrimaryColor: details.themeColors?.primary ?? null,
+      discordThemeAccentColor: details.themeColors?.accent ?? null,
+    })
+    .where(eq(User.id, userId));
 }
 
 async function read(
@@ -137,6 +246,7 @@ async function refresh(
   userId: string,
   fetchUser: (discordId: string) => Promise<unknown>,
   mode: "force" | "if-stale" = "force",
+  fetchDetails?: (discordId: string) => Promise<DiscordProfileDetailsResult>,
 ): Promise<ProfileResult> {
   const saved = await read(dbClient, viewerId, userId);
   if (!saved.success) return saved;
@@ -188,6 +298,14 @@ async function refresh(
   }
   const profile = parsed.data;
 
+  await refreshDetails(
+    dbClient,
+    userId,
+    linkedAccount.discordId,
+    mode === "force" ? FORCED_DETAILS_INTERVAL_MS : REFRESH_INTERVAL_MS,
+    fetchDetails,
+  );
+
   // One write keeps the avatar and cosmetics from the same successful fetch together.
   const [updated] = await dbClient
     .update(User)
@@ -210,11 +328,7 @@ async function refresh(
     return read(dbClient, viewerId, userId);
   }
 
-  return {
-    success: true,
-    needsRefresh: false,
-    profile: toSavedProfile(updated),
-  };
+  return { success: true, ...fromStored(updated) };
 }
 
 export const DiscordProfile = {

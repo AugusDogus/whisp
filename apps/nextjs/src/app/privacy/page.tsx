@@ -13,7 +13,7 @@ export default function PrivacyPage() {
           <h1 className="mb-8 text-4xl font-bold">Privacy Policy</h1>
           <div className="space-y-6 font-mono text-sm leading-relaxed">
             <p className="text-muted-foreground">
-              Last Updated: December 15, 2026
+              Last Updated: December 28, 2026
             </p>
 
             <section>
@@ -44,6 +44,10 @@ export default function PrivacyPage() {
                 <li>Discord user ID</li>
                 <li>Email address (if provided by Discord)</li>
                 <li>Profile picture (if provided by Discord)</li>
+                <li>
+                  Discord profile details, such as your banner, badges, pronouns
+                  and profile colors
+                </li>
               </ul>
 
               <h3 className="mb-2 mt-4 text-lg font-semibold">

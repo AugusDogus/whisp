@@ -28,7 +28,11 @@ const account = (id: string, sessionId = id) =>
     session: { user: { id }, session: { id: sessionId } },
   });
 
-for (const migration of ["0000_baseline", "0001_discord_cosmetics"]) {
+for (const migration of [
+  "0000_baseline",
+  "0001_discord_cosmetics",
+  "0022_discord_profile_details",
+]) {
   await client.executeMultiple(
     await Bun.file(
       new URL(`../../../db/drizzle/${migration}.sql`, import.meta.url),

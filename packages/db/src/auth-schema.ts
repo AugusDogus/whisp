@@ -19,6 +19,14 @@ export const user = sqliteTable(
     discordPublicFlags: t.integer(),
     discordProfileSyncedAt: t.integer({ mode: "timestamp" }),
     discordProfileRevision: t.text(),
+    // Read with a whisp-owned user account, on its own schedule (services/discord-user-api).
+    discordBadges: t
+      .text({ mode: "json" })
+      .$type<{ id: string; label: string; icon: string }[]>(),
+    discordPronouns: t.text(),
+    discordThemePrimaryColor: t.integer(),
+    discordThemeAccentColor: t.integer(),
+    discordDetailsCheckedAt: t.integer({ mode: "timestamp" }),
     createdAt: t.integer({ mode: "timestamp" }).notNull(),
     updatedAt: t.integer({ mode: "timestamp" }).notNull(),
     // Notification preferences
