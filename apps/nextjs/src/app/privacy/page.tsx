@@ -45,8 +45,9 @@ export default function PrivacyPage() {
                 <li>Email address (if provided by Discord)</li>
                 <li>Profile picture (if provided by Discord)</li>
                 <li>
-                  Discord profile details, such as your banner, badges, pronouns
-                  and profile colors
+                  Discord profile details, such as your banner, badges,
+                  pronouns, profile colors and the connected accounts you show
+                  on your profile
                 </li>
               </ul>
 

@@ -23,6 +23,9 @@ export const user = sqliteTable(
     discordBadges: t
       .text({ mode: "json" })
       .$type<{ id: string; label: string; icon: string }[]>(),
+    discordConnectedAccounts: t
+      .text({ mode: "json" })
+      .$type<{ type: string; id: string; name: string; verified: boolean }[]>(),
     discordPronouns: t.text(),
     discordThemePrimaryColor: t.integer(),
     discordThemeAccentColor: t.integer(),

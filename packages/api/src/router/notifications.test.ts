@@ -32,6 +32,7 @@ for (const migration of [
   "0000_baseline",
   "0001_discord_cosmetics",
   "0022_discord_profile_details",
+  "0023_discord_connected_accounts",
 ]) {
   await client.executeMultiple(
     await Bun.file(

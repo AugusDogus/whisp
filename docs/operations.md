@@ -283,11 +283,11 @@ stays visible during loading or animation failures and is used when motion is
 disabled. No conversion endpoint, native server binary, or schema change is needed.
 
 The bot API only exposes public badge flags. When `DISCORD_USER_TOKEN` is set,
-`auth.refreshAvatar` also reads the full badge list, pronouns and profile colors
+`auth.refreshAvatar` also reads the full badge list, connected accounts, pronouns and profile colors
 from Discord's user API (`packages/api/src/services/discord-user-api.ts`). They
 are stored in
-`discordBadges`, `discordPronouns`, `discordThemePrimaryColor` and
-`discordThemeAccentColor`, and returned as `profileBadges`, `pronouns` and
+`discordBadges`, `discordConnectedAccounts`, `discordPronouns`, `discordThemePrimaryColor` and
+`discordThemeAccentColor`, and returned as `profileBadges`, `connectedAccounts`, `pronouns` and
 `themeColors`. `badges` keeps the public labels that released apps draw.
 
 - The token belongs to a whisp-owned Discord user account and gives full access
@@ -305,7 +305,8 @@ are stored in
 - To turn it off, remove the variable and redeploy. Saved details are cleared at
   each profile's next check.
 
-Profile effects and connected accounts are not read.
+Discord only includes the connected accounts a person shows on their profile.
+Profile effects are not read.
 
 The generated forward migration is
 `packages/db/drizzle/0001_discord_cosmetics.sql`. Merge the deployment automation

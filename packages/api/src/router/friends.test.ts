@@ -30,7 +30,11 @@ await db.run(sql`CREATE TABLE user (
   emailVerified INTEGER, image TEXT, createdAt INTEGER, updatedAt INTEGER,
   notifyOnMessages INTEGER, notifyOnFriendActivity INTEGER
 )`);
-for (const name of ["0001_discord_cosmetics", "0022_discord_profile_details"]) {
+for (const name of [
+  "0001_discord_cosmetics",
+  "0022_discord_profile_details",
+  "0023_discord_connected_accounts",
+]) {
   await client.executeMultiple(
     await Bun.file(
       new URL(`../../../db/drizzle/${name}.sql`, import.meta.url),

@@ -36,6 +36,7 @@ for (const name of [
   "0008_file_deletion_attempts",
   "0013_push_token_device",
   "0022_discord_profile_details",
+  "0023_discord_connected_accounts",
 ]) {
   await client.executeMultiple(
     await Bun.file(

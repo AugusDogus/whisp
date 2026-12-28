@@ -36,6 +36,7 @@ export async function createSafetyTestDatabase() {
     "0020_list_version.sql",
     "0021_list_version_linear_groups.sql",
     "0022_discord_profile_details.sql",
+    "0023_discord_connected_accounts.sql",
   ]) {
     await client.executeMultiple(
       await Bun.file(

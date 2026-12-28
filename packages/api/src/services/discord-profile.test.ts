@@ -108,14 +108,16 @@ await db.run(sql`CREATE TABLE user (
   updatedAt INTEGER
 )`);
 await client.executeMultiple(migration);
-await client.executeMultiple(
-  await Bun.file(
-    new URL(
-      "../../../db/drizzle/0022_discord_profile_details.sql",
-      import.meta.url,
-    ),
-  ).text(),
-);
+for (const name of [
+  "0022_discord_profile_details",
+  "0023_discord_connected_accounts",
+]) {
+  await client.executeMultiple(
+    await Bun.file(
+      new URL(`../../../db/drizzle/${name}.sql`, import.meta.url),
+    ).text(),
+  );
+}
 await db.run(
   sql`CREATE TABLE account (userId TEXT, providerId TEXT, accountId TEXT)`,
 );
@@ -470,6 +472,9 @@ describe("Discord profile details", () => {
     ok: true,
     value: {
       badges: [{ id: "quest_completed", label: "Completed a Quest", icon }],
+      connectedAccounts: [
+        { type: "github", id: "1", name: "nelly", verified: true },
+      ],
       pronouns: "they/them",
       themeColors: { primary: 0, accent: 0xff00ff },
     },
@@ -480,6 +485,9 @@ describe("Discord profile details", () => {
         label: "Completed a Quest",
         iconUrl: `https://cdn.discordapp.com/badge-icons/${icon}.png`,
       },
+    ],
+    connectedAccounts: [
+      { type: "github", id: "1", name: "nelly", verified: true },
     ],
     pronouns: "they/them",
     themeColors: { primary: "#000000", accent: "#ff00ff" },
@@ -563,7 +571,12 @@ describe("Discord profile details", () => {
       "private",
       {
         ok: true,
-        value: { badges: null, pronouns: null, themeColors: null },
+        value: {
+          badges: null,
+          connectedAccounts: null,
+          pronouns: null,
+          themeColors: null,
+        },
       },
     ],
     ["not visible", { ok: false, error: { tag: "NotVisible" } }],
@@ -580,6 +593,7 @@ describe("Discord profile details", () => {
         profile: {
           cosmetics: {
             profileBadges: [{ label: "HypeSquad Brilliance", iconUrl: null }],
+            connectedAccounts: [],
             pronouns: null,
             themeColors: null,
           },

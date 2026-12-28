@@ -49,6 +49,7 @@ const storedProfileColumns = {
   discordPublicFlags: User.discordPublicFlags,
   discordProfileSyncedAt: User.discordProfileSyncedAt,
   discordBadges: User.discordBadges,
+  discordConnectedAccounts: User.discordConnectedAccounts,
   discordPronouns: User.discordPronouns,
   discordThemePrimaryColor: User.discordThemePrimaryColor,
   discordThemeAccentColor: User.discordThemeAccentColor,
@@ -97,6 +98,7 @@ function toSavedProfile(row: StoredProfile) {
                 label,
                 iconUrl: `https://cdn.discordapp.com/badge-icons/${icon}.png`,
               })) ?? publicLabels.map((label) => ({ label, iconUrl: null })),
+            connectedAccounts: row.discordConnectedAccounts ?? [],
             pronouns: row.discordPronouns,
             themeColors:
               row.discordThemePrimaryColor === null ||
@@ -131,6 +133,7 @@ function fromStored(row: StoredProfile) {
 
 const noDetails: DiscordProfileDetails = {
   badges: null,
+  connectedAccounts: null,
   pronouns: null,
   themeColors: null,
 };
@@ -197,6 +200,7 @@ async function refreshDetails(
     .update(User)
     .set({
       discordBadges: details.badges,
+      discordConnectedAccounts: details.connectedAccounts,
       discordPronouns: details.pronouns,
       discordThemePrimaryColor: details.themeColors?.primary ?? null,
       discordThemeAccentColor: details.themeColors?.accent ?? null,

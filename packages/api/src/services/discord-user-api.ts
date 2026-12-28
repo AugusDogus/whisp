@@ -1,7 +1,8 @@
 /**
  * Discord's user API, called with a whisp-owned user account's token.
  *
- * Bots cannot read the full badge list, pronouns or profile colors. Discord
+ * Bots cannot read the full badge list, connected accounts, pronouns or
+ * profile colors. Discord
  * does not document this route or support automating user accounts, so every
  * caller must keep working when it fails or the token is missing.
  */
@@ -34,6 +35,17 @@ const profileResponse = z.object({
       }),
     )
     .nullish(),
+  // Only the accounts the person shows on their profile.
+  connected_accounts: z
+    .array(
+      z.object({
+        type: z.string().min(1),
+        id: z.string().min(1),
+        name: z.string(),
+        verified: z.boolean(),
+      }),
+    )
+    .nullish(),
   user_profile: z
     .object({
       pronouns: z.string().nullish(),
@@ -44,6 +56,9 @@ const profileResponse = z.object({
 
 export type DiscordProfileDetails = {
   badges: { id: string; label: string; icon: string }[] | null;
+  connectedAccounts:
+    | { type: string; id: string; name: string; verified: boolean }[]
+    | null;
   pronouns: string | null;
   themeColors: { primary: number; accent: number } | null;
 };
@@ -111,6 +126,7 @@ async function getProfile(
           label: description,
           icon,
         })) ?? null,
+      connectedAccounts: parsed.data.connected_accounts ?? null,
       pronouns: profile?.pronouns?.trim() || null,
       themeColors: theme ? { primary: theme[0], accent: theme[1] } : null,
     },

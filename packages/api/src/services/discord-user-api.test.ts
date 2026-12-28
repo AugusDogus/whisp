@@ -13,7 +13,7 @@ async function respond(body: unknown, status = 200) {
 }
 
 describe("Discord user API", () => {
-  test("reads badges, pronouns and colors as the user account", async () => {
+  test("reads badges, connected accounts, pronouns and colors as the user account", async () => {
     expect(
       await respond({
         user: { id, username: "nelly" },
@@ -21,12 +21,23 @@ describe("Discord user API", () => {
           { id: "quest_completed", description: "Completed a Quest", icon },
         ],
         user_profile: { pronouns: " they/them ", theme_colors: [0, 0xff00ff] },
-        connected_accounts: [{ type: "github", name: "nelly" }],
+        connected_accounts: [
+          {
+            type: "github",
+            id: "1",
+            name: "nelly",
+            verified: true,
+            metadata: { created_at: "2015-01-01" },
+          },
+        ],
       }),
     ).toEqual({
       ok: true,
       value: {
         badges: [{ id: "quest_completed", label: "Completed a Quest", icon }],
+        connectedAccounts: [
+          { type: "github", id: "1", name: "nelly", verified: true },
+        ],
         pronouns: "they/them",
         themeColors: { primary: 0, accent: 0xff00ff },
       },
@@ -44,7 +55,12 @@ describe("Discord user API", () => {
   test("reads a private profile as having no details", async () => {
     expect(await respond({ user: { id } })).toEqual({
       ok: true,
-      value: { badges: null, pronouns: null, themeColors: null },
+      value: {
+        badges: null,
+        connectedAccounts: null,
+        pronouns: null,
+        themeColors: null,
+      },
     });
   });
 
