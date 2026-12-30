@@ -46,6 +46,9 @@ class AppPreferences(context: Context, name: String = "whisp.app") {
         get() = if (prefs.getString(KEY_LENS, null) == LENS_FRONT) Lens.Front else Lens.Back
         set(value) = prefs.edit { putString(KEY_LENS, if (value == Lens.Front) LENS_FRONT else LENS_BACK) }
 
+    /** Local to this account and device. A missing key means we haven't asked yet. */
+    fun autoSave(accountId: String) = AutoSavePreference(prefs, "camera.auto-save.$accountId")
+
     private val signal = MutableStateFlow(SignalPreference.of(prefs.getString(KEY_SIGNAL, null)))
 
     /** Where the signal takes its hue. No settings screen offers it yet; "my color" until one does. */
@@ -79,5 +82,22 @@ class AppPreferences(context: Context, name: String = "whisp.app") {
         const val KEY_LEGACY_MIGRATION_DONE = "migration.legacy-done"
         const val LENS_FRONT = "front"
         const val LENS_BACK = "back"
+    }
+}
+
+class AutoSavePreference internal constructor(private val prefs: SharedPreferences, private val key: String) {
+    private val choice = MutableStateFlow(prefs.getBoolean(key, false))
+    val enabled: StateFlow<Boolean> = choice.asStateFlow()
+
+    fun consumePrompt(): Boolean {
+        if (prefs.contains(key)) return false
+        // Leaving the prompt in any way other than Yes keeps automatic saving off.
+        setEnabled(false)
+        return true
+    }
+
+    fun setEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(key, enabled) }
+        choice.value = enabled
     }
 }

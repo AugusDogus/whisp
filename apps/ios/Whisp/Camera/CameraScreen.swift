@@ -63,7 +63,9 @@ struct CameraScreen: View {
   /// The zoom stops show while pinching and for a moment after.
   @State private var showsZoom = false
   @State private var zoomTouches = 0
-  @State private var savedCapture: Capture.ID?
+  @State private var savedEdits: CaptureEdits?
+  @State private var showingAutoSave = false
+  @State private var openAutoSaveSettings = false
   @State private var saves = 0
   /// The white edge vignette that confirms a photo was taken.
   @State private var shutterFlash = false
@@ -150,17 +152,28 @@ struct CameraScreen: View {
     .sheet(isPresented: $choosingEmote) {
       SevenTVPicker { markup.stamps.append($0) }
     }
+    .sheet(isPresented: $showingAutoSave, onDismiss: {
+      guard openAutoSaveSettings else { return }
+      openAutoSaveSettings = false
+      router.showAutoSaveSetting()
+    }) {
+      AutoSavePrompt {
+        model.autoSaveSent = true
+        showingAutoSave = false
+      } settings: {
+        openAutoSaveSettings = true
+        showingAutoSave = false
+      }
+    }
     .sendGatePrompt(model.sendGate, isActive: picking == nil)
     .onChange(of: camera.capture?.id) { _, _ in
       captions = []
       editingCaption = nil
       markup = MarkupEditor()
-      savedCapture = nil
+      savedEdits = nil
       arcOpened = true
       keyboardLift = 0
     }
-    .onChange(of: markup.export) { savedCapture = nil }
-    .onChange(of: captions) { savedCapture = nil }
     .onChange(of: camera.recordingProblem) { _, problem in
       if let problem {
         self.problem = problem
@@ -365,42 +378,58 @@ struct CameraScreen: View {
     GlassEffectContainer(spacing: 8) {
       VStack(spacing: 12) {
         accessories
-        // Keep the recipient name and Choose legible for a direct send.
-        if reviewLayout == .inline, router.target == nil {
-          ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-              reviewTools.fixedSize()
-              mainSend(compact: true)
-            }
-            stackedReview
-          }
-        } else if reviewLayout == .arc || reviewLayout == .wheel {
-          radialControls
-        } else if reviewLayout == .split {
-          HStack(spacing: 0) {
-            HStack(spacing: 0) { textAndDraw }
-              .padding(3).glassEffect(.regular, in: .capsule)
-            Spacer(minLength: 8)
-            if router.target == nil { mainSend(compact: true) }
-            Spacer(minLength: 8)
-            HStack(spacing: 0) { emoteAndSave }
-              .padding(3).glassEffect(.regular, in: .capsule)
-          }
-          .disabled(isPreparing)
-          if router.target != nil { sendButton }
-        } else if reviewLayout.discardAtTop {
-          sendButton
-        } else if reviewLayout == .below {
-          sendButton
-          reviewTools
-        } else {
-          stackedReview
-        }
+        reviewActions
       }
       .frame(maxWidth: reviewLayout == .arc ? .infinity : Self.sendWidth)
     }
     .opacity(sheetCoversSend ? 0 : 1)
     .allowsHitTesting(!sheetCoversSend)
+  }
+
+  // Keep one layout in the review bar's type. Combining every variant in
+  // a single ViewBuilder overflows the iPhone main stack on first capture.
+  private var reviewActions: AnyView {
+    switch reviewLayout {
+    case .arc, .wheel:
+      return AnyView(radialControls)
+    case .inline where router.target == nil:
+      return AnyView(
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 12) {
+            reviewTools.fixedSize()
+            mainSend(compact: true)
+          }
+          stackedReview
+        })
+    case .split:
+      return AnyView(splitReview)
+    case .topRight, .vertical, .rail:
+      return AnyView(sendButton)
+    case .below:
+      return AnyView(VStack(spacing: 12) {
+        sendButton
+        reviewTools
+      })
+    case .inline, .above:
+      // Keep the recipient name and Choose legible for a direct send.
+      return AnyView(stackedReview)
+    }
+  }
+
+  private var splitReview: some View {
+    VStack(spacing: 12) {
+      HStack(spacing: 0) {
+        HStack(spacing: 0) { textAndDraw }
+          .padding(3).glassEffect(.regular, in: .capsule)
+        Spacer(minLength: 8)
+        if router.target == nil { mainSend(compact: true) }
+        Spacer(minLength: 8)
+        HStack(spacing: 0) { emoteAndSave }
+          .padding(3).glassEffect(.regular, in: .capsule)
+      }
+      .disabled(isPreparing)
+      if router.target != nil { sendButton }
+    }
   }
 
   private func addText() {
@@ -411,7 +440,7 @@ struct CameraScreen: View {
 
   @ViewBuilder
   private var radialControls: some View {
-    let saved = savedCapture == camera.capture?.id
+    let saved = savedEdits == edits
     if reviewLayout == .arc {
       ReviewArc(
         opened: $arcOpened, keyboardLift: keyboardLift, availableWidth: reviewWidth, recipient: router.target.map(reviewRecipient),
@@ -511,7 +540,7 @@ struct CameraScreen: View {
     if reviewLayout != .vertical && reviewLayout != .rail && reviewLayout != .split {
       Divider().frame(height: 22).padding(.horizontal, 4)
     }
-    let saved = savedCapture == camera.capture?.id
+    let saved = savedEdits == edits
     reviewButton(saved ? "checkmark" : "square.and.arrow.down", label: saved ? "Saved to Photos" : "Save to Photos") {
       Task { await save() }
     }
@@ -998,8 +1027,12 @@ struct CameraScreen: View {
       throw Problem(error, during: "export send")
     }
     defer { if rendered.fileURL != capture.fileURL { CaptureStore.remove(rendered.fileURL) } }
-    guard try await model.send(rendered, to: target) else { return false }
-    showToast(Toast(text: "Sending to \(model.summary(of: target))", systemImage: "paperplane.fill"))
+    guard try await model.send(rendered, to: target, alreadySaved: savedEdits == edits) else { return false }
+    if model.sendNotice == nil {
+      showToast(Toast(text: "Sending to \(model.summary(of: target))", systemImage: "paperplane.fill"))
+    } else {
+      toast = nil
+    }
     return true
   }
 
@@ -1038,26 +1071,100 @@ struct CameraScreen: View {
   }
 
   private func save() async {
-    guard let capture = camera.capture else { return }
+    let snapshot = edits
+    guard !isPreparing, let capture = camera.capture, savedEdits != snapshot, let sender = model.account?.id else { return }
     preparation = .save
     defer { preparation = nil }
     do {
-      let rendered = try await edits.render(capture, for: .library)
+      let rendered = try await snapshot.render(capture, for: .library)
       defer { if rendered.fileURL != capture.fileURL { CaptureStore.remove(rendered.fileURL) } }
       try await PhotoLibrary.save(rendered)
+      guard camera.capture?.id == capture.id, model.account?.id == sender else { return }
       saves += 1
-      withAnimation(Motion.pop(reduceMotion)) { savedCapture = capture.id }
-      showToast(Toast(text: "Saved to Photos", systemImage: "checkmark.circle.fill"))
+      withAnimation(Motion.pop(reduceMotion)) { savedEdits = snapshot }
+      if model.consumeAutoSavePrompt() {
+        showingAutoSave = true
+      } else {
+        showToast(Toast(text: "Saved to Photos", systemImage: "checkmark.circle.fill"))
+      }
     } catch {
       Logger.camera.error("Saving to Photos failed: \(error.localizedDescription, privacy: .private)")
       problem = Problem(
         kind: Problem(error, during: "save media").kind, title: "Not saved",
-        message: "This couldn't be saved to your photos. It's still here to send.")
+        message: error as? PhotoLibrary.Failure == .denied
+          ? error.localizedDescription : "This couldn't be saved to your photos. It's still here to send.")
     }
   }
 
   private func showToast(_ value: Toast) {
     withAnimation(.glass(reduceMotion: reduceMotion)) { toast = value }
+  }
+}
+
+struct AutoSavePrompt: View {
+  let enable: () -> Void
+  let settings: () -> Void
+  @Environment(\.dismiss) private var dismiss
+
+  @State private var contentHeight: CGFloat = 380
+
+  private var note: AttributedString {
+    var link = AttributedString("Settings")
+    link.link = URL(string: "whisp://settings/auto-save")
+    link.underlineStyle = .single
+    return AttributedString("We won’t ask again. You can change this anytime in ") + link + "."
+  }
+
+  var body: some View {
+    ScrollView {
+      content
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { contentHeight = $0 }
+    }
+    .scrollBounceBehavior(.basedOnSize)
+    .presentationDetents([.height(contentHeight)])
+    .presentationDragIndicator(.visible)
+  }
+
+  private var content: some View {
+    VStack(spacing: 14) {
+      Image(systemName: "photo.on.rectangle")
+        .font(.largeTitle)
+        .accessibilityHidden(true)
+      Text("Save future whisps, too?")
+        .font(.title2.bold())
+        .accessibilityAddTraits(.isHeader)
+      Text("Automatically save every photo and video you send to your camera roll.")
+        .padding(.horizontal, 16)
+      Text(note)
+        .font(.subheadline)
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 16)
+        .tint(Theme.primary)
+        .environment(\.openURL, OpenURLAction { _ in
+          settings()
+          return .handled
+        })
+      Button(action: enable) {
+        Text("Yes, auto-save")
+          .font(.headline)
+          .foregroundStyle(Theme.onPrimary)
+          .frame(maxWidth: .infinity)
+      }
+      .buttonStyle(.glassProminent)
+      .tint(Theme.primary)
+      .padding(.top, 6)
+      Button(role: .cancel) {
+        dismiss()
+      } label: {
+        Text("No thanks")
+          .frame(maxWidth: .infinity)
+      }
+      .buttonStyle(.glass)
+    }
+    .controlSize(.large)
+    .multilineTextAlignment(.center)
+    .padding(24)
+    .padding(.top, 8)
   }
 }
 

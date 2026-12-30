@@ -50,7 +50,12 @@ class CameraViewModelTest {
     /** The username each photo's whisp code reads as, by file. */
     private val codes = mutableMapOf<File, String>()
 
-    private fun viewModel() = CameraViewModel(
+    private fun viewModel(
+        autoSave: () -> Boolean = { false },
+        gallery: MediaGallery = MediaGallery { _, _ -> error("Unexpected gallery save") },
+    ) = CameraViewModel(
+        autoSave = autoSave,
+        gallery = gallery,
         core = core,
         captures = captures,
         sends = { id, start -> scheduled += id to start },
@@ -469,6 +474,79 @@ class CameraViewModelTest {
         assertNull(target.value)
         // The confirmation names who it went to, not a count.
         assertEquals(listOf(CameraMessage.Queued(listOf("Avery"))), messages)
+        collecting.cancel()
+    }
+
+    @Test
+    fun `auto save follows the current choice and only copies successful sends once`() = runTest(main.dispatcher) {
+        val saved = mutableListOf<Pair<String, MediaKind>>()
+        var enabled = true
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u), Friend("b", "Bea", null, 0u)) }
+        val vm = viewModel({ enabled }) { file, kind -> saved += file.readText() to kind }
+        vm.capturePhoto()
+        advanceUntilIdle()
+        vm.toggle("a")
+        vm.toggle("b")
+        vm.send()
+        advanceUntilIdle()
+        assertTrue(saved.isEmpty()) // enqueue failed
+
+        core.onEnqueueSend = { "job" }
+        vm.send()
+        advanceUntilIdle()
+        assertEquals(listOf("framed" to MediaKind.PHOTO), saved)
+        enabled = false
+        vm.capturePhoto()
+        advanceUntilIdle()
+        vm.toggle("a")
+        vm.send()
+        advanceUntilIdle()
+        assertEquals(1, saved.size)
+        assertTrue(captureDir.list().isNullOrEmpty())
+    }
+
+    @Test
+    fun `a manual save overlapping send avoids duplicates but later edits get saved`() = runTest(main.dispatcher) {
+        core.onFriends = { listOf(Friend("a", "Avery", null, 0u)) }
+        core.onEnqueueSend = { "job" }
+        var copies = 0
+        val vm = viewModel({ true }) { _, _ -> kotlinx.coroutines.delay(50); copies++ }
+        for (edit in listOf(false, true)) {
+            vm.capturePhoto()
+            advanceUntilIdle()
+            vm.toggle("a")
+            vm.save()
+            if (edit) {
+                vm.addCaption(0.5f)
+                vm.setCaptionText(1, "later")
+                vm.finishCaption()
+            }
+            vm.send()
+            advanceUntilIdle()
+            assertEquals(if (edit) 3 else 1, copies)
+        }
+    }
+
+    @Test
+    fun `gallery failure never retries or blocks a group video send`() = runTest(main.dispatcher) {
+        core.onFriends = { emptyList() }
+        core.onGroups = { listOf(GroupSummary("g", "climbers", 3u, emptyList(), null, false, 0u)) }
+        core.onEnqueueGroupSend = { "group" }
+        val vm = viewModel({ true }) { _, kind ->
+            assertEquals(MediaKind.VIDEO, kind)
+            throw java.io.IOException("full")
+        }
+        val messages = mutableListOf<CameraMessage>()
+        val collecting = launch { vm.messages.collect { messages += it } }
+        vm.onCaptured(vm.newCaptureFile(MediaKind.VIDEO).apply { writeText("clip") }, MediaKind.VIDEO)
+        advanceUntilIdle()
+        vm.toggleGroup("g")
+        vm.send()
+        advanceUntilIdle()
+        assertEquals(listOf("group" to SendStart.New), scheduled)
+        assertEquals(CaptureStage.Viewfinder, vm.stage.value)
+        assertEquals(listOf(CameraMessage.QueuedToGroup("climbers"), CameraMessage.AutoSaveFailed), messages)
+        assertTrue(captureDir.list().isNullOrEmpty())
         collecting.cancel()
     }
 

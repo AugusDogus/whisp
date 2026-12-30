@@ -262,6 +262,7 @@ fun CameraRoute(
     sendNotices: Flow<SendNotice>,
     /** No waiting whisp could be listed: the hearth pill goes to Friends. */
     onOpenFriends: () -> Unit,
+    onManualSave: () -> Unit = {},
     /** Opens the viewer on every unread whisp, direct and group, oldest first (the hearth pill). */
     onOpenWhisps: (List<ViewerItem>) -> Unit = {},
     /** The empty send sheet's Add friends. */
@@ -358,14 +359,14 @@ fun CameraRoute(
         viewModel.messages.collect { message ->
             when (message) {
                 CameraMessage.Saved -> routeHaptics.confirm()
-                CameraMessage.SaveFailed, CameraMessage.CaptureFailed, CameraMessage.PreparationFailed -> routeHaptics.reject()
+                CameraMessage.AutoSaveFailed, CameraMessage.SaveFailed, CameraMessage.CaptureFailed, CameraMessage.PreparationFailed -> routeHaptics.reject()
                 // Queued sends confirm on the button that sent them.
                 is CameraMessage.Queued, is CameraMessage.QueuedToGroup -> Unit
             }
             val tone = when (message) {
                 is CameraMessage.Queued, is CameraMessage.QueuedToGroup -> CameraNotice.Tone.Sending
                 CameraMessage.Saved -> CameraNotice.Tone.Done
-                CameraMessage.SaveFailed, CameraMessage.CaptureFailed, CameraMessage.PreparationFailed -> CameraNotice.Tone.Problem
+                CameraMessage.AutoSaveFailed, CameraMessage.SaveFailed, CameraMessage.CaptureFailed, CameraMessage.PreparationFailed -> CameraNotice.Tone.Problem
             }
             snackbar.showSnackbar(CameraNotice(messages(message), tone))
         }
@@ -382,7 +383,7 @@ fun CameraRoute(
         viewModel.discard()
         if (viewModel.stage.value == CaptureStage.Viewfinder) onCancel?.invoke()
     }
-    BackHandler(enabled = reviewing || onCancel != null) {
+    BackHandler(enabled = (reviewing || onCancel != null) && LocalPageInView.current) {
         val review = stage as? CaptureStage.Review
         when {
             review?.captions?.editingId != null -> viewModel.finishCaption()
@@ -547,7 +548,10 @@ fun CameraRoute(
             onClearTarget = viewModel::forgetTarget,
             onCancel = onCancel,
             onDiscard = ::discard,
-            onSave = viewModel::save,
+            onSave = {
+                viewModel.save()
+                onManualSave()
+            },
             onMarkup = viewModel::setMarkup,
             captions = CaptionActions(
                 onAdd = viewModel::addCaption,
@@ -646,7 +650,9 @@ private fun cameraMessageText(): (CameraMessage) -> String {
     return { message ->
         when (message) {
             // "Sending to maya", "Sending to maya and theo", "Sending to maya and 2 others".
-            is CameraMessage.Queued -> when (val count = message.names.size) {
+            is CameraMessage.Queued -> if (DemoMode.previewReceipts) {
+                resources.getString(R.string.demo_send)
+            } else when (val count = message.names.size) {
                 0 -> resources.getQuantityString(R.plurals.send_queued, 0, 0)
                 1 -> resources.getString(R.string.send_queued_group, message.names[0])
                 2 -> resources.getString(R.string.send_queued_two, message.names[0], message.names[1])
@@ -656,6 +662,7 @@ private fun cameraMessageText(): (CameraMessage) -> String {
             CameraMessage.CaptureFailed -> resources.getString(R.string.camera_capture_failed)
             CameraMessage.PreparationFailed -> resources.getString(R.string.review_prepare_failed)
             CameraMessage.Saved -> resources.getString(R.string.review_saved)
+            CameraMessage.AutoSaveFailed -> resources.getString(R.string.auto_save_failed)
             CameraMessage.SaveFailed -> resources.getString(R.string.review_save_failed)
         }
     }

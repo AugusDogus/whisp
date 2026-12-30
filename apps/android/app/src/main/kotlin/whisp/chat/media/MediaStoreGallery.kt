@@ -28,11 +28,16 @@ class MediaStoreGallery(context: Context) : MediaGallery {
             put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val uri = resolver.insert(collection, values) ?: throw IOException("The photo library refused a new $mimeType item")
+        val uri = try {
+            resolver.insert(collection, values) ?: throw IOException("The photo library refused a new $mimeType item")
+        } catch (e: SecurityException) {
+            throw IOException("The photo library refused the insert", e)
+        }
         try {
             val output = resolver.openOutputStream(uri) ?: throw IOException("The photo library item $uri could not be opened")
             output.use { stream -> file.inputStream().use { it.copyTo(stream) } }
-            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            val published = resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            if (published == 0) throw IOException("The photo library could not publish the saved item")
         } catch (e: IOException) {
             resolver.delete(uri, null, null)
             throw e

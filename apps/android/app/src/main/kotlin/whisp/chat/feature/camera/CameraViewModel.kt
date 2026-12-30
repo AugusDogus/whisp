@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onStart
@@ -161,6 +162,8 @@ sealed interface CameraMessage {
     data object Saved : CameraMessage
 
     data object SaveFailed : CameraMessage
+
+    data object AutoSaveFailed : CameraMessage
 }
 
 class CameraViewModel(
@@ -173,6 +176,7 @@ class CameraViewModel(
     private val captionBurner: CaptionBurner,
     private val gallery: MediaGallery = MediaGallery { _, _ -> throw IOException("No photo library") },
     private val friendCodes: FriendCodeReader = FriendCodeReader { null },
+    private val autoSave: () -> Boolean = { false },
 ) : ViewModel() {
     private val _stage = MutableStateFlow<CaptureStage>(CaptureStage.Viewfinder)
     val stage: StateFlow<CaptureStage> = _stage.asStateFlow()
@@ -284,7 +288,7 @@ class CameraViewModel(
     /** Saves the capture, captions burned in, to the photo library; review continues. */
     fun save() {
         val review = _stage.value as? CaptureStage.Review ?: return
-        if (review.gallerySave != GallerySave.Ready) return
+        if (review.gallerySave != GallerySave.Ready || review.picker.busy) return
         _stage.value = review.copy(gallerySave = GallerySave.Saving)
         viewModelScope.launch {
             val saved = try {
@@ -386,38 +390,51 @@ class CameraViewModel(
     }
 
     private suspend fun enqueue() {
-        val review = _stage.value as? CaptureStage.Review ?: return
-        val media = review.media
+        // Don't delete the source under a manual save. Its result tells us whether
+        // the exact artwork we're about to send is already in the library.
+        val review = stage.first { it !is CaptureStage.Review || it.gallerySave != GallerySave.Saving }
+            as? CaptureStage.Review ?: return
         val picker = review.picker
         val group = picker.selectedGroup
-        val outcome = try {
+        try {
             withExport(review, ExportTarget.Send) { source ->
-                CoreOutcome.action("enqueueSend") {
+                val outcome = CoreOutcome.action("enqueueSend") {
                     if (group != null) {
                         core.enqueueGroupSend(GroupSendRequest(source.absolutePath, review.exportKind, group.id))
                     } else {
                         core.enqueueSend(SendRequest(source.absolutePath, review.exportKind, picker.selectedIds))
                     }
                 }
+                when (outcome) {
+                    is CoreOutcome.Failure -> updatePicker { it.copy(send = SendStatus.Failed(outcome.error)) }
+                    is CoreOutcome.Success -> finishEnqueue(outcome.value, review, source)
+                }
             }
         } catch (e: IOException) {
             Observability.actionFailed(e, "export send")
             updatePicker { it.copy(send = SendStatus.Idle) }
             _messages.trySend(CameraMessage.PreparationFailed)
-            return
         }
-        when (outcome) {
-            is CoreOutcome.Success -> {
-                // The job is durable in Rust's journal; the capture is no longer needed.
-                sends.enqueue(outcome.value, SendStart.New)
-                captures.delete(media.file)
-                _stage.value = CaptureStage.Viewfinder
-                clearTarget()
-                _messages.trySend(
-                    if (group != null) CameraMessage.QueuedToGroup(group.name) else CameraMessage.Queued(picker.selectedFriends.map { it.name }),
-                )
-            }
-            is CoreOutcome.Failure -> updatePicker { it.copy(send = SendStatus.Failed(outcome.error)) }
+    }
+
+    private suspend fun finishEnqueue(jobId: String, review: CaptureStage.Review, source: File) {
+        sends.enqueue(jobId, SendStart.New)
+        captures.delete(review.media.file)
+        _stage.value = CaptureStage.Viewfinder
+        clearTarget()
+        val picker = review.picker
+        val group = picker.selectedGroup
+        _messages.trySend(
+            if (group != null) CameraMessage.QueuedToGroup(group.name) else CameraMessage.Queued(picker.selectedFriends.map { it.name }),
+        )
+
+        // Copy the finished send once, regardless of recipients or delivery retries.
+        if (review.gallerySave == GallerySave.Saved || !autoSave()) return
+        try {
+            gallery.save(source, review.exportKind)
+        } catch (e: IOException) {
+            Observability.actionFailed(e, "auto-save sent media")
+            _messages.trySend(CameraMessage.AutoSaveFailed)
         }
     }
 

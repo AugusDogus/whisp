@@ -199,6 +199,18 @@ import WhispCore
     try await renderReview("camera-review", model, layout: .inline)
   }
 
+  @Test func autoSavePrompt() async throws {
+    for style in [UIUserInterfaceStyle.light, .dark] {
+      let name = style == .dark ? "auto-save-dark" : "auto-save-light"
+      try await render(name, style: style, settle: .seconds(1.5), capturing: .whenStill) {
+        SampleArtwork.Scene(seed: 0)
+          .ignoresSafeArea()
+          .sheet(isPresented: .constant(true)) { AutoSavePrompt(enable: {}, settings: {}) }
+          .tint(Theme.primary)
+      }
+    }
+  }
+
   @Test func cameraReviewTopRight() async throws {
     try await renderLayout(.topRight, named: "camera-review-top-right")
   }

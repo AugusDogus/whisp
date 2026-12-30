@@ -7,6 +7,8 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +29,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +57,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Smartphone
@@ -93,6 +98,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -103,6 +109,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -114,6 +124,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
 import java.time.Instant
 import whisp.chat.R
 import whisp.chat.ui.app.LocalBarOverlap
@@ -184,6 +195,7 @@ fun SettingsScaffold(
     /** Pull to refresh, when the page has it. */
     refreshing: Boolean = false,
     onRefresh: (() -> Unit)? = null,
+    listState: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
@@ -212,6 +224,7 @@ fun SettingsScaffold(
     ) { padding ->
         val list = @Composable {
             LazyColumn(
+                state = listState,
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
@@ -296,7 +309,16 @@ data class ProfileNavigation(
 )
 
 @Composable
-fun ProfileRoute(viewModel: ProfileViewModel, account: Account, build: BuildInfo, navigation: ProfileNavigation) {
+fun ProfileRoute(
+    viewModel: ProfileViewModel,
+    account: Account,
+    build: BuildInfo,
+    navigation: ProfileNavigation,
+    autoSave: Boolean,
+    onAutoSave: (Boolean) -> Unit,
+    highlightAutoSave: Boolean,
+    onHighlighted: () -> Unit,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
@@ -315,6 +337,10 @@ fun ProfileRoute(viewModel: ProfileViewModel, account: Account, build: BuildInfo
         build = build,
         snackbarHostState = snackbar,
         navigation = navigation,
+        autoSave = autoSave,
+        onAutoSave = onAutoSave,
+        highlightAutoSave = highlightAutoSave,
+        onHighlighted = onHighlighted,
         onRefresh = { viewModel.refresh() },
         onAcceptTerms = viewModel::acceptTerms,
         onSignOut = viewModel::signOut,
@@ -333,6 +359,10 @@ fun ProfileScreen(
     onAcceptTerms: () -> Unit,
     onSignOut: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    autoSave: Boolean = false,
+    onAutoSave: (Boolean) -> Unit = {},
+    highlightAutoSave: Boolean = false,
+    onHighlighted: () -> Unit = {},
 ) {
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
     val accountTitle = stringResource(R.string.profile_section_account)
@@ -340,6 +370,30 @@ fun ProfileScreen(
     val supportTitle = stringResource(R.string.profile_support)
     val aboutTitle = stringResource(R.string.profile_section_about)
     var showingBuild by rememberSaveable { mutableStateOf(false) }
+    val list = rememberLazyListState()
+    val showTerms = state.safety is SafetyStatus.AcceptanceRequired || state.termsError != null
+    val suspended = state.safety == SafetyStatus.Suspended
+    // Card, Account heading and four rows, App heading, Notifications, plus optional rows.
+    val autoSaveIndex = 8 + listOf(state.stats != null, showTerms, suspended, state.outbox != null).count { it }
+    val pulse = remember { Animatable(0f) }
+    val motion = WhispTheme.ambientMotion
+    LaunchedEffect(highlightAutoSave, autoSaveIndex) {
+        if (!highlightAutoSave) return@LaunchedEffect
+        list.scrollToItem(autoSaveIndex, -list.layoutInfo.viewportSize.height / 4)
+        if (motion) {
+            // Position the list before the page comes into view, then pulse as it settles.
+            delay(350)
+            repeat(2) {
+                pulse.animateTo(1f, tween(200))
+                pulse.animateTo(0f, tween(480))
+            }
+        } else {
+            pulse.snapTo(1f)
+            delay(1400)
+            pulse.snapTo(0f)
+        }
+        onHighlighted()
+    }
     SettingsScaffold(
         stringResource(R.string.profile_title),
         onBack = null,
@@ -347,6 +401,7 @@ fun ProfileScreen(
         // Your profile refreshes from Discord when it is stale; pulling down refreshes it now.
         refreshing = state.refreshing,
         onRefresh = onRefresh,
+        listState = list,
     ) {
         item(key = "card") {
             val profile = (state.profile as? Load.Loaded)?.value
@@ -361,10 +416,10 @@ fun ProfileScreen(
         state.stats?.let { stats ->
             item(key = "stats") { StatTiles(stats, navigation.onOpenFriends, Modifier.padding(top = 8.dp)) }
         }
-        if (state.safety is SafetyStatus.AcceptanceRequired || state.termsError != null) {
+        if (showTerms) {
             item(key = "terms") { TermsCallout(state.acceptingTerms, state.termsError, onAcceptTerms, onOpenUrl) }
         }
-        if (state.safety == SafetyStatus.Suspended) {
+        if (suspended) {
             item(key = "suspended") { SuspendedNotice() }
         }
         state.outbox?.let { outbox ->
@@ -377,7 +432,23 @@ fun ProfileScreen(
         item(key = "encryption") { SettingsRow(Icons.Rounded.Key, stringResource(R.string.profile_encryption), 3, 4, navigation.onEncryption, trailing = { Chevron() }) }
         sectionHeader("app", appTitle)
         item(key = "notifications") {
-            SettingsRow(Icons.Rounded.Notifications, stringResource(R.string.profile_notifications), 0, 1, navigation.onNotifications, trailing = { Chevron() })
+            SettingsRow(Icons.Rounded.Notifications, stringResource(R.string.profile_notifications), 0, 2, navigation.onNotifications, trailing = { Chevron() })
+        }
+        item(key = "auto-save") {
+            val colors = MaterialTheme.colorScheme
+            val tint = if (highlightAutoSave) pulse.value else 0f
+            SegmentedListItem(
+                onClick = { onAutoSave(!autoSave) },
+                modifier = Modifier.semantics {
+                    role = Role.Switch
+                    toggleableState = ToggleableState(autoSave)
+                },
+                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+                colors = ListItemDefaults.segmentedColors(containerColor = lerp(colors.surface, colors.primaryContainer, tint)),
+                leadingContent = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null) },
+                supportingContent = { Text(stringResource(R.string.auto_save_summary)) },
+                trailingContent = { ExpressiveSwitch(checked = autoSave) },
+            ) { Text(stringResource(R.string.auto_save_label)) }
         }
         sectionHeader("support", supportTitle)
         item(key = "discord") { SettingsRow(Icons.Rounded.Forum, stringResource(R.string.profile_discord), 0, 3, { onOpenUrl(DISCORD_INVITE) }, trailing = { External() }) }
