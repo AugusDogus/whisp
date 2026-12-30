@@ -32,6 +32,12 @@ struct AppPreferences: @unchecked Sendable {
     nonmutating set { defaults.set(newValue, forKey: Self.onboardingKey) }
   }
 
+  /// Missing until the person answers the one-time prompt or uses the switch.
+  subscript(autoSaveFor accountID: String) -> Bool? {
+    get { defaults.object(forKey: "whisp.camera.autoSave.\(accountID)") as? Bool }
+    nonmutating set { defaults.set(newValue, forKey: "whisp.camera.autoSave.\(accountID)") }
+  }
+
   /// The personal color last derived for the signed-in account, so a launch
   /// paints it before the profile loads. Cleared on sign-out.
   var personalColor: DerivedPersonalColor? {

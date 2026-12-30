@@ -217,6 +217,116 @@ func waitUntil(timeout: Duration = .seconds(5), _ condition: () -> Bool) async t
   }
 }
 
+@Suite @MainActor struct AutoSaveTests {
+  @Test func asksOnceAndKeepsEachAccountsChoiceAcrossLaunches() {
+    let preferences = AppPreferences.ephemeral(onboarded: true)
+    func signedIn(_ account: Account) -> AppModel {
+      let core = PreviewCore(latency: .zero)
+      let model = AppModel(
+        core: core, sends: InProcessSends(core: core), camera: CameraModel(source: .sample),
+        directories: nil, preferences: preferences)
+      model.seedForPreview(session: .signedIn(account: account))
+      return model
+    }
+    let first = signedIn(PreviewData.account)
+    #expect(!first.autoSaveSent)
+    #expect(first.consumeAutoSavePrompt())
+    let reopened = signedIn(PreviewData.account)
+    #expect(!reopened.consumeAutoSavePrompt())
+    #expect(!reopened.autoSaveSent)
+    reopened.autoSaveSent = true
+    #expect(signedIn(PreviewData.account).autoSaveSent)
+    let other = Account(id: "other", name: "Sam", imageUrl: nil, discordUsername: "sam")
+    let second = signedIn(other)
+    #expect(!second.autoSaveSent)
+    second.autoSaveSent = true
+    second.autoSaveSent = false
+    #expect(!second.consumeAutoSavePrompt())
+  }
+
+  @Test func copiesOnlyOncePerSendAndBeforeDiscardingTheSource() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    try await waitUntil { model.account != nil }
+    await model.camera.start()
+    var copies: [UUID] = []
+    let cases = [(false, false), (true, true), (true, false)]
+    for (index, (enabled, saved)) in cases.enumerated() {
+      model.autoSaveSent = enabled
+      try await model.camera.shoot()
+      let capture = try #require(model.camera.capture)
+      let sent = try await model.send(capture, to: .friends(["u-maya", "u-noah"]), alreadySaved: saved) { item in
+        #expect(FileManager.default.fileExists(atPath: item.fileURL.path))
+        let queued = try await core.outbox()
+        #expect(queued.count == index + 1)
+        #expect(queued.first?.recipientIds.count == 2)
+        copies.append(item.id)
+      }
+      #expect(sent)
+      #expect(copies == (enabled && !saved ? [capture.id] : []))
+      #expect(!FileManager.default.fileExists(atPath: capture.fileURL.path))
+    }
+  }
+
+  @Test func savesTheEditedVideoBeforeCleanup() async throws {
+    let model = makeModel(PreviewCore(latency: .zero))
+    await model.start()
+    try await waitUntil { model.account != nil }
+    await model.camera.start()
+    model.autoSaveSent = true
+    try await model.camera.startRecording()
+    await model.camera.stopRecording()
+    let original = try #require(model.camera.capture)
+    let edits = CaptureEdits(canvas: CGSize(width: 300, height: 300), captions: [], markup: [])
+    let export = try await edits.render(original, for: .send)
+    defer { CaptureStore.remove(export.fileURL) }
+    #expect(original.fileURL != export.fileURL)
+    var saved: [URL] = []
+    let sent = try await model.send(export, to: .group("g-climb")) { item in
+      #expect(item.kind == .video)
+      #expect(FileManager.default.fileExists(atPath: item.fileURL.path))
+      saved.append(item.fileURL)
+    }
+    #expect(sent)
+    #expect(saved == [export.fileURL])
+  }
+
+  @Test func settingsLinkPreservesTheReplyAndResetsTheProfileStack() throws {
+    let router = Router()
+    router.profilePath = [.devices]
+    router.tab = .friends
+    let friend = try #require(PreviewData.friends().first)
+    router.history.open(friend, animated: false)
+    router.composeFromHistory()
+    router.showAutoSaveSetting()
+    #expect(router.selectedTab == .profile)
+    #expect(router.profilePath.isEmpty)
+    #expect(router.highlightAutoSave)
+    router.selectedTab = .camera
+    #expect(router.isComposingFromHistory)
+    #expect(router.target == .friends([friend.id]))
+    router.reset()
+    #expect(!router.highlightAutoSave)
+  }
+
+  @Test func photoLibraryFailureDoesNotTurnAQueuedGroupSendIntoARetry() async throws {
+    let core = PreviewCore(latency: .zero)
+    let model = makeModel(core)
+    await model.start()
+    try await waitUntil { model.account != nil }
+    await model.camera.start()
+    model.autoSaveSent = true
+    try await model.camera.shoot()
+    let capture = try #require(model.camera.capture)
+    let sent = try await model.send(capture, to: .group("g-climb")) { _ in throw PhotoLibrary.Failure.denied }
+    #expect(sent)
+    #expect(model.camera.capture == nil)
+    #expect(try await core.outbox().count == 1)
+    #expect(model.sendNotice?.tone == .warning)
+  }
+}
+
 @Suite @MainActor struct AppFlowTests {
   @Test func startRestoresSessionAndLoadsEveryChannel() async throws {
     let core = PreviewCore(latency: .zero)

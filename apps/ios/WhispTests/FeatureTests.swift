@@ -90,7 +90,12 @@ import WhispCore
     try await model.camera.shoot()
     let capture = try #require(model.camera.capture)
 
-    let sending = Task { try await model.send(capture, to: .friends(["u-maya"])) }
+    model.autoSaveSent = true
+    let sending = Task {
+      try await model.send(capture, to: .friends(["u-maya"])) { _ in
+        Issue.record("Cancelled sends must not save to Photos")
+      }
+    }
     try await waitUntil { model.sendGate.prompt != nil }
     model.sendGate.cancel()
 
@@ -894,6 +899,38 @@ import WhispCore
 }
 
 @Suite @MainActor struct CameraPreferenceTests {
+  /// Exercise the first render of the review controls on the device's main stack.
+  /// Model-only tests don't build the SwiftUI hierarchy that opens after capture.
+  @Test func cameraReturnsFromPhotoAndVideoReview() async throws {
+    let model = PreviewEnvironment.signedIn.makeModel(latency: .zero)
+    let camera = model.camera
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    let tabs = MainTabView().environment(model).environment(model.router).environment(\.scenePhase, .active)
+    window.rootViewController = UIHostingController(rootView: tabs)
+    window.isHidden = false
+    defer {
+      window.isHidden = true
+      camera.discard()
+    }
+
+    try await waitUntil { camera.status == .running }
+    try await camera.shoot()
+    try await waitUntil { camera.status == .idle }
+    #expect(camera.capture?.kind == .photo)
+    camera.discard()
+
+    try await waitUntil { camera.status == .running }
+    model.router.compose(to: .friends(["u-maya"]))
+    try await camera.startRecording()
+    await camera.stopRecording()
+    try await waitUntil { camera.status == .idle }
+    #expect(camera.capture?.kind == .video)
+    #expect(model.router.target == .friends(["u-maya"]))
+    camera.discard()
+    try await waitUntil { camera.status == .running }
+  }
+
   @Test func reviewingACaptureKeepsTheLivePreviewAttached() async throws {
     func preview(in view: UIView) -> CameraPreview.PreviewView? {
       if let preview = view as? CameraPreview.PreviewView { return preview }

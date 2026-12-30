@@ -93,9 +93,11 @@ import whisp.chat.R
 import whisp.chat.core.Account
 import whisp.chat.core.contentPolicyVersion
 import whisp.chat.core.coreVersion
+import whisp.chat.data.AutoSavePreference
 import whisp.chat.data.inboxCountSnapshots
 import whisp.chat.feature.auth.SignInRoute
 import whisp.chat.feature.auth.SignInViewModel
+import whisp.chat.feature.camera.AutoSaveDialog
 import whisp.chat.feature.camera.CameraRoute
 import whisp.chat.feature.camera.CameraViewModel
 import whisp.chat.feature.friends.MlKitFriendCodeReader
@@ -136,6 +138,7 @@ import whisp.chat.feature.profile.ProfileNavigation
 import whisp.chat.feature.profile.ProfileRoute
 import whisp.chat.feature.profile.ProfileViewModel
 import whisp.chat.feature.safety.UserSafetyViewModel
+import whisp.chat.feature.send.SendScheduling
 import whisp.chat.feature.send.SendTarget
 import whisp.chat.feature.send.SendingRoute
 import whisp.chat.feature.send.SendingViewModel
@@ -277,7 +280,7 @@ private fun Splash() {
 }
 
 /** Account-scoped state shared by the signed-in screens. */
-class SignedInViewModel : ViewModel() {
+class SignedInViewModel(val autoSave: AutoSavePreference) : ViewModel() {
     /** Who the camera's next capture goes to, set when opening the camera for someone. */
     val cameraTarget = MutableStateFlow<SendTarget?>(null)
     // CameraViewModel can outlive a recreated activity and still clear the current target.
@@ -314,7 +317,9 @@ private fun SignedInGraph(container: AppContainer, account: Account, notices: Li
 
 @Composable
 private fun SignedInNavigation(container: AppContainer, account: Account, notices: List<MigrationNotice>) {
-    val graph = viewModel { SignedInViewModel() }
+    val graph = viewModel { SignedInViewModel(container.preferences.autoSave(account.id)) }
+    var askAutoSave by rememberSaveable { mutableStateOf(false) }
+    var highlightAutoSave by rememberSaveable { mutableStateOf(false) }
     val cameraStack = rememberNavBackStack(Route.Camera)
     val friendsStack = rememberNavBackStack(Route.Friends)
     val profileStack = rememberNavBackStack(Route.Profile)
@@ -337,6 +342,20 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
     val pager = rememberPagerState(initialPage = navigator.topLevel.ordinal) { TopLevel.entries.size }
     val entries = if (paged) navigator.pagedEntries else navigator.entries
     val top = navigator.top
+    if (askAutoSave && top == Route.Camera) {
+        AutoSaveDialog(
+            onEnable = {
+                graph.autoSave.setEnabled(true)
+                askAutoSave = false
+            },
+            onDismiss = { askAutoSave = false },
+            onSettings = {
+                askAutoSave = false
+                highlightAutoSave = true
+                navigator.settle(TopLevel.Profile)
+            },
+        )
+    }
     val home = paged && navigator.atRoot
     TrackScreen(
         Screen.of(onboarded = true, top = top, hasCapture = reviewingCapture, friendProfileOpen = friendProfileOpen && top == Route.Friends),
@@ -495,17 +514,19 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                 CameraViewModel(
                     core = container.core,
                     captures = container.captures,
-                    sends = container.sendScheduler,
+                    sends = if (DemoMode.previewReceipts) SendScheduling { _, _ -> } else container.sendScheduler,
                     target = navigator.cameraTarget,
                     clearTarget = navigator::clearCameraTarget,
                     captionBurner = MediaCaptionBurner(context.applicationContext),
                     gallery = MediaStoreGallery(context.applicationContext),
+                    autoSave = { graph.autoSave.enabled.value },
                     friendCodes = MlKitFriendCodeReader(),
                 )
             },
             account = account,
             sendNotices = container.sendNotices.notices,
             onOpenFriends = { navigator.select(TopLevel.Friends) },
+            onManualSave = { if (graph.autoSave.consumePrompt()) askAutoSave = true },
             onCancel = navigator::cancelHistoryCamera.takeIf { historyCamera },
             // The pill's faces are newest first and the queue opens oldest first, so no
             // face flies from it: the viewer opens with the first sender's face centered.
@@ -544,7 +565,12 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
         )
     }
     val profileRoot: @Composable () -> Unit = {
+        val enabled by graph.autoSave.enabled.collectAsStateWithLifecycle()
         ProfileRoute(
+            autoSave = enabled,
+            onAutoSave = graph.autoSave::setEnabled,
+            highlightAutoSave = highlightAutoSave && top == Route.Profile,
+            onHighlighted = { highlightAutoSave = false },
             viewModel = viewModel {
                 ProfileViewModel(container.core, account.id) { container.personalSignal.offer(account.id, it) }
             },

@@ -88,6 +88,16 @@
     <string name="review_discard_video">Discard video</string>
     <string name="review_send">Send</string>
     <string name="review_send_to">Send to</string>
+    <string name="demo_send">Demo only. Nothing was sent.</string>
+    <string name="auto_save_title">Save future whisps, too?</string>
+    <string name="auto_save_question">Automatically save every photo and video you send to your camera roll.</string>
+    <string name="auto_save_once">We won’t ask again. You can change this anytime in %1$s.</string>
+    <string name="auto_save_settings">Settings</string>
+    <string name="auto_save_yes">Yes, auto-save</string>
+    <string name="auto_save_no">No thanks</string>
+    <string name="auto_save_label">Auto-save sent whisps</string>
+    <string name="auto_save_summary">Save photos and videos you send to this device’s camera roll.</string>
+    <string name="auto_save_failed">Your whisp is queued, but couldn’t be saved to your camera roll. Check your storage.</string>
     <string name="review_save">Save to your photos</string>
     <string name="review_saved">Saved to your photos</string>
     <string name="review_save_failed">This couldn\'t be saved to your photos. It\'s still here to send.</string>

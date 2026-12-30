@@ -121,6 +121,26 @@ final class AppModel {
     if case .signedIn(let account) = session { account } else { nil }
   }
 
+  var autoSaveSent: Bool {
+    get {
+      access(keyPath: \.autoSaveSent)
+      return account.flatMap { preferences[autoSaveFor: $0.id] } ?? false
+    }
+    set {
+      guard let account else { return }
+      withMutation(keyPath: \.autoSaveSent) {
+        preferences[autoSaveFor: account.id] = newValue
+      }
+    }
+  }
+
+  func consumeAutoSavePrompt() -> Bool {
+    guard let account, preferences[autoSaveFor: account.id] == nil else { return false }
+    // Swiping the prompt away or following Settings also counts as declining.
+    autoSaveSent = false
+    return true
+  }
+
   /// Unread direct and group whisps, for the tab badge.
   var unreadCount: Int { Int(counts.directUnread + counts.groupUnread) }
 
@@ -910,8 +930,11 @@ final class AppModel {
   /// Queues `capture` for `target` after the terms check. On success the
   /// capture file is deleted (the core copied it) and a background run starts.
   /// Returns false when the user backed out of the terms prompt.
-  func send(_ capture: Capture, to target: SendTarget) async throws(Problem) -> Bool {
-    guard await sendGate.confirm() else { return false }
+  func send(
+    _ capture: Capture, to target: SendTarget, alreadySaved: Bool = false,
+    saveToPhotos: @MainActor (Capture) async throws -> Void = PhotoLibrary.save
+  ) async throws(Problem) -> Bool {
+    guard let sender = account?.id, await sendGate.confirm(), account?.id == sender else { return false }
     let jobId: String
     do {
       let source = capture.fileURL.path(percentEncoded: false)
@@ -926,9 +949,25 @@ final class AppModel {
     } catch {
       throw Problem(error, during: "enqueue send")
     }
+    sends.runNow(jobIds: [jobId])
+    // The queue owns its copy. Save the edited export once, before discard
+    // removes the source (which may itself be the export for unedited video).
+    if account?.id == sender, autoSaveSent, !alreadySaved {
+      do {
+        try await saveToPhotos(capture)
+      } catch {
+        Observability.record(error, during: "auto-save sent media")
+        if account?.id == sender {
+          let denied = error as? PhotoLibrary.Failure == .denied
+          sendNotice = Toast(
+            text: denied ? "Queued, but Photos access is off. Allow it in iOS Settings." : "Queued, but couldn’t save to Photos. Check storage.",
+            systemImage: "exclamationmark.triangle.fill", tone: .warning)
+        }
+      }
+    }
+    guard account?.id == sender else { return true }
     camera.discard()
     router.clearTarget()
-    sends.runNow(jobIds: [jobId])
     return true
   }
 

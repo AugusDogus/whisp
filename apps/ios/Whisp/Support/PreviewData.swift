@@ -354,11 +354,11 @@
   /// `-WhispDemo`: the full app on the in-memory core, for the Simulator.
   enum DemoRuntime {
     @MainActor
-    static func make() -> AppRuntime {
+    static func make(preferences: AppPreferences = .standard) -> AppRuntime {
       let core = PreviewCore()
       let camera = CaptureEngine.hasCamera ? CameraModel.live() : CameraModel(source: .sample)
       let model = AppModel(
-        core: core, sends: InProcessSends(core: core), camera: camera, directories: nil, preferences: .standard)
+        core: core, sends: InProcessSends(core: core), camera: camera, directories: nil, preferences: preferences)
       return AppRuntime(model: model, scheduler: nil, push: nil)
     }
   }

@@ -66,104 +66,31 @@ struct ProfileScreen: View {
   var body: some View {
     @Bindable var router = router
     NavigationStack(path: $router.profilePath) {
-      List {
-        if let account = model.account {
-          Section {
-            ProfileHero(person: person(account), model: profile, bannerBehind: true) {
-              stats.padding(.top, 10)
+      ScrollViewReader { proxy in
+        settingsList
+          .task(id: router.highlightAutoSave) {
+            guard router.highlightAutoSave else { return }
+            defer {
+              highlighted = false
+              router.highlightAutoSave = false
             }
-            .padding(.bottom, 4)
-          }
-          .listRowInsets(EdgeInsets())
-          .listRowBackground(Color.clear)
-          .listSectionMargins(.top, 0)
-        }
-
-        TermsAcceptanceSection(status: $safety)
-
-        if !model.outbox.isEmpty {
-          Section {
-            NavigationLink(value: ProfileRoute.outbox) {
-              // The summary sits under the title, neutral as on Android.
-              Label {
-                VStack(alignment: .leading, spacing: 2) {
-                  Text("Sending")
-                  HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if outbox.sending > 0 { SpinnerRing(size: 12, lineWidth: 2) }
-                    Text(outbox.text)
-                      .foregroundStyle(.secondary)
-                      .contentTransition(.numericText())
-                  }
-                  .font(.subheadline)
+            proxy.scrollTo(Self.autoSaveID, anchor: .center)
+            do {
+              try await Task.sleep(for: .milliseconds(250))
+              autoSaveFocused = true
+              if reduceMotion {
+                highlighted = true
+                try await Task.sleep(for: .seconds(2))
+              } else {
+                for _ in 0..<2 {
+                  withAnimation(.easeOut(duration: 0.18)) { highlighted = true }
+                  try await Task.sleep(for: .milliseconds(400))
+                  withAnimation(.easeInOut(duration: 0.32)) { highlighted = false }
+                  try await Task.sleep(for: .milliseconds(420))
                 }
-              } icon: {
-                SettingsTile(systemImage: "paperplane.fill", color: Theme.graphite)
               }
-            }
-            .accessibilityElement(children: .combine)
+            } catch { return }
           }
-        }
-
-        Section("Account") {
-          NavigationLink(value: ProfileRoute.account) {
-            TileLabel("Account", systemImage: "person.crop.circle.fill", color: .gray)
-          }
-          NavigationLink(value: ProfileRoute.blocked) {
-            TileLabel("Blocked Accounts", systemImage: "person.crop.circle.badge.xmark", color: .red)
-          }
-          NavigationLink(value: ProfileRoute.devices) {
-            TileLabel("Devices", systemImage: "iphone.gen3", color: .blue)
-          }
-          NavigationLink(value: ProfileRoute.encryption) {
-            TileLabel("Encryption Recovery", systemImage: "key.fill", color: .green)
-          }
-        }
-
-        Section("App") {
-          NavigationLink(value: ProfileRoute.notifications) {
-            TileLabel("Notifications", systemImage: "bell.badge.fill", color: Theme.graphite)
-          }
-        }
-
-        Section("Support") {
-          if let url = Links.discord {
-            ExternalLink("Join our Discord", systemImage: "bubble.left.and.bubble.right.fill", color: Theme.discord, url: url)
-          }
-          if let url = Links.terms { ExternalLink("Terms of Service", systemImage: "doc.text.fill", color: .gray, url: url) }
-          if let url = Links.privacy {
-            ExternalLink("Privacy Policy", systemImage: "hand.raised.square.fill", color: .indigo, url: url)
-          }
-        }
-
-        Section {
-          Button(role: .destructive) {
-            confirmingSignOut = true
-          } label: {
-            Group {
-              if isSigningOut { ProgressView().accessibilityLabel("Signing out") }
-              else { Text("Sign Out") }
-            }
-            .frame(maxWidth: .infinity)
-          }
-          .disabled(isSigningOut)
-        }
-
-        Section {
-          Button {
-            showingEnvironment = true
-          } label: {
-            LabeledContent("Version", value: BuildInfo.appVersion)
-          }
-          .foregroundStyle(.primary)
-          .accessibilityHint("Shows build details")
-          LabeledContent("Core", value: Self.cachedCoreVersion)
-        } header: {
-          Text("About")
-        } footer: {
-          Label(
-            "Photos and videos are end-to-end encrypted with MLS. Only your friends' devices can open them.",
-            systemImage: "lock.fill")
-        }
       }
       .modifier(TabSwipe(.profile))
       .listStyle(.insetGrouped)
@@ -236,6 +163,133 @@ struct ProfileScreen: View {
     }
     .sheet(isPresented: $showingEnvironment) { BuildInfoSheet() }
     .problemAlert($problem)
+  }
+
+  private static let autoSaveID = "autoSaveSent"
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var highlighted = false
+  @AccessibilityFocusState private var autoSaveFocused: Bool
+
+  private var autoSaveToggle: some View {
+    @Bindable var model = model
+    return Toggle(isOn: $model.autoSaveSent) {
+      Label {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Auto-save sent whisps")
+          Text("Save photos and videos you send to Photos on this \(DeviceNoun.current).")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+        }
+      } icon: {
+        SettingsTile(systemImage: "photo.on.rectangle", color: Theme.graphite)
+      }
+    }
+    .accessibilityFocused($autoSaveFocused)
+    .listRowBackground(Color(.secondarySystemGroupedBackground).overlay(Theme.signal.opacity(highlighted ? 0.24 : 0)))
+    .id(Self.autoSaveID)
+  }
+
+  private var settingsList: some View {
+    List {
+      if let account = model.account {
+        Section {
+          ProfileHero(person: person(account), model: profile, bannerBehind: true) {
+            stats.padding(.top, 10)
+          }
+          .padding(.bottom, 4)
+        }
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .listSectionMargins(.top, 0)
+      }
+
+      TermsAcceptanceSection(status: $safety)
+
+      if !model.outbox.isEmpty {
+        Section {
+          NavigationLink(value: ProfileRoute.outbox) {
+            // The summary sits under the title, neutral as on Android.
+            Label {
+              VStack(alignment: .leading, spacing: 2) {
+                Text("Sending")
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                  if outbox.sending > 0 { SpinnerRing(size: 12, lineWidth: 2) }
+                  Text(outbox.text)
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+                }
+                .font(.subheadline)
+              }
+            } icon: {
+              SettingsTile(systemImage: "paperplane.fill", color: Theme.graphite)
+            }
+          }
+          .accessibilityElement(children: .combine)
+        }
+      }
+
+      Section("Account") {
+        NavigationLink(value: ProfileRoute.account) {
+          TileLabel("Account", systemImage: "person.crop.circle.fill", color: .gray)
+        }
+        NavigationLink(value: ProfileRoute.blocked) {
+          TileLabel("Blocked Accounts", systemImage: "person.crop.circle.badge.xmark", color: .red)
+        }
+        NavigationLink(value: ProfileRoute.devices) {
+          TileLabel("Devices", systemImage: "iphone.gen3", color: .blue)
+        }
+        NavigationLink(value: ProfileRoute.encryption) {
+          TileLabel("Encryption Recovery", systemImage: "key.fill", color: .green)
+        }
+      }
+
+      Section("App") {
+        autoSaveToggle
+        NavigationLink(value: ProfileRoute.notifications) {
+          TileLabel("Notifications", systemImage: "bell.badge.fill", color: Theme.graphite)
+        }
+      }
+
+      Section("Support") {
+        if let url = Links.discord {
+          ExternalLink("Join our Discord", systemImage: "bubble.left.and.bubble.right.fill", color: Theme.discord, url: url)
+        }
+        if let url = Links.terms { ExternalLink("Terms of Service", systemImage: "doc.text.fill", color: .gray, url: url) }
+        if let url = Links.privacy {
+          ExternalLink("Privacy Policy", systemImage: "hand.raised.square.fill", color: .indigo, url: url)
+        }
+      }
+
+      Section {
+        Button(role: .destructive) {
+          confirmingSignOut = true
+        } label: {
+          Group {
+            if isSigningOut { ProgressView().accessibilityLabel("Signing out") }
+            else { Text("Sign Out") }
+          }
+          .frame(maxWidth: .infinity)
+        }
+        .disabled(isSigningOut)
+      }
+
+      Section {
+        Button {
+          showingEnvironment = true
+        } label: {
+          LabeledContent("Version", value: BuildInfo.appVersion)
+        }
+        .foregroundStyle(.primary)
+        .accessibilityHint("Shows build details")
+        LabeledContent("Core", value: Self.cachedCoreVersion)
+      } header: {
+        Text("About")
+      } footer: {
+        Label(
+          "Photos and videos are end-to-end encrypted with MLS. Only your friends' devices can open them.",
+          systemImage: "lock.fill")
+      }
+    }
   }
 
   private var outbox: OutboxSummary { OutboxSummary(model.outbox) }

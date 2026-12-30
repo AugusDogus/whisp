@@ -19,7 +19,11 @@ enum Launch {
   @MainActor
   static func make(processInfo: ProcessInfo = .processInfo, bundle: Bundle = .main) -> Launch {
     if processInfo.environment["XCTestConfigurationFilePath"] != nil { return .testing }
-    #if DEBUG && WHISP_RECEIPT_DEMO
+    #if DEBUG && WHISP_AUTO_SAVE_DEMO
+      let preferences = AppPreferences(defaults: UserDefaults(suiteName: "whisp.autoSaveDemo") ?? .standard)
+      preferences.onboardingComplete = true
+      return .ready(DemoRuntime.make(preferences: preferences))
+    #elseif DEBUG && WHISP_RECEIPT_DEMO
       return .ready(DemoRuntime.receipts())
     #else
       return configured(processInfo: processInfo, bundle: bundle)

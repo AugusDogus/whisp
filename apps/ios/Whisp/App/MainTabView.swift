@@ -100,7 +100,7 @@ struct MainTabView: View {
       }
     }
     .sensoryFeedback(.selection, trigger: router.tab)
-    .modifier(HistoryPages(navigation: router.history, composing: router.isComposingFromHistory))
+    .modifier(HistoryPages(navigation: router.history, composing: router.history.isOpen && router.tab != .friends))
   }
 }
 

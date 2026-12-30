@@ -31,6 +31,24 @@ class AppPreferencesTest {
     }
 
     @Test
+    fun `auto save asks once per account even after declining or changing the setting directly`() {
+        val first = AppPreferences(context).autoSave("one")
+        assertFalse(first.enabled.value)
+        assertTrue(first.consumePrompt())
+        assertFalse(first.consumePrompt())
+        val reopened = AppPreferences(context).autoSave("one")
+        assertFalse(reopened.enabled.value)
+        assertFalse(reopened.consumePrompt())
+        reopened.setEnabled(true)
+        assertTrue(AppPreferences(context).autoSave("one").enabled.value)
+        val second = AppPreferences(context).autoSave("two")
+        assertFalse(second.enabled.value)
+        second.setEnabled(true)
+        second.setEnabled(false)
+        assertFalse(AppPreferences(context).autoSave("two").consumePrompt())
+    }
+
+    @Test
     fun `the last used camera is remembered`() {
         assertEquals(Lens.Back, AppPreferences(context).cameraLens)
 

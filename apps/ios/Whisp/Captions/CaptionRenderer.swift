@@ -5,7 +5,7 @@ import UIKit
 
 /// Frozen when the recipient picker opens, so its thumbnail and eventual send
 /// keep the exact same crop and edits even if the window resizes.
-struct CaptureEdits: Sendable {
+struct CaptureEdits: Equatable, Sendable {
   let canvas: CGSize
   let captions: [Caption]
   let markup: [Markup]

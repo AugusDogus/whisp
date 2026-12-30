@@ -131,6 +131,14 @@ final class Router {
   }
   var friendsPath: [FriendsRoute] = []
   var profilePath: [ProfileRoute] = []
+  var highlightAutoSave = false
+
+  func showAutoSaveSetting() {
+    profilePath = []
+    highlightAutoSave = true
+    selectedTab = .profile
+  }
+
   let history = HistoryNavigation()
   var friendsSheet: FriendsSheet?
   var opening: NotificationOpening?
@@ -180,6 +188,7 @@ final class Router {
     swipeTarget = nil
     friendsPath = []
     profilePath = []
+    highlightAutoSave = false
     history.reset()
     friendsSheet = nil
     viewer = nil

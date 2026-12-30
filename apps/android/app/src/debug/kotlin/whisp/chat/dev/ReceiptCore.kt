@@ -14,7 +14,7 @@ import java.time.Instant
 
 /** In-memory, process-scoped backend. All app routes use this same inbox and cannot reach a real account. */
 internal class ReceiptCore(private val context: Context, private val scope: CoroutineScope) : WhispCoreInterface {
-    private val account = Account("me", "Rae", "file:///android_asset/parrot.jpg", "rae")
+    private val account = Account("sample", "Rae (demo)", "file:///android_asset/parrot.jpg", "rae")
     private val session = MutableStateFlow<SessionState>(SessionState.SignedIn(account))
     private val rows = MutableStateFlow(samples(Instant.now()))
 
@@ -104,6 +104,9 @@ internal class ReceiptCore(private val context: Context, private val scope: Coro
     override fun subscribeFriendRequests(listener: FriendRequestsListener) =
         Subscription(NoHandle).also { listener.onFriendRequestsChanged(emptyList()) }
 
+    // Accept the local export for camera demos. No journal, upload or delivery.
+    override suspend fun enqueueSend(request: SendRequest): String = "sample-${java.util.UUID.randomUUID()}"
+
     // Unsupported operations never fall through to the real backend.
     private fun unavailable(operation: String): Nothing = throw CoreException.NotImplemented(operation)
     override suspend fun deleteAccount(): Unit = unavailable("deleteAccount")
@@ -114,7 +117,6 @@ internal class ReceiptCore(private val context: Context, private val scope: Coro
     override suspend fun beginSignIn(provider: AuthProvider): SignInRequest = unavailable("beginSignIn")
     override suspend fun completeSignIn(callbackUrl: String): Account = unavailable("completeSignIn")
     override suspend fun dismissSend(jobId: String): Unit = unavailable("dismissSend")
-    override suspend fun enqueueSend(request: SendRequest): String = unavailable("enqueueSend")
     override fun recordTransferResult(transferTag: String, outcome: TransferOutcome): Unit = unavailable("recordTransferResult")
     override suspend fun reportSendInterruption(jobId: String, reason: SendInterruption): SendStep = unavailable("reportSendInterruption")
     override suspend fun retrySend(jobId: String): Unit = unavailable("retrySend")
