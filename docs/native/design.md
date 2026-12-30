@@ -179,7 +179,7 @@ iOS: one `Motion` namespace in `Theme.swift` extending today's `Animation.glass(
 | `glass`   | `.bouncy(duration: 0.45, extraBounce: 0.05)` (exists)                               | glass morphs, chips, shutter to send |
 | `select`  | `.snappy(duration: 0.25)`                                                           | toggles, checkmarks, segment changes |
 | `pop`     | `.bouncy(duration: 0.3, extraBounce: 0.15)`                                         | badges, check pops, count changes    |
-| `reveal`  | `.smooth(duration: 0.45)`                                                           | circular viewer reveal              |
+| `reveal`  | `.smooth(duration: 0.45)`                                                           | circular viewer reveal               |
 | `rail`    | `.bouncy(duration: 0.4)`, stagger 0.04 s, max 6 staggered (iOS: `NewRail.entrance`) | New rail entry                       |
 | `burn`    | 0.6 s `.easeIn` (shader progress)                                                   | viewer burn                          |
 | `ambient` | `TimelineView(.animation(minimumInterval: 1/30))`; ring 6 s per turn; breathe 2.4 s | rings, hearth, fuse spark            |
@@ -741,7 +741,7 @@ Every empty state: a hero (iOS SF Symbol with `drawOn`, Android `MaterialShapes`
 | Send                    | compress 0.9 80 ms, plane out 260 ms                 | fade                  |
 | Viewer open             | `.zoom`                                              | system cross-dissolve |
 | Decrypt ring            | 2.6 s/turn                                           | static                |
-| Reveal                  | circle from zero to the diagonal, 450 ms `.smooth`    | 200 ms fade           |
+| Reveal                  | circle from zero to the diagonal, 450 ms `.smooth`   | 200 ms fade           |
 | Burn                    | 0.6 s `.easeIn` shader                               | 200 ms fade           |
 | Fuse spark              | opacity flicker 140 ms                               | hidden                |
 | Accessory done          | `.replace.magic` to checkmark, hold 1.2 s            | `.replace`            |
