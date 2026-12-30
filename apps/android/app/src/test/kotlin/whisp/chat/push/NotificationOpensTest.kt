@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -20,6 +21,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 import whisp.chat.core.Account
 import whisp.chat.core.CoreException
+import whisp.chat.core.Friend
 import whisp.chat.core.GroupSummary
 import whisp.chat.core.NotificationTarget
 import whisp.chat.core.SessionState
@@ -42,6 +44,18 @@ class NotificationOpensTest {
     private val opens = NotificationOpens(core)
     private val target = NotificationTarget.Whisp("u1", "d1")
     private val routes = mutableListOf<List<Route>>()
+
+    @Test
+    fun directTapShowsTheCachedSenderWhileWaitingForTheInbox() {
+        opens.open(target)
+        compose.setContent { WhispTheme { OpeningWhisp(opens, AppState.SignedIn(me), true) } }
+        compose.onNodeWithContentDescription("Opening whisp").assertDoesNotExist()
+        compose.runOnIdle { core.publishFriends(listOf(Friend("u1", "Avery", null, 1u))) }
+        compose.onNodeWithContentDescription("Opening whisp from Avery").assertIsDisplayed()
+        compose.onNodeWithText("Opening whisp").assertDoesNotExist()
+        compose.onNodeWithText("Cancel").performClick()
+        assertNull(opens.pending)
+    }
 
     @Test
     fun cancelDuringColdStartPreventsReplayAfterSignIn() = runTest {

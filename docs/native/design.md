@@ -179,18 +179,18 @@ iOS: one `Motion` namespace in `Theme.swift` extending today's `Animation.glass(
 | `glass`   | `.bouncy(duration: 0.45, extraBounce: 0.05)` (exists)                               | glass morphs, chips, shutter to send |
 | `select`  | `.snappy(duration: 0.25)`                                                           | toggles, checkmarks, segment changes |
 | `pop`     | `.bouncy(duration: 0.3, extraBounce: 0.15)`                                         | badges, check pops, count changes    |
-| `reveal`  | `.smooth(duration: 0.45)`                                                           | viewer media reveal, `blurReplace`   |
+| `reveal`  | `.smooth(duration: 0.45)`                                                           | circular viewer reveal              |
 | `rail`    | `.bouncy(duration: 0.4)`, stagger 0.04 s, max 6 staggered (iOS: `NewRail.entrance`) | New rail entry                       |
 | `burn`    | 0.6 s `.easeIn` (shader progress)                                                   | viewer burn                          |
 | `ambient` | `TimelineView(.animation(minimumInterval: 1/30))`; ring 6 s per turn; breathe 2.4 s | rings, hearth, fuse spark            |
 
-Android: `MotionScheme.expressive()` (exists). Use scheme specs, never raw tweens, except the infinite loops.
+Android uses `MotionScheme.expressive()`. Use scheme specs except for infinite loops and the timed reveal and burn.
 
 | Token                | Spring                                     | Use                                                           |
 | -------------------- | ------------------------------------------ | ------------------------------------------------------------- |
 | `fastSpatialSpec`    | damping 0.6, stiffness 800                 | press squish, shutter cookie, selection morph                 |
 | `defaultSpatialSpec` | 0.8 / 380                                  | shape morphs, FAB and toolbar, nav bar slide, shared elements |
-| `slowSpatialSpec`    | 0.8 / 200                                  | viewer bloom, sign-in hero                                    |
+| `slowSpatialSpec`    | 0.8 / 200                                  | sign-in hero                                                  |
 | `fastEffectsSpec`    | 1.0 / 3800                                 | color, alpha                                                  |
 | `defaultEffectsSpec` | 1.0 / 1600                                 | crossfades, content swaps                                     |
 | infinite rotation    | 14 s linear (avatars), 18 s (sign-in hero) | ember cookie                                                  |
@@ -655,9 +655,9 @@ iOS:
  [ eye  Viewing once · tap for next ]   [ arrowshape.turn.up.left  Reply ]   glass capsules, bottom
 ```
 
-1. **Arrival**: `.navigationTransition(.zoom(sourceID:))` from the tapped avatar; default cover when no live source.
+1. **Arrival**: `.navigationTransition(.zoom(sourceID:))` from the tapped avatar. Direct notifications keep the sender on the same backdrop during the authenticated inbox refresh and present the viewer without a slide. The refreshed inbox determines what opens.
 2. **Decrypting** (`.opening`): backdrop is a blurred MeshGradient of the sender's avatar palette (never flat black). Center: the sender's 96pt avatar in an `EmberRing` spinning at 2.6 s/turn with a small `lock.fill` badge. The ring shows progress. VoiceOver announces the sender and decryption.
-3. **Reveal**: the badge magic-replaces `lock.fill` to `lock.open.fill` (250 ms), the avatar shrinks into the header pill, the media goes from `blur(24)` + `scaleEffect(1.04)` to sharp over 450 ms (`Motion.reveal`), `.sensoryFeedback(.impact(flexibility: .soft, intensity: 0.6))`. `didDisplay` timing is unchanged (onAppear of the decoded image).
+3. **Reveal**: the avatar stays visible until the decoded photo appears or the video player has its first frame. A circular mask expands from zero at the center of the avatar to the screen diagonal over 450 ms (`Motion.reveal`), with a soft impact. Reduce Motion uses a 200 ms fade. The first frame still triggers `didDisplay`.
 4. **Advance**: tap after the first frame. The outgoing photo burns (3.7) while the next one decrypts beneath. Ignore taps until that whisp appears. `.selection` (exists). Video advances with the fallback dissolve.
 5. **Video**: `LoopingVideo` with the active segment filled from playback `progress` (exists); the fuse spark rides its head.
 6. **Reply**: the footer Reply button calls `router.compose(to: .friends([senderId]))` or `.group(groupId)` for group whisps; the cover dismisses and the camera shows the target chip. `.impact(weight: .medium)`.
@@ -670,7 +670,8 @@ Android:
 
 - **Arrival**: the viewer is opaque and dark from its first frame, over the screen it was opened from (no fade, which would show the light window between the two). The sender `EmberAvatar` is a shared element from rail or row into the decrypt hero (`sharedElement` with `LocalNavAnimatedContentScope`). The camera's hearth pill shares no face (its faces are newest first, the queue opens oldest first), so the first sender's face is centered from the first frame.
 - **Decrypting**: The shape turning behind the 96dp sender avatar shows progress. TalkBack announces the sender and decryption. The face sits at the center where the bloom starts. Every whisp in a queue decrypts under its own sender's face, including one tapped to before it was decrypted ahead, so each bloom opens out of a face, never a bare cookie.
-- **Reveal (bloom)**: when the first frame draws, the media is clipped by `MorphShape(Morph(Cookie9Sided, Circle), p)` whose scale grows from avatar size to the screen diagonal (`slowSpatialSpec`, about 550 ms), `Confirm`. The decrypt hero stays beneath until the bloom has covered it, so the photo opens out of the face rather than as a dark disk beside it. Animations off: instant.
+- **Direct notifications** show the cached sender on the viewer backdrop while the inbox refreshes. Only the refreshed inbox determines which whisps open.
+- **Reveal (bloom)** keeps the avatar visible until the first photo or video frame is ready. The mask starts at zero size in the center of the face and grows from Cookie9 to a circle covering the screen in 500 ms, with a `Confirm` haptic. With animations off, the first frame appears immediately.
 - **Progress**: fuse segments; video's active segment is `LinearWavyProgressIndicator`.
 - **Header**: shared avatar, `titleMediumEmphasized` name, relative time, overlay `FilledTonalIconButton` close. Footer: `AssistChip(eye, "Opens once")` and a `FilledTonalButton("Reply")`. Today's header line "Opens once. Tap anywhere to close." moves into the footer chip.
 - **Advance**: tap after the first frame. Photos burn on API 33+ (fallback below), `SegmentTick`. The outgoing photo's decoded bitmap is kept while it is on screen (its plaintext is already released), so the burn always has something to burn. The next whisp is decrypted ahead once the current one is acknowledged; a tap before that opens it normally, and a failure opening ahead is retried by the tap's normal open, which shows Try again if it fails too. Keep the prepared photo available while the online claim runs. Only the winning viewer reveals the photo.
@@ -684,7 +685,7 @@ AC:
 
 - R: opening a rail avatar zooms (iOS) / shares the avatar (Android) from that exact avatar; opening from a push uses a plain cover with no stale-frame flash.
 - S (opening): never a black screen with a bare spinner; the sender's face and a ring are centered.
-- R: the photo sharpens from blur (iOS) / blooms out of a cookie (Android) with a haptic.
+- R: photos and videos open from the center of the avatar with a haptic.
 - S: fuse segments show the spark at the active segment's head; single photo has no bar.
 - R: tapping to the next photo burns the old one upward with an ember edge; tapping past the last burns then returns into the avatar, whose ring is gone.
 - S: show "Still loading" after three seconds. Until the first frame, ignore taps and hide Next, Reply and the tap hint. Close and system dismissal remain available.
@@ -740,7 +741,7 @@ Every empty state: a hero (iOS SF Symbol with `drawOn`, Android `MaterialShapes`
 | Send                    | compress 0.9 80 ms, plane out 260 ms                 | fade                  |
 | Viewer open             | `.zoom`                                              | system cross-dissolve |
 | Decrypt ring            | 2.6 s/turn                                           | static                |
-| Reveal                  | blur 24 to 0, scale 1.04 to 1, 450 ms `.smooth`      | 200 ms fade           |
+| Reveal                  | circle from zero to the diagonal, 450 ms `.smooth`    | 200 ms fade           |
 | Burn                    | 0.6 s `.easeIn` shader                               | 200 ms fade           |
 | Fuse spark              | opacity flicker 140 ms                               | hidden                |
 | Accessory done          | `.replace.magic` to checkmark, hold 1.2 s            | `.replace`            |
@@ -763,7 +764,7 @@ Every empty state: a hero (iOS SF Symbol with `drawOn`, Android `MaterialShapes`
 | Select recipient  | Circle to Cookie9 `fastSpatialSpec`                                                                        | snap           |
 | Send CTA          | label to LoadingIndicator to Check on SoftBurst (400 ms)                                                   | instant check  |
 | Viewer arrival    | shared element avatar                                                                                      | crossfade      |
-| Bloom reveal      | MorphShape scale, `slowSpatialSpec` about 550 ms                                                           | instant        |
+| Bloom reveal      | Cookie9 to circle, zero to full screen in 500 ms                                                           | instant        |
 | Burn              | AGSL 600 ms (API 33+), else fallback                                                                       | 200 ms fade    |
 | Sign-in flame     | rises in once, `slowSpatialSpec`                                                                           | static         |
 

@@ -725,12 +725,12 @@ final class AppModel {
     }
   }
 
-  func person(for userId: String) -> Person {
+  func person(for userId: String, fallbackName: String? = nil) -> Person {
     if let account, account.id == userId {
       return Person(id: account.id, name: account.name, imageURL: account.imageUrl.flatMap(URL.init(string:)))
     }
     if let friend = friendsById[userId] { return Person(friend) }
-    guard let name = inbox.first(where: { $0.senderId == userId })?.senderName else {
+    guard let name = inbox.first(where: { $0.senderId == userId })?.senderName ?? fallbackName else {
       return Person(id: userId, name: "Someone", imageURL: nil, isUnknown: true)
     }
     return Person(id: userId, name: name, imageURL: nil)
@@ -792,7 +792,7 @@ final class AppModel {
   func cancelNotification() {
     notificationTask?.cancel()
     notificationTask = nil
-    router.opening = nil
+    router.cancelNotification()
   }
 
   /// A tap can arrive before the scene becomes active. Never present a viewer
@@ -839,24 +839,24 @@ final class AppModel {
       }
       notificationTask = nil
       router.opening = nil
-      routeNotification(opening.target, items: items)
+      routeNotification(opening, items: items)
     }
     notificationTask = task
     return task
   }
 
-  private func routeNotification(_ target: NotificationTarget, items: [InboxItem]) {
+  private func routeNotification(_ opening: NotificationOpening, items: [InboxItem]) {
     router.viewer = nil
     router.cancelHistoryCamera()
     router.history.reset()
     router.friendsSheet = nil
     router.selectedTab = .friends
     router.friendsPath = []
-    switch target {
+    switch opening.target {
     case .whisp(let senderId, _):
-      let sender = person(for: senderId)
+      let sender = person(for: senderId, fallbackName: items.first?.senderName)
       if let request = ViewerRequest(entries: items.map { ViewerEntry(item: $0, sender: sender) }) {
-        router.view(request, from: nil)
+        router.view(request, from: nil, notification: opening)
       }
     case .groupWhisp(let groupId):
       router.friendsPath = [.group(groupId)]

@@ -85,7 +85,7 @@ struct MainTabView: View {
       }
     }
     .fullScreenCover(
-      item: $router.viewer,
+      item: $router.presentedViewer,
       onDismiss: {
         router.viewerSource = nil
         router.isViewerUp = false

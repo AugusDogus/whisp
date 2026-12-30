@@ -6,11 +6,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.map
 import whisp.chat.core.NotificationTarget
 import whisp.chat.core.SessionState
 import whisp.chat.core.WhispCoreInterface
 import whisp.chat.data.CoreOutcome
 import whisp.chat.data.UiError
+import whisp.chat.data.friendSnapshots
 import whisp.chat.ui.app.Route
 
 /** A tap lives only in this process. Even two taps on the same alert are distinct attempts. */
@@ -24,6 +26,12 @@ class NotificationOpens(private val core: WhispCoreInterface) {
 
     var pending by mutableStateOf<Request?>(null)
         private set
+
+    /** Presentation only. Only the refreshed inbox can authorize opening a delivery. */
+    internal fun senderPreview(accountId: String, senderId: String) =
+        core.friendSnapshots().map { friends ->
+            if (signedInAs(accountId)) friends.firstOrNull { it.id == senderId } else null
+        }
 
     fun open(target: NotificationTarget) {
         pending = when (val session = core.sessionState()) {

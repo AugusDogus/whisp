@@ -135,9 +135,26 @@ final class Router {
   var friendsSheet: FriendsSheet?
   var opening: NotificationOpening?
   @ObservationIgnored var notificationGeneration = 0
-  var viewer: ViewerRequest?
+  /// A direct tap already owns a modal window, so only in-app viewers
+  /// need the tab view to present a full-screen cover.
+  var presentedViewer: ViewerRequest?
+  private(set) var notificationViewer: (opening: NotificationOpening, request: ViewerRequest)?
+  var notificationCover: NotificationOpening? { opening ?? notificationViewer?.opening }
+  var viewer: ViewerRequest? {
+    get { notificationViewer?.request ?? presentedViewer }
+    set {
+      notificationViewer = nil
+      presentedViewer = newValue
+    }
+  }
+
+  func cancelNotification() {
+    opening = nil
+    notificationViewer = nil
+  }
+
   /// The avatar the viewer zooms out of (`viewerNamespace`), or nil for the
-  /// default cover (push notifications, sources that are gone).
+  /// default cover when a source is gone.
   var viewerSource: String?
   /// True from opening the viewer until its cover has finished dismissing
   /// (`viewer` turns nil as the dismissal starts), so what it zooms back
@@ -173,11 +190,15 @@ final class Router {
   }
 
   /// Opens `request`, zooming out of the avatar registered as `source`.
-  func view(_ request: ViewerRequest, from source: String?) {
-    guard opening?.isMessage != true else { return }
+  func view(_ request: ViewerRequest, from source: String?, notification: NotificationOpening? = nil) {
+    guard notificationCover?.isMessage != true else { return }
     viewerSource = source
-    isViewerUp = true
-    viewer = request
+    if let notification {
+      notificationViewer = (notification, request)
+    } else {
+      isViewerUp = true
+      presentedViewer = request
+    }
   }
 
   /// Keep the timeline mounted beneath this camera until cancel or send.

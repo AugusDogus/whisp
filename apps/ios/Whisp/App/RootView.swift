@@ -8,10 +8,16 @@ struct RootView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    Group {
+    let cover = model.onboardingComplete && model.startupProblem == nil ? model.router.notificationCover : nil
+    let animate = !reduceMotion && cover?.isMessage != true
+    ZStack {
       switch model.session {
       case .unknown:
-        LaunchView()
+        if cover?.isMessage == true {
+          Theme.Ink.deep.ignoresSafeArea()
+        } else {
+          LaunchView()
+        }
       case .signedOut:
         SignInView()
       case .signedIn where !model.onboardingComplete:
@@ -20,10 +26,10 @@ struct RootView: View {
         MainTabView()
       }
     }
-    .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.session)
-    .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.onboardingComplete)
+    .animation(animate ? .smooth(duration: 0.35) : nil, value: model.session)
+    .animation(animate ? .smooth(duration: 0.35) : nil, value: model.onboardingComplete)
     .background {
-      if let opening = model.router.opening, opening.isMessage, model.startupProblem == nil, model.onboardingComplete {
+      if let opening = cover, opening.isMessage {
         NotificationCover(opening: opening, model: model)
       }
     }

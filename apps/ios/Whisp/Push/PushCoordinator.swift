@@ -141,17 +141,27 @@ final class PushCoordinator: NSObject {
     return info
   }
 
-  fileprivate func handle(payload: String?, opened: Bool) async {
-    guard let payload, let target = parseNotification(payload: payload) else { return }
-    guard let model else { return }
-    if opened {
-      model.open(target)
-    } else {
-      // In the foreground the lists update instead of a banner (as in Expo).
-      do { try await core.refreshForNotification(target: target) } catch {
-        Logger.push.notice("Refreshing for a notification failed: \(error.localizedDescription, privacy: .private)")
-        Observability.recordLater(error, during: "refresh for notification")
-      }
+  struct Tap: Equatable, Sendable {
+    let identifier: String
+    let date: Date
+    let target: NotificationTarget
+  }
+
+  // Scene connection and the notification delegate can deliver the same tap.
+  private var lastTap: Tap?
+
+  func open(_ tap: Tap) {
+    guard tap != lastTap, let model else { return }
+    lastTap = tap
+    model.open(tap.target)
+  }
+
+  private func refresh(payload: String?) async {
+    guard let payload, let target = parseNotification(payload: payload), model != nil else { return }
+    // In the foreground the lists update instead of a banner (as in Expo).
+    do { try await core.refreshForNotification(target: target) } catch {
+      Logger.push.notice("Refreshing for a notification failed: \(error.localizedDescription, privacy: .private)")
+      Observability.recordLater(error, during: "refresh for notification")
     }
   }
 
@@ -164,20 +174,28 @@ final class PushCoordinator: NSObject {
   }
 }
 
+extension PushCoordinator.Tap {
+  init?(_ response: UNNotificationResponse) {
+    let request = response.notification.request
+    guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+      let payload = PushCoordinator.payload(request.content.userInfo),
+      let target = parseNotification(payload: payload) else { return nil }
+    self.init(identifier: request.identifier, date: response.notification.date, target: target)
+  }
+}
+
 extension PushCoordinator: UNUserNotificationCenterDelegate {
   nonisolated func userNotificationCenter(
     _ center: UNUserNotificationCenter, willPresent notification: UNNotification
   ) async -> UNNotificationPresentationOptions {
     let payload = Self.payload(notification.request.content.userInfo)
-    await handle(payload: payload, opened: false)
+    await refresh(payload: payload)
     return []
   }
 
   nonisolated func userNotificationCenter(
     _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
   ) async {
-    guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
-    let payload = Self.payload(response.notification.request.content.userInfo)
-    await handle(payload: payload, opened: true)
+    if let tap = Tap(response) { await open(tap) }
   }
 }

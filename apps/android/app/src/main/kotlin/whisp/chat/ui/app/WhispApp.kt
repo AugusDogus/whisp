@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -143,6 +144,7 @@ import whisp.chat.feature.viewer.ViewerItem
 import whisp.chat.ui.components.BURN_MS
 import whisp.chat.feature.viewer.ViewerRoute
 import whisp.chat.feature.viewer.ViewerViewModel
+import whisp.chat.feature.viewer.viewerBackdrop
 import whisp.chat.media.MediaCaptionBurner
 import whisp.chat.media.MediaStoreGallery
 import whisp.chat.migration.MigrationNotice
@@ -180,6 +182,7 @@ fun WhispApp(container: AppContainer) {
     // shutter start low and jump up when the insets arrive.
     WindowInsets.systemBars
     val motion = MaterialTheme.motionScheme
+    val openingMessage = container.notificationOpens.pending?.isMessage == true
     AnimatedContent(
         targetState = state,
         contentKey = { current ->
@@ -189,12 +192,16 @@ fun WhispApp(container: AppContainer) {
             }
         },
         transitionSpec = {
-            fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+            if (initialState == AppState.Loading && openingMessage) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+            }
         },
         label = "app-state",
     ) { current ->
         when (current) {
-            AppState.Loading -> Splash()
+            AppState.Loading -> if (openingMessage) Box(Modifier.fillMaxSize().viewerBackdrop()) else Splash()
             is AppState.StartupFailed -> {
                 val signOutError by root.signOutError.collectAsStateWithLifecycle()
                 StartupFailedScreen(current.error, signOutError, onSignOut = root::signOut, onRetry = container.bootstrapper::onForeground)
@@ -350,6 +357,17 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             opens.resolve(request, account.id, navigator::openNotification)
         }
+    }
+    // On a cold start the notification window can disappear before the viewer's first draw.
+    // Resolve the initial tap before mounting the camera or friends behind it. Keep an
+    // existing navigation stack composed for warm taps, including any in-progress capture.
+    var awaitingLaunch by remember { mutableStateOf(notification?.isMessage == true && !closingViewer) }
+    if (awaitingLaunch) {
+        if (notification?.isMessage == true) {
+            Box(Modifier.fillMaxSize().viewerBackdrop())
+            return
+        }
+        SideEffect { awaitingLaunch = false }
     }
     // A scanned or opened whisp://add/<username> link: that person on Add friends.
     val friendLink by container.friendLinks.collectAsStateWithLifecycle()
