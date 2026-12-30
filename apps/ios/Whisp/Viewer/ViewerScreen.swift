@@ -2,7 +2,7 @@ import SwiftUI
 import WhispCore
 
 /// Full-screen, view-once whisps, story style. Each one decrypts around the
-/// sender's face, sharpens into view, and burns away when you tap on. Reply
+/// sender's face, opens out from its center, and burns away when you tap on. Reply
 /// arms the camera for the sender. Leaving the app closes the viewer, and
 /// moving on or closing deletes the decrypted file. Every animation here is
 /// cosmetic: when a whisp counts as viewed is `ViewerModel`'s business.
@@ -13,6 +13,7 @@ struct ViewerScreen: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.motionFrozen) private var motionFrozen
   @Environment(\.horizontalSizeClass) private var sizeClass
   @State private var reporting: SafetySubject?
   @State private var blocking: SafetySubject?
@@ -34,9 +35,15 @@ struct ViewerScreen: View {
   var body: some View {
     ZStack {
       ViewerBackdrop(sender: model.current.sender)
-      content
-        .opacity(isClosing ? 0 : 1)
-        .animation(Motion.reveal(reduceMotion), value: model.phase)
+      ZStack {
+        if waitingFor != nil {
+          DecryptingView(sender: model.current.sender)
+            .transition(.opacity)
+        }
+        content
+      }
+      .opacity(isClosing ? 0 : 1)
+      .animation(model.canTapToAdvance && !motionFrozen ? Motion.reveal(reduceMotion) : nil, value: model.canTapToAdvance)
       if let burning {
         Burning(
           style: .photo, duration: burning.isLast ? Self.lastBurn : 0.6,
@@ -74,6 +81,13 @@ struct ViewerScreen: View {
       Button("Close") { close() }
     }
     .task { await model.open() }
+    .onChange(of: model.canTapToAdvance) { _, ready in
+      guard ready, case .showing(let media) = model.phase else { return }
+      switch media {
+      case .photo: revealed(kind: "Photo")
+      case .video: revealed(kind: "Video")
+      }
+    }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active { close() }
     }
@@ -92,11 +106,12 @@ struct ViewerScreen: View {
   private var content: some View {
     switch model.phase {
     case .opening:
-      DecryptingView(sender: model.current.sender)
+      Color.clear
         .task(id: model.index) { await watchForDelay() }
-        .transition(.scale(scale: 0.4, anchor: .topLeading).combined(with: .opacity))
     case .showing(.photo(let image)):
-      ViewerPhoto(image: image, reveals: true)
+      let deliveryId = model.current.item.deliveryId
+      ViewerPhoto(image: image)
+        .modifier(ViewerReveal(ready: model.canTapToAdvance))
         .ignoresSafeArea()
         .accessibilityElement()
         .accessibilityLabel("Photo from \(model.current.sender.name)")
@@ -104,31 +119,26 @@ struct ViewerScreen: View {
         // The image was decoded before this view exists, so appearing means
         // it is being displayed. Acknowledge only now.
         .onAppear {
-          let deliveryId = model.current.item.deliveryId
           Task { await model.didDisplay(deliveryId) }
-          revealed(kind: "Photo")
         }
-        .id(model.current.item.deliveryId)
+        .id(deliveryId)
     case .showing(.video(let url, _)):
       // Captured now: a late ready callback acknowledges this video, never its successor.
       let deliveryId = model.current.item.deliveryId
       LoopingVideo(
         url: url, isPlaying: scenePhase == .active && reporting == nil && blocking == nil,
         fits: sizeClass == .regular || isLandscape,
-        onReadyForDisplay: {
-          Task { await model.didDisplay(deliveryId) }
-          revealed(kind: "Video")
-        },
+        onReadyForDisplay: { Task { await model.didDisplay(deliveryId) } },
         onProgress: { model.updateProgress($0) },
         onFailure: { model.videoFailed(deliveryId) }
       )
+      .modifier(ViewerReveal(ready: model.canTapToAdvance))
       .ignoresSafeArea()
       .accessibilityElement()
       .accessibilityLabel("Video from \(model.current.sender.name)")
       .accessibilityAddTraits(.startsMediaSession)
       .task(id: deliveryId) { await watchForDelay() }
-      .transition(.opacity)
-      .id(model.current.item.deliveryId)
+      .id(deliveryId)
     case .failed(let problem):
       ProblemCard(problem: problem, systemImage: problem == FailureCopy.alreadyOpened ? "flame" : nil) {
         VStack(spacing: 12) {
@@ -194,9 +204,7 @@ struct ViewerScreen: View {
     model.reportSlowViewer()
   }
 
-  private var isOpening: Bool {
-    if case .opening = model.phase { true } else { false }
-  }
+  private var isOpening: Bool { waitingFor != nil }
 
   private var waitingFor: String? {
     switch model.phase {
@@ -224,7 +232,7 @@ struct ViewerScreen: View {
             // While decrypting, the big face in the middle is the sender; the
             // small one arrives with the whisp.
             Avatar(model.current.sender, size: 32)
-              .scaleEffect(isOpening ? 0.5 : 1)
+              .scaleEffect(isOpening && !reduceMotion ? 0.5 : 1)
               .opacity(isOpening ? 0 : 1)
               .animation(Motion.reveal(reduceMotion), value: isOpening)
             VStack(alignment: .leading, spacing: 0) {
@@ -357,7 +365,11 @@ struct ViewerScreen: View {
 
   private func close() {
     Task { await model.close() }
-    dismiss()
+    if router.notificationViewer?.request.id == model.request.id {
+      router.viewer = nil
+    } else {
+      dismiss()
+    }
   }
 }
 
@@ -368,20 +380,45 @@ private struct BurningFrame: Identifiable {
   let isLast: Bool
 }
 
+/// Keep the player mounted while it prepares its first frame. Only the
+/// current delivery's display callback opens the mask.
+private struct ViewerReveal: ViewModifier {
+  let ready: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  func body(content: Content) -> some View {
+    content
+      .clipShape(RevealCircle(progress: ready || reduceMotion ? 1 : 0))
+      .opacity(ready || !reduceMotion ? 1 : 0)
+      .accessibilityHidden(!ready)
+  }
+}
+
+struct RevealCircle: Shape {
+  var progress: CGFloat
+
+  var animatableData: CGFloat {
+    get { progress }
+    set { progress = newValue }
+  }
+
+  func path(in rect: CGRect) -> Path {
+    guard progress > 0 else { return Path() }
+    guard progress < 1 else { return Path(rect) }
+    let diameter = hypot(rect.width, rect.height) * progress
+    return Path(ellipseIn: CGRect(x: rect.midX - diameter / 2, y: rect.midY - diameter / 2, width: diameter, height: diameter))
+  }
+}
+
 /// A photo edge to edge. On iPad, or when it is turned the other way from
 /// the screen (a portrait photo in landscape), it fits over a blurred fill
 /// copy of itself instead of cropping what the sender framed or letterboxing
-/// in black. `reveals` sharpens it from a blur.
+/// in black.
 private struct ViewerPhoto: View {
   let image: UIImage
-  var reveals = false
   @Environment(\.horizontalSizeClass) private var sizeClass
-  @Environment(\.isStill) private var isStill
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var isSharp = false
 
   var body: some View {
-    let sharp = !reveals || isSharp || isStill
     GeometryReader { proxy in
       let screenIsWide = proxy.size.width > proxy.size.height
       let photoIsWide = image.size.width > image.size.height
@@ -402,19 +439,12 @@ private struct ViewerPhoto: View {
       }
     }
     .clipped()
-    .blur(radius: sharp || reduceMotion ? 0 : 24)
-    .scaleEffect(sharp || reduceMotion ? 1 : 1.04)
-    .opacity(sharp || !reduceMotion ? 1 : 0)
-    .onAppear {
-      guard reveals, !isSharp else { return }
-      withAnimation(Motion.reveal(reduceMotion)) { isSharp = true }
-    }
   }
 }
 
 /// The sender's palette, blurred and deep: never a flat black screen, and
 /// dark enough that a burn's glow over it reads as ember, not pink.
-private struct ViewerBackdrop: View {
+struct ViewerBackdrop: View {
   let sender: Person
 
   var body: some View {
@@ -429,7 +459,7 @@ private struct ViewerBackdrop: View {
 
 /// Opening: the sender's face inside a fast-turning accent ring, locked, its
 /// glow faint because the viewer is always dark.
-private struct DecryptingView: View {
+struct DecryptingView: View {
   let sender: Person
 
   var body: some View {
@@ -456,6 +486,8 @@ private struct DecryptingView: View {
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Decrypting a whisp from \(sender.name)")
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .ignoresSafeArea()
   }
 }
 

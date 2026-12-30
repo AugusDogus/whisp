@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 
 @main
 struct WhispApp: App {
@@ -47,6 +48,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
       runtime.push?.install()
     }
     return true
+  }
+
+  // On cold launch, the scene knows about the tap before SwiftUI draws its first frame.
+  func application(
+    _ application: UIApplication, configurationForConnecting session: UISceneSession,
+    options: UIScene.ConnectionOptions
+  ) -> UISceneConfiguration {
+    if let response = options.notificationResponse, case .ready(let runtime) = launch,
+      let tap = PushCoordinator.Tap(response)
+    {
+      runtime.push?.open(tap)
+    }
+    // SwiftUI supplies its own scene delegate. Reusing the session's delegate
+    // here would make SwiftUI forward connection callbacks to itself.
+    return UISceneConfiguration(name: nil, sessionRole: session.role)
   }
 
   func application(

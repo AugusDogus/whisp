@@ -65,9 +65,9 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -79,7 +79,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -102,7 +101,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
@@ -116,6 +114,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.ui.compose.ContentFrame
+import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
@@ -136,7 +135,6 @@ import whisp.chat.feature.safety.SafetyUser
 import whisp.chat.feature.safety.UserSafetyViewModel
 import whisp.chat.feature.send.SendTarget
 import whisp.chat.media.WhispPlayer
-import whisp.chat.ui.app.sharedAvatar
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.BURN_MS
 import whisp.chat.ui.components.StatusPane
@@ -350,18 +348,7 @@ fun ViewerScreen(
     LaunchedEffect(currentPhoto, nextPhoto) {
         photos.retain(setOfNotNull(currentPhoto, nextPhoto))
     }
-    // One turn for the decrypt hero, wherever it is drawn, so it never jumps.
-    val ambient = WhispTheme.ambientMotion
-    val turn = if (ambient) {
-        rememberInfiniteTransition(label = "decrypt").animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(DECRYPT_TURN_MS, easing = LinearEasing)),
-            label = "turn",
-        )
-    } else {
-        null
-    }
+    val turn = rememberOpeningTurn()
     val leaving = state == ViewerUiState.Closed && burnsAway
     val tap = if (canTap) {
         Modifier.clickable(
@@ -376,7 +363,7 @@ fun ViewerScreen(
         modifier = Modifier
             .fillMaxSize()
             // Burning past the last photo: the screen beneath shows through the holes.
-            .then(if (leaving) Modifier else Modifier.background(WhispTheme.brand.ink).inkBackdrop())
+            .then(if (leaving) Modifier else Modifier.viewerBackdrop())
             .then(tap)
             .semantics {
                 customActions = buildList {
@@ -423,7 +410,7 @@ fun ViewerScreen(
                         items.getOrNull(current.position.index),
                         unknownSender,
                         source.takeIf { current.position.index == 0 },
-                        turn = { turn?.value ?: 0f },
+                        turn,
                     )
                     ViewerUiState.Closed -> Unit
                     is ViewerUiState.Showing -> {
@@ -470,7 +457,7 @@ fun ViewerScreen(
                             onProgress = { videoProgress = it },
                             onSettled = { settled = true },
                             // Until the photo draws: the same hero, same turn, so it blooms out of the face.
-                            waiting = { DecryptingHero(showingItem, unknownSender, source = null, turn = { turn?.value ?: 0f }) },
+                            waiting = { DecryptingHero(showingItem, unknownSender, source = null, turn = turn) },
                         )
                         }
                     }
@@ -499,11 +486,11 @@ fun ViewerScreen(
         if (position != null) {
             Fuse(
                 position = position,
-                video = state is ViewerUiState.Showing && state.whisp.mediaKind == MediaKind.VIDEO,
+                video = revealed && state is ViewerUiState.Showing && state.whisp.mediaKind == MediaKind.VIDEO,
                 // Read only where it is drawn, so the 20 Hz updates never recompose the viewer.
                 videoProgress = { videoProgress },
                 // No timer runs on what isn't on screen: decrypting or failed, the segment waits unlit.
-                lit = state is ViewerUiState.Showing,
+                lit = revealed,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .safeDrawingPadding()
@@ -578,27 +565,6 @@ fun ViewerScreen(
             )
         }
     }
-}
-
-/** The decrypt hero's face, for tests: the bloom grows out of exactly where it is. */
-internal const val DECRYPT_FACE_TAG = "decrypt-face"
-
-/** The decrypt hero's halo, which the face is centered in. */
-private val HeroHalo = 200.dp
-
-/** One turn of the decrypt hero's cookie (iOS turns its ring at the same pace). */
-private const val DECRYPT_TURN_MS = 2_600
-
-/** A soft graphite lift on the ink, so nothing here is ever flat black. */
-private fun Modifier.inkBackdrop(): Modifier = drawBehind {
-    drawRect(
-        Brush.radialGradient(
-            0f to Color(0xFF26262B).copy(alpha = 0.9f),
-            1f to Color.Transparent,
-            center = Offset(size.width / 2, size.height * 0.42f),
-            radius = size.maxDimension * 0.7f,
-        ),
-    )
 }
 
 @Composable
@@ -890,6 +856,9 @@ private fun DisplayedVideo(file: File, description: String, onDisplayed: () -> U
     BoxWithConstraints(Modifier.fillMaxSize()) {
         ContentFrame(
             player = player,
+            // SurfaceView is composited separately and can jump straight through the reveal mask.
+            surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
+            shutter = {},
             contentScale = if (isWideViewer(maxWidth, maxHeight)) ContentScale.Fit else ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
@@ -923,65 +892,17 @@ fun FitOverBlur(content: @Composable (scale: ContentScale, modifier: Modifier, d
 /** Reports, inside the viewer, that the media on screen cannot be decoded or played. */
 val LocalMediaUnreadable = compositionLocalOf<() -> Unit> { {} }
 
-
-/** The shape spinning behind the sender doubles as the progress indicator. */
 @Composable
-private fun BoxScope.DecryptingHero(item: ViewerItem?, unknownSender: String, source: String?, turn: () -> Float) {
-    val brand = WhispTheme.brand
+private fun BoxScope.DecryptingHero(item: ViewerItem?, unknownSender: String, source: String?, turn: State<Float>?) {
     val name = item?.senderName ?: unknownSender
-    val cookie = MaterialShapes.Cookie9Sided.toShape()
-    val opening = stringResource(R.string.viewer_opening, name)
-    Box(
-        modifier = Modifier
-            .align(Alignment.Center)
-            // Compiles the burn shader while the wait is visible anyway, so the first
-            // burn starts on time (an exact pass-through until then).
-            .burnOut({ 0f }, warm = WhispTheme.ambientMotion)
-            .semantics(mergeDescendants = true) {
-                contentDescription = opening
-                liveRegion = LiveRegionMode.Polite
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        // The halo: faint accent light behind the cookie, so the hero glows rather
-        // than sits. Faint because the viewer is always dark (spec 3.2).
-        Box(
-            Modifier
-                .size(HeroHalo)
-                .background(Brush.radialGradient(listOf(brand.signal.copy(alpha = 0.14f), Color.Transparent))),
-        )
-        Box(
-            Modifier
-                .size(132.dp)
-                .graphicsLayer { rotationZ = turn() }
-                .background(
-                    Brush.sweepGradient(listOf(brand.signal, brand.signalLight, brand.signal, brand.signalLight, brand.signal)),
-                    cookie,
-                ),
-        )
-        if (item != null) {
-            Avatar(
-                name = name,
-                id = item.senderId,
-                imageUrl = item.senderImageUrl,
-                size = 96.dp,
-                modifier = Modifier
-                    .sharedAvatar(source)
-                    .testTag(DECRYPT_FACE_TAG),
-            )
-        }
-    }
+    OpeningHero(item?.senderId, name, item?.senderImageUrl, stringResource(R.string.viewer_opening, name), source, turn)
 }
 
-/**
- * A cookie that grows from the avatar's size to cover the screen (the bloom).
- * [progress] 0 is a 96dp Cookie9; 1 is a circle past the screen's corners.
- */
-private class BloomShape(private val morph: Morph, private val progress: Float, private val startRadius: Float) : Shape {
+/** Grow from the center of the avatar to a circle past the screen's corners. */
+private class BloomShape(private val morph: Morph, private val progress: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        if (progress >= 1f) return Outline.Rectangle(androidx.compose.ui.geometry.Rect(Offset.Zero, size))
         val end = hypot(size.width, size.height) / 2f * 1.05f
-        val radius = startRadius + (end - startRadius) * progress
+        val radius = end * progress
         val path = morph.toPath(progress = progress, path = Path())
         path.transform(androidx.compose.ui.graphics.Matrix().apply { scale(radius * 2f, radius * 2f) })
         val bounds = path.getBounds()
@@ -1007,31 +928,33 @@ private fun BoxScope.Showing(
     waiting: @Composable BoxScope.() -> Unit,
 ) {
     val file = File(whisp.plaintextPath)
-    var drawn by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(false) }
     var settled by remember { mutableStateOf(false) }
-    // Under the media until it has drawn and, blooming, has covered it.
-    if (!drawn || !settled) waiting()
+    if (!settled) waiting()
     val ambient = WhispTheme.ambientMotion && bloomIn
     val haptics = rememberWhispHaptics()
-    val bloom = remember { Animatable(if (ambient) 0f else 1f) }
+    val bloom = remember { Animatable(0f) }
     val morph = remember { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Circle) }
-    val slow = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
-    var revealed by remember { mutableStateOf(!ambient) }
-    val reveal = {
-        drawn = true
-        if (!revealed) {
-            revealed = true
+    val reveal = { ready = true }
+    LaunchedEffect(ready) {
+        if (!ready) return@LaunchedEffect
+        if (ambient) {
             haptics.confirm()
+            // A decoded frame behind a closed mask hasn't been seen yet.
+            var drawn = false
+            bloom.animateTo(1f, tween(500)) {
+                if (!drawn && value > 0f) {
+                    drawn = true
+                    onDisplayed()
+                }
+            }
+        } else {
+            bloom.snapTo(1f)
+            onDisplayed()
         }
-        onDisplayed()
-    }
-    LaunchedEffect(revealed) {
-        if (!revealed) return@LaunchedEffect
-        if (bloom.value < 1f) bloom.animateTo(1f, slow)
         settled = true
         onSettled()
     }
-    val startRadius = with(androidx.compose.ui.platform.LocalDensity.current) { 48.dp.toPx() }
     val announcement = stringResource(
         if (whisp.mediaKind == MediaKind.VIDEO) R.string.viewer_announce_video else R.string.viewer_announce_photo,
         senderName,
@@ -1043,8 +966,10 @@ private fun BoxScope.Showing(
             .fillMaxSize()
             .burnOut(burn, shader = whisp.mediaKind == MediaKind.PHOTO, warm = WhispTheme.ambientMotion)
             .graphicsLayer {
-                shape = BloomShape(morph, bloom.value, startRadius)
-                clip = true
+                val progress = bloom.value
+                alpha = if (progress > 0f) 1f else 0f
+                clip = progress > 0f && progress < 1f
+                if (clip) shape = BloomShape(morph, progress)
             },
     ) {
         when (whisp.mediaKind) {
@@ -1067,7 +992,7 @@ private fun BoxScope.Showing(
         )
     }
     // TalkBack hears who it is from and where in the queue, once it is on screen.
-    if (revealed) {
+    if (settled) {
         Box(
             Modifier
                 .size(1.dp)

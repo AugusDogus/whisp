@@ -133,6 +133,52 @@ class ViewerScreenTest {
     }
 
     @Test
+    fun `a slow video leaves the face uncovered then reveals the first frame from the center`() {
+        val position = ViewerPosition(0, 1)
+        var state: ViewerUiState by mutableStateOf(ViewerUiState.Opening(position))
+        var ready by mutableStateOf(false)
+        var acknowledged = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            WhispTheme(darkTheme = true, dynamicColor = false, reduceMotion = false) {
+                ViewerScreen(
+                    state = state,
+                    items = listOf(ViewerItem("d1", "u1", "Avery")),
+                    onDrawn = {},
+                    onDisplayed = { acknowledged++ },
+                    onNext = {},
+                    onClose = {},
+                    onRetry = {},
+                    video = { _, _, displayed, _ ->
+                        Box(Modifier.fillMaxSize().background(if (ready) Color.Red else Color.Black))
+                        if (ready) LaunchedEffect(Unit) { displayed() }
+                    },
+                )
+            }
+        }
+        fun pixels() = compose.onRoot().captureToImage().toPixelMap()
+        compose.mainClock.advanceTimeBy(500)
+        val face = pixels()
+        val x = face.width / 2
+        val y = face.height / 2
+        state = ViewerUiState.Showing(OpenedWhisp("d1", "m1", "u1", MediaKind.VIDEO, "/whisp.mp4"), position)
+        compose.mainClock.advanceTimeBy(3_500)
+        compose.onNodeWithText("Still loading").assertExists()
+        assertEquals(face[x, y], pixels()[x, y])
+        assertEquals(0, acknowledged)
+
+        ready = true
+        compose.mainClock.advanceTimeBy(128)
+        val partial = pixels()
+        assertEquals(Color.Red, partial[x, y])
+        assertNotEquals(Color.Red, partial[x, y / 2])
+        assertEquals(0, acknowledged)
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(Color.Red, pixels()[x, y / 2])
+        assertEquals(1, acknowledged)
+    }
+
+    @Test
     fun `the photo blooms out of the face, which stays until the bloom has opened`() {
         // The bloom starts as a face-sized cookie at the screen's center: the face must
         // be there and stay until it is covered.
