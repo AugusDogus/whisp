@@ -361,6 +361,13 @@ impl Api {
     }
 }
 
+fn install_tls_provider() {
+    static INSTALLED: OnceLock<()> = OnceLock::new();
+    INSTALLED.get_or_init(|| {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    });
+}
+
 fn client(
     slot: &OnceLock<Client>,
     configure: impl FnOnce(reqwest::ClientBuilder) -> reqwest::ClientBuilder,
@@ -368,6 +375,7 @@ fn client(
     if let Some(client) = slot.get() {
         return Ok(client);
     }
+    install_tls_provider();
     let client = configure(
         Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -650,6 +658,17 @@ mod tests {
             atomic::{AtomicUsize, Ordering},
         },
     };
+
+    #[test]
+    fn tls_provider_prefers_hybrid_post_quantum_key_exchange() {
+        install_tls_provider();
+        let provider = rustls::crypto::CryptoProvider::get_default()
+            .expect("default rustls CryptoProvider installed");
+        assert_eq!(
+            provider.kx_groups.first().map(|g| g.name()),
+            Some(rustls::NamedGroup::X25519MLKEM768)
+        );
+    }
 
     #[test]
     fn status_errors_hide_bodies_except_short_public_messages() {

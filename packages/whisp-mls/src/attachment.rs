@@ -1,7 +1,7 @@
 //! The age v1 file format supplies authenticated, bounded-memory streaming,
 //! including truncation detection. Plaintext is published only after EOF verifies.
 use crate::MlsError;
-use age::{secrecy::ExposeSecret, x25519};
+use age::{pq, secrecy::ExposeSecret, x25519};
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
@@ -12,8 +12,61 @@ use std::{
 // or writes per chunk without holding an entire photo/video in memory.
 const ATTACHMENT_BUFFER_SIZE: usize = 64 * 1024;
 
+/// A parsed age secret key: hybrid post-quantum (`mlkem768x25519`) for new
+/// keys, or legacy X25519 for existing local state and older senders.
+enum AgeKey {
+    Pq(pq::Identity),
+    Legacy(x25519::Identity),
+}
+
+impl AgeKey {
+    fn parse(key: &str) -> Result<Self, MlsError> {
+        if let Ok(pq_id) = key.parse::<pq::Identity>() {
+            return Ok(Self::Pq(pq_id));
+        }
+        if let Ok(legacy_id) = key.parse::<x25519::Identity>() {
+            return Ok(Self::Legacy(legacy_id));
+        }
+        Err(MlsError::input(
+            "storage key",
+            "Expected an age post-quantum or X25519 identity.",
+        ))
+    }
+
+    fn as_identity(&self) -> &dyn age::Identity {
+        match self {
+            Self::Pq(id) => id,
+            Self::Legacy(id) => id,
+        }
+    }
+
+    fn encryptor(&self, operation: &str) -> Result<age::Encryptor, MlsError> {
+        match self {
+            Self::Pq(id) => {
+                let recipient = id.to_public();
+                age::Encryptor::with_recipients(std::iter::once(&recipient as &dyn age::Recipient))
+            }
+            Self::Legacy(id) => {
+                let recipient = id.to_public();
+                age::Encryptor::with_recipients(std::iter::once(&recipient as &dyn age::Recipient))
+            }
+        }
+        .map_err(|_| MlsError::protocol(operation))
+    }
+}
+
 #[uniffi::export]
 pub fn generate_storage_key() -> String {
+    pq::Identity::generate()
+        .to_string()
+        .expose_secret()
+        .to_string()
+}
+
+// Kept during rollout so 0.4.27 and Expo recipients (age 0.11) can still
+// decrypt attachments; local storage keys already use age::pq::Identity.
+#[allow(deprecated)]
+fn generate_legacy_attachment_key() -> String {
     x25519::Identity::generate()
         .to_string()
         .expose_secret()
@@ -21,11 +74,8 @@ pub fn generate_storage_key() -> String {
 }
 
 pub(crate) fn seal(input: &[u8], key: &str) -> Result<Vec<u8>, MlsError> {
-    let identity = identity(key)?;
-    let recipient = identity.to_public();
-    let encryptor =
-        age::Encryptor::with_recipients(std::iter::once(&recipient as &dyn age::Recipient))
-            .map_err(|_| MlsError::protocol("storage encryption setup"))?;
+    let parsed = AgeKey::parse(key)?;
+    let encryptor = parsed.encryptor("storage encryption setup")?;
     let mut out = Vec::new();
     let mut writer = encryptor
         .wrap_output(&mut out)
@@ -40,22 +90,17 @@ pub(crate) fn seal(input: &[u8], key: &str) -> Result<Vec<u8>, MlsError> {
 }
 
 pub(crate) fn open(input: &[u8], key: &str) -> Result<Vec<u8>, MlsError> {
-    let identity = identity(key)?;
+    let parsed = AgeKey::parse(key)?;
     let decryptor =
         age::Decryptor::new(input).map_err(|_| MlsError::protocol("storage decoding"))?;
     let mut reader = decryptor
-        .decrypt(std::iter::once(&identity as &dyn age::Identity))
+        .decrypt(std::iter::once(parsed.as_identity()))
         .map_err(|_| MlsError::protocol("storage authentication"))?;
     let mut out = Vec::new();
     reader
         .read_to_end(&mut out)
         .map_err(|_| MlsError::protocol("storage authentication"))?;
     Ok(out)
-}
-
-fn identity(key: &str) -> Result<x25519::Identity, MlsError> {
-    key.parse()
-        .map_err(|_| MlsError::input("storage key", "Expected an age X25519 identity."))
 }
 
 fn output(path: &str) -> io::Result<File> {
@@ -70,13 +115,29 @@ fn output(path: &str) -> io::Result<File> {
 }
 
 /// Creates a new ciphertext file. The returned key belongs only inside MLS ciphertext.
+/// Keeps X25519 attachment recipients during the rollout while clients adopt
+/// `age::pq` decryption; `encrypt_attachment_pq_sync` seals with `mlkem768x25519`.
 pub fn encrypt_attachment_sync(
     input_path: String,
     output_path: String,
 ) -> Result<String, MlsError> {
-    let key = generate_storage_key();
-    let identity = identity(&key)?;
-    let recipient = identity.to_public();
+    encrypt_attachment_with_key(input_path, output_path, generate_legacy_attachment_key())
+}
+
+/// Creates a new ciphertext file sealed to a hybrid post-quantum `mlkem768x25519` key.
+pub fn encrypt_attachment_pq_sync(
+    input_path: String,
+    output_path: String,
+) -> Result<String, MlsError> {
+    encrypt_attachment_with_key(input_path, output_path, generate_storage_key())
+}
+
+fn encrypt_attachment_with_key(
+    input_path: String,
+    output_path: String,
+    key: String,
+) -> Result<String, MlsError> {
+    let parsed = AgeKey::parse(&key)?;
     let mut input = io::BufReader::with_capacity(
         ATTACHMENT_BUFFER_SIZE,
         File::open(input_path).map_err(|_| MlsError::protocol("attachment read"))?,
@@ -84,9 +145,7 @@ pub fn encrypt_attachment_sync(
     let mut out =
         output(&output_path).map_err(|_| MlsError::protocol("attachment output creation"))?;
     let result = (|| {
-        let encryptor =
-            age::Encryptor::with_recipients(std::iter::once(&recipient as &dyn age::Recipient))
-                .map_err(|_| MlsError::protocol("attachment encryption setup"))?;
+        let encryptor = parsed.encryptor("attachment encryption setup")?;
         let mut writer = encryptor
             .wrap_output(&mut out)
             .map_err(|_| MlsError::protocol("attachment encryption"))?;
@@ -146,7 +205,7 @@ pub fn decrypt_attachment_reader_sync(
 /// Plaintext is a display copy, purged at launch and replaceable by opening
 /// the whisp again, so it is published by rename without a device flush.
 fn decrypt_into(input: impl io::BufRead, output_path: String, key: &str) -> Result<(), MlsError> {
-    let identity = identity(key)?;
+    let parsed = AgeKey::parse(key)?;
     if Path::new(&output_path).exists() {
         return Err(MlsError::input(
             "output path",
@@ -156,7 +215,7 @@ fn decrypt_into(input: impl io::BufRead, output_path: String, key: &str) -> Resu
     let decryptor = age::Decryptor::new_buffered(input)
         .map_err(|_| MlsError::protocol("attachment decoding"))?;
     let mut reader = decryptor
-        .decrypt(std::iter::once(&identity as &dyn age::Identity))
+        .decrypt(std::iter::once(parsed.as_identity()))
         .map_err(|_| MlsError::protocol("attachment authentication"))?;
     let temporary = format!("{output_path}.partial");
     let mut out = io::BufWriter::with_capacity(
@@ -309,4 +368,65 @@ fn replace(path: &str, text: &str, durability: Durability) -> Result<(), MlsErro
         let _ = fs::remove_file(temporary);
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn storage_keys_are_post_quantum_and_legacy_keys_remain_readable() {
+        let pq_key = generate_storage_key();
+        assert!(pq_key.starts_with("AGE-SECRET-KEY-PQ-1"));
+        let sealed_pq = seal(b"secret state", &pq_key).unwrap();
+        assert_eq!(open(&sealed_pq, &pq_key).unwrap(), b"secret state");
+
+        let legacy_key = generate_legacy_attachment_key();
+        assert!(legacy_key.starts_with("AGE-SECRET-KEY-1"));
+        let sealed_legacy = seal(b"legacy state", &legacy_key).unwrap();
+        assert_eq!(open(&sealed_legacy, &legacy_key).unwrap(), b"legacy state");
+    }
+
+    #[test]
+    fn pq_and_legacy_attachments_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("whisp-age-{}", crate::new_id()));
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("plain.bin");
+        let payload = vec![0x5a; 100_000];
+        fs::write(&src, &payload).unwrap();
+
+        let pq_ct = dir.join("pq.age");
+        let pq_out = dir.join("pq.plain");
+        let pq_key = encrypt_attachment_pq_sync(
+            src.to_string_lossy().into_owned(),
+            pq_ct.to_string_lossy().into_owned(),
+        )
+        .unwrap();
+        assert!(pq_key.starts_with("AGE-SECRET-KEY-PQ-1"));
+        decrypt_attachment_sync(
+            pq_ct.to_string_lossy().into_owned(),
+            pq_out.to_string_lossy().into_owned(),
+            pq_key,
+        )
+        .unwrap();
+        assert_eq!(fs::read(&pq_out).unwrap(), payload);
+
+        let legacy_ct = dir.join("legacy.age");
+        let legacy_out = dir.join("legacy.plain");
+        let legacy_key = encrypt_attachment_sync(
+            src.to_string_lossy().into_owned(),
+            legacy_ct.to_string_lossy().into_owned(),
+        )
+        .unwrap();
+        assert!(legacy_key.starts_with("AGE-SECRET-KEY-1"));
+        decrypt_attachment_sync(
+            legacy_ct.to_string_lossy().into_owned(),
+            legacy_out.to_string_lossy().into_owned(),
+            legacy_key,
+        )
+        .unwrap();
+        assert_eq!(fs::read(&legacy_out).unwrap(), payload);
+
+        let _ = fs::remove_dir_all(dir);
+    }
 }
