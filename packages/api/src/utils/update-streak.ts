@@ -31,8 +31,8 @@ import { calculateStreakUpdate } from "./streak-state";
 
 /**
  * Updates the friendship streaks when a user sends a direct message to
- * `recipientIds`, with one read and one batched write whatever the number of
- * recipients (sends allow at most 100, so the parameter list stays small).
+ * `recipientIds`, with one read and one pipeline of writes whatever the number
+ * of recipients (sends allow at most 100, so the parameter list stays small).
  *
  * Expected behavior, per recipient with a friendship:
  * - Updates the sender's last activity timestamp
@@ -43,57 +43,60 @@ import { calculateStreakUpdate } from "./streak-state";
  * - Restarts at 1 when the newly credited day follows a missed UTC day
  */
 export async function updateStreaks(
-  db: Pick<typeof Database, "select" | "update" | "batch">,
+  db: Pick<typeof Database, "transaction">,
   senderId: string,
   recipientIds: readonly string[],
   now = new Date(),
 ) {
   const recipients = [...new Set(recipientIds)].filter((id) => id !== senderId);
   if (recipients.length === 0) return;
-  // Pairs are stored lexicographically sorted, so the sender is A or B.
-  const friendships = await db
-    .select()
-    .from(Friendship)
-    .where(
-      or(
-        and(
-          eq(Friendship.userIdA, senderId),
-          inArray(Friendship.userIdB, recipients),
-        ),
-        and(
-          eq(Friendship.userIdB, senderId),
-          inArray(Friendship.userIdA, recipients),
-        ),
-      ),
-    );
-
-  const updates = friendships.map((friendship) => {
-    const isSenderA = friendship.userIdA === senderId;
-    const streakUpdate = calculateStreakUpdate({
-      currentStreak: friendship.currentStreak,
-      streakUpdatedAt: friendship.streakUpdatedAt,
-      otherLastTimestamp: isSenderA
-        ? friendship.lastActivityTimestampB
-        : friendship.lastActivityTimestampA,
-      now,
-    });
-    return db
-      .update(Friendship)
-      .set({
-        ...(isSenderA
-          ? { lastActivityTimestampA: now }
-          : { lastActivityTimestampB: now }),
-        currentStreak: streakUpdate.newStreak,
-        streakUpdatedAt: streakUpdate.updatedAt,
-      })
+  // The other friend's send may be updating the same row. The transaction holds
+  // the write lock from its start, so the later send reads the earlier one's
+  // activity and credits the day.
+  await db.transaction(async (tx) => {
+    // Pairs are stored lexicographically sorted, so the sender is A or B.
+    const friendships = await tx
+      .select()
+      .from(Friendship)
       .where(
-        and(
-          eq(Friendship.userIdA, friendship.userIdA),
-          eq(Friendship.userIdB, friendship.userIdB),
+        or(
+          and(
+            eq(Friendship.userIdA, senderId),
+            inArray(Friendship.userIdB, recipients),
+          ),
+          and(
+            eq(Friendship.userIdB, senderId),
+            inArray(Friendship.userIdA, recipients),
+          ),
         ),
       );
+
+    const updates = friendships.map((friendship) => {
+      const isSenderA = friendship.userIdA === senderId;
+      const streakUpdate = calculateStreakUpdate({
+        currentStreak: friendship.currentStreak,
+        streakUpdatedAt: friendship.streakUpdatedAt,
+        otherLastTimestamp: isSenderA
+          ? friendship.lastActivityTimestampB
+          : friendship.lastActivityTimestampA,
+        now,
+      });
+      return tx
+        .update(Friendship)
+        .set({
+          ...(isSenderA
+            ? { lastActivityTimestampA: now }
+            : { lastActivityTimestampB: now }),
+          currentStreak: streakUpdate.newStreak,
+          streakUpdatedAt: streakUpdate.updatedAt,
+        })
+        .where(
+          and(
+            eq(Friendship.userIdA, friendship.userIdA),
+            eq(Friendship.userIdB, friendship.userIdB),
+          ),
+        );
+    });
+    await Promise.all(updates);
   });
-  const [first, ...rest] = updates;
-  if (!first) return;
-  await db.batch([first, ...rest]);
 }
