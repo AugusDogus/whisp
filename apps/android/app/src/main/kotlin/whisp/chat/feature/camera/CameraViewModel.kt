@@ -2,8 +2,10 @@ package whisp.chat.feature.camera
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import whisp.chat.core.CoreException
 import whisp.chat.core.GroupSendRequest
 import whisp.chat.core.MediaKind
@@ -221,6 +224,32 @@ class CameraViewModel(
 
     fun newCaptureFile(kind: MediaKind): File = captures.newFile(kind)
 
+    /**
+     * Has [take] write a photo or video to a new file, then opens it for review.
+     * [take] returns whether the file is good. It runs here, not in the screen's
+     * scope, so a take cut short by a recreated activity still reaches review.
+     * Returns whether it did.
+     */
+    suspend fun capture(kind: MediaKind, take: suspend (File) -> Boolean): Boolean = viewModelScope.async {
+        val file = newCaptureFile(kind)
+        var reviewing = false
+        try {
+            // The camera writes until it finishes the file: deleting it before then could leave a copy.
+            val taken = withContext(NonCancellable) { take(file) }
+            ensureActive()
+            if (!taken) {
+                _messages.trySend(CameraMessage.CaptureFailed)
+            } else if (_stage.value == CaptureStage.Viewfinder) {
+                // Otherwise a recreated screen's next take is already in review, and stays.
+                onCaptured(file, kind)
+                reviewing = true
+            }
+        } finally {
+            if (!reviewing) captures.delete(file)
+        }
+        reviewing
+    }.await()
+
     fun onCaptured(file: File, kind: MediaKind) {
         val preset = target.value
         _stage.value = CaptureStage.Review(
@@ -237,15 +266,16 @@ class CameraViewModel(
         }
     }
 
-    fun onCaptureFailed(file: File?) {
-        file?.let(captures::delete)
-        _messages.trySend(CameraMessage.CaptureFailed)
-    }
-
     fun discard() {
         val review = _stage.value as? CaptureStage.Review ?: return
         if (review.picker.busy) return
-        captures.delete(review.media.file)
+        closeReview()
+    }
+
+    /** Back to the viewfinder. A running [save] may still read the capture, and deletes it when it ends. */
+    private fun closeReview() {
+        val review = _stage.value as? CaptureStage.Review ?: return
+        if (review.gallerySave != GallerySave.Saving) captures.delete(review.media.file)
         _stage.value = CaptureStage.Viewfinder
     }
 
@@ -297,6 +327,9 @@ class CameraViewModel(
             } catch (e: IOException) {
                 Observability.actionFailed(e, "save media")
                 false
+            } finally {
+                // Discarded or sent meanwhile: this save was the last to need the capture.
+                if ((_stage.value as? CaptureStage.Review)?.media != review.media) captures.delete(review.media.file)
             }
             updateReview { current ->
                 if (current.media != review.media) current
@@ -419,8 +452,7 @@ class CameraViewModel(
 
     private suspend fun finishEnqueue(jobId: String, review: CaptureStage.Review, source: File) {
         sends.enqueue(jobId, SendStart.New)
-        captures.delete(review.media.file)
-        _stage.value = CaptureStage.Viewfinder
+        closeReview()
         clearTarget()
         val picker = review.picker
         val group = picker.selectedGroup
