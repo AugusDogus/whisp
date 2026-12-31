@@ -61,7 +61,9 @@ import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WarningAmber
+import whisp.chat.data.AppUpdateState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -318,6 +320,9 @@ fun ProfileRoute(
     onAutoSave: (Boolean) -> Unit,
     highlightAutoSave: Boolean,
     onHighlighted: () -> Unit,
+    updateState: AppUpdateState = AppUpdateState.Idle,
+    onStartUpdate: () -> Unit = {},
+    onCompleteUpdate: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -341,6 +346,9 @@ fun ProfileRoute(
         onAutoSave = onAutoSave,
         highlightAutoSave = highlightAutoSave,
         onHighlighted = onHighlighted,
+        updateState = updateState,
+        onStartUpdate = onStartUpdate,
+        onCompleteUpdate = onCompleteUpdate,
         onRefresh = { viewModel.refresh() },
         onAcceptTerms = viewModel::acceptTerms,
         onSignOut = viewModel::signOut,
@@ -363,6 +371,9 @@ fun ProfileScreen(
     onAutoSave: (Boolean) -> Unit = {},
     highlightAutoSave: Boolean = false,
     onHighlighted: () -> Unit = {},
+    updateState: AppUpdateState = AppUpdateState.Idle,
+    onStartUpdate: () -> Unit = {},
+    onCompleteUpdate: () -> Unit = {},
 ) {
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
     val accountTitle = stringResource(R.string.profile_section_account)
@@ -431,8 +442,9 @@ fun ProfileScreen(
         item(key = "devices") { SettingsRow(Icons.Rounded.PhoneAndroid, stringResource(R.string.profile_devices), 2, 4, navigation.onDevices, trailing = { Chevron() }) }
         item(key = "encryption") { SettingsRow(Icons.Rounded.Key, stringResource(R.string.profile_encryption), 3, 4, navigation.onEncryption, trailing = { Chevron() }) }
         sectionHeader("app", appTitle)
+        val appRowCount = if (updateState == AppUpdateState.Idle) 2 else 3
         item(key = "notifications") {
-            SettingsRow(Icons.Rounded.Notifications, stringResource(R.string.profile_notifications), 0, 2, navigation.onNotifications, trailing = { Chevron() })
+            SettingsRow(Icons.Rounded.Notifications, stringResource(R.string.profile_notifications), 0, appRowCount, navigation.onNotifications, trailing = { Chevron() })
         }
         item(key = "auto-save") {
             val colors = MaterialTheme.colorScheme
@@ -443,12 +455,51 @@ fun ProfileScreen(
                     role = Role.Switch
                     toggleableState = ToggleableState(autoSave)
                 },
-                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+                shapes = ListItemDefaults.segmentedShapes(index = 1, count = appRowCount),
                 colors = ListItemDefaults.segmentedColors(containerColor = lerp(colors.surface, colors.primaryContainer, tint)),
                 leadingContent = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null) },
                 supportingContent = { Text(stringResource(R.string.auto_save_summary)) },
                 trailingContent = { ExpressiveSwitch(checked = autoSave) },
             ) { Text(stringResource(R.string.auto_save_label)) }
+        }
+        when (updateState) {
+            AppUpdateState.Idle -> Unit
+            is AppUpdateState.Available -> item(key = "app-update") {
+                SettingsRow(
+                    icon = Icons.Rounded.SystemUpdate,
+                    label = stringResource(R.string.update_available_label),
+                    index = 2,
+                    count = appRowCount,
+                    onClick = onStartUpdate,
+                    supporting = stringResource(R.string.update_available_summary),
+                    trailing = { Chevron() },
+                )
+            }
+            AppUpdateState.Downloading -> item(key = "app-update") {
+                SettingsRow(
+                    icon = Icons.Rounded.SystemUpdate,
+                    label = stringResource(R.string.update_downloading_label),
+                    index = 2,
+                    count = appRowCount,
+                    trailing = { LoadingIndicator(Modifier.size(28.dp)) },
+                )
+            }
+            AppUpdateState.Downloaded -> item(key = "app-update") {
+                SettingsRow(
+                    icon = Icons.Rounded.SystemUpdate,
+                    label = stringResource(R.string.update_ready_label),
+                    index = 2,
+                    count = appRowCount,
+                    onClick = onCompleteUpdate,
+                    supporting = stringResource(R.string.update_ready_summary),
+                    trailing = {
+                        FilledTonalButton(
+                            onClick = onCompleteUpdate,
+                            shapes = ButtonDefaults.shapes(),
+                        ) { Text(stringResource(R.string.update_restart_action)) }
+                    },
+                )
+            }
         }
         sectionHeader("support", supportTitle)
         item(key = "discord") { SettingsRow(Icons.Rounded.Forum, stringResource(R.string.profile_discord), 0, 3, { onOpenUrl(DISCORD_INVITE) }, trailing = { External() }) }

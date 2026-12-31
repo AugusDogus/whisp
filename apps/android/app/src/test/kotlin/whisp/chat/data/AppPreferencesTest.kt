@@ -57,4 +57,13 @@ class AppPreferencesTest {
         // Expo kept this as camera.preferredPosition.
         assertEquals(Lens.Front, AppPreferences(context).cameraLens)
     }
+
+    @Test
+    fun `dismissed update version code is persisted`() {
+        assertEquals(0, AppPreferences(context).dismissedUpdateVersionCode)
+
+        AppPreferences(context).dismissedUpdateVersionCode = 1037
+
+        assertEquals(1037, AppPreferences(context).dismissedUpdateVersionCode)
+    }
 }

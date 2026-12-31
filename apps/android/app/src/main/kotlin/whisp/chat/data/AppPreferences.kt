@@ -72,6 +72,11 @@ class AppPreferences(context: Context, name: String = "whisp.app") {
         get() = prefs.getBoolean(KEY_LEGACY_MIGRATION_DONE, false)
         set(value) = prefs.edit { putBoolean(KEY_LEGACY_MIGRATION_DONE, value) }
 
+    /** The newest Google Play update versionCode whose prompt the user dismissed. */
+    var dismissedUpdateVersionCode: Int
+        get() = prefs.getInt(KEY_DISMISSED_UPDATE_VERSION, 0)
+        set(value) = prefs.edit { putInt(KEY_DISMISSED_UPDATE_VERSION, value) }
+
     private companion object {
         const val KEY_SIGNAL = "signal.source"
         const val KEY_PERSONAL_COLOR = "signal.personal-color"
@@ -80,6 +85,7 @@ class AppPreferences(context: Context, name: String = "whisp.app") {
         const val KEY_EXPO_TOKEN = "push.expo-token"
         const val KEY_LENS = "camera.lens"
         const val KEY_LEGACY_MIGRATION_DONE = "migration.legacy-done"
+        const val KEY_DISMISSED_UPDATE_VERSION = "updates.dismissed-version"
         const val LENS_FRONT = "front"
         const val LENS_BACK = "back"
     }

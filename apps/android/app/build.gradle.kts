@@ -358,6 +358,7 @@ dependencies {
     implementation(libs.media3.ui.compose)
 
     implementation(libs.firebase.messaging)
+    implementation(libs.play.app.update.ktx)
     implementation(libs.code.scanner)
     implementation(libs.zxing.core)
     implementation(libs.mlkit.barcode)

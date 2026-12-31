@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         appContainer.bootstrapper.onForeground()
+        appContainer.updates.check()
     }
 
     override fun onStop() {
