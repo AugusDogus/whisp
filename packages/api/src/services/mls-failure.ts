@@ -12,7 +12,9 @@ export type MlsFailureReason =
   | "sharing_restricted"
   | "already_viewed"
   /** The whisp was sent before this device joined; its key is not here yet. */
-  | "sent_before_device";
+  | "sent_before_device"
+  /** This client build is below the server's minimum supported version. */
+  | "update_required";
 
 class MlsFailureCause extends Error {
   readonly reason: MlsFailureReason;

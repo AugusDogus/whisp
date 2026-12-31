@@ -72,11 +72,11 @@ object WhispNotifications {
         val deliveryId = when (target) {
             is NotificationTarget.Whisp -> target.deliveryId
             is NotificationTarget.GroupWhisp -> groupDeliveryId(payload)
-            is NotificationTarget.FriendRequest, NotificationTarget.FriendAccepted -> null
+            is NotificationTarget.FriendRequest, NotificationTarget.FriendAccepted, NotificationTarget.UpdateRequired -> null
         }
         if (deliveryId != null && viewed.get(deliveryId) != null) return
         val channel = when (target) {
-            is NotificationTarget.Whisp, is NotificationTarget.GroupWhisp -> CHANNEL_MESSAGES
+            is NotificationTarget.Whisp, is NotificationTarget.GroupWhisp, NotificationTarget.UpdateRequired -> CHANNEL_MESSAGES
             is NotificationTarget.FriendRequest, NotificationTarget.FriendAccepted -> CHANNEL_FRIENDS
         }
         val open = Intent(context, MainActivity::class.java)
@@ -121,6 +121,7 @@ object WhispNotifications {
         is NotificationTarget.GroupWhisp -> "group:${target.groupId}".hashCode()
         is NotificationTarget.FriendRequest -> "request:${target.requestId}".hashCode()
         NotificationTarget.FriendAccepted -> "accepted".hashCode()
+        NotificationTarget.UpdateRequired -> "update-required".hashCode()
     }
 
     /**

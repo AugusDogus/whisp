@@ -204,4 +204,25 @@ class AppUpdaterTest {
 
         assertEquals(AppUpdateState.Idle, updater.state.value)
     }
+
+    @Test
+    fun `startImmediateUpdate launches Play immediate sheet when available and falls back otherwise`() {
+        val fake = FakeAppUpdateManager(context)
+        fake.setUpdateAvailable(1040, AppUpdateType.IMMEDIATE)
+        val updater = updater(fake, AppPreferences(context, "updates.immediate.launch"))
+        var fallbackCalls = 0
+
+        updater.startImmediateUpdate(noopLauncher) { fallbackCalls += 1 }
+        idle()
+
+        assertTrue(fake.isImmediateFlowVisible)
+        assertEquals(0, fallbackCalls)
+
+        val unavailable = FakeAppUpdateManager(context).apply { setUpdateNotAvailable() }
+        updater(unavailable, AppPreferences(context, "updates.immediate.fallback"))
+            .startImmediateUpdate(noopLauncher) { fallbackCalls += 1 }
+        idle()
+
+        assertEquals(1, fallbackCalls)
+    }
 }

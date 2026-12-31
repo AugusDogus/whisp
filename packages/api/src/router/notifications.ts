@@ -6,6 +6,7 @@ import { z } from "zod/v4";
 import { and, eq, ne } from "@acme/db";
 import { PushToken, user } from "@acme/db/schema";
 
+import { AppVersion } from "../services/app-version";
 import { protectedProcedure } from "../trpc";
 
 export const notificationsRouter = {
@@ -18,11 +19,22 @@ export const notificationsRouter = {
         // Native installs name their encryption device, so whisp pushes reach
         // only devices that can open them.
         deviceId: z.uuid().optional(),
+        appVersion: z.string().trim().min(1).max(64).optional(),
+        appBuild: z.number().int().nonnegative().max(2_100_000_000).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.session.user.id;
       const sessionId = ctx.session.session.id;
+      const fromHeaders = AppVersion.fromHeaders(
+        "headers" in ctx ? ctx.headers : undefined,
+      );
+      const appVersion = input.appVersion ?? fromHeaders.appVersion ?? null;
+      const appBuild =
+        input.appBuild ??
+        AppVersion.parseBuild(input.appVersion) ??
+        fromHeaders.appBuild ??
+        null;
 
       // Replace the session's old address and transfer token ownership atomically.
       // The session foreign key prevents revoked sessions from registering again.
@@ -43,6 +55,8 @@ export const notificationsRouter = {
             token: input.token,
             platform: input.platform,
             deviceId: input.deviceId ?? null,
+            appVersion,
+            appBuild,
           })
           .onConflictDoUpdate({
             target: PushToken.token,
@@ -51,6 +65,8 @@ export const notificationsRouter = {
               sessionId,
               platform: input.platform,
               deviceId: input.deviceId ?? null,
+              appVersion,
+              appBuild,
               updatedAt: new Date(),
             },
           })

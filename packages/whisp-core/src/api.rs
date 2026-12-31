@@ -24,6 +24,7 @@ const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(4);
 pub(crate) struct Api {
     base_url: String,
     trpc_source: &'static str,
+    app_version: String,
     expo_origin: String,
     allow_cleartext: bool,
     client: OnceLock<Client>,
@@ -52,6 +53,7 @@ impl Api {
         Self {
             base_url: base_url.trim_end_matches('/').to_owned(),
             trpc_source,
+            app_version: String::new(),
             expo_origin: format!("{callback_scheme}://"),
             allow_cleartext,
             client: OnceLock::new(),
@@ -59,6 +61,11 @@ impl Api {
             #[cfg(test)]
             resolver: OnceLock::new(),
         }
+    }
+
+    pub(crate) fn with_app_version(mut self, version: String) -> Self {
+        self.app_version = version;
+        self
     }
 
     pub(crate) fn base_url(&self) -> &str {
@@ -102,6 +109,9 @@ impl Api {
         path: &str,
     ) -> Result<T, CoreError> {
         let mut request = request.header("x-trpc-source", self.trpc_source);
+        if !self.app_version.is_empty() {
+            request = request.header("x-whisp-app-version", &self.app_version);
+        }
         if !cookie.is_empty() {
             request = request.header(header::COOKIE, cookie);
         }

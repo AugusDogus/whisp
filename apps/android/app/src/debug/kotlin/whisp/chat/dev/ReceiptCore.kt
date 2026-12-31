@@ -33,6 +33,7 @@ internal class ReceiptCore(private val context: Context, private val scope: Coro
     override suspend fun startLiveUpdates() = Subscription(NoHandle)
     override suspend fun prepareDevice() = DeviceInfo("preview")
     override suspend fun reshareSentKeys() = 0u
+    override suspend fun checkAppVersion() = AppUpdatePolicy.Supported
     override suspend fun safetyStatus() = SafetyStatus.Allowed
     override suspend fun conversationEncryption(target: ConversationTarget) = ConversationEncryption.NotEstablished
 

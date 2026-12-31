@@ -29,6 +29,9 @@ final class AppModel {
   private(set) var ownProfile: DiscordProfileModel?
   /// Why the session could not be restored (locked Keychain, unreadable record).
   private(set) var startupProblem: Problem?
+  /// Server-driven minimum build requirement; `.supported` until proven otherwise.
+  private(set) var updatePolicy: AppUpdatePolicy = .supported
+  private(set) var isCheckingUpdate = false
   private(set) var friends: Loadable<[Friend]> = .loading {
     didSet {
       rebuildFriendIndex()
@@ -152,6 +155,7 @@ final class AppModel {
     started = true
     observe()
     // Sweep crash leftovers during migration, before a restored session can create captures.
+    async let versionCheck: Void = checkAppVersion()
     async let live: Void = resumeLiveUpdates()
     let dirs = directories
     let coreRef = core
@@ -174,6 +178,7 @@ final class AppModel {
     _ = await (prepDirs, cleanup)
     await restoreSession()
     await live
+    await versionCheck
     #if DEBUG
       await signInFromLaunchArgument()
     #endif
@@ -183,6 +188,7 @@ final class AppModel {
   /// not delete because the app was suspended mid-release.
   func activate() async {
     guard started else { return }
+    async let versionCheck: Void = checkAppVersion()
     async let live: Void = resumeLiveUpdates()
     let coreRef = core
     async let purge: Void = Task.detached(priority: .userInitiated) {
@@ -192,14 +198,27 @@ final class AppModel {
       }
     }.value
     guard account != nil else {
-      _ = await (live, purge)
+      _ = await (versionCheck, live, purge)
       return
     }
     sends.runNow(jobIds: nil)
     onActive?()
     async let device: Void = prepareDevice()
     async let lists: Void = refresh()
-    _ = await (live, purge, device, lists)
+    _ = await (versionCheck, live, purge, device, lists)
+  }
+
+  /// Checks whether this build is still supported by the server. Offline and
+  /// transient network errors leave the current policy unchanged.
+  func checkAppVersion() async {
+    guard !isCheckingUpdate else { return }
+    isCheckingUpdate = true
+    defer { isCheckingUpdate = false }
+    do {
+      updatePolicy = try await core.checkAppVersion()
+    } catch {
+      Logger.app.notice("Checking app version failed: \(error.localizedDescription, privacy: .private)")
+    }
   }
 
   /// The app left the foreground: stop polling until the next activation.
@@ -803,6 +822,9 @@ final class AppModel {
   @discardableResult
   func open(_ target: NotificationTarget) -> Task<Void, Never>? {
     cancelNotification()
+    if case .updateRequired = target {
+      return Task { await checkAppVersion() }
+    }
     guard session != .signedOut else { return nil }
     pendingFriendLink = nil
     router.notificationGeneration += 1
@@ -885,6 +907,8 @@ final class AppModel {
       router.friendsSheet = .addFriends
     case .friendAccepted:
       break
+    case .updateRequired:
+      Task { await checkAppVersion() }
     }
   }
 

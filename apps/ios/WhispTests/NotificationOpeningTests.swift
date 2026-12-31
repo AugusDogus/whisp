@@ -236,4 +236,28 @@ private final class DelayedNotificationCore: StubCore, @unchecked Sendable {
     #expect(model.router.viewer?.entries.map(\.item.deliveryId) == ["d-1", "d-2"])
     #expect(model.router.opening == nil)
   }
+
+  @Test func updateRequiredNotificationAndVersionCheckGateTheApp() async throws {
+    final class VersionCore: StubCore, @unchecked Sendable {
+      let result = Mutex<Result<AppUpdatePolicy, CoreError>>(.success(.supported))
+      override func checkAppVersion() async throws -> AppUpdatePolicy { try result.withLock { try $0.get() } }
+    }
+    let core = VersionCore()
+    let model = makeModel(core)
+    let required = AppUpdatePolicy.updateRequired(
+      minBuild: 1050, updateUrl: "itms-beta://", message: "Update whisp to continue.")
+    core.result.withLock { $0 = .success(required) }
+    await model.open(.updateRequired)?.value
+    #expect(model.updatePolicy == required)
+    #expect(model.router.opening == nil)
+
+    // Transient network error preserves the current policy instead of clearing or falsely blocking.
+    core.result.withLock { $0 = .failure(.Network(reason: "offline")) }
+    await model.checkAppVersion()
+    #expect(model.updatePolicy == required)
+
+    core.result.withLock { $0 = .success(.supported) }
+    await model.checkAppVersion()
+    #expect(model.updatePolicy == .supported)
+  }
 }

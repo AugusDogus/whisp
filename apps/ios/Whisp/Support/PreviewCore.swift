@@ -145,6 +145,8 @@
       return 0
     }
 
+    func checkAppVersion() async throws -> AppUpdatePolicy { .supported }
+
     func devices() async throws -> [RegisteredDevice] {
       try await network("devices")
       return state.withLock { $0.devices }

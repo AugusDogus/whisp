@@ -8,24 +8,35 @@ struct RootView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    let cover = model.onboardingComplete && model.startupProblem == nil ? model.router.notificationCover : nil
+    let cover = model.onboardingComplete && model.startupProblem == nil && model.updatePolicy == .supported
+      ? model.router.notificationCover : nil
     let animate = !reduceMotion && cover?.isMessage != true
     ZStack {
-      switch model.session {
-      case .unknown:
-        if cover?.isMessage == true {
-          Theme.Ink.deep.ignoresSafeArea()
-        } else {
-          LaunchView()
+      if case .updateRequired(_, let updateUrl, let message) = model.updatePolicy {
+        UpdateRequiredView(
+          message: message,
+          updateURL: updateUrl,
+          checking: model.isCheckingUpdate,
+          onCheckAgain: { Task { await model.checkAppVersion() } }
+        )
+      } else {
+        switch model.session {
+        case .unknown:
+          if cover?.isMessage == true {
+            Theme.Ink.deep.ignoresSafeArea()
+          } else {
+            LaunchView()
+          }
+        case .signedOut:
+          SignInView()
+        case .signedIn where !model.onboardingComplete:
+          OnboardingView()
+        case .signedIn:
+          MainTabView()
         }
-      case .signedOut:
-        SignInView()
-      case .signedIn where !model.onboardingComplete:
-        OnboardingView()
-      case .signedIn:
-        MainTabView()
       }
     }
+    .animation(animate ? .smooth(duration: 0.35) : nil, value: model.updatePolicy)
     .animation(animate ? .smooth(duration: 0.35) : nil, value: model.session)
     .animation(animate ? .smooth(duration: 0.35) : nil, value: model.onboardingComplete)
     .background {
@@ -89,6 +100,62 @@ struct LaunchView: View {
     }
     .preferredColorScheme(.dark)
     .problemAlert($signOutProblem)
+  }
+}
+
+/// Shown when this build is below the server's minimum supported version.
+struct UpdateRequiredView: View {
+  let message: String
+  let updateURL: String
+  let checking: Bool
+  let onCheckAgain: () -> Void
+  @Environment(\.openURL) private var openURL
+
+  var body: some View {
+    ZStack {
+      AmbientBackground()
+      VStack(spacing: 32) {
+        Spacer()
+        WhispMark()
+          .foregroundStyle(.white)
+          .frame(height: 72)
+        ProblemCard(
+          problem: Problem(kind: .failure, title: "Update whisp", message: message),
+          systemImage: "arrow.down.app"
+        ) {
+          VStack(spacing: 12) {
+            if let url = URL(string: updateURL) {
+              Button {
+                openURL(url)
+              } label: {
+                Text("Update whisp")
+                  .font(.headline)
+                  .frame(maxWidth: .infinity)
+              }
+              .buttonStyle(.glassProminent)
+              .tint(Theme.mediaAction)
+              .foregroundStyle(Theme.onMediaAction)
+            }
+            Button(action: onCheckAgain) {
+              Group {
+                if checking {
+                  ProgressView()
+                } else {
+                  Text("Check Again")
+                }
+              }
+              .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
+            .disabled(checking)
+          }
+          .padding(.top, 4)
+        }
+        .padding(.horizontal)
+        Spacer()
+      }
+    }
+    .preferredColorScheme(.dark)
   }
 }
 

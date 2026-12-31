@@ -223,6 +223,7 @@ val FailureReason.code: String
         FailureReason.SIGNED_OUT -> "signed_out"
         FailureReason.SHARING_RESTRICTED -> "sharing_restricted"
         FailureReason.DEVICE_UNAVAILABLE -> "device_unavailable"
+        FailureReason.UPDATE_REQUIRED -> "update_required"
         FailureReason.RECIPIENT_UPDATE_REQUIRED -> "recipient_update_required"
         FailureReason.RECIPIENTS_CHANGED -> "recipients_changed"
         FailureReason.EXPIRED -> "expired"

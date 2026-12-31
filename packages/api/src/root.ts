@@ -1,3 +1,4 @@
+import { appRouter as appVersionRouter } from "./router/app";
 import { authRouter } from "./router/auth";
 import { friendsRouter } from "./router/friends";
 import { groupsRouter } from "./router/groups";
@@ -9,6 +10,7 @@ import { waitlistRouter } from "./router/waitlist";
 import { createTRPCRouter } from "./trpc";
 
 export const appRouter = createTRPCRouter({
+  app: appVersionRouter,
   auth: authRouter,
   friends: friendsRouter,
   groups: groupsRouter,

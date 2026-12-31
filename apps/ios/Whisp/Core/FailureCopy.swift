@@ -23,6 +23,7 @@ enum FailureCopy {
     case .signedOut: "Sign in again to finish sending this whisp."
     case .sharingRestricted: "You can't send whisps right now. Check Profile for details."
     case .deviceUnavailable: "whisp is still setting up on this \(DeviceNoun.current). Reopen whisp, then try again."
+    case .updateRequired: "This version of whisp is no longer supported. Update whisp to continue."
     case .recipientUpdateRequired: needsUpdate(names)
     case .recipientsChanged: "Someone you picked can't get whisps from you right now. Try sending it again."
     case .expired: "This whisp expired before it could send. Take it again."

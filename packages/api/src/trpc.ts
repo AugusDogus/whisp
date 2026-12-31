@@ -16,6 +16,7 @@ import type { Auth } from "@acme/auth";
 import { db } from "@acme/db/client";
 
 import { apiEnv } from "./env";
+import { AppVersion } from "./services/app-version";
 import { ContentAccess } from "./services/content-access";
 import { DatabaseFailure } from "./services/database-failure";
 import { MlsFailure } from "./services/mls-failure";
@@ -214,9 +215,19 @@ export const publicProcedure = t.procedure
  */
 export const protectedProcedure = t.procedure
   .use(timingMiddleware)
-  .use(({ ctx, next }) => {
+  .use(({ ctx, next, path }) => {
     if (!ctx.session?.user) {
       throw new TRPCError({ code: "UNAUTHORIZED" });
+    }
+    if (path !== "notifications.removePushToken" && !path.startsWith("auth.")) {
+      const version = AppVersion.checkHeaders(ctx.headers);
+      if (version.kind === "update_required") {
+        MlsFailure.throw(
+          "PRECONDITION_FAILED",
+          "update_required",
+          version.message,
+        );
+      }
     }
     return next({
       ctx: {

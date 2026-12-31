@@ -52,6 +52,14 @@ await client.executeMultiple(
     new URL("../../../db/drizzle/0013_push_token_device.sql", import.meta.url),
   ).text(),
 );
+await client.executeMultiple(
+  await Bun.file(
+    new URL(
+      "../../../db/drizzle/0023_push_token_app_version.sql",
+      import.meta.url,
+    ),
+  ).text(),
+);
 const legacy = await db.query.PushToken.findFirst();
 
 beforeEach(async () => {
@@ -246,4 +254,78 @@ test("deleting the account cascades through sessions to device registrations", a
   });
   await db.delete(schema.user).where(eq(schema.user.id, "me"));
   expect(await db.query.PushToken.findMany()).toHaveLength(0);
+});
+
+test("outdated devices receive an update-required push instead of normal content", async () => {
+  await account("me").registerPushToken({
+    token: "ExponentPushToken[old-ios]",
+    platform: "ios",
+    appVersion: "0.4.25 (1035)",
+    appBuild: 1035,
+  });
+  await account("me", "me-other").registerPushToken({
+    token: "ExponentPushToken[new-ios]",
+    platform: "ios",
+    appVersion: "0.4.29 (1040)",
+    appBuild: 1040,
+  });
+  const stored = await db.query.PushToken.findMany({
+    columns: { token: true, appVersion: true, appBuild: true },
+  });
+  expect(stored).toEqual(
+    expect.arrayContaining([
+      {
+        token: "ExponentPushToken[old-ios]",
+        appVersion: "0.4.25 (1035)",
+        appBuild: 1035,
+      },
+      {
+        token: "ExponentPushToken[new-ios]",
+        appVersion: "0.4.29 (1040)",
+        appBuild: 1040,
+      },
+    ]),
+  );
+
+  const prev = process.env.MIN_SUPPORTED_BUILD_IOS;
+  process.env.MIN_SUPPORTED_BUILD_IOS = "1040";
+  const sent: Record<string, unknown>[] = [];
+  const fetchMock = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        sent.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return Response.json({ data: [{ status: "ok" }] });
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  try {
+    await sendNotificationToUser(
+      db,
+      "me",
+      "New whisp",
+      "Alice sent you a whisp",
+      {
+        type: "message",
+        deliveryId: "d1",
+      },
+    );
+    expect(sent).toHaveLength(2);
+    const oldPush = sent.find((p) => p.to === "ExponentPushToken[old-ios]");
+    const newPush = sent.find((p) => p.to === "ExponentPushToken[new-ios]");
+    expect(oldPush).toMatchObject({
+      title: "Update whisp",
+      body: "You have a new whisp. Update whisp to open it.",
+      data: { type: "update_required" },
+    });
+    expect(newPush).toMatchObject({
+      title: "New whisp",
+      body: "Alice sent you a whisp",
+      data: { type: "message", deliveryId: "d1" },
+    });
+  } finally {
+    fetchMock.mockRestore();
+    if (prev === undefined) delete process.env.MIN_SUPPORTED_BUILD_IOS;
+    else process.env.MIN_SUPPORTED_BUILD_IOS = prev;
+  }
 });

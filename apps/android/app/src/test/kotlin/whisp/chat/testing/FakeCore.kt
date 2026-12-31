@@ -1,6 +1,7 @@
 package whisp.chat.testing
 
 import whisp.chat.core.Account
+import whisp.chat.core.AppUpdatePolicy
 import whisp.chat.core.AuthProvider
 import whisp.chat.core.BlockedUser
 import whisp.chat.core.ConversationEncryption
@@ -106,6 +107,7 @@ open class FakeCore : WhispCoreInterface {
     var onRefreshForNotification: suspend (NotificationTarget) -> Unit = { notImplemented("refresh_for_notification") }
     var onPrepareDevice: suspend () -> DeviceInfo = { notImplemented("prepare_device") }
     var onReshareSentKeys: suspend () -> UInt = { notImplemented("reshare_sent_keys") }
+    var onCheckAppVersion: suspend () -> AppUpdatePolicy = { AppUpdatePolicy.Supported }
     var counts = InboxCounts(0u, 0u, 0u)
     var steps: ArrayDeque<() -> SendStep> = ArrayDeque()
     var onReportInterruption: suspend (String, SendInterruption) -> SendStep = { _, _ ->
@@ -194,6 +196,11 @@ open class FakeCore : WhispCoreInterface {
     override suspend fun prepareDevice(): DeviceInfo = onPrepareDevice()
 
     override suspend fun reshareSentKeys(): UInt = onReshareSentKeys()
+
+    override suspend fun checkAppVersion(): AppUpdatePolicy {
+        calls += "checkAppVersion"
+        return onCheckAppVersion()
+    }
 
     override suspend fun devices(): List<RegisteredDevice> = onDevices()
 
