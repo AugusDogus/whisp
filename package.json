@@ -28,7 +28,6 @@
     "ui-add": "turbo run ui-add"
   },
   "devDependencies": {
-    "@turbo/gen": "^2.8.11",
     "oxfmt": "^0.35.0",
     "oxlint": "^1.50.0",
     "turbo": "^2.8.11",
@@ -42,7 +41,6 @@
       "packages/db",
       "packages/ui",
       "packages/validators",
-      "tooling/github",
       "tooling/native-dev",
       "tooling/tailwind",
       "tooling/typescript"
@@ -67,10 +65,5 @@
       }
     }
   },
-  "overrides": {
-    "@types/minimatch": "5.1.2"
-  },
-  "trustedDependencies": [
-    "core-js-pure"
-  ]
+  "trustedDependencies": []
 }

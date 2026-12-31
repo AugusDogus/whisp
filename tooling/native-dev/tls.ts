@@ -44,8 +44,8 @@ const nameConstraints = (names: string[]) =>
     .join(",")}`;
 
 /** Creates the CA, and (re)issues it and the server certificate when the set of
- * host names changes. Returns the CA path that clients must trust. */
-export function ensureCertificates(): string {
+ * host names changes. */
+export function ensureCertificates(): void {
   mkdirSync(paths.tls, { recursive: true });
   const caKey = join(paths.tls, "ca.key");
   const names = hosts();
@@ -101,7 +101,7 @@ export function ensureCertificates(): string {
     existsSync(hostsFile) &&
     readFileSync(hostsFile, "utf8") === wanted
   )
-    return paths.caCert;
+    return;
 
   const san = names.map(subjectAltName).join(",");
   const csr = join(paths.tls, "server.csr");
@@ -154,5 +154,4 @@ export function ensureCertificates(): string {
     paths.serverCert,
   ]);
   writeFileSync(hostsFile, wanted);
-  return paths.caCert;
 }

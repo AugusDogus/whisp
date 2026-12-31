@@ -38,7 +38,7 @@ const processNames: readonly ProcessName[] = ["sqld", "services", "api"];
 // A process is recorded only once it has started, so a failed `up` never
 // leaves a placeholder pid that `down` would turn into kill(-0), which signals
 // the caller's own process group.
-type State = { pids: Partial<Record<ProcessName, number>>; startedAt: string };
+type State = { pids: Partial<Record<ProcessName, number>> };
 
 const info = (message: string) => console.error(`[native-dev] ${message}`);
 
@@ -213,11 +213,7 @@ async function up() {
   const save = () =>
     writeFileSync(
       paths.state,
-      JSON.stringify(
-        { pids, startedAt: new Date().toISOString() } satisfies State,
-        null,
-        2,
-      ),
+      JSON.stringify({ pids } satisfies State, null, 2),
     );
   save();
 
