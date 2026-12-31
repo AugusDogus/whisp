@@ -32,6 +32,8 @@ enum Phase {
     Encrypt,
     Publish {
         descriptor: Descriptor,
+        #[serde(default)]
+        finalized: bool,
     },
     // No transfer has been handed to a platform worker yet. Retried transfers
     // use Authorize, whose status check reconciles ambiguous upload outcomes.
@@ -63,6 +65,17 @@ struct Job {
     /// was sealed (for example, friends who had not upgraded). They are skipped.
     #[serde(default)]
     undelivered: Vec<String>,
+    /// True when the send includes a pre-CNSA recipient and uploads the
+    /// X25519-encrypted compatibility copy (`ciphertext.legacy.age`) instead of
+    /// the post-quantum ciphertext (`ciphertext.age`).
+    #[serde(default)]
+    legacy_ciphertext: bool,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PreparedEncryption {
+    conversation_id: String,
+    ciphersuite: u16,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,6 +95,8 @@ fn ready_by_default() -> bool {
 #[serde(rename_all = "camelCase")]
 struct Prepared {
     conversations: Vec<Conversation>,
+    #[serde(default)]
+    encryption: Vec<PreparedEncryption>,
     #[serde(default)]
     receipt_targets: Vec<history::Target>,
     #[serde(default)]
@@ -202,11 +217,20 @@ fn cleanup(dir: &Path) -> Result<(), MlsError> {
         "compressed",
         "compressed.partial",
         "ciphertext.age",
+        "ciphertext.legacy.age",
         "multipart",
     ] {
         remove(&dir.join(name))?;
     }
     Ok(())
+}
+
+fn upload_ciphertext(dir: &Path, job: &Job) -> PathBuf {
+    dir.join(if job.legacy_ciphertext {
+        "ciphertext.legacy.age"
+    } else {
+        "ciphertext.age"
+    })
 }
 #[uniffi::export]
 pub fn enqueue_send_job(config: String, input: String) -> Result<String, MlsError> {
@@ -263,6 +287,7 @@ pub fn enqueue_send_job(config: String, input: String) -> Result<String, MlsErro
             group_id: input.group_id,
             phase: Phase::Compress,
             undelivered: Vec::new(),
+            legacy_ciphertext: false,
         };
         save(&c, &job)?;
         Ok(job.id)
@@ -436,10 +461,12 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
         Phase::Encrypt => {
             // An interrupted encryption has no published descriptor, so discard it.
             remove(&dir.join("ciphertext.age"))?;
-            let key = encrypt_attachment_sync(
+            remove(&dir.join("ciphertext.legacy.age"))?;
+            let key = encrypt_attachment_pq_sync(
                 dir.join("compressed").to_string_lossy().into_owned(),
                 dir.join("ciphertext.age").to_string_lossy().into_owned(),
             )?;
+            job.legacy_ciphertext = false;
             job.phase = Phase::Publish {
                 descriptor: Descriptor {
                     version: 1,
@@ -454,9 +481,15 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
                     .into(),
                     thumbhash: None,
                 },
+                finalized: false,
             };
         }
-        Phase::Publish { descriptor } => {
+        Phase::Publish {
+            descriptor,
+            finalized,
+        } => {
+            let mut descriptor = descriptor.clone();
+            let already_finalized = *finalized;
             // The same OS lock guards foreground receives, provisioning and reset.
             let _device = DeviceLease::acquire(&c.root)?;
             let (prepared, identity) = prepare(c, &api, job)?;
@@ -483,6 +516,49 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
                 }
             }
             let sealed = sending.len();
+            if sealed == 0 {
+                // Nobody can receive it, so there is nothing to upload.
+                job.undelivered = waiting;
+                job.phase = Phase::Failed {
+                    message: UNREACHABLE.into(),
+                    reason: SendReason::RecipientUpdateRequired,
+                };
+                save(c, job)?;
+                cleanup(&dir)?;
+                return Ok(SendStep::Failed {
+                    message: UNREACHABLE.into(),
+                });
+            }
+            if !already_finalized {
+                // Use post-quantum attachment encryption whenever every ready
+                // conversation in this send uses CNSA 2.0 (0x0906, guaranteed
+                // to support age::pq decryption). If any recipient is on an
+                // older build (or an older server omits `encryption`), stream
+                // a legacy X25519 copy directly in memory so they can still
+                // open the whisp without ever writing plaintext to disk.
+                let all_cnsa = sending.iter().all(|conv_id| {
+                    prepared.encryption.iter().any(|entry| {
+                        entry.conversation_id == *conv_id
+                            && entry.ciphersuite == MlsCiphersuite::Cnsa.codepoint()
+                    })
+                });
+                if !all_cnsa && crate::attachment::is_pq_key(&descriptor.key) {
+                    let legacy_path = dir.join("ciphertext.legacy.age");
+                    remove(&legacy_path)?;
+                    let legacy_key = crate::attachment::reencrypt_attachment_legacy_sync(
+                        dir.join("ciphertext.age").to_string_lossy().into_owned(),
+                        &descriptor.key,
+                        legacy_path.to_string_lossy().into_owned(),
+                    )?;
+                    descriptor.key = legacy_key;
+                    job.legacy_ciphertext = true;
+                }
+                job.phase = Phase::Publish {
+                    descriptor: descriptor.clone(),
+                    finalized: true,
+                };
+                save(c, job)?;
+            }
             publish_all(&sending, |id| {
                 let copies = match receipts.get(id) {
                     Some((delivery, recipient)) => history::Receipt {
@@ -502,33 +578,19 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
                 conversation::send(
                     &api,
                     id,
-                    descriptor,
+                    &descriptor,
                     prepared.supports_atomic_begin,
                     prepared.supports_application_publish,
                     &copies,
                 )
             })?;
             job.undelivered = waiting;
-            if sealed > 0 {
-                // Kept until no recipient has it unread, for their newer devices.
-                crate::held::hold(c, descriptor)?;
-            }
-            if sealed == 0 {
-                // Nobody can receive it, so there is nothing to upload.
-                job.phase = Phase::Failed {
-                    message: UNREACHABLE.into(),
-                    reason: SendReason::RecipientUpdateRequired,
-                };
-                save(c, job)?;
-                cleanup(&dir)?;
-                return Ok(SendStep::Failed {
-                    message: UNREACHABLE.into(),
-                });
-            }
+            // Kept until no recipient has it unread, for their newer devices.
+            crate::held::hold(c, &descriptor)?;
             job.phase = Phase::AuthorizeFresh;
         }
         Phase::AuthorizeFresh => {
-            let size = fs::metadata(dir.join("ciphertext.age"))
+            let size = fs::metadata(upload_ciphertext(&dir, job))
                 .map_err(|_| MlsError::protocol("ciphertext metadata read"))?
                 .len();
             job.phase = Phase::Upload {
@@ -565,7 +627,7 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
                     );
                 }
                 DeliveryStatus::Pending if matches!(job.phase, Phase::Authorize) => {
-                    let size = fs::metadata(dir.join("ciphertext.age"))
+                    let size = fs::metadata(upload_ciphertext(&dir, job))
                         .map_err(|_| MlsError::protocol("ciphertext metadata read"))?
                         .len();
                     job.phase = Phase::Upload {
@@ -577,7 +639,7 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
                         Phase::Upload { url } => SendStep::Upload {
                             transfer: SendUpload {
                                 url: url.clone(),
-                                file: dir.join("ciphertext.age").to_string_lossy().into_owned(),
+                                file: upload_ciphertext(&dir, job).to_string_lossy().into_owned(),
                                 id,
                             },
                         },
@@ -604,7 +666,7 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
         return Ok(SendStep::Upload {
             transfer: SendUpload {
                 url: url.clone(),
-                file: dir.join("ciphertext.age").to_string_lossy().into_owned(),
+                file: upload_ciphertext(&dir, job).to_string_lossy().into_owned(),
                 id,
             },
         });

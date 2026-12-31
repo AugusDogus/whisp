@@ -132,6 +132,50 @@ pub fn encrypt_attachment_pq_sync(
     encrypt_attachment_with_key(input_path, output_path, generate_storage_key())
 }
 
+pub(crate) fn is_pq_key(key: &str) -> bool {
+    key.starts_with("AGE-SECRET-KEY-PQ-1")
+}
+
+/// Streams a post-quantum attachment ciphertext directly into a legacy X25519
+/// ciphertext in memory (never writing plaintext to disk) when a send includes
+/// a recipient on a pre-0.4.28 build that only decrypts X25519 attachments.
+pub(crate) fn reencrypt_attachment_legacy_sync(
+    input_path: String,
+    pq_key: &str,
+    output_path: String,
+) -> Result<String, MlsError> {
+    let source = AgeKey::parse(pq_key)?;
+    let legacy_key = generate_legacy_attachment_key();
+    let target = AgeKey::parse(&legacy_key)?;
+    let input = File::open(input_path).map_err(|_| MlsError::protocol("attachment read"))?;
+    let decryptor =
+        age::Decryptor::new_buffered(io::BufReader::with_capacity(ATTACHMENT_BUFFER_SIZE, input))
+            .map_err(|_| MlsError::protocol("attachment decoding"))?;
+    let mut reader = decryptor
+        .decrypt(std::iter::once(source.as_identity()))
+        .map_err(|_| MlsError::protocol("attachment authentication"))?;
+    let mut out =
+        output(&output_path).map_err(|_| MlsError::protocol("attachment output creation"))?;
+    let result = (|| {
+        let encryptor = target.encryptor("attachment encryption setup")?;
+        let mut writer = encryptor
+            .wrap_output(&mut out)
+            .map_err(|_| MlsError::protocol("attachment encryption"))?;
+        io::copy(&mut reader, &mut writer)
+            .map_err(|_| MlsError::protocol("attachment encryption"))?;
+        writer
+            .finish()
+            .map_err(|_| MlsError::protocol("attachment encryption finalization"))?;
+        out.sync_all()
+            .map_err(|_| MlsError::protocol("attachment flush"))?;
+        Ok(legacy_key)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(output_path);
+    }
+    result
+}
+
 fn encrypt_attachment_with_key(
     input_path: String,
     output_path: String,
@@ -426,6 +470,28 @@ mod tests {
         )
         .unwrap();
         assert_eq!(fs::read(&legacy_out).unwrap(), payload);
+
+        let rewrapped_ct = dir.join("rewrapped.age");
+        let rewrapped_out = dir.join("rewrapped.plain");
+        let pq_key2 = encrypt_attachment_pq_sync(
+            src.to_string_lossy().into_owned(),
+            dir.join("pq2.age").to_string_lossy().into_owned(),
+        )
+        .unwrap();
+        let rewrapped_key = reencrypt_attachment_legacy_sync(
+            dir.join("pq2.age").to_string_lossy().into_owned(),
+            &pq_key2,
+            rewrapped_ct.to_string_lossy().into_owned(),
+        )
+        .unwrap();
+        assert!(rewrapped_key.starts_with("AGE-SECRET-KEY-1"));
+        decrypt_attachment_sync(
+            rewrapped_ct.to_string_lossy().into_owned(),
+            rewrapped_out.to_string_lossy().into_owned(),
+            rewrapped_key,
+        )
+        .unwrap();
+        assert_eq!(fs::read(&rewrapped_out).unwrap(), payload);
 
         let _ = fs::remove_dir_all(dir);
     }
