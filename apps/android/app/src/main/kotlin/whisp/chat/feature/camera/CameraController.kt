@@ -7,7 +7,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.camera2.CaptureRequest
-import android.os.Build
 import androidx.annotation.VisibleForTesting
 import androidx.camera.camera2.interop.camera2Interop
 import androidx.camera.core.Camera
@@ -61,10 +60,10 @@ internal fun photoCapture(lens: Lens, withVideo: Boolean): ImageCapture =
     ImageCapture.Builder()
         .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
         .apply {
-            // With video bound, CameraX meters with the torch. On Pixels the snapshot
-            // can revert to ALWAYS_FLASH and lose the light for just the saved frame.
-            // Keep torch-compatible AE on the still without forcing the LED on.
-            if (lens == Lens.Back && withVideo && Build.MANUFACTURER == "Google" && Build.MODEL.startsWith("Pixel ")) {
+            // With video bound, CameraX 1.7 uses torch-as-flash, but snapshots session
+            // options before torchApplyCapture turns the torch on. Keep torch-compatible
+            // AE on the still request without forcing the LED on.
+            if (lens == Lens.Back && withVideo) {
                 camera2Interop {
                     stillCaptureRequest[CaptureRequest.CONTROL_AE_MODE] = CaptureRequest.CONTROL_AE_MODE_ON
                 }
@@ -247,12 +246,14 @@ class CameraController(private val context: Context) {
             release()
             var photo = photoCapture(lens, withVideo = true)
             camera = try {
-                if (lens == Lens.Back && Build.MANUFACTURER == "Google" && Build.MODEL == "Pixel 8 Pro") {
+                if (lens == Lens.Back) {
                     val torch = PhotoTorch()
                     val session = SessionConfig.Builder(listOf(preview, photo, videoCapture))
                         .camera2Interop { repeatingCaptureCallback = torch.callback() }
                         .build()
-                    provider.bindToLifecycle(owner, selector, session).also { photoTorch = torch }
+                    provider.bindToLifecycle(owner, selector, session).also { bound ->
+                        photoTorch = torch.takeIf { bound.cameraInfo.hasFlashUnit() }
+                    }
                 } else {
                     provider.bindToLifecycle(owner, selector, preview, photo, videoCapture)
                 }

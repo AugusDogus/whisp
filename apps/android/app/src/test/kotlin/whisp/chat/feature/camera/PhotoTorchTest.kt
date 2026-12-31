@@ -113,6 +113,24 @@ class PhotoTorchTest {
     }
 
     @Test
+    fun `a live camera whose torch never reports FIRED still saves after the metering window`() = runTest {
+        val torch = PhotoTorch()
+        val events = mutableListOf<String>()
+        val result = async {
+            torch.capture(FlashMode.On, { events.add("torch $it") }) {
+                events.add("photo")
+                true
+            }
+        }
+        yield()
+        torch.frame(CaptureResult.CONTROL_AE_STATE_CONVERGED, CaptureResult.FLASH_STATE_READY)
+        delay(500)
+        assertEquals(listOf("torch true"), events)
+        assertTrue(result.await())
+        assertEquals(listOf("torch true", "photo", "torch false"), events)
+    }
+
+    @Test
     fun `a dark timeout or cancellation switches the torch off without saving`() = runTest {
         for (cancel in listOf(false, true)) {
             val events = mutableListOf<Boolean>()

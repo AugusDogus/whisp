@@ -10,13 +10,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Pixel video snapshots can report TORCH and converged exposure while the LED
- * is still READY. Meter Auto before lighting, then wait for an exposed, lit
- * preview frame. Keep the same torch as video through the JPEG capture.
+ * With VideoCapture bound, CameraX 1.7 runs torch-as-flash using session options
+ * snapshotted before the torch is turned on, and some HALs report converged
+ * exposure while the LED is still READY. Meter Auto before lighting, enable the
+ * torch before takePicture so the snapshot inherits it, and wait for a lit,
+ * settled preview frame.
  */
 internal class PhotoTorch {
     private enum class Exposure(val lit: Boolean = false) {
-        Waiting, Bright, Dark, JustLit(true), Adjusting(true), Settled(true)
+        Waiting, Unlit, Bright, Dark, JustLit(true), Adjusting(true), Settled(true)
     }
 
     private val exposure = MutableStateFlow(Exposure.Waiting)
@@ -45,7 +47,7 @@ internal class PhotoTorch {
                 when {
                     ae == CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED -> Exposure.Dark
                     settled -> Exposure.Bright
-                    else -> Exposure.Waiting
+                    else -> Exposure.Unlit
                 }
             }
         }
@@ -63,15 +65,17 @@ internal class PhotoTorch {
         try {
             torch(true)
             // Give metering a chance to start from the first lit result. Torch
-            // startup alone can consume the entire window on the Pixel 8 Pro.
+            // startup alone can consume the early frames.
             withTimeoutOrNull(1500) {
                 exposure.first { it.lit }
                 withTimeoutOrNull(250) { exposure.first { it == Exposure.Adjusting || it == Exposure.Settled } }
                 // Bright scenes may stay converged throughout.
                 if (exposure.value != Exposure.JustLit) exposure.first { it == Exposure.Settled }
             }
-            // A moving subject may keep metering busy. Still require actual light.
-            if (!exposure.value.lit) return false
+            // No frames arrived at all (stalled camera). Live cameras whose HAL
+            // never reports FLASH_STATE_FIRED during torch mode still save once
+            // the metering window elapses.
+            if (exposure.value == Exposure.Waiting) return false
             return save()
         } finally {
             torch(false)
