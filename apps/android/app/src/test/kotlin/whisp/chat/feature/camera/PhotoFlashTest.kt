@@ -41,10 +41,14 @@ class PhotoFlashTest {
     }
 
     @Test
-    fun `other devices keep their own flash pipeline`() {
-        ShadowBuild.setManufacturer("TCL")
-        ShadowBuild.setModel("9465G")
-        assertNull(photoCapture(Lens.Back, withVideo = true).option(CaptureRequest.CONTROL_AE_MODE))
+    fun `other Android devices also keep torch exposure on rear video snapshots`() {
+        for ((manufacturer, model) in listOf("samsung" to "SM-S921U1", "TCL" to "9465G")) {
+            ShadowBuild.setManufacturer(manufacturer)
+            ShadowBuild.setModel(model)
+            val capture = photoCapture(Lens.Back, withVideo = true)
+            assertEquals(CaptureRequest.CONTROL_AE_MODE_ON, capture.option(CaptureRequest.CONTROL_AE_MODE))
+            assertNull(capture.option(CaptureRequest.FLASH_MODE))
+        }
     }
 
     private fun ImageCapture.option(key: CaptureRequest.Key<Int>): Any? {
