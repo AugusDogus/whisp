@@ -18,7 +18,12 @@ use tokio::task::JoinHandle;
 use whisp_mls::MlsError;
 
 /// How long new rows may wait for kinds already on this device.
+/// Unoptimized debug builds run post-quantum ML-KEM decapsulation more slowly
+/// under parallel test load, so give debug builds extra headroom.
+#[cfg(not(debug_assertions))]
 const LOCAL_READ: Duration = Duration::from_millis(100);
+#[cfg(debug_assertions)]
+const LOCAL_READ: Duration = Duration::from_millis(500);
 
 /// Whisps of one direct conversation whose media kind is not known yet.
 type Unknown = (String, Vec<Delivery>);

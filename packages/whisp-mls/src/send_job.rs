@@ -96,15 +96,26 @@ struct Prepared {
 /// Caller holds the device lease across preparation and publication.
 fn prepare(c: &SendConfig, api: &Api, job: &Job) -> Result<(Prepared, MlsClient), MlsError> {
     check_device(c)?;
+    let identity_path = Path::new(&c.root).join("identity.age");
     let identity = MlsClient::restore_state(
         decode_base64(
-            fs::read_to_string(Path::new(&c.root).join("identity.age"))
+            fs::read_to_string(&identity_path)
                 .map_err(|_| MlsError::protocol("send identity read"))?,
         )?,
         c.storage_key.clone(),
     )?;
+    if identity.ensure_pq_signer()? {
+        write_private_file(
+            identity_path.to_string_lossy().into_owned(),
+            encode_base64(identity.export_state(c.storage_key.clone())?),
+        )?;
+    }
     let signature_key = encode_base64(identity.signature_key()?);
+    let pq_signature_key = identity.pq_signature_key()?.map(encode_base64);
     let mut input = json!({"deviceId":c.device_id,"draftId":job.id,"signatureKey":signature_key});
+    if let Some(pq_key) = &pq_signature_key {
+        input["pqSignatureKey"] = json!(pq_key);
+    }
     if let Some(group) = &job.group_id {
         input["groupId"] = json!(group);
     } else {
@@ -117,15 +128,15 @@ fn prepare(c: &SendConfig, api: &Api, job: &Job) -> Result<(Prepared, MlsClient)
             &identity
         )?);
     }
+    let mut register_input = json!({"deviceId":c.device_id,"signatureKey":signature_key});
+    if let Some(pq_key) = &pq_signature_key {
+        register_input["pqSignatureKey"] = json!(pq_key);
+    }
     let prepared: Prepared = match api.call("prepare", true, input.clone()) {
         // Older servers ignore signatureKey. Unregistered devices need
         // the former registration sequence; revocations still fail.
         Err(MlsError::Request { status: 412, .. }) => {
-            api.call::<Value>(
-                "register",
-                true,
-                json!({"deviceId":c.device_id,"signatureKey":signature_key}),
-            )?;
+            api.call::<Value>("register", true, register_input.clone())?;
             api.call("prepare", true, input)?
         }
         result => result?,
@@ -133,11 +144,7 @@ fn prepare(c: &SendConfig, api: &Api, job: &Job) -> Result<(Prepared, MlsClient)
     if !prepared.device_identity_validated {
         // Old prepare responses do not validate the supplied key. Keep
         // the former identity check before publishing any descriptor.
-        api.call::<Value>(
-            "register",
-            true,
-            json!({"deviceId":c.device_id,"signatureKey":signature_key}),
-        )?;
+        api.call::<Value>("register", true, register_input)?;
     }
     Ok((prepared, identity))
 }

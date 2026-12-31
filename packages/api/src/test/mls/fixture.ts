@@ -90,6 +90,7 @@ const receiverGroups: GroupsCaller = groups.createCaller({
 const senderDevice = crypto.randomUUID();
 const recipientDevice = crypto.randomUUID();
 const signatureKey = Buffer.alloc(32, 1).toString("base64");
+const pqSignatureKey = Buffer.alloc(2592, 2).toString("base64");
 // The server reads only fixed MLS header fields; clients validate the rest.
 function mlsMessage(header: number[], body: string) {
   const bytes = Buffer.alloc(header.length * 2);
@@ -99,10 +100,10 @@ function mlsMessage(header: number[], body: string) {
 /** Commit, application and classical Welcome bytes. */
 const wire = mlsMessage([1, 3, 1], "native-validated-wire");
 /** MLSMessage(KeyPackage) with the given suite, unique per call. */
-function keyPackage(ciphersuite: 1 | 0x4f = 1) {
+function keyPackage(ciphersuite: schema.MlsCiphersuiteCode = 1) {
   return mlsMessage([1, 5, 1, ciphersuite], crypto.randomUUID());
 }
-function welcome(ciphersuite: 1 | 0x4f) {
+function welcome(ciphersuite: schema.MlsCiphersuiteCode) {
   return mlsMessage([1, 3, ciphersuite], "native-validated-welcome");
 }
 await client.executeMultiple(`
@@ -187,6 +188,14 @@ await client.executeMultiple(
     ),
   ).text(),
 );
+await client.executeMultiple(
+  await Bun.file(
+    new URL(
+      "../../../../db/drizzle/0022_mls_pq_signature_key.sql",
+      import.meta.url,
+    ),
+  ).text(),
+);
 beforeEach(async () => {
   metrics.keyCleanup = "";
   await client.executeMultiple(
@@ -264,6 +273,7 @@ export {
   senderDevice,
   recipientDevice,
   signatureKey,
+  pqSignatureKey,
   wire,
   keyPackage,
   welcome,

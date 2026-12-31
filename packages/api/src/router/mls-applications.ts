@@ -163,7 +163,11 @@ export const mlsApplicationsRouter = {
           return cancel();
         let roster: Awaited<ReturnType<typeof conversationRoster>>;
         try {
-          roster = await conversationRoster(tx, users);
+          roster = await conversationRoster(
+            tx,
+            users,
+            conversation.ciphersuite,
+          );
         } catch (error) {
           if (
             error instanceof TRPCError &&

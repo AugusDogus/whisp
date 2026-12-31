@@ -8,7 +8,7 @@ use tls_codec::{Deserialize, Serialize};
 
 use crate::MlsError;
 
-/// Both suites sign with Ed25519, so one device identity serves both.
+/// Classical and X-Wing sign with Ed25519; CNSA 2.0 signs with ML-DSA-87.
 /// See docs/native/pq-mls.md.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum MlsCiphersuite {
@@ -16,6 +16,8 @@ pub enum MlsCiphersuite {
     Classical,
     /// `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519` (X-Wing, draft codepoint).
     PostQuantum,
+    /// `MLS_256_MLKEM1024_AES256GCM_SHA512_MLDSA87` (NSA CNSA 2.0, draft codepoint).
+    Cnsa,
 }
 
 impl MlsCiphersuite {
@@ -23,6 +25,7 @@ impl MlsCiphersuite {
         match self {
             Self::Classical => Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519,
             Self::PostQuantum => Ciphersuite::MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519,
+            Self::Cnsa => Ciphersuite::MLS_256_MLKEM1024_AES256GCM_SHA512_MLDSA87,
         }
     }
 
@@ -32,9 +35,21 @@ impl MlsCiphersuite {
     }
 
     pub fn from_codepoint(codepoint: u16) -> Option<Self> {
-        [Self::Classical, Self::PostQuantum]
+        [Self::Classical, Self::PostQuantum, Self::Cnsa]
             .into_iter()
             .find(|suite| suite.codepoint() == codepoint)
+    }
+
+    pub fn is_post_quantum(self) -> bool {
+        matches!(self, Self::PostQuantum | Self::Cnsa)
+    }
+
+    pub(crate) const fn rank(self) -> u8 {
+        match self {
+            Self::Classical => 0,
+            Self::PostQuantum => 1,
+            Self::Cnsa => 2,
+        }
     }
 
     fn from_suite(suite: Ciphersuite) -> Result<Self, MlsError> {
@@ -43,15 +58,20 @@ impl MlsCiphersuite {
     }
 
     /// Classical leaves advertise exactly the pre-PQ default list, so enabling
-    /// the PQ feature leaves classical KeyPackages and leaf nodes unchanged.
+    /// PQ suites leaves classical KeyPackages and leaf nodes unchanged.
     fn capabilities(self, extensions: Vec<ExtensionType>) -> Capabilities {
         let mut suites = vec![
             Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519,
             Ciphersuite::MLS_128_DHKEMP256_AES128GCM_SHA256_P256,
             Ciphersuite::MLS_128_DHKEMX25519_CHACHA20POLY1305_SHA256_Ed25519,
         ];
-        if self == Self::PostQuantum {
-            suites.push(self.suite());
+        match self {
+            Self::Classical => (),
+            Self::PostQuantum => suites.push(self.suite()),
+            Self::Cnsa => {
+                suites.push(Self::PostQuantum.suite());
+                suites.push(Self::Cnsa.suite());
+            }
         }
         Capabilities::builder()
             .ciphersuites(suites)
@@ -61,10 +81,12 @@ impl MlsCiphersuite {
 }
 
 const SIGNATURE_SCHEME: SignatureScheme = SignatureScheme::ED25519;
-const MAX_WIRE_BYTES: usize = 1024 * 1024;
-/// Snapshots stay on the device. A full 200-device post-quantum group needs
-/// about 6 MB, and a snapshot refused here can never be opened again.
-const MAX_SNAPSHOT_BYTES: usize = 16 * 1024 * 1024;
+const PQ_SIGNATURE_SCHEME: SignatureScheme = SignatureScheme::MLDSA87;
+const MAX_WIRE_BYTES: usize = 4 * 1024 * 1024;
+/// Snapshots stay on the device. A full 200-device CNSA 2.0 group needs
+/// room for ML-KEM-1024 and ML-DSA-87 tree material, and a refused snapshot
+/// can never be opened again.
+const MAX_SNAPSHOT_BYTES: usize = 32 * 1024 * 1024;
 const MAX_PLAINTEXT_BYTES: usize = 64 * 1024;
 
 // whisp has no out-of-band ratchet tree. Every inviter must include it in
@@ -95,7 +117,26 @@ struct State {
     provider: OpenMlsRustCrypto,
     signer: SignatureKeyPair,
     credential: CredentialWithKey,
+    pq_signer: Option<SignatureKeyPair>,
+    pq_credential: Option<CredentialWithKey>,
     group: Option<MlsGroup>,
+}
+
+impl State {
+    fn signer_for(
+        &self,
+        suite: MlsCiphersuite,
+    ) -> Result<(&SignatureKeyPair, &CredentialWithKey), MlsError> {
+        match suite {
+            MlsCiphersuite::Classical | MlsCiphersuite::PostQuantum => {
+                Ok((&self.signer, &self.credential))
+            }
+            MlsCiphersuite::Cnsa => match (&self.pq_signer, &self.pq_credential) {
+                (Some(signer), Some(credential)) => Ok((signer, credential)),
+                _ => Err(MlsError::protocol("post-quantum signature identity")),
+            },
+        }
+    }
 }
 
 /// A persistent MLS group, restored from authenticated encrypted storage.
@@ -114,15 +155,24 @@ impl MlsClient {
         }
         let signer = SignatureKeyPair::new(SIGNATURE_SCHEME)
             .map_err(|_| MlsError::protocol("signature key generation"))?;
+        let basic: Credential = BasicCredential::new(device_id.into_bytes()).into();
         let credential = CredentialWithKey {
-            credential: BasicCredential::new(device_id.into_bytes()).into(),
+            credential: basic.clone(),
             signature_key: signer.to_public_vec().into(),
+        };
+        let pq_signer = SignatureKeyPair::new(PQ_SIGNATURE_SCHEME)
+            .map_err(|_| MlsError::protocol("post-quantum signature key generation"))?;
+        let pq_credential = CredentialWithKey {
+            credential: basic,
+            signature_key: pq_signer.to_public_vec().into(),
         };
         Ok(Self {
             state: Mutex::new(State {
                 provider: OpenMlsRustCrypto::default(),
                 signer,
                 credential,
+                pq_signer: Some(pq_signer),
+                pq_credential: Some(pq_credential),
                 group: None,
             }),
         })
@@ -130,6 +180,35 @@ impl MlsClient {
 
     pub fn signature_key(&self) -> Result<Vec<u8>, MlsError> {
         Ok(self.lock()?.signer.to_public_vec())
+    }
+
+    /// ML-DSA-87 public signing key for CNSA 2.0 (`0x0906`) conversations.
+    /// `None` only on legacy snapshots restored before `ensure_pq_signer`.
+    pub fn pq_signature_key(&self) -> Result<Option<Vec<u8>>, MlsError> {
+        Ok(self
+            .lock()?
+            .pq_signer
+            .as_ref()
+            .map(SignatureKeyPair::to_public_vec))
+    }
+
+    /// Generates an ML-DSA-87 signing keypair for an upgraded legacy identity
+    /// that only has Ed25519. Returns `true` if a new keypair was generated and
+    /// the caller must durably export `identity.age` before registering it.
+    pub fn ensure_pq_signer(&self) -> Result<bool, MlsError> {
+        let mut state = self.lock()?;
+        if state.pq_signer.is_some() && state.pq_credential.is_some() {
+            return Ok(false);
+        }
+        let pq_signer = SignatureKeyPair::new(PQ_SIGNATURE_SCHEME)
+            .map_err(|_| MlsError::protocol("post-quantum signature key generation"))?;
+        let pq_credential = CredentialWithKey {
+            credential: state.credential.credential.clone(),
+            signature_key: pq_signer.to_public_vec().into(),
+        };
+        state.pq_signer = Some(pq_signer);
+        state.pq_credential = Some(pq_credential);
+        Ok(true)
     }
 
     /// The provider includes secret trees, ratchets, and pending KeyPackages.
@@ -148,6 +227,8 @@ impl MlsClient {
                 .map(|g| g.group_id().as_slice().to_vec()),
             signer: &state.signer,
             credential: &state.credential,
+            pq_signer: state.pq_signer.as_ref(),
+            pq_credential: state.pq_credential.as_ref(),
             storage: storage
                 .iter()
                 .map(|(k, v)| (k.clone(), v.clone()))
@@ -206,15 +287,29 @@ impl MlsClient {
     /// bounded refresh schedule. Ordinary applications use the MLS secret tree.
     pub fn update_keys(&self) -> Result<Vec<u8>, MlsError> {
         let mut state = self.lock()?;
+        let suite = MlsCiphersuite::from_suite(
+            state
+                .group
+                .as_ref()
+                .ok_or(MlsError::NotJoined)?
+                .ciphersuite(),
+        )?;
         let State {
             provider,
             signer,
+            pq_signer,
             group,
             ..
         } = &mut *state;
+        let active_signer = match suite {
+            MlsCiphersuite::Classical | MlsCiphersuite::PostQuantum => &*signer,
+            MlsCiphersuite::Cnsa => pq_signer
+                .as_ref()
+                .ok_or_else(|| MlsError::protocol("post-quantum signature identity"))?,
+        };
         let group = group.as_mut().ok_or(MlsError::NotJoined)?;
         let bundle = group
-            .self_update(provider, signer, LeafNodeParameters::default())
+            .self_update(provider, active_signer, LeafNodeParameters::default())
             .map_err(|_| MlsError::protocol("self update"))?;
         let commit = encode(bundle.commit())?;
         group
@@ -272,16 +367,16 @@ impl MlsClient {
             .use_ratchet_tree_extension(true)
             .wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
             .build();
-        state.group = Some(
-            MlsGroup::new_with_group_id(
-                &state.provider,
-                &state.signer,
-                &config,
-                GroupId::from_slice(&group_id),
-                state.credential.clone(),
-            )
-            .map_err(|_| MlsError::protocol("group creation"))?,
-        );
+        let (signer, credential) = state.signer_for(ciphersuite)?;
+        let group = MlsGroup::new_with_group_id(
+            &state.provider,
+            signer,
+            &config,
+            GroupId::from_slice(&group_id),
+            credential.clone(),
+        )
+        .map_err(|_| MlsError::protocol("group creation"))?;
+        state.group = Some(group);
         Ok(())
     }
 
@@ -321,12 +416,20 @@ impl MlsClient {
             }
             packages.push(package);
         }
+        let group_suite = MlsCiphersuite::from_suite(suite)?;
         let State {
             provider,
             signer,
+            pq_signer,
             group,
             ..
         } = &mut *state;
+        let active_signer = match group_suite {
+            MlsCiphersuite::Classical | MlsCiphersuite::PostQuantum => &*signer,
+            MlsCiphersuite::Cnsa => pq_signer
+                .as_ref()
+                .ok_or_else(|| MlsError::protocol("post-quantum signature identity"))?,
+        };
         let group = group.as_mut().ok_or(MlsError::NotJoined)?;
         // Earlier joiners persisted OpenMLS's default (no tree). Repair that
         // setting before their next invitation without changing group history.
@@ -337,7 +440,7 @@ impl MlsClient {
                 .map_err(|_| MlsError::protocol("invitation configuration"))?;
         }
         let (commit, welcome, _) = group
-            .add_members(provider, signer, &packages)
+            .add_members(provider, active_signer, &packages)
             .map_err(|_| MlsError::protocol("member addition"))?;
         let invitation = Invitation {
             commit: encode(&commit)?,
@@ -416,15 +519,29 @@ impl MlsClient {
             ));
         }
         let mut state = self.lock()?;
+        let suite = MlsCiphersuite::from_suite(
+            state
+                .group
+                .as_ref()
+                .ok_or(MlsError::NotJoined)?
+                .ciphersuite(),
+        )?;
         let State {
             provider,
             signer,
+            pq_signer,
             group,
             ..
         } = &mut *state;
+        let active_signer = match suite {
+            MlsCiphersuite::Classical | MlsCiphersuite::PostQuantum => &*signer,
+            MlsCiphersuite::Cnsa => pq_signer
+                .as_ref()
+                .ok_or_else(|| MlsError::protocol("post-quantum signature identity"))?,
+        };
         let group = group.as_mut().ok_or(MlsError::NotJoined)?;
         let message = group
-            .create_message(provider, signer, &plaintext)
+            .create_message(provider, active_signer, &plaintext)
             .map_err(|_| MlsError::protocol("message encryption"))?;
         encode(&message)
     }
@@ -474,12 +591,26 @@ impl MlsClient {
 
     pub fn remove_member(&self, device_id: String) -> Result<Vec<u8>, MlsError> {
         let mut state = self.lock()?;
+        let suite = MlsCiphersuite::from_suite(
+            state
+                .group
+                .as_ref()
+                .ok_or(MlsError::NotJoined)?
+                .ciphersuite(),
+        )?;
         let State {
             provider,
             signer,
+            pq_signer,
             group,
             ..
         } = &mut *state;
+        let active_signer = match suite {
+            MlsCiphersuite::Classical | MlsCiphersuite::PostQuantum => &*signer,
+            MlsCiphersuite::Cnsa => pq_signer
+                .as_ref()
+                .ok_or_else(|| MlsError::protocol("post-quantum signature identity"))?,
+        };
         let group = group.as_mut().ok_or(MlsError::NotJoined)?;
         let indices: Vec<_> = group
             .members()
@@ -494,7 +625,7 @@ impl MlsClient {
             return Err(MlsError::MemberNotFound);
         }
         let (commit, _, _) = group
-            .remove_members(provider, signer, &indices)
+            .remove_members(provider, active_signer, &indices)
             .map_err(|_| MlsError::protocol("member removal"))?;
         let encoded = encode(&commit)?;
         group
@@ -520,12 +651,13 @@ impl MlsClient {
         } else {
             builder.leaf_node_capabilities(ciphersuite.capabilities(Vec::new()))
         };
+        let (signer, credential) = state.signer_for(ciphersuite)?;
         let bundle = builder
             .build(
                 ciphersuite.suite(),
                 &state.provider,
-                &state.signer,
-                state.credential.clone(),
+                signer,
+                credential.clone(),
             )
             .map_err(|_| MlsError::protocol("key package generation"))?;
         encode(&MlsMessageOut::from(bundle.key_package().clone()))
@@ -623,7 +755,7 @@ fn encode(message: &MlsMessageOut) -> Result<Vec<u8>, MlsError> {
 
 fn decode(bytes: &[u8]) -> Result<MlsMessageIn, MlsError> {
     if bytes.is_empty() || bytes.len() > MAX_WIRE_BYTES {
-        return Err(MlsError::input("MLS payload", "Expected 1 byte to 1 MiB."));
+        return Err(MlsError::input("MLS payload", "Expected 1 byte to 4 MiB."));
     }
     MlsMessageIn::tls_deserialize_exact(bytes).map_err(|_| {
         MlsError::input(
@@ -644,7 +776,7 @@ pub struct OpenedState {
 impl OpenedState {
     pub fn open(snapshot: &[u8], storage_key: &str) -> Result<Self, MlsError> {
         if snapshot.len() > MAX_SNAPSHOT_BYTES {
-            return Err(MlsError::input("snapshot", "Maximum size is 16 MiB."));
+            return Err(MlsError::input("snapshot", "Maximum size is 32 MiB."));
         }
         Ok(Self {
             bytes: zeroize::Zeroizing::new(crate::attachment::open(snapshot, storage_key)?),
@@ -675,6 +807,8 @@ impl OpenedState {
                 provider,
                 signer: saved.signer,
                 credential: saved.credential,
+                pq_signer: saved.pq_signer,
+                pq_credential: saved.pq_credential,
                 group,
             }),
         })
@@ -686,6 +820,10 @@ struct IdentitySnapshot<'a> {
     group_id: Option<Vec<u8>>,
     signer: &'a SignatureKeyPair,
     credential: &'a CredentialWithKey,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pq_signer: Option<&'a SignatureKeyPair>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pq_credential: Option<&'a CredentialWithKey>,
     storage: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
@@ -694,6 +832,10 @@ struct SavedIdentity {
     group_id: Option<Vec<u8>>,
     signer: SignatureKeyPair,
     credential: CredentialWithKey,
+    #[serde(default)]
+    pq_signer: Option<SignatureKeyPair>,
+    #[serde(default)]
+    pq_credential: Option<CredentialWithKey>,
     storage: Vec<(Vec<u8>, Vec<u8>)>,
 }
 

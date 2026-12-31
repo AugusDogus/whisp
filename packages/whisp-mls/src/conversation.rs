@@ -108,7 +108,11 @@ fn save(c: &SendConfig, id: &str, record: &Record) -> Result<(), MlsError> {
         encode_base64(seal_local(json, c.storage_key.clone())?),
     )
 }
-pub(crate) fn pin(root: &str, roster: &[Member]) -> Result<(), MlsError> {
+pub(crate) fn pin(
+    root: &str,
+    roster: &[Member],
+    ciphersuite: MlsCiphersuite,
+) -> Result<(), MlsError> {
     // Conversations publish in parallel and share pins (the sender's own other
     // devices are in every conversation). Check-then-write stays atomic, so a
     // conflicting key can never be pinned by a concurrent conversation.
@@ -120,8 +124,12 @@ pub(crate) fn pin(root: &str, roster: &[Member]) -> Result<(), MlsError> {
     #[serde(rename_all = "camelCase")]
     struct Pin {
         user_id: String,
-        signature_key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signature_key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pq_signature_key: Option<String>,
     }
+    let is_cnsa = ciphersuite == MlsCiphersuite::Cnsa;
     for member in roster {
         uuid::Uuid::parse_str(&member.device_id)
             .map_err(|_| MlsError::protocol("member device ID validation"))?;
@@ -130,17 +138,35 @@ pub(crate) fn pin(root: &str, roster: &[Member]) -> Result<(), MlsError> {
             root.trim_end_matches('/'),
             member.device_id
         );
-        let expected = Pin {
-            user_id: member.user_id.clone(),
-            signature_key: member.signature_key.clone(),
-        };
         if std::path::Path::new(&path).exists() {
-            let actual: Pin = serde_json::from_str(&read(&path)?)
+            let mut actual: Pin = serde_json::from_str(&read(&path)?)
                 .map_err(|_| MlsError::protocol("device identity pin decoding"))?;
-            if actual != expected {
+            if actual.user_id != member.user_id {
                 return Err(MlsError::protocol("device identity pin verification"));
             }
+            let slot = if is_cnsa {
+                &mut actual.pq_signature_key
+            } else {
+                &mut actual.signature_key
+            };
+            match slot {
+                Some(pinned) if pinned == &member.signature_key => (),
+                Some(_) => return Err(MlsError::protocol("device identity pin verification")),
+                None => {
+                    *slot = Some(member.signature_key.clone());
+                    write_private_file(
+                        path,
+                        serde_json::to_string(&actual)
+                            .map_err(|_| MlsError::protocol("device identity pin encoding"))?,
+                    )?;
+                }
+            }
         } else {
+            let expected = Pin {
+                user_id: member.user_id.clone(),
+                signature_key: (!is_cnsa).then(|| member.signature_key.clone()),
+                pq_signature_key: is_cnsa.then(|| member.signature_key.clone()),
+            };
             write_private_file(
                 path,
                 serde_json::to_string(&expected)
@@ -407,14 +433,14 @@ fn sync(
                 ))?,
             )?;
             client.join_group(decode_base64(welcome.data)?)?;
-            pin(&c.root, &welcome.members)?;
-            verify(&client, id, &welcome.members)?;
             let joined = client.ciphersuite()?;
             if joined != suite::parse(result.conversation.ciphersuite)? {
                 return Err(suite::mismatch());
             }
-            if joined == MlsCiphersuite::PostQuantum {
-                suite::record(c, &welcome.members)?;
+            pin(&c.root, &welcome.members, joined)?;
+            verify(&client, id, &welcome.members)?;
+            if joined.is_post_quantum() {
+                suite::record(c, joined, &welcome.members)?;
             }
             let mut current = State {
                 snapshot: encode_base64(client.export_state(c.storage_key.clone())?),
@@ -454,7 +480,7 @@ fn sync(
                         ) {
                             return Err(MlsError::protocol("active MLS commit verification"));
                         }
-                        pin(&c.root, &members)?;
+                        pin(&c.root, &members, client.ciphersuite()?)?;
                         verify(&client, id, &members)?;
                         current.members = members;
                     }
@@ -714,7 +740,7 @@ fn publish_descriptor(
         (current, operation)
     };
     let ciphersuite = suite::parse(operation.ciphersuite)?;
-    pin(&c.root, &operation.members)?;
+    pin(&c.root, &operation.members, ciphersuite)?;
     let client = match &current {
         Some(s) => restore(c, &s.snapshot)?,
         None => restore(
@@ -723,9 +749,7 @@ fn publish_descriptor(
         )?,
     };
     if current.is_none() {
-        if ciphersuite == MlsCiphersuite::Classical {
-            suite::verify_classical(c, &operation.members)?;
-        }
+        suite::verify_suite(c, ciphersuite, &operation.members)?;
         client.create_group_with(id.as_bytes().to_vec(), ciphersuite)?;
     } else if client.ciphersuite()? != ciphersuite {
         return Err(suite::mismatch());
@@ -819,8 +843,8 @@ fn publish_descriptor(
     if result.revision != Some(next.cursor) {
         return Err(MlsError::protocol("accepted MLS revision verification"));
     }
-    if ciphersuite == MlsCiphersuite::PostQuantum {
-        suite::record(c, &next.members)?;
+    if ciphersuite.is_post_quantum() {
+        suite::record(c, ciphersuite, &next.members)?;
     }
     save(
         c,

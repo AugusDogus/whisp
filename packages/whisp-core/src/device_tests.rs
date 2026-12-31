@@ -10,9 +10,10 @@ use std::sync::Mutex;
 struct Inventory {
     classical: Vec<String>,
     post_quantum: Vec<String>,
-    /// `mls.lastResortKey` results (classical, post-quantum) as superjson
+    cnsa: Vec<String>,
+    /// `mls.lastResortKey` results (classical, post-quantum, cnsa) as superjson
     /// `{json, meta}`; `None` answers 404 like a server without the procedure.
-    last_resort: Option<[Value; 2]>,
+    last_resort: Option<[Value; 3]>,
     /// `mls.capabilities` answers 404, like a server rolled back to before
     /// post-quantum support.
     classical_only_server: bool,
@@ -38,6 +39,7 @@ fn mls_server(inventory: Arc<Mutex<Inventory>>, retained: Vec<String>) -> MockSe
             match request.input()["ciphersuite"].as_u64() {
                 Some(1) => Response::trpc(json!(inventory.classical), None),
                 Some(79) => Response::trpc(json!(inventory.post_quantum), None),
+                Some(2310) => Response::trpc(json!(inventory.cnsa), None),
                 _ => Response::trpc_error(400, "inventory needs an explicit ciphersuite"),
             }
         }
@@ -48,7 +50,7 @@ fn mls_server(inventory: Arc<Mutex<Inventory>>, retained: Vec<String>) -> MockSe
             if inventory.lock().expect("inventory").classical_only_server {
                 Response::trpc_error(404, "No procedure found on path")
             } else {
-                Response::trpc(json!({"ciphersuites": [1, 79]}), None)
+                Response::trpc(json!({"ciphersuites": [1, 79, 2310]}), None)
             }
         }
         "/api/trpc/mls.lastResortKey" => {
@@ -56,6 +58,7 @@ fn mls_server(inventory: Arc<Mutex<Inventory>>, retained: Vec<String>) -> MockSe
             let index = match request.input()["ciphersuite"].as_u64() {
                 Some(1) => 0,
                 Some(79) => 1,
+                Some(2310) => 2,
                 _ => return Response::trpc_error(400, "lastResortKey needs a ciphersuite"),
             };
             match &inventory.last_resort {
@@ -111,18 +114,19 @@ async fn prepare_device_creates_registers_and_publishes_key_packages_for_both_su
         root: mls_root.clone(),
         storage_key: String::from_utf8(key).expect("utf8 key"),
     };
-    let signature_key = encode_base64(
-        device
-            .restore_identity()
-            .expect("identity")
-            .signature_key()
-            .expect("key"),
+    let identity = device.restore_identity().expect("identity");
+    let signature_key = encode_base64(identity.signature_key().expect("key"));
+    let pq_signature_key = encode_base64(
+        identity
+            .pq_signature_key()
+            .expect("pq key")
+            .expect("generated pq key"),
     );
 
-    // capabilities, retainedKeys, both inventories and both last-resort keys
+    // capabilities, retainedKeys, three inventories and three last-resort keys
     // run concurrently, so compare as a set.
     let mut routes = server.routes();
-    routes[1..7].sort();
+    routes[1..9].sort();
     assert_eq!(
         routes,
         [
@@ -130,9 +134,12 @@ async fn prepare_device_creates_registers_and_publishes_key_packages_for_both_su
             "GET /api/trpc/mls.capabilities",
             "GET /api/trpc/mls.inventory",
             "GET /api/trpc/mls.inventory",
+            "GET /api/trpc/mls.inventory",
+            "GET /api/trpc/mls.lastResortKey",
             "GET /api/trpc/mls.lastResortKey",
             "GET /api/trpc/mls.lastResortKey",
             "GET /api/trpc/mls.retainedKeys",
+            "POST /api/trpc/mls.publish",
             "POST /api/trpc/mls.publish",
             "POST /api/trpc/mls.publish",
         ]
@@ -159,7 +166,12 @@ async fn prepare_device_creates_registers_and_publishes_key_packages_for_both_su
     assert!(mls_root.join("history-v1.age").is_file());
     assert_eq!(
         input,
-        json!({"deviceId": info.device_id, "signatureKey": signature_key, "name": "Test device"})
+        json!({
+            "deviceId": info.device_id,
+            "signatureKey": signature_key,
+            "pqSignatureKey": pq_signature_key,
+            "name": "Test device",
+        })
     );
     assert_eq!(register.header("cookie"), Some(SESSION_COOKIE));
     let mut inventories: Vec<Value> = requests
@@ -173,14 +185,15 @@ async fn prepare_device_creates_registers_and_publishes_key_packages_for_both_su
         [
             json!({"deviceId": info.device_id, "ciphersuite": 1}),
             json!({"deviceId": info.device_id, "ciphersuite": 79}),
+            json!({"deviceId": info.device_id, "ciphersuite": 2310}),
         ]
     );
 
-    // Post-quantum first: until it lands the device has no KeyPackages and
-    // stays out of suite selection, so it is never seen as classical-only.
+    // Strongest suite first (CNSA -> X-Wing -> Classical): until it lands the
+    // device has no KeyPackages and stays out of suite selection.
     let published = publishes(&server);
-    assert_eq!(published.len(), 2, "{published:?}");
-    for (input, codepoint) in published.iter().zip([0x004F, 0x0001]) {
+    assert_eq!(published.len(), 3, "{published:?}");
+    for (input, codepoint) in published.iter().zip([0x0906, 0x004F, 0x0001]) {
         assert_eq!(input["deviceId"], json!(info.device_id));
         let packages = input["packages"].as_array().expect("packages");
         assert_eq!(packages.len(), 32);
@@ -203,13 +216,14 @@ async fn prepare_device_creates_registers_and_publishes_key_packages_for_both_su
     *inventory.lock().expect("inventory") = Inventory {
         classical: healthy(),
         post_quantum: healthy(),
+        cnsa: healthy(),
         ..Inventory::default()
     };
     let again = core.prepare_device().await.expect("prepare again");
     assert_eq!(again, info);
     let routes = server.routes();
     assert_eq!(
-        routes[9..]
+        routes[12..]
             .iter()
             .filter(|r| r.contains("register") || r.contains("publish"))
             .count(),
@@ -221,19 +235,21 @@ async fn prepare_device_creates_registers_and_publishes_key_packages_for_both_su
 #[tokio::test]
 async fn a_failed_post_quantum_publication_never_leaves_the_device_classical_only() {
     // The server records a device's capabilities from what it publishes, so a
-    // classical batch alone would make a new device classical-only and let a
+    // weaker batch alone would make a new device appear weaker and let a
     // peer preparing meanwhile record a downgrade.
     let server = MockServer::start(|request| match request.path.as_str() {
         "/api/trpc/mls.register" => Response::trpc(json!({"ok": true}), None),
         "/api/trpc/mls.publish" => {
-            if request.input()["packages"][0]["ciphersuite"] == json!(79) {
-                Response::trpc_error(500, "post-quantum publication failed")
+            if request.input()["packages"][0]["ciphersuite"] == json!(2310) {
+                Response::trpc_error(500, "cnsa publication failed")
             } else {
                 Response::trpc(json!({"ok": true}), None)
             }
         }
         "/api/trpc/mls.inventory" | "/api/trpc/mls.retainedKeys" => Response::trpc(json!([]), None),
-        "/api/trpc/mls.capabilities" => Response::trpc(json!({"ciphersuites": [1, 79]}), None),
+        "/api/trpc/mls.capabilities" => {
+            Response::trpc(json!({"ciphersuites": [1, 79, 2310]}), None)
+        }
         "/api/trpc/mls.lastResortKey" => Response::trpc(Value::Null, None),
         _ => Response::json(404, &Value::Null),
     });
@@ -248,14 +264,14 @@ async fn a_failed_post_quantum_publication_never_leaves_the_device_classical_onl
     ));
     let published = publishes(&server);
     assert_eq!(published.len(), 1, "{published:?}");
-    assert_eq!(published[0]["packages"][0]["ciphersuite"], json!(79));
+    assert_eq!(published[0]["packages"][0]["ciphersuite"], json!(2310));
 }
 
 #[tokio::test]
 async fn a_server_without_post_quantum_support_gets_classical_key_packages_only() {
     // The API was rolled back: it would store PQ KeyPackages as classical.
     let inventory = Arc::new(Mutex::new(Inventory {
-        last_resort: Some([Value::Null, Value::Null]),
+        last_resort: Some([Value::Null, Value::Null, Value::Null]),
         classical_only_server: true,
         ..Inventory::default()
     }));
@@ -287,6 +303,7 @@ async fn a_device_with_only_classical_keys_tops_up_post_quantum_keys_that_join_p
     let inventory = Arc::new(Mutex::new(Inventory {
         classical: healthy(),
         post_quantum: Vec::new(),
+        cnsa: healthy(),
         last_resort: None,
         ..Inventory::default()
     }));
@@ -340,11 +357,12 @@ async fn a_device_with_only_classical_keys_tops_up_post_quantum_keys_that_join_p
 
 #[tokio::test]
 async fn each_suite_keeps_a_last_resort_key_that_joins_several_groups_of_that_suite() {
-    // The classical key is fresh; the post-quantum one is missing.
+    // The classical and CNSA keys are fresh; the post-quantum one is missing.
     let inventory = Arc::new(Mutex::new(Inventory {
         classical: Vec::new(),
         post_quantum: healthy(),
-        last_resort: Some([last_resort_key(30), Value::Null]),
+        cnsa: healthy(),
+        last_resort: Some([last_resort_key(30), Value::Null, last_resort_key(30)]),
         ..Inventory::default()
     }));
     let server = mls_server(Arc::clone(&inventory), Vec::new());
@@ -399,7 +417,8 @@ async fn each_suite_keeps_a_last_resort_key_that_joins_several_groups_of_that_su
     *inventory.lock().expect("inventory") = Inventory {
         classical: (0..3).map(|_| new_id()).collect(),
         post_quantum: healthy(),
-        last_resort: Some([last_resort_key(2), last_resort_key(30)]),
+        cnsa: healthy(),
+        last_resort: Some([last_resort_key(2), last_resort_key(30), last_resort_key(30)]),
         ..Inventory::default()
     };
     core.prepare_device().await.expect("prepare again");
@@ -426,6 +445,7 @@ async fn key_package_cleanup_keeps_retained_and_recent_private_keys() {
         Arc::new(Mutex::new(Inventory {
             classical: healthy(),
             post_quantum: healthy(),
+            cnsa: healthy(),
             last_resort: None,
             ..Inventory::default()
         })),

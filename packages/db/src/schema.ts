@@ -389,6 +389,9 @@ export const MlsDevice = sqliteTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     signatureKey: t.text().notNull(),
+    // ML-DSA-87 public signing key for CNSA 2.0 (`0x0906`) conversations.
+    // Null for Expo and pre-CNSA native devices; immutable once set.
+    pqSignatureKey: t.text(),
     receiptKey: t.text({ mode: "json" }).$type<ReceiptPublicKey>(),
     createdAt: t.integer({ mode: "timestamp" }).notNull(),
     revokedAt: t.integer({ mode: "timestamp" }),
@@ -406,8 +409,13 @@ export const MlsDevice = sqliteTable(
   ],
 );
 
-/** MLS codepoints: 0x0001 classical X25519, 0x004F hybrid X-Wing (draft). */
-export type MlsCiphersuiteCode = 0x0001 | 0x004f;
+/**
+ * MLS codepoints:
+ * - `0x0001`: classical X25519 + Ed25519
+ * - `0x004F`: hybrid X-Wing + Ed25519 (draft)
+ * - `0x0906`: NSA CNSA 2.0 ML-KEM-1024 + AES-256-GCM + SHA-512 + ML-DSA-87 (draft)
+ */
+export type MlsCiphersuiteCode = 0x0001 | 0x004f | 0x0906;
 /** A post-quantum scope legitimately replaced by a classical conversation. */
 export type MlsDowngrade = {
   previousConversationId: string;

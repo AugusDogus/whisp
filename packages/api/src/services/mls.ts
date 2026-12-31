@@ -10,11 +10,13 @@ import {
   MlsDraft,
   MlsConversation,
   MlsDraftConversation,
+  type MlsCiphersuiteCode,
   type ReceiptCopy,
 } from "@acme/db/schema";
 
 import { Blocking } from "./blocking";
 import { ContentAccess } from "./content-access";
+import { MlsCiphersuite } from "./mls-ciphersuite";
 import { MlsFailure, type MlsFailureReason } from "./mls-failure";
 
 export type MlsDatabase = Pick<
@@ -138,6 +140,7 @@ export async function conversationUsers(
 export async function conversationRoster(
   database: MlsDatabase,
   users: string[],
+  ciphersuite: MlsCiphersuiteCode = MlsCiphersuite.classical,
 ) {
   const devices = users.length
     ? await database
@@ -147,12 +150,13 @@ export async function conversationRoster(
           and(inArray(MlsDevice.userId, users), isNull(MlsDevice.revokedAt)),
         )
     : [];
-  return validateRoster(users, devices);
+  return validateRoster(users, devices, ciphersuite);
 }
 
 function validateRoster(
   users: string[],
   devices: (typeof MlsDevice.$inferSelect)[],
+  ciphersuite: MlsCiphersuiteCode = MlsCiphersuite.classical,
 ) {
   if (users.some((userId) => !devices.some((d) => d.userId === userId)))
     mlsConflict(
@@ -161,12 +165,21 @@ function validateRoster(
     );
   if (devices.length > 200)
     mlsConflict("This conversation exceeds 200 encryption devices.");
+  const usePqSignature = ciphersuite === MlsCiphersuite.cnsa;
   return devices
-    .map((d) => ({
-      deviceId: d.id,
-      userId: d.userId,
-      signatureKey: d.signatureKey,
-    }))
+    .map((d) => {
+      const key = usePqSignature ? d.pqSignatureKey : d.signatureKey;
+      if (!key)
+        mlsConflict(
+          "A member device has not registered a post-quantum signing key yet. Ask them to open the latest whisp app, then retry.",
+          "recipient_update_required",
+        );
+      return {
+        deviceId: d.id,
+        userId: d.userId,
+        signatureKey: key,
+      };
+    })
     .sort((a, b) => a.deviceId.localeCompare(b.deviceId));
 }
 
@@ -306,6 +319,7 @@ export async function validateDraft(
     const roster = validateRoster(
       entry.users,
       devices.filter((device) => entry.users.includes(device.userId)),
+      entry.conversation.ciphersuite,
     );
     if (JSON.stringify(roster) !== JSON.stringify(entry.sealed.members))
       mlsConflict(

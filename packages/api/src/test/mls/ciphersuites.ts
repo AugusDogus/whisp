@@ -8,6 +8,7 @@ import {
   db,
   keyPackage,
   outsider,
+  pqSignatureKey,
   prepare,
   receiver,
   recipientDevice,
@@ -18,11 +19,12 @@ import {
 } from "./fixture";
 
 const PQ = 0x4f;
+const CNSA = 0x906;
 
 async function publish(
   caller: typeof sender,
   deviceId: string,
-  ciphersuite: 1 | 0x4f,
+  ciphersuite: schema.MlsCiphersuiteCode,
   count = 2,
 ) {
   await caller.publish({
@@ -52,7 +54,7 @@ export function registerCiphersuiteTests() {
     // Clients publish post-quantum keys only to a server listing PQ, so a
     // server rolled back to classical-only never receives them.
     expect(await receiver.capabilities()).toEqual({
-      ciphersuites: [1, PQ],
+      ciphersuites: [1, PQ, CNSA],
       receiptSync: true,
     });
   });
@@ -404,6 +406,63 @@ export function registerCiphersuiteTests() {
     });
     await expect(begin(draft.conversationId)).rejects.toMatchObject({
       code: "PRECONDITION_FAILED",
+    });
+  });
+
+  test("all CNSA 2.0 devices upgrade from X-Wing and authenticate with ML-DSA-87 keys", async () => {
+    // Publishing CNSA keys without registering an ML-DSA-87 signing key is refused.
+    await expect(publish(sender, senderDevice, CNSA, 1)).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+    });
+
+    await upgradeBoth();
+    const xwing = await prepare();
+    await establish(xwing.conversationId, xwing.draftId);
+    expect(xwing.encryption[0]?.ciphersuite).toBe(PQ);
+
+    // Existing devices register their immutable ML-DSA-87 signing keys.
+    const bobPqKey = Buffer.alloc(2592, 3).toString("base64");
+    await sender.register({
+      deviceId: senderDevice,
+      signatureKey,
+      pqSignatureKey,
+    });
+    await receiver.register({
+      deviceId: recipientDevice,
+      signatureKey,
+      pqSignatureKey: bobPqKey,
+    });
+    // Replacing an already-registered ML-DSA-87 key is refused.
+    await expect(
+      sender.register({
+        deviceId: senderDevice,
+        signatureKey,
+        pqSignatureKey: bobPqKey,
+      }),
+    ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+
+    // Only Alice publishes CNSA keys so far: conversation stays X-Wing (0x004F).
+    await publish(sender, senderDevice, CNSA);
+    expect((await prepare()).encryption[0]?.ciphersuite).toBe(PQ);
+
+    // Once Bob publishes CNSA keys too, the scope upgrades to 0x0906 with ML-DSA-87 roster keys.
+    await publish(receiver, recipientDevice, CNSA);
+    const cnsaDraft = await prepare();
+    expect(cnsaDraft.conversationId).not.toBe(xwing.conversationId);
+    expect(cnsaDraft.encryption[0]).toEqual({
+      conversationId: cnsaDraft.conversationId,
+      ciphersuite: CNSA,
+      downgrade: null,
+    });
+    const pending = await begin(cnsaDraft.conversationId);
+    expect(pending.operation.ciphersuite).toBe(CNSA);
+    expect(
+      new Set(pending.operation.members.map((m) => m.signatureKey)),
+    ).toEqual(new Set([pqSignatureKey, bobPqKey]));
+    await sender.append({ ...pending.request, draftId: cnsaDraft.draftId });
+    expect(await sender.encryption({ userId: "bob" })).toEqual({
+      ciphersuite: CNSA,
+      downgrade: null,
     });
   });
 }

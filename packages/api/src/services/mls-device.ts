@@ -15,6 +15,15 @@ export const signatureKey = z
     "Expected an Ed25519 public key",
   );
 
+export const pqSignatureKey = z
+  .string()
+  .length(3456)
+  .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/)
+  .refine(
+    (value) => Buffer.from(value, "base64").length === 2592,
+    "Expected an ML-DSA-87 public key",
+  );
+
 /** Caller holds a transaction, including any draft preparation. */
 export async function registerMlsDevice(
   tx: MlsDatabase,
@@ -22,6 +31,7 @@ export async function registerMlsDevice(
   input: {
     deviceId: string;
     signatureKey: string;
+    pqSignatureKey?: string;
     name?: string;
     receiptKey?: ReceiptPublicKey;
   },
@@ -41,6 +51,9 @@ export async function registerMlsDevice(
     if (
       existing.userId !== userId ||
       existing.signatureKey !== input.signatureKey ||
+      (existing.pqSignatureKey &&
+        input.pqSignatureKey &&
+        existing.pqSignatureKey !== input.pqSignatureKey) ||
       (existing.receiptKey &&
         input.receiptKey &&
         existing.receiptKey.publicKey !== input.receiptKey.publicKey) ||
@@ -50,13 +63,17 @@ export async function registerMlsDevice(
         "This device identity cannot be replaced. Register a new encryption device.",
         "device_unavailable",
       );
-    if (
-      (input.name !== undefined && input.name !== existing.name) ||
-      (input.receiptKey && !existing.receiptKey)
-    )
+    const updates: Partial<typeof MlsDevice.$inferInsert> = {};
+    if (input.name !== undefined && input.name !== existing.name)
+      updates.name = input.name;
+    if (input.receiptKey && !existing.receiptKey)
+      updates.receiptKey = input.receiptKey;
+    if (input.pqSignatureKey && !existing.pqSignatureKey)
+      updates.pqSignatureKey = input.pqSignatureKey;
+    if (Object.keys(updates).length)
       await tx
         .update(MlsDevice)
-        .set({ name: input.name, receiptKey: input.receiptKey })
+        .set(updates)
         .where(eq(MlsDevice.id, input.deviceId));
     return;
   }
@@ -72,6 +89,7 @@ export async function registerMlsDevice(
     id: input.deviceId,
     userId,
     signatureKey: input.signatureKey,
+    pqSignatureKey: input.pqSignatureKey,
     receiptKey: input.receiptKey,
     name: input.name,
     createdAt: new Date(),

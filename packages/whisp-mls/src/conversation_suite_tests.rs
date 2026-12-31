@@ -6,6 +6,7 @@ use std::net::TcpListener;
 struct Peer {
     client: MlsClient,
     member: Member,
+    cnsa_member: Member,
 }
 
 impl Peer {
@@ -13,18 +14,36 @@ impl Peer {
         let device_id = uuid::Uuid::new_v4().to_string();
         let client = MlsClient::new(device_id.clone()).unwrap();
         let member = Member {
-            device_id,
+            device_id: device_id.clone(),
             user_id: user_id.into(),
             signature_key: encode_base64(client.signature_key().unwrap()),
         };
-        Self { client, member }
+        let cnsa_member = Member {
+            device_id,
+            user_id: user_id.into(),
+            signature_key: encode_base64(client.pq_signature_key().unwrap().unwrap()),
+        };
+        Self {
+            client,
+            member,
+            cnsa_member,
+        }
+    }
+
+    fn member_for(&self, ciphersuite: MlsCiphersuite) -> Member {
+        if ciphersuite == MlsCiphersuite::Cnsa {
+            self.cnsa_member.clone()
+        } else {
+            self.member.clone()
+        }
     }
 
     fn package(&self, ciphersuite: MlsCiphersuite) -> Value {
+        let member = self.member_for(ciphersuite);
         json!({
-            "deviceId": self.member.device_id,
-            "userId": self.member.user_id,
-            "signatureKey": self.member.signature_key,
+            "deviceId": member.device_id,
+            "userId": member.user_id,
+            "signatureKey": member.signature_key,
             "keyPackageId": uuid::Uuid::new_v4().to_string(),
             "data": encode_base64(self.client.key_package_for(ciphersuite).unwrap()),
         })
@@ -34,6 +53,7 @@ impl Peer {
 struct Device {
     config: SendConfig,
     member: Member,
+    cnsa_member: Member,
 }
 
 impl Device {
@@ -61,7 +81,24 @@ impl Device {
             user_id: "alice".into(),
             signature_key: encode_base64(identity.signature_key().unwrap()),
         };
-        Self { config, member }
+        let cnsa_member = Member {
+            device_id: config.device_id.clone(),
+            user_id: "alice".into(),
+            signature_key: encode_base64(identity.pq_signature_key().unwrap().unwrap()),
+        };
+        Self {
+            config,
+            member,
+            cnsa_member,
+        }
+    }
+
+    fn member_for(&self, ciphersuite: MlsCiphersuite) -> Member {
+        if ciphersuite == MlsCiphersuite::Cnsa {
+            self.cnsa_member.clone()
+        } else {
+            self.member.clone()
+        }
     }
 
     fn descriptor(&self) -> Descriptor {
@@ -84,9 +121,9 @@ impl Device {
         ciphersuite: Option<MlsCiphersuite>,
         expect_append: bool,
     ) -> (Result<(), MlsError>, Vec<Value>) {
-        let mut members = vec![self.member.clone()];
-        members.extend(peers.iter().map(|p| p.member.clone()));
         let suite = ciphersuite.unwrap_or(MlsCiphersuite::Classical);
+        let mut members = vec![self.member_for(suite)];
+        members.extend(peers.iter().map(|p| p.member_for(suite)));
         let mut operation = json!({
             "operationId": uuid::Uuid::new_v4().to_string(),
             "members": members,
@@ -267,12 +304,15 @@ fn pins_stored_per_user_set_still_protect_their_devices() {
     )
     .unwrap();
     let members = [device.member.clone(), bob.member.clone()];
-    assert!(suite::verify_classical(&device.config, &members).is_err());
-    suite::record(&device.config, &members[..1]).unwrap();
-    assert!(suite::verify_classical(&device.config, &members).is_err());
+    assert!(suite::verify_suite(&device.config, MlsCiphersuite::Classical, &members).is_err());
+    suite::record(&device.config, MlsCiphersuite::PostQuantum, &members[..1]).unwrap();
+    assert!(suite::verify_suite(&device.config, MlsCiphersuite::Classical, &members).is_err());
+    // Legacy pins record PostQuantum, so upgrading to Cnsa is allowed.
+    suite::verify_suite(&device.config, MlsCiphersuite::Cnsa, &members).unwrap();
     let carol = Peer::new("carol");
-    suite::verify_classical(
+    suite::verify_suite(
         &device.config,
+        MlsCiphersuite::Classical,
         &[device.member.clone(), carol.member.clone()],
     )
     .unwrap();
@@ -286,18 +326,65 @@ fn concurrent_conversations_never_lose_each_others_pins() {
     std::thread::scope(|scope| {
         for member in &members {
             let (config, own) = (&device.config, device.member.clone());
-            scope.spawn(move || suite::record(config, &[own, member.clone()]).unwrap());
+            scope.spawn(move || {
+                suite::record(config, MlsCiphersuite::PostQuantum, &[own, member.clone()]).unwrap()
+            });
         }
     });
     for member in &members {
         // Every recorded device stays pinned: classical is refused for it.
         assert!(
-            suite::verify_classical(&device.config, &[device.member.clone(), member.clone()])
-                .is_err(),
+            suite::verify_suite(
+                &device.config,
+                MlsCiphersuite::Classical,
+                &[device.member.clone(), member.clone()]
+            )
+            .is_err(),
             "a concurrent record dropped {}",
             member.device_id
         );
     }
     let unpinned = Peer::new("carol").member;
-    suite::verify_classical(&device.config, &[device.member.clone(), unpinned]).unwrap();
+    suite::verify_suite(
+        &device.config,
+        MlsCiphersuite::Classical,
+        &[device.member.clone(), unpinned],
+    )
+    .unwrap();
+}
+
+#[test]
+fn cnsa_upgrade_coexists_with_ed25519_pins_and_blocks_silent_downgrade_to_xwing() {
+    let listener = bind();
+    let device = Device::new(&listener);
+    let bob = Peer::new("bob");
+
+    // Start on X-Wing (0x004F, Ed25519 peer pin), then upgrade to CNSA 2.0 (0x0906, ML-DSA-87 pin).
+    let (result, _) = device.send_new(listener, &[&bob], Some(MlsCiphersuite::PostQuantum), true);
+    result.unwrap();
+    let (result, requests) = device.send_new(bind(), &[&bob], Some(MlsCiphersuite::Cnsa), true);
+    result.unwrap();
+    assert_eq!(join(&bob, &requests[1]), MlsCiphersuite::Cnsa);
+
+    // Same devices cannot silently drop from CNSA 2.0 back to X-Wing or classical.
+    for lower in [MlsCiphersuite::PostQuantum, MlsCiphersuite::Classical] {
+        let (result, requests) = device.send_new(bind(), &[&bob], Some(lower), false);
+        assert!(matches!(
+            result,
+            Err(MlsError::Protocol { ref operation, .. })
+                if operation == "post-quantum downgrade verification"
+        ));
+        assert_eq!(requests.len(), 1);
+    }
+
+    // Adding an older X-Wing-only device legitimately allows 0x004F, and the
+    // original Ed25519 peer pin for Bob is still intact.
+    let bob_older = Peer::new("bob");
+    let (result, _) = device.send_new(
+        bind(),
+        &[&bob, &bob_older],
+        Some(MlsCiphersuite::PostQuantum),
+        true,
+    );
+    result.unwrap();
 }
