@@ -270,6 +270,45 @@ async fn group_inbox_names_senders_and_caches_deliveries_for_opening() {
 }
 
 #[tokio::test]
+async fn group_inbox_names_this_device_so_whisps_it_cannot_open_stay_out() {
+    let server = server();
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = core(&server, root.path());
+    core.group_inbox("g1".into())
+        .await
+        .expect("inbox before the device exists");
+    // base64url("user-1") without padding, as in the device tests.
+    let mls = root.path().join("data/accounts/dXNlci0x/mls");
+    std::fs::create_dir_all(&mls).expect("mls root");
+    let device_id = "00000000-0000-4000-8000-000000000001";
+    std::fs::write(
+        mls.join("device.json"),
+        json!({ "deviceId": device_id }).to_string(),
+    )
+    .expect("manifest");
+    core.group_inbox("g1".into()).await.expect("inbox");
+    let inputs = |path: &str| -> Vec<Value> {
+        server
+            .requests()
+            .iter()
+            .filter(|request| request.path == path)
+            .map(|request| request.input())
+            .collect()
+    };
+    assert_eq!(
+        inputs("/api/trpc/groups.inbox"),
+        [
+            json!({"groupId": "g1"}),
+            json!({"groupId": "g1", "deviceId": device_id}),
+        ]
+    );
+    assert_eq!(
+        inputs("/api/trpc/groups.get"),
+        [json!({"groupId": "g1"}), json!({"groupId": "g1"})]
+    );
+}
+
+#[tokio::test]
 async fn group_sends_journal_the_group_and_publish_through_its_conversation() {
     let server = server();
     let root = tempfile::tempdir().expect("temp dir");

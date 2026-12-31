@@ -51,8 +51,11 @@ mock.module("../../trpc", () => ({
   sharingProcedure: t.procedure,
 }));
 const { mlsRouter } = await import("../../router/mls");
+const { groupsRouter } = await import("../../router/groups");
 const router = t.router(mlsRouter);
 type Caller = ReturnType<typeof router.createCaller>;
+const groups = t.router(groupsRouter);
+type GroupsCaller = ReturnType<typeof groups.createCaller>;
 const sender: Caller = router.createCaller({
   db,
   session: { user: { id: "alice" } },
@@ -64,6 +67,11 @@ const receiver: Caller = router.createCaller({
 const outsider: Caller = router.createCaller({
   db,
   session: { user: { id: "mallory" } },
+});
+/** bob's calls to the groups router. */
+const receiverGroups: GroupsCaller = groups.createCaller({
+  db,
+  session: { user: { id: "bob" } },
 });
 const senderDevice = crypto.randomUUID();
 const recipientDevice = crypto.randomUUID();
@@ -237,6 +245,7 @@ export {
   sender,
   receiver,
   outsider,
+  receiverGroups,
   senderDevice,
   recipientDevice,
   signatureKey,

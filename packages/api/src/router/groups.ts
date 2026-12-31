@@ -370,8 +370,14 @@ export const groupsRouter = {
       return { ok: true };
     }),
 
+  // `deviceId` leaves out whisps that device cannot open yet, as in the inbox.
   inbox: protectedProcedure
-    .input(z.object({ groupId: z.string().min(1) }))
+    .input(
+      z.object({
+        groupId: z.string().min(1),
+        deviceId: z.uuid().optional(),
+      }),
+    )
     .query(async ({ ctx, input }) => {
       const me = ctx.session.user.id;
 
@@ -397,7 +403,7 @@ export const groupsRouter = {
           createdAt: Date;
         }[];
 
-      const deliveries = await ctx.db
+      const unread = await ctx.db
         .select({
           deliveryId: MessageDelivery.id,
           messageId: Message.id,
@@ -419,6 +425,15 @@ export const groupsRouter = {
           ),
         );
 
+      const hidden = input.deviceId
+        ? await MlsReadability.unreadable(
+            ctx.db,
+            me,
+            input.deviceId,
+            unread.map((d) => ({ ...d, groupId: input.groupId })),
+          )
+        : new Set<string>();
+      const deliveries = unread.filter((d) => !hidden.has(d.messageId));
       return deliveries.map((delivery) => ({
         ...delivery,
         mimeType: delivery.mimeType ?? undefined,
