@@ -48,5 +48,6 @@ suspend fun routesFor(core: WhispCoreInterface, target: NotificationTarget): Lis
             CoreOutcome.of("refreshForNotification") { core.refreshForNotification(target) }
             if (target is NotificationTarget.FriendRequest) listOf(Route.Friends, Route.AddFriends()) else listOf(Route.Friends)
         }
+        NotificationTarget.UpdateRequired -> emptyList()
     }
 }

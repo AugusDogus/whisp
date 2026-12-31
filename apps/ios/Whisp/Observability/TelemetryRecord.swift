@@ -182,6 +182,7 @@ extension FailureReason {
     case .signedOut: "signed_out"
     case .sharingRestricted: "sharing_restricted"
     case .deviceUnavailable: "device_unavailable"
+    case .updateRequired: "update_required"
     case .recipientUpdateRequired: "recipient_update_required"
     case .recipientsChanged: "recipients_changed"
     case .expired: "expired"

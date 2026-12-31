@@ -49,6 +49,8 @@ pub(crate) struct ValidatedConfig {
     pub app_data_dir: PathBuf,
     pub cache_dir: PathBuf,
     pub platform: Platform,
+    pub app_version: String,
+    pub app_build: Option<u32>,
     pub device_name: String,
     pub auth_callback_scheme: String,
     pub allow_cleartext: bool,
@@ -99,11 +101,15 @@ impl ValidatedConfig {
         if config.device_name.trim().is_empty() {
             return Err(CoreError::input("device_name", "must not be empty"));
         }
+        let app_version = config.app_version.trim().to_owned();
+        let app_build = parse_app_build(&app_version);
         Ok(Self {
             api_base_url: url.origin().ascii_serialization(),
             app_data_dir,
             cache_dir,
             platform: config.platform,
+            app_version,
+            app_build,
             device_name: config.device_name.trim().to_owned(),
             auth_callback_scheme: config.auth_callback_scheme.clone(),
             allow_cleartext: config.transport_security
@@ -189,6 +195,13 @@ fn is_development_host(host: &str) -> bool {
         Ok(std::net::IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unique_local(),
         Err(_) => host == "localhost",
     }
+}
+
+/// Extracts the numeric build from `"0.4.29 (1038)"`.
+fn parse_app_build(app_version: &str) -> Option<u32> {
+    let inner = app_version.trim().strip_suffix(')')?;
+    let (_, build) = inner.rsplit_once('(')?;
+    build.trim().parse::<u32>().ok()
 }
 
 /// RFC 3986: ALPHA *( ALPHA / DIGIT / "+" / "-" / "." ).

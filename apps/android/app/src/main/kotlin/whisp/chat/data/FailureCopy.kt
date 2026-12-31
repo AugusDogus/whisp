@@ -17,6 +17,7 @@ object FailureCopy {
         FailureReason.SIGNED_OUT -> resources.getString(R.string.failure_signed_out)
         FailureReason.SHARING_RESTRICTED -> resources.getString(R.string.failure_sharing_restricted)
         FailureReason.DEVICE_UNAVAILABLE -> resources.getString(R.string.failure_device_unavailable)
+        FailureReason.UPDATE_REQUIRED -> resources.getString(R.string.failure_update_required)
         FailureReason.RECIPIENT_UPDATE_REQUIRED -> needsUpdate(resources, emptyList())
         FailureReason.RECIPIENTS_CHANGED -> resources.getString(R.string.failure_recipients_changed)
         FailureReason.EXPIRED -> resources.getString(R.string.failure_expired)

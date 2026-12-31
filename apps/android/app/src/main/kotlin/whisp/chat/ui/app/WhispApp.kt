@@ -1,5 +1,7 @@
 package whisp.chat.ui.app
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -99,6 +101,8 @@ import whisp.chat.dev.DemoMode
 import whisp.chat.BuildConfig
 import whisp.chat.R
 import whisp.chat.core.Account
+import whisp.chat.core.AppUpdatePolicy
+import whisp.chat.core.NotificationTarget
 import whisp.chat.core.contentPolicyVersion
 import whisp.chat.core.coreVersion
 import whisp.chat.data.AppUpdateState
@@ -171,6 +175,8 @@ import whisp.chat.data.message
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
@@ -182,6 +188,37 @@ import whisp.chat.ui.theme.LocalReduceMotion
 fun WhispApp(container: AppContainer) {
     val root = viewModel { RootViewModel(container.core, container.bootstrapper.startup) }
     val state by root.state.collectAsStateWithLifecycle()
+    val updatePolicy by root.updatePolicy.collectAsStateWithLifecycle()
+    val checkingUpdate by root.checkingUpdate.collectAsStateWithLifecycle()
+    LaunchedEffect(root) { root.checkAppVersion() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { root.checkAppVersion() }
+    val pendingNotification = container.notificationOpens.pending
+    LaunchedEffect(pendingNotification) {
+        if (pendingNotification?.target == NotificationTarget.UpdateRequired) {
+            container.notificationOpens.cancel(pendingNotification)
+            root.checkAppVersion()
+        }
+    }
+    val requiredUpdate = updatePolicy as? AppUpdatePolicy.UpdateRequired
+    if (requiredUpdate != null) {
+        val context = LocalContext.current
+        val immediateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+            root.checkAppVersion()
+        }
+        UpdateRequiredScreen(
+            message = requiredUpdate.message,
+            checking = checkingUpdate,
+            onUpdate = {
+                container.updates.startImmediateUpdate(immediateLauncher) {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(requiredUpdate.updateUrl)))
+                    }
+                }
+            },
+            onCheckAgain = root::checkAppVersion,
+        )
+        return
+    }
     // Signed in, the graph below reports the screen from its back stack.
     Screen.of(state)?.let { TrackScreen(it) }
     val notices by container.migrationNotices.notices.collectAsStateWithLifecycle(emptyList())
@@ -231,6 +268,49 @@ fun WhispApp(container: AppContainer) {
     }
     val onboarded by container.preferences.onboardingComplete.collectAsStateWithLifecycle()
     OpeningWhisp(container.notificationOpens, state, onboarded)
+}
+
+/** Shown when this build is below the server's minimum supported version. */
+@Composable
+fun UpdateRequiredScreen(
+    message: String,
+    checking: Boolean,
+    onUpdate: () -> Unit,
+    onCheckAgain: () -> Unit,
+) {
+    Surface(Modifier.fillMaxSize()) {
+        Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.Center) {
+            StatusPane(
+                icon = Icons.Rounded.SystemUpdate,
+                title = stringResource(R.string.update_required_title),
+                body = message,
+                heroShape = MaterialShapes.Sunny,
+                heroSize = 120.dp,
+                footer = {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(top = 8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onCheckAgain,
+                            enabled = !checking,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(R.string.update_required_retry))
+                        }
+                        Button(
+                            onClick = onUpdate,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(R.string.update_required_action))
+                        }
+                    }
+                },
+            )
+        }
+    }
 }
 
 /**

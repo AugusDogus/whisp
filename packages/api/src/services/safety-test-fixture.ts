@@ -36,6 +36,7 @@ export async function createSafetyTestDatabase() {
     "0020_list_version.sql",
     "0021_list_version_linear_groups.sql",
     "0022_mls_pq_signature_key.sql",
+    "0023_push_token_app_version.sql",
   ]) {
     await client.executeMultiple(
       await Bun.file(

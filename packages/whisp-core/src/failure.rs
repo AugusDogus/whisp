@@ -39,6 +39,8 @@ pub enum FailureReason {
     Compression,
     /// Local storage failed (for example, the device is full).
     Storage,
+    /// This app build is below the server's minimum supported version.
+    UpdateRequired,
     /// No stable reason was given. Use generic wording.
     Unknown,
 }
@@ -54,6 +56,7 @@ impl FailureReason {
             "sharing_restricted" => Self::SharingRestricted,
             "already_viewed" => Self::AlreadyViewed,
             "sent_before_device" => Self::SentBeforeDevice,
+            "update_required" => Self::UpdateRequired,
             _ => return None,
         })
     }

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import whisp.chat.core.Account
+import whisp.chat.core.AppUpdatePolicy
 import whisp.chat.core.SessionState
 import whisp.chat.core.WhispCoreInterface
 import whisp.chat.data.StartupState
@@ -32,6 +33,26 @@ class RootViewModel(private val core: WhispCoreInterface, startup: StateFlow<Sta
 
     /** Why "Sign out" on a failed startup did not work, until the next try. */
     val signOutError: StateFlow<UiError?> = _signOutError.asStateFlow()
+
+    private val _updatePolicy = MutableStateFlow<AppUpdatePolicy>(AppUpdatePolicy.Supported)
+    val updatePolicy: StateFlow<AppUpdatePolicy> = _updatePolicy.asStateFlow()
+
+    private val _checkingUpdate = MutableStateFlow(false)
+    val checkingUpdate: StateFlow<Boolean> = _checkingUpdate.asStateFlow()
+
+    /** Checks whether this build is still supported. Transient/offline errors leave the current policy unchanged. */
+    fun checkAppVersion() {
+        if (_checkingUpdate.value) return
+        _checkingUpdate.value = true
+        viewModelScope.launch {
+            try {
+                val policy = runCatching { core.checkAppVersion() }.getOrNull()
+                if (policy != null) _updatePolicy.value = policy
+            } finally {
+                _checkingUpdate.value = false
+            }
+        }
+    }
 
     /** "Sign out" when whisp couldn't start: the session listener then shows sign-in. */
     fun signOut() {

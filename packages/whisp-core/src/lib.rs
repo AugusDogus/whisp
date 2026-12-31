@@ -80,5 +80,7 @@ pub use send::{
 };
 mod session;
 pub use session::{Account, AuthProvider, SessionState, SignInRequest};
+mod version;
+pub use version::AppUpdatePolicy;
 
 uniffi::setup_scaffolding!();

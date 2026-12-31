@@ -54,6 +54,11 @@ export const PushToken = sqliteTable(
     // pushes skip devices that cannot open the whisp yet; null (Expo and
     // older clients) is notified for every whisp.
     deviceId: t.text(),
+    // Marketing version + build reported by this install (e.g. "0.4.29 (1038)").
+    // Null for Expo and pre-version-tracking clients.
+    appVersion: t.text(),
+    // Numeric build / versionCode used to detect outdated installs for push swaps.
+    appBuild: t.integer(),
     createdAt: t
       .integer({ mode: "timestamp" })
       .$defaultFn(() => new Date())

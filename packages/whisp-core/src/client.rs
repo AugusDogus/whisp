@@ -134,7 +134,8 @@ impl WhispCore {
             config.trpc_source(),
             &config.auth_callback_scheme,
             config.allow_cleartext,
-        );
+        )
+        .with_app_version(config.app_version.clone());
         let deliveries = Deliveries::new();
         Ok(Arc::new_cyclic(|this| Self {
             this: this.clone(),

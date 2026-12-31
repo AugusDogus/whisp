@@ -65,6 +65,8 @@ pub enum NotificationTarget {
     FriendRequest { request_id: Option<String> },
     /// Friends list.
     FriendAccepted,
+    /// Server asked this install to update before continuing.
+    UpdateRequired,
 }
 
 #[derive(Deserialize)]
@@ -120,6 +122,7 @@ fn target(data: &Value) -> Option<NotificationTarget> {
             request_id: text("requestId"),
         }),
         "friend_accept" => Some(NotificationTarget::FriendAccepted),
+        "update_required" => Some(NotificationTarget::UpdateRequired),
         _ => None,
     }
 }
@@ -158,10 +161,17 @@ impl WhispCore {
             Platform::Ios => "ios",
             Platform::Android => "android",
         };
-        // Naming the encryption device keeps whisp pushes to whisps it can open.
+        // Naming the encryption device keeps whisp pushes to whisps it can open,
+        // and recording the app version lets the server swap pushes for outdated builds.
         let mut input = json!({"token": token, "platform": platform});
         if let Some(device) = self.device_input(&session).await {
             input["deviceId"] = device["deviceId"].clone();
+        }
+        if !self.config.app_version.is_empty() {
+            input["appVersion"] = json!(self.config.app_version);
+        }
+        if let Some(build) = self.config.app_build {
+            input["appBuild"] = json!(build);
         }
         let result = self
             .api
@@ -247,6 +257,7 @@ impl WhispCore {
                 friends?;
                 requests?;
             }
+            NotificationTarget::UpdateRequired => {}
         }
         Ok(())
     }

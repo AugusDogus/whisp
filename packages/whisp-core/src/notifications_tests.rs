@@ -95,6 +95,10 @@ fn parses_every_notification_type() {
         parse(json!({"type": "friend_accept"})),
         Some(NotificationTarget::FriendAccepted)
     );
+    assert_eq!(
+        parse(json!({"type": "update_required"})),
+        Some(NotificationTarget::UpdateRequired)
+    );
     for ignored in [
         json!({"type": "message"}),
         json!({"type": "message", "senderId": ""}),
@@ -142,7 +146,7 @@ async fn register_exchanges_the_device_token_then_registers_the_expo_token() {
     );
     assert_eq!(
         requests[1].input(),
-        json!({"token": TOKEN, "platform": "ios"})
+        json!({"token": TOKEN, "platform": "ios", "appVersion": "0.1.0 (1)", "appBuild": 1})
     );
     assert_eq!(requests[1].header("cookie"), Some(SESSION_COOKIE));
 
@@ -301,6 +305,6 @@ async fn registration_names_this_installs_encryption_device_once_it_exists() {
         .expect("register");
     assert_eq!(
         server.requests()[1].input(),
-        json!({"token": TOKEN, "platform": "ios", "deviceId": device_id})
+        json!({"token": TOKEN, "platform": "ios", "deviceId": device_id, "appVersion": "0.1.0 (1)", "appBuild": 1})
     );
 }

@@ -153,6 +153,46 @@ class AppUpdater(
         }
     }
 
+    /**
+     * Launches Google Play's Immediate (blocking) update flow when available.
+     * Calls [onFallback] when Play Immediate updates are unavailable (sideloaded builds,
+     * Play Store cache lag, or devices without Play Store) so the caller can open the
+     * Play Store listing URL directly.
+     */
+    fun startImmediateUpdate(
+        launcher: ActivityResultLauncher<IntentSenderRequest>,
+        onFallback: () -> Unit,
+    ) {
+        runCatching {
+            manager.appUpdateInfo
+                .addOnSuccessListener { info ->
+                    val available = info.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE ||
+                        info.updateAvailability() == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
+                    if (available && info.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE)) {
+                        val started = runCatching {
+                            manager.startUpdateFlowForResult(
+                                info,
+                                launcher,
+                                AppUpdateOptions.defaultOptions(AppUpdateType.IMMEDIATE),
+                            )
+                        }.onFailure { error ->
+                            Log.d(TAG, "Play immediate update launch failed: ${error.javaClass.simpleName}")
+                        }.getOrDefault(false)
+                        if (!started) onFallback()
+                    } else {
+                        onFallback()
+                    }
+                }
+                .addOnFailureListener { error ->
+                    Log.d(TAG, "Play immediate update check unavailable: ${error.javaClass.simpleName}")
+                    onFallback()
+                }
+        }.onFailure { error ->
+            Log.d(TAG, "Play immediate update failed to start: ${error.javaClass.simpleName}")
+            onFallback()
+        }
+    }
+
     private fun applyInfo(info: AppUpdateInfo) {
         if (pendingVersion != null) return
         when {

@@ -159,6 +159,10 @@ final class PushCoordinator: NSObject {
   /// In the foreground the lists update instead of a banner (as in Expo).
   private func refresh(payload: String?) async {
     guard let payload, let target = parseNotification(payload: payload), model != nil else { return }
+    if case .updateRequired = target {
+      await model?.checkAppVersion()
+      return
+    }
     do { try await core.refreshForNotification(target: target) } catch {
       Logger.push.notice("Refreshing for a notification failed: \(error.localizedDescription, privacy: .private)")
       Observability.recordLater(error, during: "refresh for notification")

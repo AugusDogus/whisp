@@ -11,6 +11,7 @@ import {
 
 import { EXPO_PUSH_URL, NOTIFICATION_TYPE } from "../constants";
 import { reportFailure } from "../diagnostics";
+import { AppVersion } from "../services/app-version";
 import { Blocking } from "../services/blocking";
 import { MlsReadability } from "../services/mls-readability";
 
@@ -114,11 +115,17 @@ export async function sendNotificationToUser(
   body: string,
   data?: Record<string, unknown>,
   /** Whether a token registered by this encryption device (null: Expo and older clients) gets it. */
-  forDevice: (deviceId: string | null) => boolean = () => true,
+  forDevice: (deviceId: string | null, outdated: boolean) => boolean = () =>
+    true,
 ) {
   // Legacy, revoked, and expired sessions are never eligible for delivery.
   const registered = await database
-    .select({ token: PushToken.token, deviceId: PushToken.deviceId })
+    .select({
+      token: PushToken.token,
+      deviceId: PushToken.deviceId,
+      platform: PushToken.platform,
+      appBuild: PushToken.appBuild,
+    })
     .from(PushToken)
     .innerJoin(session, eq(PushToken.sessionId, session.id))
     .where(
@@ -128,7 +135,13 @@ export async function sendNotificationToUser(
         sql`${session.expiresAt} > ${Math.floor(Date.now() / 1000)}`,
       ),
     );
-  const userTokens = registered.filter((t) => forDevice(t.deviceId));
+  const policy = AppVersion.policy();
+  const userTokens = registered
+    .map((token) => ({
+      ...token,
+      outdated: AppVersion.isTokenOutdated(token, policy),
+    }))
+    .filter((token) => forDevice(token.deviceId, token.outdated));
 
   if (userTokens.length === 0) {
     return { success: false, reason: "no_tokens" };
@@ -138,10 +151,23 @@ export async function sendNotificationToUser(
     data?.type === NOTIFICATION_TYPE.FRIEND_REQUEST ||
     data?.type === NOTIFICATION_TYPE.FRIEND_ACCEPT;
 
-  // Send notification to all user's devices
+  // Send notification to all user's devices; outdated builds receive an
+  // update prompt instead of a payload they may no longer be able to open.
   const results = await Promise.allSettled(
-    userTokens.map((token) =>
-      sendPushNotification({
+    userTokens.map((token) => {
+      if (token.outdated && data?.type !== NOTIFICATION_TYPE.UPDATE_REQUIRED) {
+        const updateBody =
+          data?.type === NOTIFICATION_TYPE.MESSAGE
+            ? "You have a new whisp. Update whisp to open it."
+            : "Your version of whisp is outdated. Update whisp to continue.";
+        return sendPushNotification({
+          to: token.token,
+          title: "Update whisp",
+          body: updateBody,
+          data: { type: NOTIFICATION_TYPE.UPDATE_REQUIRED },
+        });
+      }
+      return sendPushNotification({
         to: token.token,
         title,
         body,
@@ -152,8 +178,8 @@ export async function sendNotificationToUser(
           friendActivity && token.deviceId !== null
             ? "whisp-friends"
             : undefined,
-      }),
-    ),
+      });
+    }),
   );
 
   // Clean up invalid tokens
@@ -256,10 +282,13 @@ export async function notifyNewMessage(
     title,
     body,
     data,
-    (deviceId) =>
+    (deviceId, outdated) =>
       reached
         ? deviceId !== null && reached.has(deviceId)
-        : deviceId === null || readers === null || readers.has(deviceId),
+        : outdated ||
+          deviceId === null ||
+          readers === null ||
+          readers.has(deviceId),
   );
 }
 
