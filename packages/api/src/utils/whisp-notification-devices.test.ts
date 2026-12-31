@@ -151,7 +151,7 @@ test("announcing a whisp or a reshare waits for its pushes, even when streaks fa
   if (!draft) throw new Error("Missing test draft");
   const delivery = { id: "delivery", messageId: draft.id, recipientId: "bob" };
   const announcements = [
-    () => MlsDelivery.announce(database, draft, [delivery]),
+    () => MlsDelivery.announce(database, draft, [delivery], []),
     () =>
       MlsResharing.announce(database, draft.id, [
         "00000000-0000-4000-8000-0000000000b2",

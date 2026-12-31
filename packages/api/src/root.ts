@@ -21,5 +21,4 @@ export const appRouter = createTRPCRouter({
   safety: safetyRouter,
 });
 
-// export type definition of API
 export type AppRouter = typeof appRouter;

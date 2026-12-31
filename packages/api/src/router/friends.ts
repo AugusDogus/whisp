@@ -74,7 +74,6 @@ export const friendsRouter = {
           ),
         );
 
-      // Determine friendship/request status for each user
       const userIds = users.map((u) => u.id);
       if (userIds.length === 0)
         return [] as {
@@ -422,7 +421,6 @@ export const friendsRouter = {
       )
         return { ok: false };
 
-      // Delete the friend request
       await ctx.db
         .delete(FriendRequest)
         .where(eq(FriendRequest.id, input.requestId));
