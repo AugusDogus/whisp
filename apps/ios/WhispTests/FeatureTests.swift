@@ -1593,3 +1593,25 @@ final class CancellingSubscription: Subscription, @unchecked Sendable {
     #expect(abs(NewRail.elapsed(at: onScreen.addingTimeInterval(0.1), onScreenSince: onScreen) - 0.1) < 1e-9)
   }
 }
+
+@Suite @MainActor struct CameraInterruptionTests {
+  @Test func interruptionPausesCaptureStopsRecordingAndClearsOnEnd() async throws {
+    let camera = CameraModel(source: .sample)
+    await camera.start()
+    try await camera.startRecording()
+    #expect(camera.isRecording)
+
+    await camera.handle(.interrupted)
+    #expect(camera.isInterrupted)
+    #expect(!camera.isRecording)
+
+    camera.discard()
+    try await camera.shoot()
+    #expect(camera.capture == nil, "shutter must stay inactive while interrupted")
+
+    await camera.handle(.interruptionEnded)
+    #expect(!camera.isInterrupted)
+    try await camera.shoot()
+    #expect(camera.capture != nil, "shutter recovers after interruption ends")
+  }
+}

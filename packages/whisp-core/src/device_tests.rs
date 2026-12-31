@@ -807,3 +807,77 @@ async fn history_and_friends_verify_the_same_copy_and_only_forward_authentic_mar
     assert_eq!(page.entries[0].media_kind, None);
     assert!(page.entries[0].opened_at.is_some());
 }
+
+#[tokio::test]
+async fn prepare_device_refreshes_session_cookie_after_thirty_days() {
+    let inventory = Arc::new(Mutex::new(Inventory {
+        classical: healthy(),
+        post_quantum: healthy(),
+        cnsa: healthy(),
+        last_resort: Some([
+            last_resort_key(30),
+            last_resort_key(30),
+            last_resort_key(30),
+        ]),
+        ..Inventory::default()
+    }));
+    let server = MockServer::start(move |request| {
+        if request.path == "/api/auth/get-session" {
+            return Response::json(
+                200,
+                &json!({
+                    "session": { "id": "sess-1" },
+                    "user": { "id": "user-1", "name": "augie", "discordUsername": "augie" }
+                }),
+            )
+            .with_header(
+                "Set-Cookie",
+                "better-auth.session_token=token.signature; Max-Age=34560000; Path=/; HttpOnly",
+            );
+        }
+        let inv = inventory.lock().expect("inventory");
+        match request.path.as_str() {
+            "/api/trpc/mls.register" | "/api/trpc/mls.publish" => {
+                Response::trpc(json!({ "ok": true }), None)
+            }
+            "/api/trpc/mls.capabilities" => {
+                Response::trpc(json!({ "ciphersuites": [1, 79, 2310] }), None)
+            }
+            "/api/trpc/mls.retainedKeys" => Response::trpc(json!([]), None),
+            "/api/trpc/mls.reshares" => Response::trpc(json!({ "held": [], "reshare": [] }), None),
+            "/api/trpc/mls.inventory" => Response::trpc(json!(inv.classical), None),
+            "/api/trpc/mls.lastResortKey" => {
+                Response::trpc(inv.last_resort.as_ref().unwrap()[0].clone(), None)
+            }
+            _ => Response::json(404, &Value::Null),
+        }
+    });
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = MemoryStore::default();
+    // Seed a session with only 100 days remaining (< 370 day refresh threshold).
+    let now_ms = crate::session::unix_ms(SystemTime::now());
+    let aging_expiry = now_ms + 100 * 86_400_000;
+    crate::session::write_stored(
+        &store,
+        &crate::session::tests::session("better-auth.session_token", Some(aging_expiry)),
+    )
+    .expect("seed aging session");
+
+    let core = core_at(&server, root.path(), &store);
+    core.prepare_device().await.expect("prepare");
+
+    assert!(
+        server
+            .requests()
+            .iter()
+            .any(|r| r.path == "/api/auth/get-session"),
+        "expected prepare_device to refresh an aging session via get-session"
+    );
+    let refreshed = crate::session::read_stored(&store)
+        .expect("read refreshed session")
+        .expect("session exists");
+    let new_expiry = refreshed.cookies["better-auth.session_token"]
+        .expires_at_ms
+        .expect("new expiry");
+    assert!(new_expiry > now_ms + 390 * 86_400_000);
+}

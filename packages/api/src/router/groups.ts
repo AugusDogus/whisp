@@ -339,11 +339,80 @@ export const groupsRouter = {
             ),
           );
 
+        // Drop unread deliveries for the leaving member so rejoining later
+        // never leaves permanently unopenable pre-leave whisps, and so their
+        // departure does not pin already-opened group media in storage.
+        const droppedDeliveries = await tx
+          .delete(MessageDelivery)
+          .where(
+            and(
+              eq(MessageDelivery.groupId, input.groupId),
+              eq(MessageDelivery.recipientId, me),
+              isNull(MessageDelivery.readAt),
+            ),
+          )
+          .returning({ messageId: MessageDelivery.messageId });
+
         const remaining = await tx
           .select()
           .from(GroupMember)
           .where(eq(GroupMember.groupId, input.groupId));
-        if (remaining.length > 0) return;
+        if (remaining.length > 0) {
+          const affectedIds = [
+            ...new Set(droppedDeliveries.map((d) => d.messageId)),
+          ];
+          if (affectedIds.length > 0) {
+            const stillUnread = await tx
+              .select({ messageId: MessageDelivery.messageId })
+              .from(MessageDelivery)
+              .where(
+                and(
+                  inArray(MessageDelivery.messageId, affectedIds),
+                  isNull(MessageDelivery.readAt),
+                ),
+              );
+            const unreadSet = new Set(stillUnread.map((r) => r.messageId));
+            const fullyReadIds = affectedIds.filter((id) => !unreadSet.has(id));
+            if (fullyReadIds.length > 0) {
+              const messages = await tx
+                .select({
+                  id: Message.id,
+                  fileKey: Message.fileKey,
+                  fileUrl: Message.fileUrl,
+                })
+                .from(Message)
+                .where(
+                  and(
+                    inArray(Message.id, fullyReadIds),
+                    isNull(Message.deletedAt),
+                  ),
+                );
+              const keys = [
+                ...new Set(
+                  messages
+                    .map(FileDeletions.keyOf)
+                    .filter((key) => key !== undefined),
+                ),
+              ];
+              if (keys.length > 0) {
+                await tx
+                  .insert(FileDeletion)
+                  .values(keys.map((fileKey) => ({ fileKey })))
+                  .onConflictDoNothing();
+              }
+              await tx
+                .update(Message)
+                .set({ deletedAt: new Date() })
+                .where(
+                  and(
+                    inArray(Message.id, fullyReadIds),
+                    isNull(Message.deletedAt),
+                  ),
+                );
+            }
+          }
+          return;
+        }
 
         // Deleting the group cascades to its messages. Queue each file before
         // deleting the row that holds its key.

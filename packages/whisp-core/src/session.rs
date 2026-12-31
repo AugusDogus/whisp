@@ -71,6 +71,10 @@ pub(crate) struct StoredCookie {
     pub expires_at_ms: Option<u64>,
 }
 
+/// Matches Better Auth's `expiresIn: 400d, updateAge: 30d`: once a session
+/// cookie has fewer than 370 days left, `get-session` slides it forward.
+const SESSION_REFRESH_BEFORE_EXPIRY_MS: u64 = 370 * 86_400_000;
+
 impl StoredSession {
     pub(crate) const VERSION: u32 = 1;
 
@@ -82,6 +86,20 @@ impl StoredSession {
             is_session_token(name)
                 && !cookie.value.is_empty()
                 && cookie.expires_at_ms.is_none_or(|expires| expires > now_ms)
+        })
+    }
+
+    /// True when the stored session cookie is old enough (30+ days) that
+    /// Better Auth will roll its 400-day expiry forward on `get-session`.
+    pub(crate) fn needs_refresh(&self, now: SystemTime) -> bool {
+        let now_ms = unix_ms(now);
+        let threshold = now_ms.saturating_add(SESSION_REFRESH_BEFORE_EXPIRY_MS);
+        self.cookies.iter().any(|(name, cookie)| {
+            is_session_token(name)
+                && !cookie.value.is_empty()
+                && cookie
+                    .expires_at_ms
+                    .is_some_and(|expires| expires > now_ms && expires <= threshold)
         })
     }
 
@@ -549,5 +567,22 @@ pub(crate) mod tests {
         assert!(json.contains("\"discordUsername\":\"augie\""));
         let decoded: StoredSession = serde_json::from_str(&json).expect("decode");
         assert_eq!(decoded, stored);
+    }
+
+    #[test]
+    fn session_refresh_triggers_once_30_days_have_elapsed() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(10_000);
+        let now_ms = unix_ms(now);
+        let day = 86_400_000_u64;
+        assert!(!session("better-auth.session_token", None).needs_refresh(now));
+        assert!(!session("better-auth.session_token", Some(now_ms + 399 * day)).needs_refresh(now));
+        assert!(
+            session(
+                "__Secure-better-auth.session_token",
+                Some(now_ms + 370 * day)
+            )
+            .needs_refresh(now)
+        );
+        assert!(!session("better-auth.session_token", Some(now_ms)).needs_refresh(now));
     }
 }

@@ -25,6 +25,8 @@ final class CameraModel {
 
   let source: Source
   private(set) var status: Status = .idle
+  /// True while iOS has paused the camera (e.g. iPad Split View or an incoming call).
+  private(set) var isInterrupted = false
   /// A quick round trip through another tab can start a new session before
   /// the previous start returns from AVFoundation.
   @ObservationIgnored private var sessionGeneration = 0
@@ -39,6 +41,7 @@ final class CameraModel {
   @ObservationIgnored private var codeLastSeen = ContinuousClock.now
   @ObservationIgnored private var codeExpiry: Task<Void, Never>?
   @ObservationIgnored private var codeWatch: Task<Void, Never>?
+  @ObservationIgnored private var sessionWatch: Task<Void, Never>?
   /// A whisp code found in a photo, and which capture it was in.
   private var friendCode: (capture: UUID, username: String)?
   /// The username of a whisp code in the photo under review.
@@ -122,6 +125,11 @@ final class CameraModel {
           for await payload in engine.codes { self?.codeInView(payload) }
         }
       }
+      if sessionWatch == nil {
+        sessionWatch = Task { [weak self] in
+          for await event in engine.sessionEvents { await self?.handle(event) }
+        }
+      }
     } catch {
       guard generation == sessionGeneration else { return }
       Observability.record(error, during: "initialize camera")
@@ -134,11 +142,30 @@ final class CameraModel {
     guard status == .running || status == .starting else { return }
     sessionGeneration += 1
     status = .idle
+    isInterrupted = false
     guard case .live(let engine) = source else { return }
     Observability.breadcrumb("camera stopping")
     await engine.stop()
     Observability.breadcrumb("camera stopped")
     await recordingDone?.value
+  }
+
+  /// Applies a capture-session interruption or recovery event from AVFoundation.
+  func handle(_ event: CaptureEngine.SessionEvent) async {
+    switch event {
+    case .interrupted:
+      isInterrupted = true
+      if isRecording { await stopRecording() }
+    case .interruptionEnded:
+      isInterrupted = false
+      if status == .running, case .live(let engine) = source {
+        await engine.resumeIfNeeded(zoom: zoom)
+      }
+    case .runtimeError(let shouldRestart):
+      if shouldRestart, status == .running, !isInterrupted, case .live(let engine) = source {
+        await engine.resumeIfNeeded(zoom: zoom)
+      }
+    }
   }
 
   func flip() async {
@@ -162,7 +189,7 @@ final class CameraModel {
   }
 
   func shoot() async throws {
-    guard !isCapturing, capture == nil, status == .running else { return }
+    guard !isCapturing, !isInterrupted, capture == nil, status == .running else { return }
     isCapturing = true
     shutterCount += 1
     defer { isCapturing = false }
@@ -190,7 +217,9 @@ final class CameraModel {
   /// on first use; without it the video is silent. A `stopRecording()` while
   /// this is still starting cancels or ends the recording.
   func startRecording() async throws {
-    guard !isCapturing, capture == nil, status == .running, recordingStarted == nil, recordingDone == nil else { return }
+    guard !isCapturing, !isInterrupted, capture == nil, status == .running, recordingStarted == nil, recordingDone == nil else {
+      return
+    }
     isCapturing = true
     pendingStart = .starting
     defer {

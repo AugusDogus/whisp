@@ -23,12 +23,21 @@ type Conversation = typeof MlsConversation.$inferSelect;
 type Draft = typeof MlsDraft.$inferSelect;
 
 /**
- * Everyone in the conversation was sent this whisp. A group that gained
- * members since would hand the key to someone it was never sent to.
+ * Everyone in the conversation either was sent this whisp or was already in
+ * the conversation when it was originally published (for example, a blocked
+ * group member whose devices were already in the group's MLS tree). A group
+ * that gained new members since must never hand old keys to them.
  */
-function onlyRecipients(draft: Draft, users: string[]) {
+function onlyRecipients(
+  draft: Draft,
+  users: string[],
+  originalMembers: ReadonlySet<string>,
+) {
   return users.every(
-    (user) => user === draft.senderId || draft.recipients.includes(user),
+    (user) =>
+      user === draft.senderId ||
+      draft.recipients.includes(user) ||
+      originalMembers.has(user),
   );
 }
 
@@ -168,17 +177,18 @@ export const MlsResharing = {
         )
       )
         continue;
+      const scopeReceipts = receipts.filter(
+        (r) =>
+          r.draftId === draft.id && hasConversationScope(r.conversation, scope),
+      );
       const readers = new Set(
-        receipts
-          .filter(
-            (r) =>
-              r.draftId === draft.id &&
-              hasConversationScope(r.conversation, scope),
-          )
-          .flatMap((r) => r.members.map((m) => m.deviceId)),
+        scopeReceipts.flatMap((r) => r.members.map((m) => m.deviceId)),
+      );
+      const originalMembers = new Set(
+        scopeReceipts.flatMap((r) => r.members.map((m) => m.userId)),
       );
       const current = await usersOf(conversation);
-      if (!onlyRecipients(draft, current)) continue;
+      if (!onlyRecipients(draft, current, originalMembers)) continue;
       const waiting = devices.some(
         (device) =>
           recipients.includes(device.userId) &&
@@ -242,8 +252,21 @@ export const MlsResharing = {
           ({ recipientId }) =>
             conversation.scope === directScope(userId, recipientId),
         );
-    return inScope &&
-      onlyRecipients(draft, await conversationUsers(tx, conversation))
+    if (!inScope) return null;
+    const scope = draft.groupId
+      ? groupScope(draft.groupId)
+      : conversation.scope;
+    const receipts = await MlsReadability.receiptsOf(tx, [draft.id], false);
+    const originalMembers = new Set(
+      receipts
+        .filter((r) => hasConversationScope(r.conversation, scope))
+        .flatMap((r) => r.members.map((m) => m.userId)),
+    );
+    return onlyRecipients(
+      draft,
+      await conversationUsers(tx, conversation),
+      originalMembers,
+    )
       ? draft
       : null;
   },
