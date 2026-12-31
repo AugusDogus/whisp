@@ -90,6 +90,7 @@ export async function beginMlsOperation(
   const desired = await conversationRoster(
     tx,
     await conversationUsers(tx, conversation),
+    conversation.ciphersuite,
   );
   const operationId = crypto.randomUUID();
   const now = Date.now();

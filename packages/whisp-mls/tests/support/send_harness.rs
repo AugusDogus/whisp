@@ -48,17 +48,37 @@ pub struct SendHarness {
 
 impl SendHarness {
     pub fn new(recipient: Recipient, capabilities: Capabilities) -> Self {
-        Self::build(recipient, capabilities, false)
+        Self::build(recipient, capabilities, false, MlsCiphersuite::Classical)
+    }
+
+    /// Direct send over a CNSA 2.0 (`0x0906`) conversation.
+    pub fn cnsa() -> Self {
+        Self::build(
+            Recipient::Peer,
+            Capabilities::Applications,
+            false,
+            MlsCiphersuite::Cnsa,
+        )
     }
 
     /// Direct send to bob (ready) and carol, who has not upgraded.
     pub fn partial() -> Self {
-        let mut h = Self::build(Recipient::Peer, Capabilities::Applications, true);
+        let mut h = Self::build(
+            Recipient::Peer,
+            Capabilities::Applications,
+            true,
+            MlsCiphersuite::Classical,
+        );
         h.f.recipients = vec!["bob".into(), "carol".into()];
         h
     }
 
-    fn build(recipient: Recipient, capabilities: Capabilities, partial: bool) -> Self {
+    fn build(
+        recipient: Recipient,
+        capabilities: Capabilities,
+        partial: bool,
+        ciphersuite: MlsCiphersuite,
+    ) -> Self {
         let self_send = recipient == Recipient::SelfOnly;
         let modern_server = capabilities != Capabilities::Legacy;
         let atomic_begin = matches!(
@@ -73,7 +93,7 @@ impl SendHarness {
         let operation = new_id();
         let receiver_id = new_id();
         let receiver = MlsClient::new(receiver_id.clone()).unwrap();
-        let package = encode_base64(receiver.key_package().unwrap());
+        let package = encode_base64(receiver.key_package_for(ciphersuite).unwrap());
         let sender = MlsClient::restore_state(
             decode_base64(fs::read_to_string(f.root.join("identity.age")).unwrap()).unwrap(),
             serde_json::from_str::<Value>(&f.config).unwrap()["storageKey"]
@@ -82,9 +102,16 @@ impl SendHarness {
                 .into(),
         )
         .unwrap();
+        let key_of = |client: &MlsClient| {
+            if ciphersuite == MlsCiphersuite::Cnsa {
+                encode_base64(client.pq_signature_key().unwrap().unwrap())
+            } else {
+                encode_base64(client.signature_key().unwrap())
+            }
+        };
         let mut roster = json!([
-            {"deviceId":f.device,"userId":"alice","signatureKey":encode_base64(sender.signature_key().unwrap())},
-            {"deviceId":receiver_id,"userId":"bob","signatureKey":encode_base64(receiver.signature_key().unwrap())}
+            {"deviceId":f.device,"userId":"alice","signatureKey":key_of(&sender)},
+            {"deviceId":receiver_id,"userId":"bob","signatureKey":key_of(&receiver)}
         ]);
         if self_send {
             roster = json!([roster[0]]);
@@ -175,6 +202,11 @@ impl SendHarness {
                             response["deviceIdentityValidated"] = json!(true);
                             response["supportsAtomicBegin"] = json!(atomic_begin);
                             response["supportsApplicationPublish"] = json!(applications_enabled);
+                            response["encryption"] = json!([{
+                                "conversationId": conversation,
+                                "ciphersuite": ciphersuite.codepoint(),
+                                "downgrade": null,
+                            }]);
                         }
                         response
                     }
@@ -215,7 +247,7 @@ impl SendHarness {
                         if atomic_begin && revision != 0 {
                             json!({"kind":"published", "retainedMessageIds":if self_send { json!([retained_id]) } else { json!([]) }})
                         } else {
-                            let operation = json!({"operationId":operation,"members":roster,"packages":if self_send { json!([]) } else { json!([{
+                            let operation = json!({"operationId":operation,"ciphersuite":ciphersuite.codepoint(),"members":roster,"packages":if self_send { json!([]) } else { json!([{
                             "deviceId":receiver_id,"userId":"bob","signatureKey":roster[1]["signatureKey"],"keyPackageId":new_id(),"data":package
                         }]) }});
                             if atomic_begin {
@@ -305,9 +337,25 @@ impl SendHarness {
         self.f.root.join(format!("verification-{}.age", self.f.id))
     }
 
+    pub fn snapshot_ciphertext(&self) {
+        let legacy = self.f.dir().join("ciphertext.legacy.age");
+        let source = if legacy.exists() {
+            legacy
+        } else {
+            self.f.dir().join("ciphertext.age")
+        };
+        fs::copy(source, self.verification_path()).unwrap();
+    }
+
     pub fn complete_upload(&self) {
         let before = self.routes.lock().unwrap().len();
-        assert_eq!(self.f.advance()["stage"], "upload");
+        let upload = self.f.advance();
+        assert_eq!(upload["stage"], "upload");
+        fs::copy(
+            upload["transfer"]["file"].as_str().unwrap(),
+            self.verification_path(),
+        )
+        .unwrap();
         assert_eq!(&self.routes.lock().unwrap()[before..], ["/api/uploadthing"]);
         // Restarting after authorization reconciles before attempting another transfer.
         assert_eq!(self.f.advance()["stage"], "upload");
@@ -322,11 +370,12 @@ impl SendHarness {
         assert_eq!(self.f.advance()["stage"], "continue");
         assert_eq!(self.f.advance()["stage"], "sent");
         assert!(!self.f.dir().join("ciphertext.age").exists());
+        assert!(!self.f.dir().join("ciphertext.legacy.age").exists());
         acknowledge_send_job(self.f.config.clone(), self.f.id.clone()).unwrap();
         assert_eq!(list_send_jobs(self.f.config.clone()).unwrap(), "[]");
     }
 
-    pub fn verify_first_at_peer(&self, expected: &[u8]) {
+    pub fn verify_first_at_peer(&self, expected: &[u8]) -> String {
         let appended = self.appended.lock().unwrap();
         assert_eq!(appended.len(), 1);
         let request = &appended[0];
@@ -338,10 +387,10 @@ impl SendHarness {
         self.receiver
             .process(decode_base64(request["commits"][1]["data"].as_str().unwrap().into()).unwrap())
             .unwrap();
-        self.verify_at_peer(request["ciphertext"].as_str().unwrap(), expected);
+        self.verify_at_peer(request["ciphertext"].as_str().unwrap(), expected)
     }
 
-    pub fn verify_at_peer(&self, ciphertext: &str, expected: &[u8]) {
+    pub fn verify_at_peer(&self, ciphertext: &str, expected: &[u8]) -> String {
         let ReceivedMessage::Application { plaintext, .. } = self
             .receiver
             .process(decode_base64(ciphertext.into()).unwrap())
@@ -351,14 +400,16 @@ impl SendHarness {
         };
         let descriptor: Value = serde_json::from_slice(&plaintext).unwrap();
         assert_eq!(descriptor["messageId"], self.f.id);
+        let key = descriptor["key"].as_str().unwrap().to_owned();
         let output = self.f.root.join(format!("received-{}", self.f.id));
         decrypt_attachment_sync(
             self.verification_path().to_string_lossy().into_owned(),
             output.to_string_lossy().into_owned(),
-            descriptor["key"].as_str().unwrap().into(),
+            key.clone(),
         )
         .unwrap();
         assert_eq!(fs::read(output).unwrap(), expected);
+        key
     }
 
     pub fn sync(&self) -> String {

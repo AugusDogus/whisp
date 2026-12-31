@@ -3,6 +3,7 @@ use whisp_mls::{
     MlsCiphersuite, MlsClient, MlsError, ReceivedMessage, decode_base64, generate_storage_key,
 };
 
+const CNSA: MlsCiphersuite = MlsCiphersuite::Cnsa;
 const PQ: MlsCiphersuite = MlsCiphersuite::PostQuantum;
 const CLASSICAL: MlsCiphersuite = MlsCiphersuite::Classical;
 
@@ -21,7 +22,7 @@ fn key_package_codepoint(bytes: &[u8]) -> u16 {
 
 #[test]
 fn a_joined_member_can_invite_a_replacement_phone() -> Result<(), MlsError> {
-    for suite in [CLASSICAL, PQ] {
+    for suite in [CLASSICAL, PQ, CNSA] {
         let original = MlsClient::new("original".into())?;
         let friend = MlsClient::new("friend".into())?;
         let phone = MlsClient::new("replacement".into())?;
@@ -260,5 +261,90 @@ fn post_quantum_last_resort_key_joins_several_pq_groups_and_only_pq_groups() -> 
     let classical = MlsClient::new("dave".into())?;
     classical.create_group(b"classical".to_vec())?;
     assert!(classical.add_member(package).is_err());
+    Ok(())
+}
+
+#[test]
+fn cnsa_group_uses_mldsa87_keys_and_completes_full_lifecycle() -> Result<(), MlsError> {
+    let alice = MlsClient::new("alice".into())?;
+    let bob = MlsClient::new("bob".into())?;
+    let carol = MlsClient::new("carol".into())?;
+    assert_eq!(CNSA.codepoint(), 0x0906);
+    assert_eq!(alice.pq_signature_key()?.unwrap().len(), 2592);
+
+    alice.create_group_with(b"cnsa-conversation".to_vec(), CNSA)?;
+    assert_eq!(alice.ciphersuite()?, CNSA);
+    let package = bob.key_package_for(CNSA)?;
+    assert_eq!(key_package_codepoint(&package), 0x0906);
+    // X-Wing and classical KeyPackages are rejected by a CNSA group.
+    assert!(matches!(
+        alice.add_member(bob.key_package_for(PQ)?),
+        Err(MlsError::InvalidInput { .. })
+    ));
+    assert!(matches!(
+        alice.add_member(bob.key_package()?),
+        Err(MlsError::InvalidInput { .. })
+    ));
+    bob.join_group(alice.add_member(package)?.welcome)?;
+    assert_eq!(bob.ciphersuite()?, CNSA);
+    assert_eq!(
+        bob.members()?
+            .iter()
+            .find(|m| m.device_id == "alice")
+            .unwrap()
+            .signature_key,
+        alice.pq_signature_key()?.unwrap()
+    );
+
+    assert_eq!(
+        bob.process(alice.encrypt(b"cnsa whisp".to_vec())?)?,
+        application("alice", b"cnsa whisp")
+    );
+    assert_eq!(
+        alice.process(bob.encrypt(b"cnsa reply".to_vec())?)?,
+        application("bob", b"cnsa reply")
+    );
+
+    let invitation = alice.add_member(carol.key_package_for(CNSA)?)?;
+    assert!(matches!(
+        bob.process(invitation.commit)?,
+        ReceivedMessage::GroupUpdated { .. }
+    ));
+    carol.join_group(invitation.welcome)?;
+    let update = alice.update_keys()?;
+    bob.process(update.clone())?;
+    carol.process(update)?;
+    let removal = alice.remove_member("carol".into())?;
+    bob.process(removal.clone())?;
+    let after = alice.encrypt(b"after cnsa removal".to_vec())?;
+    assert!(carol.process(after.clone()).is_err());
+    assert_eq!(
+        bob.process(after)?,
+        application("alice", b"after cnsa removal")
+    );
+    assert_eq!(carol.process(removal)?, ReceivedMessage::Removed);
+    Ok(())
+}
+
+#[test]
+fn legacy_identity_gains_mldsa87_signer_without_changing_ed25519_key() -> Result<(), MlsError> {
+    let fixture = fixture();
+    let key: String = fixture["storageKey"].as_str().unwrap().into();
+    let legacy = MlsClient::restore_state(fixture_bytes(&fixture, "aliceAfter"), key.clone())?;
+    let original_ed25519 = legacy.signature_key()?;
+    assert!(legacy.pq_signature_key()?.is_none());
+    assert!(legacy.ensure_pq_signer()?);
+    assert!(!legacy.ensure_pq_signer()?);
+    let pq_key = legacy.pq_signature_key()?.unwrap();
+    assert_eq!(pq_key.len(), 2592);
+    assert_eq!(legacy.signature_key()?, original_ed25519);
+
+    let roundtrip = MlsClient::restore_state(legacy.export_state(key.clone())?, key)?;
+    assert_eq!(roundtrip.signature_key()?, original_ed25519);
+    assert_eq!(roundtrip.pq_signature_key()?.unwrap(), pq_key);
+    assert_eq!(
+        key_package_codepoint(&roundtrip.key_package_for(CNSA)?),
+        0x0906
+    );
     Ok(())
 }

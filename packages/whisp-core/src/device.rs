@@ -30,17 +30,19 @@ const KEY_PACKAGE_LOW_WATER: usize = 16;
 /// most 32 per call).
 const KEY_PACKAGE_TARGET: usize = 32;
 /// Suites this device publishes KeyPackages for, in publication order.
-/// Post-quantum lets the server select hybrid PQ conversations
-/// (docs/native/pq-mls.md), and is published only when `mls.capabilities`
-/// lists it; classical keeps the device reachable from conversations with
-/// classical-only devices. The server records a device's capabilities from
-/// what it publishes and leaves devices without KeyPackages out of suite
-/// selection, so post-quantum goes first: a peer preparing between the two
-/// publications sees a PQ-capable device, never a classical-only one whose
-/// arrival it would record as a downgrade. A failed PQ publication stops the
-/// run before the classical one for the same reason.
-const KEY_PACKAGE_SUITES: [MlsCiphersuite; 2] =
-    [MlsCiphersuite::PostQuantum, MlsCiphersuite::Classical];
+/// CNSA 2.0 (`0x0906`) and hybrid X-Wing (`0x004F`) are published only when
+/// `mls.capabilities` lists them; classical keeps the device reachable from
+/// conversations with classical-only devices. The server records a device's
+/// capabilities from what it publishes and leaves devices without KeyPackages
+/// out of suite selection, so the strongest suite goes first: a peer preparing
+/// between publications never sees a weaker-only device whose arrival it would
+/// record as a downgrade. A failed publication stops the run before weaker
+/// suites for the same reason.
+const KEY_PACKAGE_SUITES: [MlsCiphersuite; 3] = [
+    MlsCiphersuite::Cnsa,
+    MlsCiphersuite::PostQuantum,
+    MlsCiphersuite::Classical,
+];
 /// Unpublished private KeyPackages younger than this survive cleanup, so an
 /// interrupted maintenance run never deletes keys the server may hand out.
 const KEY_PACKAGE_GRACE: Duration = Duration::from_secs(3_600);
@@ -473,10 +475,20 @@ impl WhispCore {
         }
         let opened = device.clone();
         let guard = lease(&device.root).await?;
-        let (signature_key, receipt_key) = blocking(move || {
+        let (signature_key, pq_signature_key, receipt_key) = blocking(move || {
             let _guard = guard;
             opened.check_manifest()?;
             let identity = opened.restore_identity()?;
+            if identity.ensure_pq_signer()? {
+                write_private_file(
+                    opened
+                        .root
+                        .join("identity.age")
+                        .to_string_lossy()
+                        .into_owned(),
+                    encode_base64(identity.export_state(opened.storage_key.clone())?),
+                )?;
+            }
             let receipt_key = whisp_mls::history::register(
                 &opened.root_string(),
                 &opened.storage_key,
@@ -484,17 +496,27 @@ impl WhispCore {
                 &opened.device_id,
                 &identity,
             )?;
-            Ok((encode_base64(identity.signature_key()?), receipt_key))
+            let pq_signature_key = identity.pq_signature_key()?.map(encode_base64);
+            Ok((
+                encode_base64(identity.signature_key()?),
+                pq_signature_key,
+                receipt_key,
+            ))
         })
         .await?;
         let name = device_label(&self.config.device_name);
+        let mut payload = json!({
+            "deviceId": device.device_id,
+            "signatureKey": signature_key,
+            "receiptKey": receipt_key,
+            "name": name,
+        });
+        if let Some(pq_key) = pq_signature_key {
+            payload["pqSignatureKey"] = json!(pq_key);
+        }
         let result = self
             .api
-            .mutate::<Value>(
-                &session.cookie,
-                "mls.register",
-                json!({"deviceId": device.device_id, "signatureKey": signature_key, "receiptKey": receipt_key, "name": name}),
-            )
+            .mutate::<Value>(&session.cookie, "mls.register", payload)
             .await;
         self.authorized(session, result).await?;
         self.registered.lock().map_err(|_| registry())?.insert(key);
@@ -523,14 +545,16 @@ impl WhispCore {
                 Some(json!({"deviceId": device.device_id, "ciphersuite": suite.codepoint()})),
             )
         };
-        let [post_quantum, classical] = KEY_PACKAGE_SUITES;
+        let [cnsa, post_quantum, classical] = KEY_PACKAGE_SUITES;
         let (
             capabilities,
             retained,
             classical_ids,
             post_quantum_ids,
+            cnsa_ids,
             classical_key,
             post_quantum_key,
+            cnsa_key,
         ) = tokio::join!(
             self.api
                 .query::<ServerCapabilities>(&session.cookie, "mls.capabilities", None),
@@ -541,14 +565,15 @@ impl WhispCore {
             ),
             inventory(classical),
             inventory(post_quantum),
+            inventory(cnsa),
             last_resort(classical),
             last_resort(post_quantum),
+            last_resort(cnsa),
         );
         let receipt_sync = capabilities.as_ref().is_ok_and(|v| v.receipt_sync);
-        let post_quantum_supported = self
-            .server_ciphersuites(&session, capabilities)
-            .await?
-            .contains(&post_quantum.codepoint());
+        let supported_suites = self.server_ciphersuites(&session, capabilities).await?;
+        let cnsa_supported = supported_suites.contains(&cnsa.codepoint());
+        let post_quantum_supported = supported_suites.contains(&post_quantum.codepoint());
         let retained: HashSet<String> = self
             .authorized(&session, retained)
             .await?
@@ -556,8 +581,16 @@ impl WhispCore {
             .collect();
         let now = SystemTime::now();
         let mut suites = Vec::with_capacity(KEY_PACKAGE_SUITES.len());
-        // A server without post-quantum support ignores the suite and would
-        // store PQ KeyPackages as classical, so its PQ answers are discarded.
+        // A server without support for a suite ignores or rejects it, so only
+        // suites advertised by `mls.capabilities` are topped up.
+        if cnsa_supported {
+            suites.push(SuiteInventory::new(
+                cnsa,
+                self.authorized(&session, cnsa_ids).await?.len(),
+                self.last_resort_key(&session, cnsa_key).await?,
+                now,
+            ));
+        }
         if post_quantum_supported {
             suites.push(SuiteInventory::new(
                 post_quantum,

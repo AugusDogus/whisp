@@ -237,7 +237,9 @@ export const MlsReadability = {
         continue;
       const canShare =
         sender.device.revokedAt === null &&
-        sender.device.ciphersuites.includes(MlsCiphersuite.postQuantum);
+        sender.device.ciphersuites.some(
+          (suite) => suite !== MlsCiphersuite.classical,
+        );
       states.set(recipientId, canShare ? "waiting" : "undeliverable");
     }
     return states;

@@ -169,7 +169,11 @@ fn verify(root: &str, identity: &Member, message: &[u8], signature: &[u8]) -> Re
         .crypto()
         .verify_signature(SignatureScheme::ED25519, message, &public, signature)
         .map_err(|_| MlsError::protocol("receipt signature verification"))?;
-    conversation::pin(root, std::slice::from_ref(identity))
+    conversation::pin(
+        root,
+        std::slice::from_ref(identity),
+        crate::MlsCiphersuite::Classical,
+    )
 }
 
 pub struct Receipt<'a> {

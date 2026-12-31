@@ -24,7 +24,11 @@ import {
   type MlsDatabase,
 } from "../services/mls";
 import { MlsCiphersuite } from "../services/mls-ciphersuite";
-import { registerMlsDevice, signatureKey } from "../services/mls-device";
+import {
+  pqSignatureKey,
+  registerMlsDevice,
+  signatureKey,
+} from "../services/mls-device";
 import { beginMlsOperation } from "../services/mls-operation";
 import {
   directScope,
@@ -48,12 +52,12 @@ const deliveryInput = z.object({ deviceId: id, deliveryId: z.string().min(1) });
 const wire = z
   .string()
   .min(4)
-  .max(1400000)
+  .max(4_000_000)
   .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/);
 const memberSchema = z.object({
   deviceId: id,
   userId: z.string().min(1),
-  signatureKey: z.string().length(44),
+  signatureKey: z.union([signatureKey, pqSignatureKey]),
 });
 const members = z.array(memberSchema).min(1).max(200);
 const commit = z.object({ data: wire, members, welcome: wire.optional() });
@@ -176,6 +180,7 @@ export const mlsConversationsRouter = {
           deviceId: id,
           draftId: id.optional(),
           signatureKey: signatureKey.optional(),
+          pqSignatureKey: pqSignatureKey.optional(),
           receiptKey: receiptKey.optional(),
           recipients: z.array(z.string().min(1)).min(1).max(100).optional(),
           groupId: z.string().min(1).optional(),
@@ -191,6 +196,7 @@ export const mlsConversationsRouter = {
           await registerMlsDevice(tx, ctx.session.user.id, {
             deviceId: input.deviceId,
             signatureKey: input.signatureKey,
+            pqSignatureKey: input.pqSignatureKey,
             receiptKey: input.receiptKey,
           });
         const prepared = await prepareMlsDraft(tx, ctx.session.user.id, input);
@@ -536,7 +542,11 @@ export const mlsConversationsRouter = {
               ? "This whisp was opened, expired or no longer belongs to this conversation, so its key was not shared again. The conversation is unchanged."
               : "This upload draft does not belong to the encrypted conversation.",
           );
-        const roster = await conversationRoster(tx, users);
+        const roster = await conversationRoster(
+          tx,
+          users,
+          conversation.ciphersuite,
+        );
         if (!sameRoster(roster, operation.members))
           throw new TRPCError({
             code: "CONFLICT",

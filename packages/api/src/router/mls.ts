@@ -11,7 +11,11 @@ import {
 
 import { mlsConflict, requireDevice } from "../services/mls";
 import { MlsCiphersuite } from "../services/mls-ciphersuite";
-import { registerMlsDevice, signatureKey } from "../services/mls-device";
+import {
+  pqSignatureKey,
+  registerMlsDevice,
+  signatureKey,
+} from "../services/mls-device";
 import {
   receiptKey,
   pendingReceipts,
@@ -35,6 +39,7 @@ export const mlsRouter = {
       z.object({
         deviceId: id,
         signatureKey,
+        pqSignatureKey: pqSignatureKey.optional(),
         receiptKey: receiptKey.optional(),
         name: z.string().trim().min(1).max(100).optional(),
       }),
@@ -85,7 +90,11 @@ export const mlsRouter = {
   // procedure (404) is classical-only, so rolling the API back is safe.
   capabilities: protectedProcedure.query(() => ({
     receiptSync: true,
-    ciphersuites: [MlsCiphersuite.classical, MlsCiphersuite.postQuantum],
+    ciphersuites: [
+      MlsCiphersuite.classical,
+      MlsCiphersuite.postQuantum,
+      MlsCiphersuite.cnsa,
+    ],
   })),
   inventory: protectedProcedure
     // Each suite keeps its own inventory; older clients count classical keys.
@@ -214,6 +223,10 @@ export const mlsRouter = {
             ),
           );
         const suites = [...new Set(input.packages.map((p) => p.ciphersuite))];
+        if (suites.includes(MlsCiphersuite.cnsa) && !device.pqSignatureKey)
+          mlsConflict(
+            "Register this device's ML-DSA-87 signing key before publishing CNSA 2.0 encryption keys.",
+          );
         // Each suite has its own cap, so PQ keys never crowd out classical ones.
         if (
           suites.some(

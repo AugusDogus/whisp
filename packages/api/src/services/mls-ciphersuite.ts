@@ -29,6 +29,13 @@ type Replaced = Pick<
 
 const classical = 0x0001 satisfies MlsCiphersuiteCode;
 const postQuantum = 0x004f satisfies MlsCiphersuiteCode;
+const cnsa = 0x0906 satisfies MlsCiphersuiteCode;
+
+function rank(codepoint: MlsCiphersuiteCode): number {
+  if (codepoint === cnsa) return 2;
+  if (codepoint === postQuantum) return 1;
+  return 0;
+}
 
 /** First bytes of a base64 MLSMessage, enough for its fixed-position header. */
 function header(data: string, length: number) {
@@ -37,20 +44,27 @@ function header(data: string, length: number) {
 }
 
 function supported(codepoint: number): MlsCiphersuiteCode | undefined {
-  return codepoint === classical || codepoint === postQuantum
+  return codepoint === classical ||
+    codepoint === postQuantum ||
+    codepoint === cnsa
     ? codepoint
     : undefined;
 }
 
 /**
  * Conversation ciphersuites (docs/native/pq-mls.md). The server never runs
- * MLS; it reads the suite from the TLS-encoded headers and picks a suite every
- * current device supports, refusing unexplained post-quantum downgrades.
+ * MLS; it reads the suite from the TLS-encoded headers and picks the strongest
+ * suite every current device supports, refusing unexplained downgrades.
  */
 export const MlsCiphersuite = {
   classical,
   postQuantum,
-  schema: z.union([z.literal(classical), z.literal(postQuantum)]),
+  cnsa,
+  schema: z.union([
+    z.literal(classical),
+    z.literal(postQuantum),
+    z.literal(cnsa),
+  ]),
 
   /** MLSMessage{version=1, wire_format=key_package(5), KeyPackage{version=1, cipher_suite}}. */
   ofKeyPackage(data: string): MlsCiphersuiteCode | undefined {
@@ -83,37 +97,51 @@ export const MlsCiphersuite = {
   },
 
   /**
-   * Post-quantum whenever every device supports it. A replacement of a
-   * post-quantum conversation stays post-quantum unless a device that was not
-   * in it is classical-only; the downgrade is then recorded for the UI.
-   * Missing PQ KeyPackages never downgrade: capability is set by publishing
-   * one, so a capable device without keys is exhausted (possibly drained by a
-   * peer), and `begin` fails with "no unused encryption keys" until top-up.
+   * Picks the strongest suite every device supports (`cnsa` > `postQuantum` >
+   * `classical`). Replacing a conversation with a lower suite is refused if
+   * any device that already belonged to the replaced conversation now claims
+   * to lack its suite. Dropping all the way to classical because of newly
+   * added classical-only devices is recorded in `downgrade` for the UI.
+   * Missing KeyPackages never downgrade: capability is set by publishing one,
+   * so a capable device without keys fails `begin` until top-up.
    */
   select(input: {
     devices: MlsSuiteDevice[];
     replacing?: Replaced;
   }): MlsSuiteSelection {
     const { devices, replacing } = input;
-    const classicalOnly = devices
-      .filter((device) => !device.ciphersuites.includes(postQuantum))
-      .map((device) => device.deviceId);
-    if (classicalOnly.length) {
-      if (replacing?.ciphersuite !== postQuantum)
-        return { kind: "selected", ciphersuite: classical, downgrade: null };
+    const selected: MlsCiphersuiteCode = devices.every((device) =>
+      device.ciphersuites.includes(cnsa),
+    )
+      ? cnsa
+      : devices.every((device) => device.ciphersuites.includes(postQuantum))
+        ? postQuantum
+        : classical;
+
+    if (replacing && rank(selected) < rank(replacing.ciphersuite)) {
       const previous = new Set(replacing.members.map((m) => m.deviceId));
-      const stale = classicalOnly.filter((id) => previous.has(id));
+      const lacking = devices
+        .filter(
+          (device) => !device.ciphersuites.includes(replacing.ciphersuite),
+        )
+        .map((device) => device.deviceId);
+      const stale = lacking.filter((id) => previous.has(id));
       if (stale.length) return { kind: "refused", deviceIds: stale };
-      return {
-        kind: "selected",
-        ciphersuite: classical,
-        downgrade: {
-          previousConversationId: replacing.id,
-          previousCiphersuite: postQuantum,
-          classicalDeviceIds: classicalOnly,
-        },
-      };
+      if (selected === classical) {
+        const classicalOnly = devices
+          .filter((device) => !device.ciphersuites.includes(postQuantum))
+          .map((device) => device.deviceId);
+        return {
+          kind: "selected",
+          ciphersuite: classical,
+          downgrade: {
+            previousConversationId: replacing.id,
+            previousCiphersuite: replacing.ciphersuite,
+            classicalDeviceIds: classicalOnly,
+          },
+        };
+      }
     }
-    return { kind: "selected", ciphersuite: postQuantum, downgrade: null };
+    return { kind: "selected", ciphersuite: selected, downgrade: null };
   },
 } as const;

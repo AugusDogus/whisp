@@ -142,9 +142,36 @@ fn native_second_send_uses_application_capability_without_another_commit() {
 #[test]
 fn native_send_recovers_application_ack_before_job_checkpoint_without_duplicate_commit() {
     let mut h = established_peer();
-    let checkpoint = h.next_send();
+    h.next_send();
     assert_eq!(h.f.advance()["stage"], "continue");
-    fs::write(h.f.dir().join("job.age"), checkpoint).unwrap();
+    // Simulate a crash after publishApplication settled in conversation state,
+    // before job.age moved past its finalized Publish checkpoint to AuthorizeFresh.
+    let config: Value = serde_json::from_str(&h.f.config).unwrap();
+    let storage_key = config["storageKey"].as_str().unwrap().to_owned();
+    let descriptor: Value = serde_json::from_str(
+        &open_local(
+            decode_base64(
+                fs::read_to_string(h.f.root.join("held").join(format!("{}.age", h.f.id))).unwrap(),
+            )
+            .unwrap(),
+            storage_key.clone(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let current_job: Value = serde_json::from_str(
+        &open_local(
+            decode_base64(fs::read_to_string(h.f.dir().join("job.age")).unwrap()).unwrap(),
+            storage_key,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    replace_phase(
+        &h.f,
+        serde_json::json!({"stage": "publish", "descriptor": descriptor, "finalized": true}),
+        current_job["createdAt"].as_u64().unwrap(),
+    );
     h.faults.cancel_application.store(true, Ordering::SeqCst);
     let before = h.routes.lock().unwrap().len();
     assert_eq!(h.f.advance()["stage"], "continue");
@@ -174,6 +201,7 @@ fn foreground_receive_settles_application_after_pending_send_job_expires() {
     h.faults.lose_application.store(true, Ordering::SeqCst);
     let before = h.routes.lock().unwrap().len();
     assert_eq!(h.f.advance()["stage"], "paused");
+    h.snapshot_ciphertext();
     assert_eq!(
         &h.routes.lock().unwrap()[before..],
         ["/api/trpc/mls.prepare", "/api/trpc/mls.publishApplication"]
@@ -230,7 +258,13 @@ fn friends_who_cannot_receive_are_skipped_by_one_shared_upload() {
         let ciphertext = copies[0]["ciphertext"].as_str().unwrap();
         assert_eq!(decode_base64(ciphertext.into()).unwrap().len(), 1201);
     }
-    assert_eq!(h.f.advance()["stage"], "upload");
+    let upload = h.f.advance();
+    assert_eq!(upload["stage"], "upload");
+    fs::copy(
+        upload["transfer"]["file"].as_str().unwrap(),
+        h.f.root.join(format!("verification-{}.age", h.f.id)),
+    )
+    .unwrap();
     complete_send_upload(h.f.config.clone(), h.f.id.clone(), true).unwrap();
     assert_eq!(h.f.advance()["stage"], "confirm");
     h.delivered.store(true, Ordering::SeqCst);
@@ -277,4 +311,35 @@ fn a_published_send_keeps_its_key_for_recipients_newer_devices() {
     )
     .unwrap();
     assert_eq!(descriptor["messageId"], h.f.id);
+}
+
+#[test]
+fn cnsa_sends_use_post_quantum_attachments_and_older_sends_rewrap_to_x25519() {
+    let cnsa = SendHarness::cnsa();
+    cnsa.prepare(b"cnsa photo bytes");
+    assert_eq!(cnsa.f.advance()["stage"], "continue");
+    assert!(
+        !cnsa.f.dir().join("ciphertext.legacy.age").exists(),
+        "all-CNSA sends upload the PQ ciphertext directly"
+    );
+    cnsa.complete_upload();
+    let cnsa_key = cnsa.verify_first_at_peer(b"cnsa photo bytes");
+    assert!(
+        cnsa_key.starts_with("AGE-SECRET-KEY-PQ-1"),
+        "expected PQ attachment key, got {cnsa_key}"
+    );
+
+    let legacy = SendHarness::new(Recipient::Peer, Capabilities::Applications);
+    legacy.prepare(b"compat photo bytes");
+    assert_eq!(legacy.f.advance()["stage"], "continue");
+    assert!(
+        legacy.f.dir().join("ciphertext.legacy.age").exists(),
+        "older conversations rewrap to X25519 for compatibility"
+    );
+    legacy.complete_upload();
+    let legacy_key = legacy.verify_first_at_peer(b"compat photo bytes");
+    assert!(
+        legacy_key.starts_with("AGE-SECRET-KEY-1"),
+        "expected legacy X25519 attachment key, got {legacy_key}"
+    );
 }

@@ -129,3 +129,49 @@ test("operation creation-time migration backfills live operations and leaves can
     await rm(directory, { recursive: true });
   }
 });
+
+test("pq signature key migration adds nullable pqSignatureKey without affecting existing rows", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "whisp-pq-sig-migration-"));
+  const client = createClient({ url: `file:${join(directory, "test.db")}` });
+  try {
+    await client.executeMultiple(
+      "CREATE TABLE user (id TEXT PRIMARY KEY); INSERT INTO user VALUES ('alice');",
+    );
+    for (const name of [
+      "0003_mls",
+      "0004_mls_device_names",
+      "0010_mls_ciphersuites",
+      "0018_encrypted_receipts",
+    ])
+      await client.executeMultiple(await migration(name));
+    await client.execute(
+      "INSERT INTO mls_device (id, userId, signatureKey, createdAt) VALUES ('existing', 'alice', 'key', 0)",
+    );
+    await client.executeMultiple(await migration("0022_mls_pq_signature_key"));
+    expect(
+      (
+        await client.execute(
+          "SELECT id, signatureKey, pqSignatureKey FROM mls_device",
+        )
+      ).rows[0],
+    ).toMatchObject({
+      id: "existing",
+      signatureKey: "key",
+      pqSignatureKey: null,
+    });
+    // Older deployed servers insert without pqSignatureKey.
+    await client.execute(
+      "INSERT INTO mls_device (id, userId, signatureKey, createdAt) VALUES ('legacy', 'alice', 'key2', 0)",
+    );
+    expect(
+      (
+        await client.execute(
+          "SELECT pqSignatureKey FROM mls_device WHERE id = 'legacy'",
+        )
+      ).rows[0],
+    ).toMatchObject({ pqSignatureKey: null });
+  } finally {
+    client.close();
+    await rm(directory, { recursive: true });
+  }
+});

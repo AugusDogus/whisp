@@ -9,10 +9,20 @@ state stays readable until its pending whisps drain.
 | Role                 | Suite                                             | Codepoint |
 | -------------------- | ------------------------------------------------- | --------- |
 | Classical (existing) | `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`    | `0x0001`  |
-| Post-quantum (new)   | `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519` | `0x004F`  |
+| Hybrid PQ (0.4.x)    | `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519` | `0x004F`  |
+| CNSA 2.0 (new)       | `MLS_256_MLKEM1024_AES256GCM_SHA512_MLDSA87`      | `0x0906`  |
 
-The PQ suite uses the X-Wing KEM (ML-KEM-768 + X25519, `XWingKemDraft6`) for
-HPKE, and keeps AES-128-GCM, SHA-256 and Ed25519. Reasons:
+The CNSA 2.0 suite (`0x0906`) aligns with NSA PP-26-4956 / CNSA 2.0: ML-KEM-1024
+HPKE, AES-256-GCM, SHA-512, and ML-DSA-87 signatures. Devices keep their
+existing Ed25519 signing identity for `0x0001` and `0x004F` conversations and
+register an immutable ML-DSA-87 signing key (`mls_device.pqSignatureKey`,
+migration `0022_mls_pq_signature_key.sql`) for `0x0906` conversations. Suite
+selection picks the highest suite supported by every device in the scope
+(`0x0906` > `0x004F` > `0x0001`).
+
+The X-Wing suite (`0x004F`) uses the X-Wing KEM (ML-KEM-768 + X25519, `XWingKemDraft6`) for
+HPKE, and keeps AES-128-GCM, SHA-256 and Ed25519 for compatibility with pre-CNSA
+native builds. Reasons:
 
 - **Same signature scheme.** Both suites sign with Ed25519, so one device
   identity (the registered `signatureKey`, the pinned peer keys, the
@@ -48,10 +58,10 @@ builds incompatible. Mitigations:
 ## Capability advertisement
 
 - The server lists the suites it stores KeyPackages for in `mls.capabilities`
-  (`{ ciphersuites: [1, 79] }`). Native clients publish PQ KeyPackages only
-  when `79` is listed; a server without the procedure (404) is classical-only
-  and gets classical KeyPackages only. This is what makes rolling the API back
-  safe (see "Rolling the API back").
+  (`{ ciphersuites: [1, 79, 2310] }`). Native clients publish CNSA 2.0 and
+  X-Wing KeyPackages only when listed; a server without the procedure (404) is
+  classical-only and gets classical KeyPackages only. This is what makes rolling
+  the API back safe (see "Rolling the API back").
 - Every published KeyPackage is tagged with its suite (`mls_key_package.ciphersuite`).
   `mls.publish` accepts an optional `ciphersuite` per package (default `0x0001`,
   which is what the Expo app sends implicitly) and validates it against the

@@ -78,7 +78,9 @@ impl WhispCore {
             MlsCiphersuite::from_codepoint(row.ciphersuite),
             row.downgrade,
         ) {
-            (Some(MlsCiphersuite::PostQuantum), _) => Ok(ConversationEncryption::PostQuantum),
+            (Some(MlsCiphersuite::PostQuantum | MlsCiphersuite::Cnsa), _) => {
+                Ok(ConversationEncryption::PostQuantum)
+            }
             (Some(MlsCiphersuite::Classical), None) => Ok(ConversationEncryption::Classical),
             (Some(MlsCiphersuite::Classical), Some(downgrade)) => {
                 Ok(ConversationEncryption::Downgraded {

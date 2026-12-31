@@ -178,16 +178,17 @@ export async function prepareMlsDraft(
   // only when a post-quantum suite is possible: classical-only senders such as
   // the Expo app keep their classical conversations without extra queries.
   let devicesByUser: Map<string, MlsSuiteDevice[]> | undefined;
-  const senderPostQuantum = device.ciphersuites.includes(
-    MlsCiphersuite.postQuantum,
+  const senderModern = device.ciphersuites.some(
+    (suite) => suite !== MlsCiphersuite.classical,
   );
   async function choose(
     users: string[],
     replacing: Conversation | undefined,
   ): Promise<Extract<MlsSuiteSelection, { kind: "selected" }>> {
     if (
-      !senderPostQuantum &&
-      replacing?.ciphersuite !== MlsCiphersuite.postQuantum
+      !senderModern &&
+      (replacing === undefined ||
+        replacing.ciphersuite === MlsCiphersuite.classical)
     )
       return {
         kind: "selected",

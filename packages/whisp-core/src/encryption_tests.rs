@@ -10,6 +10,7 @@ async fn conversation_encryption_maps_suites_and_downgrades() {
     let server = MockServer::start(|request| {
         let input = request.input();
         let row = match (input["userId"].as_str(), input["groupId"].as_str()) {
+            (Some("cnsa"), None) => json!({"ciphersuite": 2310, "downgrade": null}),
             (Some("pq"), None) => json!({"ciphersuite": 79, "downgrade": null}),
             (Some("classical"), None) => json!({"ciphersuite": 1, "downgrade": null}),
             (Some("downgraded"), None) => {
@@ -32,6 +33,12 @@ async fn conversation_encryption_maps_suites_and_downgrades() {
         user_id: user_id.into(),
     };
 
+    assert_eq!(
+        core.conversation_encryption(direct("cnsa"))
+            .await
+            .expect("cnsa"),
+        ConversationEncryption::PostQuantum
+    );
     assert_eq!(
         core.conversation_encryption(direct("pq"))
             .await
@@ -74,6 +81,7 @@ async fn conversation_encryption_maps_suites_and_downgrades() {
         .filter(|r| r.path == "/api/trpc/mls.encryption")
         .map(|r| r.input())
         .collect();
-    assert_eq!(inputs[0], json!({"userId": "pq"}));
-    assert_eq!(inputs[3], json!({"groupId": "g1"}));
+    assert_eq!(inputs[0], json!({"userId": "cnsa"}));
+    assert_eq!(inputs[1], json!({"userId": "pq"}));
+    assert_eq!(inputs[4], json!({"groupId": "g1"}));
 }

@@ -21,17 +21,19 @@ pub(super) fn mismatch() -> MlsError {
     MlsError::protocol("conversation ciphersuite verification")
 }
 
-/// Every device ID that has been a member of a post-quantum group this device
+/// Highest post-quantum suite each device ID has shared in a group this device
 /// created or joined. Device capabilities only grow, so none of them can
-/// legitimately be classical-only, whatever conversation or user set it is in.
-type Pins = BTreeSet<String>;
+/// legitimately drop to a lower suite, whatever conversation or user set it is in.
+type Pins = BTreeMap<String, MlsCiphersuite>;
 
-/// Builds before the device-level pin stored the same device IDs per user set.
+/// Builds before CNSA 2.0 stored device IDs as a set (all `PostQuantum`), and
+/// earlier builds stored them per user set.
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 enum Stored {
-    Devices(Pins),
-    Scoped(BTreeMap<String, Pins>),
+    Suites(BTreeMap<String, u16>),
+    Devices(BTreeSet<String>),
+    Scoped(BTreeMap<String, BTreeSet<String>>),
 }
 
 fn path(c: &SendConfig) -> String {
@@ -58,42 +60,84 @@ fn load(c: &SendConfig) -> Result<Pins, MlsError> {
     }
     let text = open_local(decode_base64(read(&path(c))?)?, c.storage_key.clone())?;
     match serde_json::from_str(&text).map_err(|_| MlsError::protocol("suite pin decoding"))? {
-        Stored::Devices(pins) => Ok(pins),
-        Stored::Scoped(scopes) => Ok(scopes.into_values().flatten().collect()),
+        Stored::Suites(map) => map
+            .into_iter()
+            .map(|(id, code)| {
+                let suite = MlsCiphersuite::from_codepoint(code)
+                    .ok_or_else(|| MlsError::protocol("suite pin decoding"))?;
+                Ok((id, suite))
+            })
+            .collect(),
+        Stored::Devices(pins) => Ok(pins
+            .into_iter()
+            .map(|id| (id, MlsCiphersuite::PostQuantum))
+            .collect()),
+        Stored::Scoped(scopes) => Ok(scopes
+            .into_values()
+            .flatten()
+            .map(|id| (id, MlsCiphersuite::PostQuantum))
+            .collect()),
     }
 }
 
-/// Remembers that these devices shared a post-quantum group.
-pub(super) fn record(c: &SendConfig, members: &[Member]) -> Result<(), MlsError> {
-    let _pins = exclusive()?;
-    let mut pins = load(c)?;
-    let before = pins.len();
-    pins.extend(members.iter().map(|m| m.device_id.clone()));
-    if pins.len() == before {
+/// Remembers that these devices shared a post-quantum group of `suite`.
+pub(super) fn record(
+    c: &SendConfig,
+    suite: MlsCiphersuite,
+    members: &[Member],
+) -> Result<(), MlsError> {
+    if !suite.is_post_quantum() {
         return Ok(());
     }
+    let _pins = exclusive()?;
+    let mut pins = load(c)?;
+    let mut changed = false;
+    for member in members {
+        match pins.get(&member.device_id) {
+            Some(existing) if existing.rank() >= suite.rank() => (),
+            _ => {
+                pins.insert(member.device_id.clone(), suite);
+                changed = true;
+            }
+        }
+    }
+    if !changed {
+        return Ok(());
+    }
+    let encoded: BTreeMap<&String, u16> = pins
+        .iter()
+        .map(|(id, suite)| (id, suite.codepoint()))
+        .collect();
     let text =
-        serde_json::to_string(&pins).map_err(|_| MlsError::protocol("suite pin encoding"))?;
+        serde_json::to_string(&encoded).map_err(|_| MlsError::protocol("suite pin encoding"))?;
     write_private_file(
         path(c),
         encode_base64(seal_local(text, c.storage_key.clone())?),
     )
 }
 
-/// A classical group is only legitimate when it includes a device that was
-/// never in a post-quantum group: only such a device can be classical-only.
-/// Pinning devices rather than user sets keeps removals (or a new group over
-/// the same devices) from reopening a downgrade.
-pub(super) fn verify_classical(c: &SendConfig, members: &[Member]) -> Result<(), MlsError> {
+/// Lowering a group's suite is only legitimate when it includes a device that
+/// was never pinned above `suite`: only such a device can lack the higher
+/// suite. Pinning devices rather than user sets keeps removals (or a new group
+/// over the same devices) from reopening a downgrade.
+pub(super) fn verify_suite(
+    c: &SendConfig,
+    suite: MlsCiphersuite,
+    members: &[Member],
+) -> Result<(), MlsError> {
     let pinned = {
         let _pins = exclusive()?;
         load(c)?
     };
-    if members.iter().any(|m| !pinned.contains(&m.device_id)) {
+    if members.iter().any(|m| {
+        pinned
+            .get(&m.device_id)
+            .is_none_or(|p| p.rank() <= suite.rank())
+    }) {
         return Ok(());
     }
     Err(MlsError::Protocol {
         operation: "post-quantum downgrade verification".into(),
-        recovery: "Every device in this conversation already used post-quantum encryption, and the server asked for classical encryption without adding a device. Nothing was sent and local state is unchanged. Retry later; if it persists, report it.".into(),
+        recovery: "Every device in this conversation already used stronger post-quantum encryption, and the server asked for a lower suite without adding a device. Nothing was sent and local state is unchanged. Retry later; if it persists, report it.".into(),
     })
 }
