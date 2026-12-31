@@ -450,17 +450,26 @@ class NotificationSettingsViewModel(private val core: WhispCoreInterface) : View
 
     private fun update(transform: (NotificationPreferences) -> NotificationPreferences) {
         val current = (_state.value.preferences as? Load.Loaded)?.value ?: return
-        if (_state.value.saving) return
-        val next = transform(current)
-        _state.update { it.copy(preferences = Load.Loaded(next), saving = true, error = null) }
-        viewModelScope.launch {
-            val outcome = CoreOutcome.action("setNotificationPreferences") { core.setNotificationPreferences(next) }
-            _state.update {
-                when (outcome) {
-                    is CoreOutcome.Success -> it.copy(saving = false)
-                    is CoreOutcome.Failure -> it.copy(saving = false, preferences = Load.Loaded(current), error = outcome.error)
+        val saving = _state.value.saving
+        _state.update { it.copy(preferences = Load.Loaded(transform(current)), saving = true, error = null) }
+        // A save in flight picks this choice up when it finishes.
+        if (!saving) viewModelScope.launch { save(current) }
+    }
+
+    /** Saves until the server has the latest choice. A failure goes back to what it last accepted. */
+    private suspend fun save(accepted: NotificationPreferences) {
+        var saved = accepted
+        while (true) {
+            val next = (_state.value.preferences as? Load.Loaded)?.value ?: saved
+            if (next == saved) break
+            when (val outcome = CoreOutcome.action("setNotificationPreferences") { core.setNotificationPreferences(next) }) {
+                is CoreOutcome.Success -> saved = next
+                is CoreOutcome.Failure -> {
+                    _state.update { it.copy(saving = false, preferences = Load.Loaded(saved), error = outcome.error) }
+                    return
                 }
             }
         }
+        _state.update { it.copy(saving = false) }
     }
 }
