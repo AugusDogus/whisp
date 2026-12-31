@@ -116,6 +116,36 @@ impl WhispCore {
         Ok(())
     }
 
+    /// Releases `session`'s sends that stopped because the server refused an
+    /// earlier session, so signing back in to the same account resumes them.
+    /// Their upload phase is kept, exactly as for an explicit retry. Jobs live
+    /// under their own account's directory, so no other account's are touched.
+    pub(crate) async fn release_signed_out_sends(
+        &self,
+        session: &ActiveSession,
+    ) -> Result<(), CoreError> {
+        let device = match self.device(session, DeviceAccess::Existing).await {
+            Err(CoreError::NotFound { .. }) => return Ok(()),
+            other => other?,
+        };
+        let config = device.mls_config(
+            &session.cookie,
+            self.api.base_url(),
+            self.config.allow_cleartext,
+        );
+        blocking(move || {
+            for job in mls::send_job_statuses(config.clone())? {
+                if matches!(job.status, mls::SendStatus::Blocked)
+                    && job.reason == Some(mls::SendReason::SignedOut)
+                {
+                    mls::retry_send_job(config.clone(), job.id)?;
+                }
+            }
+            Ok(())
+        })
+        .await
+    }
+
     pub(crate) async fn dismiss_send_impl(&self, job_id: String) -> Result<(), CoreError> {
         let epoch = self.account_epoch();
         parse_job_id(&job_id)?;
