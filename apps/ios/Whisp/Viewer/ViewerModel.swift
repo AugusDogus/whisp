@@ -238,7 +238,9 @@ final class ViewerModel {
     }
   }
 
-  func updateProgress(_ value: Double) {
+  /// A video fading out still reports: only the current one moves the progress.
+  func updateProgress(_ value: Double, for deliveryId: String) {
+    guard opened?.deliveryId == deliveryId, case .showing(.video) = phase else { return }
     progress = value
   }
 

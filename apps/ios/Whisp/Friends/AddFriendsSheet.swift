@@ -264,10 +264,11 @@ struct AddFriendsSheet: View {
       search = nil
       return
     }
+    // Results for the previous name must not be shown against this one.
+    search = .loading
     // Usernames are exact: wait for a pause in typing, so "No one by that
     // name" never flashes up while the name is half typed.
     do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-    search = .loading
     do {
       let results = try await model.core.searchUsers(query: trimmed)
       guard !Task.isCancelled else { return }
