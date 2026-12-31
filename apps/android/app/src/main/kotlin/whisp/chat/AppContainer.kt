@@ -22,6 +22,8 @@ import whisp.chat.data.AuthCallbacks
 import whisp.chat.data.KeystoreSecureStore
 import whisp.chat.data.ListRefreshes
 import whisp.chat.data.AppPreferences
+import whisp.chat.data.AppUpdater
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import whisp.chat.data.PersonalSignal
 import whisp.chat.data.SessionBootstrapper
 import whisp.chat.ui.theme.AvatarColor
@@ -90,6 +92,13 @@ class AppContainer(context: Context) {
     }
 
     val push = PushRegistrar(core, FirebasePushEnvironment(appContext, preferences))
+
+    /** Google Play Flexible in-app updates (no-op on sideloaded builds). */
+    val updates = AppUpdater(
+        manager = AppUpdateManagerFactory.create(appContext),
+        dismissedVersion = { preferences.dismissedUpdateVersionCode },
+        markDismissed = { preferences.dismissedUpdateVersionCode = it },
+    )
 
     /** Imports the shipping Expo app's data before the session is first restored. */
     private val legacyMigration = if (core is WhispCore) LegacyMigration(LegacyImporter(core), ExpoInstall(appContext)) else null

@@ -1,7 +1,10 @@
 package whisp.chat.ui.app
 
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -12,8 +15,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -95,6 +101,7 @@ import whisp.chat.R
 import whisp.chat.core.Account
 import whisp.chat.core.contentPolicyVersion
 import whisp.chat.core.coreVersion
+import whisp.chat.data.AppUpdateState
 import whisp.chat.data.AutoSavePreference
 import whisp.chat.data.inboxCountSnapshots
 import whisp.chat.feature.auth.SignInRoute
@@ -157,6 +164,7 @@ import whisp.chat.observability.Screen
 import whisp.chat.observability.TrackScreen
 import whisp.chat.push.WhispNotifications
 import whisp.chat.ui.components.StatusPane
+import whisp.chat.ui.components.UpdateReadyBanner
 import whisp.chat.ui.components.icon
 import whisp.chat.data.UiError
 import whisp.chat.data.message
@@ -412,6 +420,19 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
         container.consumeFriendLink(username)
         navigator.openFromFriends(Route.AddFriends(username))
     }
+    val updateState by container.updates.state.collectAsStateWithLifecycle()
+    val updateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        container.updates.onPromptResult(result.resultCode)
+    }
+    val idleForUpdate = !cameraImmersive && !reviewingCapture && !askAutoSave && top !is Route.Viewer && notification == null
+    LaunchedEffect(updateState, idleForUpdate) {
+        val available = updateState as? AppUpdateState.Available ?: return@LaunchedEffect
+        if (available.autoPrompt && idleForUpdate) {
+            container.updates.startUpdate(updateLauncher)
+        }
+    }
+    var dismissedReadyBanner by rememberSaveable(updateState is AppUpdateState.Downloaded) { mutableStateOf(false) }
+    val showReadyBanner = updateState is AppUpdateState.Downloaded && !dismissedReadyBanner && idleForUpdate
     val counts by remember(container.core) { container.core.inboxCountSnapshots() }.collectAsStateWithLifecycle(null)
     val unread = counts?.let { (it.directUnread + it.groupUnread).toInt() } ?: 0
     // How much of the camera page is in view: the bar and system icons blend with it.
@@ -499,6 +520,7 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
         pagePosition = pagePositionProvider,
         scrub = scrub,
     ) {
+    Box(Modifier.fillMaxSize()) {
     SharedTransitionLayout {
     CompositionLocalProvider(LocalSharedTransitionScope provides this) {
     // Medium and expanded windows: Friends and Profile sit beside what they opened.
@@ -592,6 +614,9 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             onAutoSave = graph.autoSave::setEnabled,
             highlightAutoSave = highlightAutoSave && top == Route.Profile,
             onHighlighted = { highlightAutoSave = false },
+            updateState = updateState,
+            onStartUpdate = { container.updates.startUpdate(updateLauncher) },
+            onCompleteUpdate = container.updates::completeUpdate,
             viewModel = viewModel {
                 ProfileViewModel(container.core, account.id) { container.personalSignal.offer(account.id, it) }
             },
@@ -812,6 +837,21 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             }
         },
     )
+    }
+    }
+    AnimatedVisibility(
+        visible = showReadyBanner,
+        enter = slideInVertically(motion.defaultSpatialSpec()) { -it } + fadeIn(motion.defaultEffectsSpec()),
+        exit = slideOutVertically(motion.defaultSpatialSpec()) { -it } + fadeOut(motion.fastEffectsSpec()),
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .statusBarsPadding()
+            .padding(top = 72.dp, start = 16.dp, end = 16.dp),
+    ) {
+        UpdateReadyBanner(
+            onRestart = container.updates::completeUpdate,
+            onDismiss = { dismissedReadyBanner = true },
+        )
     }
     }
     }
