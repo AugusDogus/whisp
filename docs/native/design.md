@@ -725,8 +725,8 @@ Every empty state: a hero (iOS SF Symbol with `drawOn`, Android `MaterialShapes`
 | Send                    | compress 0.9 80 ms, plane out 260 ms                 | fade                  |
 | Viewer open             | `.zoom`                                              | system cross-dissolve |
 | Decrypt ring            | 2.6 s/turn                                           | static                |
-| Reveal                  | circle from zero to the diagonal, 450 ms `.smooth` | 200 ms fade           |
-| Burn                    | 0.6 s `.easeIn`, 0.45 s for the last photo         | 200 ms fade           |
+| Reveal                  | circle from zero to the diagonal, 450 ms `.smooth`   | 200 ms fade           |
+| Burn                    | 0.6 s `.easeIn`, 0.45 s for the last photo           | 200 ms fade           |
 | Fuse spark              | opacity flicker 140 ms                               | hidden                |
 | Accessory done          | `.replace.magic` to checkmark, hold 1.2 s            | `.replace`            |
 | Sign-in ignition        | scale 0.6 to 1                                       | static                |
