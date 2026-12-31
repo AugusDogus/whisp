@@ -4,7 +4,15 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{io::Read, sync::OnceLock, time::Duration};
 
+fn install_tls_provider() {
+    static INSTALLED: OnceLock<()> = OnceLock::new();
+    INSTALLED.get_or_init(|| {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    });
+}
+
 fn http_client() -> Result<Client, MlsError> {
+    install_tls_provider();
     // Clones share connection pools and TLS sessions. Credentials stay on each
     // request, never in default headers or a cookie jar shared between accounts.
     static CLIENT: OnceLock<Client> = OnceLock::new();
@@ -190,6 +198,17 @@ mod tests {
         net::TcpListener,
         thread,
     };
+
+    #[test]
+    fn tls_provider_prefers_hybrid_post_quantum_key_exchange() {
+        install_tls_provider();
+        let provider = rustls::crypto::CryptoProvider::get_default()
+            .expect("default rustls CryptoProvider installed");
+        assert_eq!(
+            provider.kx_groups.first().map(|g| g.name()),
+            Some(rustls::NamedGroup::X25519MLKEM768)
+        );
+    }
 
     #[test]
     fn pooled_connections_keep_each_requests_credentials_isolated() {

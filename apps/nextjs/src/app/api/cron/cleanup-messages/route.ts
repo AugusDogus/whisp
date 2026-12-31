@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { createHash, timingSafeEqual } from "node:crypto";
 import { UTApi } from "uploadthing/server";
 
 import { reportFailure } from "@acme/api/diagnostics";
@@ -11,6 +12,13 @@ import { MlsDraft, MlsKeyPackage } from "@acme/db/schema";
 
 import { env } from "~/env";
 
+function matchesBearer(header: string | null, secret: string | undefined) {
+  if (!secret || !header?.startsWith("Bearer ")) return false;
+  const presented = createHash("sha256").update(header.slice(7)).digest();
+  const expected = createHash("sha256").update(secret).digest();
+  return timingSafeEqual(presented, expected);
+}
+
 /**
  * Cleanup old messages that have been soft-deleted for more than 30 days
  * and their associated delivery records.
@@ -19,10 +27,7 @@ import { env } from "~/env";
  */
 export async function GET(request: Request) {
   // Verify the request is from Vercel Cron
-  const authHeader = request.headers.get("authorization");
-  const cronSecret = env.CRON_SECRET;
-
-  if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
+  if (!matchesBearer(request.headers.get("authorization"), env.CRON_SECRET)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
