@@ -5,26 +5,15 @@
 ## 🚀 Release and deploy order
 
 The server always goes first, because native clients depend on server
-procedures that older APIs do not have:
-
-1. **Database.** Merging to `main` makes Vercel apply committed Drizzle
-   migrations before the production build (below), including
-   `0010_mls_ciphersuites` and `0011_mls_operation_created_at` for the
-   post-quantum MLS release. For a manual run, use `bun db:migrate` with
-   production credentials in the shell of the machine running it, never in the
-   repository.
-2. **API and website.** The Vercel production deployment of `apps/nextjs`.
-   Confirm it is live (`/api/health`, `/api/health/db`, and `mls.capabilities`
-   answering with both ciphersuites) before releasing apps.
-3. **Native apps.** Beta releases follow successful deployment and CI.
-   Step-by-step instructions, secrets, push credentials, and the post-quantum
-   rollback rules are in [Releasing the native apps](native/release.md) and
-   [post-quantum MLS](native/pq-mls.md).
+procedures that older APIs do not have: database migrations, then the API and
+website, then the native apps. Merging to `main` runs them in that order.
+Checks, manual steps and secrets are in
+[Releasing the native apps](native/release.md#order-of-deployment).
 
 Rolling the API back after post-quantum clients are out is not transparent;
-follow "Rolling the API back" in `docs/native/pq-mls.md`. Installs of the old
-Expo app keep working with classical conversations until they update; the
-native app imports their session and keys on first launch
+follow "Rolling the API back" in [post-quantum MLS](native/pq-mls.md). Installs
+of the old Expo app keep working with classical conversations until they update;
+the native app imports their session and keys on first launch
 ([migration](native/migration.md)).
 
 ## Sentry diagnostics
@@ -131,7 +120,7 @@ Debug builds install as `whisp.chat.dev`, next to the store app.
 Preview login uses Better Auth's OAuth proxy. Discord keeps its registered
 callback at `https://whisp.chat/api/auth/callback/discord`. Production relays
 the encrypted identity back to the preview, where the user and session are
-stored. This requires Better Auth 1.6 on both servers. The server's Expo
+stored. Both servers must run the same Better Auth version. The server's Expo
 authorization adapter (still used by the native apps' sign-in) enables proxying
 and returns the preview cookie to the app's scheme.
 
@@ -220,30 +209,10 @@ once, stores the signed artifacts and uploads them to the existing listings.
 
 Each new Release run automatically increments the visible patch version, even
 for a single-platform hotfix. Retrying a job keeps the original version.
-For manual recovery and store verification, see
-[the release workflow](native/release.md#the-release-workflow).
-
-The build number is `BUILD_NUMBER_OFFSET` plus the run number, for both stores,
-and each build job first checks it is above every number the store already has
-(including the Expo app's EAS builds). There is no JavaScript update channel
-any more: every change ships as a store build.
-
-Android uploads use the `whisp-play-publisher@whispchat-fcm` service account,
-whose JSON key is the `PLAY_SERVICE_ACCOUNT_JSON` secret of the GitHub `release`
-environment. In Play Console it can release whisp to testing tracks only;
-grant **Release to production** before the app ships on the production track.
-The other release secrets (App Store Connect API key, iOS distribution
-certificate and profile, Android upload key, `google-services.json`, Sentry and
-PostHog keys) live in the same environment; see
+There is no JavaScript update channel any more: every change ships as a store
+build. For build numbers, manual recovery and store verification, see
+[the release workflow](native/release.md#the-release-workflow); for credentials,
 [the secrets list](native/release.md#environment-and-secrets).
-
-If a build succeeds but its upload fails, do not start a new release run. A new
-run builds new binaries under a new build number. After fixing the upload
-problem, open the original run and re-run only its failed upload job, which
-uploads the artifact that run already built. A re-run that finds an earlier
-attempt already got the build into the store logs that and uploads nothing.
-Re-running a build job of a run that already stored its artifact fails on
-purpose.
 
 ### Discord profile storage
 
@@ -284,17 +253,6 @@ disabled. No conversion endpoint, native server binary, or schema change is need
 
 Public badges are labels. Discord does not provide profile badge icon URLs in the
 User API. Private profile themes and effects are not included.
-
-The generated forward migration is
-`packages/db/drizzle/0001_discord_cosmetics.sql`. Merge the deployment automation
-in PR #21 before this change so production applies it automatically before the
-new app builds. It preserves existing users and avatar URLs.
-
-For phone testing, use the PR preview workflow described above. It provisions
-the isolated database branch and applies these columns through Drizzle. Point a
-Debug build at that deployment (see "Testing the apps against a preview"). Recreate
-older disposable preview branches when switching them from schema push to
-migrations, since their existing cosmetic columns have no migration receipt.
 
 ### Scheduled message cleanup
 
