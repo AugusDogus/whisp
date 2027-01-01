@@ -35,6 +35,7 @@ import {
   groupScope,
   hasConversationScope,
   prepareMlsDraft,
+  replaceMlsConversation,
 } from "../services/mls-preparation";
 import { MlsReadability } from "../services/mls-readability";
 import { MlsResharing } from "../services/mls-reshare";
@@ -299,6 +300,13 @@ export const mlsConversationsRouter = {
         );
       return { ok: true };
     }),
+  replaceConversation: protectedProcedure
+    .input(z.object({ deviceId: id, conversationId: id }))
+    .mutation(async ({ ctx, input }) =>
+      ctx.db.transaction((tx) =>
+        replaceMlsConversation(tx, ctx.session.user.id, input),
+      ),
+    ),
   begin: protectedProcedure
     .input(
       z.object({

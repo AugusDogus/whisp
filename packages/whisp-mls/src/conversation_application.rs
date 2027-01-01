@@ -90,7 +90,7 @@ pub(super) fn stage(
     reshare: bool,
     copies: &[crate::history::Copy],
 ) -> Result<(State, PendingApplication), MlsError> {
-    let client = restore(config, &state.snapshot)?;
+    let client = restore_conversation(config, id, &state.snapshot)?;
     verify(&client, id, &state.members)?;
     if !descriptor.valid()
         || descriptor.sender_id != config.user_id

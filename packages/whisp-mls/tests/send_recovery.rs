@@ -343,3 +343,100 @@ fn cnsa_sends_use_post_quantum_attachments_and_older_sends_rewrap_to_x25519() {
         "expected legacy X25519 attachment key, got {legacy_key}"
     );
 }
+
+#[test]
+fn corrupted_conversation_recovers_only_that_conversation_and_preserves_other_state() {
+    let mut h = established_peer();
+    let other_conversation = new_id();
+    let other_state =
+        h.f.root
+            .join("conversations")
+            .join(format!("{other_conversation}.age"));
+    fs::write(&other_state, b"unrelated-conversation-state").unwrap();
+    // Enqueue a real unrelated send job to prove it stays intact across recovery.
+    let other_job_id = new_id();
+    enqueue_send_job(
+        h.f.config.clone(),
+        serde_json::json!({
+            "id": other_job_id,
+            "deviceId": h.f.device,
+            "source": h.f.root.join("capture"),
+            "kind": "photo",
+            "recipients": ["carol"],
+            "groupId": null,
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let other_job = h.f.root.join("sends").join(&other_job_id).join("job.age");
+    let other_job_before = fs::read(&other_job).unwrap();
+    let identity_before = fs::read(h.f.root.join("identity.age")).unwrap();
+
+    // Corrupt only the target conversation state file.
+    let broken_state =
+        h.f.root
+            .join("conversations")
+            .join(format!("{}.age", h.conversation));
+    fs::write(&broken_state, b"corrupted-snapshot-bytes").unwrap();
+
+    // A new send detects single-conversation corruption, replaces only that
+    // conversation on the server, removes only the broken file, and succeeds.
+    h.f.id = new_id();
+    h.delivered.store(false, Ordering::SeqCst);
+    h.prepare(b"recovered media");
+    assert_eq!(h.f.advance()["stage"], "continue");
+    assert!(
+        h.routes
+            .lock()
+            .unwrap()
+            .contains(&"/api/trpc/mls.replaceConversation".to_owned()),
+        "expected targeted conversation replacement"
+    );
+    assert!(!broken_state.exists(), "corrupt state file must be removed");
+    assert_eq!(
+        fs::read(&other_state).unwrap(),
+        b"unrelated-conversation-state"
+    );
+    assert_eq!(fs::read(&other_job).unwrap(), other_job_before);
+    assert_eq!(
+        fs::read(h.f.root.join("identity.age")).unwrap(),
+        identity_before
+    );
+    assert!(
+        jobs(&h)
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|job| job["id"] == other_job_id),
+        "unrelated queued job must remain listed and intact"
+    );
+    fs::remove_dir_all(h.f.root.join("sends").join(&other_job_id)).unwrap();
+    h.complete_upload();
+}
+
+#[test]
+fn damaged_device_identity_never_triggers_single_conversation_recovery() {
+    let mut h = established_peer();
+    let conv_state =
+        h.f.root
+            .join("conversations")
+            .join(format!("{}.age", h.conversation));
+    fs::write(&conv_state, b"corrupted-snapshot-bytes").unwrap();
+    fs::write(h.f.root.join("identity.age"), b"corrupted-identity").unwrap();
+
+    h.f.id = new_id();
+    h.delivered.store(false, Ordering::SeqCst);
+    h.prepare(b"media");
+    assert_eq!(h.f.advance()["stage"], "paused");
+    assert!(
+        !h.routes
+            .lock()
+            .unwrap()
+            .contains(&"/api/trpc/mls.replaceConversation".to_owned()),
+        "device-level identity corruption must fail closed without replacing conversations"
+    );
+    assert!(
+        conv_state.exists(),
+        "conversation file must not be deleted when device identity is unreadable"
+    );
+}

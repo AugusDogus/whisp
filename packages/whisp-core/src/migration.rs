@@ -298,11 +298,11 @@ impl LegacyImporter {
         }
         let config = self.core.config.clone();
         let store = Arc::clone(&self.core.secure_store);
-        let outcome =
-            blocking(move || run(&config, &*store, &install, this_launch(), SystemTime::now()))
-                .await;
-        drop(leases);
-        outcome
+        blocking(move || {
+            let _leases = leases;
+            run(&config, &*store, &install, this_launch(), SystemTime::now())
+        })
+        .await
     }
 
     /// Closes the import after native deleted the Expo secure-store items

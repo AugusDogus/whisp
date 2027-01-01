@@ -313,16 +313,16 @@ impl WhispCore {
             Ok(_) | Err(CoreError::NotFound { .. }) => return Ok(()),
             Err(error) => return Err(error),
         };
+        let config = self.mls_config(session, &device);
+        let message_id = receipt.message_id.clone();
         let lease = device::lease(&device.root).await?;
-        let forgotten = whisp_mls::forget_native_descriptor(
-            self.mls_config(session, &device),
-            conversation,
-            receipt.message_id.clone(),
-        )
+        let forgotten = blocking(move || {
+            let _lease = lease;
+            whisp_mls::forget_native_descriptor_locked(&_lease, &config, &conversation, &message_id)
+                .map_err(CoreError::from)
+        })
         .await;
-        drop(lease);
-        self.authorized(session, forgotten.map_err(CoreError::from))
-            .await
+        self.authorized(session, forgotten).await
     }
 
     fn is_open(&self, delivery_id: &str) -> Result<bool, CoreError> {

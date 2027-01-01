@@ -489,101 +489,122 @@ fn advance(c: &SendConfig, job: &mut Job, expired: bool) -> Result<SendStep, Mls
             finalized,
         } => {
             let mut descriptor = descriptor.clone();
-            let already_finalized = *finalized;
+            let mut already_finalized = *finalized;
             // The same OS lock guards foreground receives, provisioning and reset.
             let _device = DeviceLease::acquire(&c.root)?;
-            let (prepared, identity) = prepare(c, &api, job)?;
-            let partial = prepared.supports_partial_delivery && job.group_id.is_none();
-            let mut waiting = Vec::new();
-            let mut sending = Vec::new();
-            let mut receipts = std::collections::HashMap::new();
-            for conversation in prepared.conversations {
-                if partial && !conversation.ready {
-                    waiting.extend(conversation.recipient_id);
-                } else {
-                    if let (Some(delivery), Some(recipient)) =
-                        (conversation.receipt_id, conversation.recipient_id)
-                    {
-                        if job.group_id.is_some()
-                            || !job.recipients.contains(&recipient)
-                            || uuid::Uuid::parse_str(&delivery).is_err()
+            let mut recovered = std::collections::HashSet::new();
+            let waiting = loop {
+                let (prepared, identity) = prepare(c, &api, job)?;
+                let partial = prepared.supports_partial_delivery && job.group_id.is_none();
+                let mut waiting = Vec::new();
+                let mut sending = Vec::new();
+                let mut receipts = std::collections::HashMap::new();
+                for conversation in prepared.conversations {
+                    if partial && !conversation.ready {
+                        waiting.extend(conversation.recipient_id);
+                    } else {
+                        if let (Some(delivery), Some(recipient)) =
+                            (conversation.receipt_id, conversation.recipient_id)
                         {
-                            return Err(MlsError::protocol("receipt audience"));
+                            if job.group_id.is_some()
+                                || !job.recipients.contains(&recipient)
+                                || uuid::Uuid::parse_str(&delivery).is_err()
+                            {
+                                return Err(MlsError::protocol("receipt audience"));
+                            }
+                            receipts.insert(conversation.id.clone(), (delivery, recipient));
                         }
-                        receipts.insert(conversation.id.clone(), (delivery, recipient));
+                        sending.push(conversation.id);
                     }
-                    sending.push(conversation.id);
                 }
-            }
-            let sealed = sending.len();
-            if sealed == 0 {
-                // Nobody can receive it, so there is nothing to upload.
-                job.undelivered = waiting;
-                job.phase = Phase::Failed {
-                    message: UNREACHABLE.into(),
-                    reason: SendReason::RecipientUpdateRequired,
-                };
-                save(c, job)?;
-                cleanup(&dir)?;
-                return Ok(SendStep::Failed {
-                    message: UNREACHABLE.into(),
-                });
-            }
-            if !already_finalized {
-                // Use post-quantum attachment encryption whenever every ready
-                // conversation in this send uses CNSA 2.0 (0x0906, guaranteed
-                // to support age::pq decryption). If any recipient is on an
-                // older build (or an older server omits `encryption`), stream
-                // a legacy X25519 copy directly in memory so they can still
-                // open the whisp without ever writing plaintext to disk.
-                let all_cnsa = sending.iter().all(|conv_id| {
-                    prepared.encryption.iter().any(|entry| {
-                        entry.conversation_id == *conv_id
-                            && entry.ciphersuite == MlsCiphersuite::Cnsa.codepoint()
-                    })
-                });
-                if !all_cnsa && crate::attachment::is_pq_key(&descriptor.key) {
-                    let legacy_path = dir.join("ciphertext.legacy.age");
-                    remove(&legacy_path)?;
-                    let legacy_key = crate::attachment::reencrypt_attachment_legacy_sync(
-                        dir.join("ciphertext.age").to_string_lossy().into_owned(),
-                        &descriptor.key,
-                        legacy_path.to_string_lossy().into_owned(),
-                    )?;
-                    descriptor.key = legacy_key;
-                    job.legacy_ciphertext = true;
+                let sealed = sending.len();
+                if sealed == 0 {
+                    // Nobody can receive it, so there is nothing to upload.
+                    job.undelivered = waiting;
+                    job.phase = Phase::Failed {
+                        message: UNREACHABLE.into(),
+                        reason: SendReason::RecipientUpdateRequired,
+                    };
+                    save(c, job)?;
+                    cleanup(&dir)?;
+                    return Ok(SendStep::Failed {
+                        message: UNREACHABLE.into(),
+                    });
                 }
-                job.phase = Phase::Publish {
-                    descriptor: descriptor.clone(),
-                    finalized: true,
-                };
-                save(c, job)?;
-            }
-            publish_all(&sending, |id| {
-                let copies = match receipts.get(id) {
-                    Some((delivery, recipient)) => history::Receipt {
-                        delivery,
-                        recipient,
-                        sender: &c.user_id,
+                if !already_finalized {
+                    // Use post-quantum attachment encryption whenever every ready
+                    // conversation in this send uses CNSA 2.0 (0x0906, guaranteed
+                    // to support age::pq decryption). If any recipient is on an
+                    // older build (or an older server omits `encryption`), stream
+                    // a legacy X25519 copy directly in memory so they can still
+                    // open the whisp without ever writing plaintext to disk.
+                    let all_cnsa = sending.iter().all(|conv_id| {
+                        prepared.encryption.iter().any(|entry| {
+                            entry.conversation_id == *conv_id
+                                && entry.ciphersuite == MlsCiphersuite::Cnsa.codepoint()
+                        })
+                    });
+                    if !all_cnsa && crate::attachment::is_pq_key(&descriptor.key) {
+                        let legacy_path = dir.join("ciphertext.legacy.age");
+                        remove(&legacy_path)?;
+                        let legacy_key = crate::attachment::reencrypt_attachment_legacy_sync(
+                            dir.join("ciphertext.age").to_string_lossy().into_owned(),
+                            &descriptor.key,
+                            legacy_path.to_string_lossy().into_owned(),
+                        )?;
+                        descriptor.key = legacy_key;
+                        job.legacy_ciphertext = true;
                     }
-                    .copies(
-                        &c.root,
-                        &identity,
-                        &c.device_id,
-                        matches!(job.kind, MediaKind::Video),
-                        &prepared.receipt_targets,
-                    )?,
-                    None => Vec::new(),
-                };
-                conversation::send(
-                    &api,
-                    id,
-                    &descriptor,
-                    prepared.supports_atomic_begin,
-                    prepared.supports_application_publish,
-                    &copies,
-                )
-            })?;
+                    job.phase = Phase::Publish {
+                        descriptor: descriptor.clone(),
+                        finalized: true,
+                    };
+                    save(c, job)?;
+                    already_finalized = true;
+                }
+                match publish_all(&sending, |id| {
+                    let copies = match receipts.get(id) {
+                        Some((delivery, recipient)) => history::Receipt {
+                            delivery,
+                            recipient,
+                            sender: &c.user_id,
+                        }
+                        .copies(
+                            &c.root,
+                            &identity,
+                            &c.device_id,
+                            matches!(job.kind, MediaKind::Video),
+                            &prepared.receipt_targets,
+                        )?,
+                        None => Vec::new(),
+                    };
+                    conversation::send(
+                        &api,
+                        id,
+                        &descriptor,
+                        prepared.supports_atomic_begin,
+                        prepared.supports_application_publish,
+                        &copies,
+                    )
+                }) {
+                    Ok(()) => break waiting,
+                    Err(MlsError::ConversationStateLost {
+                        conversation_id,
+                        reason,
+                    }) => {
+                        if recovered.insert(conversation_id.clone())
+                            && conversation::recover_conversation(&api, &conversation_id)?
+                        {
+                            continue;
+                        }
+                        return Err(MlsError::ConversationStateLost {
+                            conversation_id,
+                            reason,
+                        });
+                    }
+                    Err(error) => return Err(error),
+                }
+            };
             job.undelivered = waiting;
             // Kept until no recipient has it unread, for their newer devices.
             crate::held::hold(c, &descriptor)?;

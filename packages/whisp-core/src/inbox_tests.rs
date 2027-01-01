@@ -1933,3 +1933,143 @@ async fn an_open_still_downloading_when_its_whisp_is_viewed_elsewhere_never_show
     assert!(already_viewed(slow.await.expect("slow open")));
     assert_eq!(plaintext_files(root.path()), 0);
 }
+
+#[tokio::test]
+async fn cancelling_mls_sync_keeps_device_lease_until_blocking_worker_finishes() {
+    let (entered_tx, mut entered_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let entered = Arc::new(Mutex::new(Some(entered_tx)));
+    let release = Arc::new(Mutex::new(Some(release_rx)));
+    let server = MockServer::start(move |request| match request.path.as_str() {
+        "/api/trpc/messages.inbox" => Response::trpc(
+            json!([
+                {"deliveryId": "d-mls", "messageId": MESSAGE, "senderId": "u2",
+                 "groupId": null, "fileUrl": "/media/mls", "mimeType": ENCRYPTED_MIME,
+                 "thumbhash": null, "createdAt": "2024-02-29T12:34:56.789Z",
+                 "conversationId": CONVERSATION}
+            ]),
+            Some(json!({"values": {
+                "0.createdAt": ["Date"], "0.groupId": ["undefined"], "0.thumbhash": ["undefined"]
+            }})),
+        ),
+        "/api/trpc/friends.list" => Response::trpc(json!([]), None),
+        "/api/trpc/mls.register" => Response::trpc(json!({"ok": true}), None),
+        "/api/trpc/mls.delivery" => Response::trpc(
+            json!({
+                "kind": "mls",
+                "messageId": MESSAGE,
+                "conversationId": CONVERSATION,
+                "groupId": null
+            }),
+            None,
+        ),
+        "/api/trpc/mls.sync" => {
+            if let Some(tx) = entered.lock().expect("entered").take() {
+                let _ = tx.send(());
+            }
+            if let Some(rx) = release.lock().expect("release").take() {
+                let _ = rx.recv();
+            }
+            Response::trpc(
+                json!({"conversation": {"revision": 0}, "welcome": null, "events": []}),
+                None,
+            )
+        }
+        other => panic!("unexpected path: {other}"),
+    });
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = signed_in_store();
+    let core = Arc::new(core_at(&server, root.path(), &store));
+    let session = core.active_session().await.expect("session");
+    let device = core
+        .device(&session, crate::device::DeviceAccess::CreateIfMissing)
+        .await
+        .expect("device");
+    core.refresh_inbox().await.expect("refresh");
+
+    // Start opening an uncached MLS whisp so `sync_native_conversation_locked`
+    // enters the blocking worker and pauses on `/api/trpc/mls.sync`.
+    let handle = tokio::spawn({
+        let core = Arc::clone(&core);
+        async move { core.open_whisp("d-mls".into()).await }
+    });
+    entered_rx.recv().await.expect("worker entered mls.sync");
+
+    // Cancel the async caller while the blocking MLS worker is still running.
+    handle.abort();
+    assert!(handle.await.expect_err("cancelled").is_cancelled());
+
+    // The device lease MUST remain held until the blocking worker finishes.
+    let contender = tokio::time::timeout(
+        std::time::Duration::from_millis(120),
+        crate::device::lease(&device.root),
+    )
+    .await;
+    assert!(
+        contender.is_err(),
+        "device lease must not be released while a cancelled blocking worker is still running"
+    );
+
+    // Let the blocking worker finish; the lease must then be immediately acquirable.
+    let _ = release_tx.send(());
+    tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        crate::device::lease(&device.root),
+    )
+    .await
+    .expect("lease released after worker finished")
+    .expect("acquire lease");
+}
+
+#[tokio::test]
+async fn recover_conversation_replaces_only_target_conversation_and_preserves_other_state() {
+    let replaced = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let replaced_log = Arc::clone(&replaced);
+    let server = MockServer::start(move |request| match request.path.as_str() {
+        "/api/trpc/mls.replaceConversation" => {
+            replaced_log.lock().expect("log").push(request.input());
+            Response::trpc(
+                json!({"replaced": true, "conversationId": whisp_mls::new_id()}),
+                None,
+            )
+        }
+        other => panic!("unexpected path: {other}"),
+    });
+    let root = tempfile::tempdir().expect("temp dir");
+    let store = signed_in_store();
+    let core = core_at(&server, root.path(), &store);
+    let session = core.active_session().await.expect("session");
+    let device = core
+        .device(&session, crate::device::DeviceAccess::CreateIfMissing)
+        .await
+        .expect("device");
+
+    let target_file = device
+        .root
+        .join("conversations")
+        .join(format!("{CONVERSATION}.age"));
+    let other_id = whisp_mls::new_id();
+    let other_file = device
+        .root
+        .join("conversations")
+        .join(format!("{other_id}.age"));
+    std::fs::write(&target_file, b"corrupt-state").expect("target");
+    std::fs::write(&other_file, b"intact-state").expect("other");
+    let identity_before = std::fs::read(device.root.join("identity.age")).expect("identity");
+
+    let did_replace = core
+        .recover_conversation(CONVERSATION.into())
+        .await
+        .expect("recover");
+    assert!(did_replace);
+    assert!(!target_file.exists(), "corrupt conversation file removed");
+    assert_eq!(std::fs::read(&other_file).expect("other"), b"intact-state");
+    assert_eq!(
+        std::fs::read(device.root.join("identity.age")).expect("identity"),
+        identity_before
+    );
+    assert_eq!(
+        *replaced.lock().expect("log"),
+        [json!({"deviceId": device.device_id, "conversationId": CONVERSATION})]
+    );
+}

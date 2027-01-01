@@ -2,6 +2,7 @@
 //! each descriptor (the media key, never the media) so it can publish it again
 //! for a recipient's newer device (`mls.reshares`). The server lists which keys
 //! are still needed; the rest are deleted. Sealed with the device storage key.
+use crate::device_lock::DeviceLease;
 use crate::{
     MlsError,
     conversation::{self, Descriptor},
@@ -101,6 +102,14 @@ impl Pending {
     }
 }
 
+/// Shares held keys while the caller keeps `lease` alive on the blocking thread
+/// (cancellation-safe).
+pub fn reshare_held_whisps_locked(lease: &DeviceLease, config: &str) -> Result<u32, MlsError> {
+    let config = SendConfig::parse(config)?;
+    lease.verify_root(&config.root)?;
+    reshare_held(&config)
+}
+
 /// Shares held keys with recipients' newer devices and deletes keys no
 /// recipient still needs. Returns how many whisps it shared. Makes no request
 /// when nothing is held. Each reshare in this batch is attempted; the first failure is
@@ -143,6 +152,18 @@ pub(crate) fn reshare_held(c: &SendConfig) -> Result<u32, MlsError> {
         };
         match conversation::reshare(&api, &item.conversation_id, &descriptor) {
             Ok(()) => shared += 1,
+            Err(MlsError::ConversationStateLost {
+                conversation_id,
+                reason,
+            }) => {
+                // Retire the broken session so subsequent sends and reshares use a
+                // fresh conversation without wiping the device identity.
+                let _ = conversation::recover_conversation(&api, &conversation_id);
+                failure.get_or_insert(MlsError::ConversationStateLost {
+                    conversation_id,
+                    reason,
+                });
+            }
             Err(error) => {
                 failure.get_or_insert(error);
             }

@@ -107,6 +107,12 @@ impl From<whisp_mls::MlsError> for CoreError {
                 operation,
                 reason: recovery,
             },
+            MlsError::ConversationStateLost { reason, .. } => Self::ProtocolFailure {
+                operation: "conversation state recovery".into(),
+                reason: format!(
+                    "{reason}. This conversation was reset for future whisps; other conversations and queued sends remain intact."
+                ),
+            },
             MlsError::InvalidInput { field, requirement } => Self::ProtocolFailure {
                 operation: format!("encryption input {field}"),
                 reason: requirement,
