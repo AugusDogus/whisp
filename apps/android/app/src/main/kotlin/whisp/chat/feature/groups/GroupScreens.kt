@@ -290,7 +290,7 @@ private fun GroupContent(
                     PersonEmberAvatar(sender.name, sender.senderId, sender.imageUrl, AvatarRing.Unread(count), size = 52.dp)
                 },
                 supportingContent = {
-                    ActivityLine(FriendActivity.Received(kind, newest.receivedAt, unread = true), now)
+                    ActivityLine(FriendActivity.Received(kind, newest.receivedAt, unread = true, replayed = false), now)
                 },
                 trailingContent = { CountBadge(count) },
                 modifier = Modifier

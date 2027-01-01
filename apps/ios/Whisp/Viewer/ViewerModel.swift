@@ -48,6 +48,8 @@ final class ViewerModel {
   @ObservationIgnored private let core: any WhispCoreProtocol
   private let onClaimed: (@MainActor (String) -> Void)?
   @ObservationIgnored private var opened: OpenedWhisp?
+  /// Decrypted whisps for a 2-minute replay batch (`request.replaySenderId != nil`).
+  @ObservationIgnored private var replayWhisps: [OpenedWhisp] = []
   /// Opens in flight, by queue position.
   @ObservationIgnored private var loads: [Int: Task<Void, Never>] = [:]
   /// The next whisp, opened ahead and waiting for its turn.
@@ -71,7 +73,12 @@ final class ViewerModel {
   }
 
   var current: ViewerEntry { request.entries[index] }
-  var isLast: Bool { index == request.entries.count - 1 }
+  var isLast: Bool {
+    if request.replaySenderId != nil, !replayWhisps.isEmpty {
+      return index == replayWhisps.count - 1
+    }
+    return index == request.entries.count - 1
+  }
 
   /// Whether the header shows progress. A new whisp can open before its list
   /// row says it is a video, so what is showing decides too.
@@ -82,6 +89,9 @@ final class ViewerModel {
 
   var canTapToAdvance: Bool {
     guard case .showing = phase else { return false }
+    if let opened, request.replaySenderId != nil {
+      return shown.contains(opened.deliveryId)
+    }
     return acknowledged.contains(current.item.deliveryId)
   }
 
@@ -123,7 +133,52 @@ final class ViewerModel {
   /// Opens the current whisp. Safe to call repeatedly.
   func open() async {
     guard case .opening = phase, opened == nil, !isClosed, !isClaiming else { return }
+    if let senderId = request.replaySenderId {
+      await openReplay(senderId: senderId)
+      return
+    }
     await load(index).value
+  }
+
+  private func openReplay(senderId: String) async {
+    do {
+      let whisps = try await core.openReplay(senderId: senderId)
+      if isClosed {
+        for whisp in whisps { await release(whisp) }
+        return
+      }
+      guard !whisps.isEmpty else {
+        phase = .closed
+        return
+      }
+      replayWhisps = whisps
+      index = 0
+      await showReplay(at: 0)
+    } catch {
+      guard !isClosed else { return }
+      show(.failed(nil, FailureCopy.open(error, claiming: false), .viewerFailure(error)))
+    }
+  }
+
+  private func showReplay(at position: Int) async {
+    guard position < replayWhisps.count else { return }
+    let whisp = replayWhisps[position]
+    let url = URL(fileURLWithPath: whisp.plaintextPath)
+    switch whisp.mediaKind {
+    case .photo:
+      guard let image = await CaptureStore.decodeForDisplay(url) else {
+        show(
+          .failed(
+            whisp,
+            Problem(kind: .failure, title: "Couldn't show this whisp", message: "The photo couldn't be read."),
+            .viewerMedia(.photo)))
+        return
+      }
+      guard !isClosed, position == index else { return }
+      show(.ready(whisp, .photo(image)))
+    case .video:
+      show(.ready(whisp, .video(url)))
+    }
   }
 
   /// Starts (or joins) the open of the whisp at `position`. When it finishes
@@ -194,7 +249,7 @@ final class ViewerModel {
       endPlayback()
       phase = .failed(problem)
     }
-    if !isLast, ahead == nil { _ = load(index + 1) }
+    if request.replaySenderId == nil, !isLast, ahead == nil { _ = load(index + 1) }
   }
 
   /// Call once `deliveryId`'s media is on screen (a photo appeared, a
@@ -205,6 +260,7 @@ final class ViewerModel {
     guard shown.contains(deliveryId), !acknowledged.contains(deliveryId) else { return }
     acknowledged.insert(deliveryId)
     if opened?.deliveryId == deliveryId, case .showing(.photo) = phase { progress = 1 }
+    if request.replaySenderId != nil { return }
     do {
       try await core.acknowledgeViewed(deliveryId: deliveryId)
     } catch {
@@ -256,6 +312,16 @@ final class ViewerModel {
   /// A failed preload retries on demand. An unfinished one joins the same task.
   private func moveToNext() async -> Bool {
     guard !isClosed, !isLast, !isClaiming else { return false }
+    if request.replaySenderId != nil {
+      let previous = opened
+      opened = nil
+      index += 1
+      progress = 0
+      phase = .opening
+      if let previous { await release(previous) }
+      await showReplay(at: index)
+      return true
+    }
     let previous = opened
     opened = nil
     index += 1
@@ -306,6 +372,10 @@ final class ViewerModel {
     phase = .closed
     let waiting = ahead?.loaded.opened
     ahead = nil
+    if !replayWhisps.isEmpty {
+      for whisp in replayWhisps { await release(whisp) }
+      replayWhisps.removeAll()
+    }
     if let opened { await release(opened) }
     if let waiting { await release(waiting) }
     endPlayback()

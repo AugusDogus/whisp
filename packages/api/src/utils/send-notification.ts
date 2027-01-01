@@ -390,3 +390,30 @@ export async function notifyFriendAccept(
     },
   );
 }
+
+export async function notifyReplayed(
+  database: typeof db,
+  senderId: string,
+  replayerId: string,
+  replayerName: string,
+) {
+  if (!(await Blocking.canContact(database, replayerId, senderId)))
+    return { success: false, reason: "unavailable" };
+  const sender = await database.query.user.findFirst({
+    where: (users, { eq: colEq }) => colEq(users.id, senderId),
+    columns: { notifyOnMessages: true },
+  });
+  if (!sender?.notifyOnMessages) {
+    return { success: false, reason: "disabled" };
+  }
+  return sendNotificationToUser(
+    database,
+    senderId,
+    "Replayed",
+    `${replayerName} replayed your whisp`,
+    {
+      type: NOTIFICATION_TYPE.REPLAY,
+      senderId: replayerId,
+    },
+  );
+}

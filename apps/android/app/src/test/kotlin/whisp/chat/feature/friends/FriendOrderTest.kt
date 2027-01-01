@@ -26,10 +26,23 @@ class FriendOrderTest {
     )
 
     @Test
-    fun `the friends list puts waiting whisps first, then stuck sends, then the latest exchange, then name`() {
+    fun `the friends list puts stuck sends first, then everyone chronologically regardless of unread state`() {
         val order = FriendsUiState(friends = friends).visibleFriends.map { it.id }
 
-        assertEquals(listOf("waiting", "failed", "paused", "new", "old", "also", "nothing", "update"), order)
+        assertEquals(listOf("failed", "paused", "new", "old", "waiting", "also", "nothing", "update"), order)
+
+        // Opening a friend's unread whisp must keep them in the exact same chronological position.
+        val afterOpen = friends.map { friend ->
+            if (friend.id == "waiting") {
+                friend.copy(
+                    unreadCount = 0u,
+                    activity = FriendActivity.Received(MediaKind.PHOTO, now.minusSeconds(9_000), unread = false),
+                )
+            } else {
+                friend
+            }
+        }
+        assertEquals(order, FriendsUiState(friends = afterOpen).visibleFriends.map { it.id })
     }
 
     @Test

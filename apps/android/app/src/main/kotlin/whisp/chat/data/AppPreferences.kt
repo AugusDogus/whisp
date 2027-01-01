@@ -49,6 +49,14 @@ class AppPreferences(context: Context, name: String = "whisp.app") {
     /** Local to this account and device. A missing key means we haven't asked yet. */
     fun autoSave(accountId: String) = AutoSavePreference(prefs, "camera.auto-save.$accountId")
 
+    /** Whether this account has already seen the one-time replay notification alert. */
+    fun hasSeenReplayPrompt(accountId: String): Boolean =
+        prefs.getBoolean("replay.prompt-seen.$accountId", false)
+
+    fun markReplayPromptSeen(accountId: String) {
+        prefs.edit { putBoolean("replay.prompt-seen.$accountId", true) }
+    }
+
     private val signal = MutableStateFlow(SignalPreference.of(prefs.getString(KEY_SIGNAL, null)))
 
     /** Where the signal takes its hue. No settings screen offers it yet; "my color" until one does. */

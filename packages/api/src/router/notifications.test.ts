@@ -60,6 +60,9 @@ await client.executeMultiple(
     ),
   ).text(),
 );
+await client.execute(
+  "ALTER TABLE `user` ADD `allowReplays` integer DEFAULT true NOT NULL;",
+);
 const legacy = await db.query.PushToken.findFirst();
 
 beforeEach(async () => {
@@ -328,4 +331,29 @@ test("outdated devices receive an update-required push instead of normal content
     if (prev === undefined) delete process.env.MIN_SUPPORTED_BUILD_IOS;
     else process.env.MIN_SUPPORTED_BUILD_IOS = prev;
   }
+});
+
+test("allowReplays defaults to true and updates independently of push preferences", async () => {
+  expect(await account("me").getPreferences()).toEqual({
+    notifyOnMessages: true,
+    notifyOnFriendActivity: true,
+    allowReplays: true,
+  });
+
+  await account("me").updatePreferences({ allowReplays: false });
+  expect(await account("me").getPreferences()).toEqual({
+    notifyOnMessages: true,
+    notifyOnFriendActivity: true,
+    allowReplays: false,
+  });
+
+  await account("me").updatePreferences({
+    notifyOnMessages: false,
+    allowReplays: true,
+  });
+  expect(await account("me").getPreferences()).toEqual({
+    notifyOnMessages: false,
+    notifyOnFriendActivity: true,
+    allowReplays: true,
+  });
 });

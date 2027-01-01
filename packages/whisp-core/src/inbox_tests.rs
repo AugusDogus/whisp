@@ -510,7 +510,7 @@ async fn an_open_after_a_failed_claim_never_returns_the_abandoned_preparation() 
             .lock()
             .expect("opened")
             .get("d-legacy")
-            .is_some_and(|record| record.target.view.abandoned())
+            .is_some_and(OpenedRecord::abandoned)
     })
     .await;
     *server.authorization.lock().expect("authorization") = Value::Null;
@@ -535,7 +535,12 @@ fn registered(core: &WhispCore, delivery_id: &str) -> Option<(Arc<View>, PathBuf
         .lock()
         .expect("opened")
         .get(delivery_id)
-        .map(|record| (Arc::clone(&record.target.view), record.plaintext.clone()))
+        .and_then(|record| {
+            Some((
+                Arc::clone(&record.first_view()?.view),
+                record.plaintext.clone(),
+            ))
+        })
 }
 
 /// Marks the registered preparation abandoned, as a failed claim leaves it

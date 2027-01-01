@@ -63,6 +63,7 @@ test("direct receipts reverse direction, exclude groups, and survive media clean
     sentAt: now.getTime(),
     sentByMe: true,
     openedAt: opened.getTime(),
+    replayedAt: null,
   });
   const b = await history("bob", "alice");
   expect(b).toMatchObject({ sent: 2, received: 1 });
@@ -176,4 +177,27 @@ test("a live refresh sees claims beyond the newest page including the boundary s
   );
   expect(live.entries.some((row) => row.id === "old")).toBe(false);
   expect(live.changes).toEqual([{ id: "old", openedAt: now.getTime() }]);
+
+  const replayed = new Date(now.getTime() + 10_000);
+  await db
+    .update(FriendReceipt)
+    .set({ replayedAt: replayed })
+    .where(eq(FriendReceipt.deliveryId, "old"));
+  const replayLive = await friendHistory(
+    db,
+    "alice",
+    {
+      friendId: "bob",
+      referencesOnly: true,
+      openedSince: now.getTime() + 5_000,
+    },
+    replayed,
+  );
+  expect(replayLive.changes).toEqual([
+    {
+      id: "old",
+      openedAt: now.getTime(),
+      replayedAt: replayed.getTime(),
+    },
+  ]);
 });

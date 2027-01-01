@@ -31,14 +31,10 @@ test("production migrator preserves valid records, removes legacy orphans, and i
         ).text(),
       );
     }
-    await db.insert(schema.user).values({
-      id: "kept",
-      name: "Kept",
-      email: "kept@example.com",
-      emailVerified: false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
+    // Seed the 0006 schema, before allowReplays and viewClaim existed.
+    await client.execute(
+      "INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES ('kept', 'Kept', 'kept@example.com', 0, 1, 1)",
+    );
     await db
       .insert(schema.Group)
       .values({ id: "g", createdById: "kept", name: "Kept group" });

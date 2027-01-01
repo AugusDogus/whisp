@@ -1,9 +1,10 @@
 import { initTRPC } from "@trpc/server";
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, expect, mock, spyOn, test } from "bun:test";
 
 import { eq } from "@acme/db";
 import * as schema from "@acme/db/schema";
 
+import { Blocking } from "../services/blocking";
 import { createSafetyTestDatabase } from "../services/safety-test-fixture";
 
 // Uses the full migrated schema, seeded with alice, bob, and carol.
@@ -139,4 +140,142 @@ test("marking a whisp read again keeps the time it was first read", async () => 
 
   expect(await readAt()).toEqual(first);
   expect(await deletedAt()).toBeNull();
+});
+
+async function seedDirectOpened(
+  id: string,
+  senderId: string,
+  recipientId: string,
+  openedAt: Date | null,
+) {
+  await database.insert(schema.Message).values({
+    id,
+    senderId,
+    fileUrl: "encrypted",
+    mimeType: "image/jpeg",
+  });
+  await database.insert(schema.MessageDelivery).values({
+    id,
+    messageId: id,
+    recipientId,
+    readAt: openedAt,
+  });
+}
+
+test("replay authorizes a batch once, notifies sender once, and blocks second replay", async () => {
+  const now = new Date();
+  await seedDirectOpened("r1", "alice", "bob", now);
+  await seedDirectOpened("r2", "alice", "bob", now);
+  const expiresAt = new Date(Date.now() + 86_400_000);
+  await database.insert(schema.session).values([
+    {
+      id: "sess-alice",
+      userId: "alice",
+      token: "tok-alice",
+      expiresAt,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: "sess-bob",
+      userId: "bob",
+      token: "tok-bob",
+      expiresAt,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ]);
+  await database.insert(schema.PushToken).values([
+    {
+      userId: "alice",
+      sessionId: "sess-alice",
+      token: "ExponentPushToken[alice]",
+      platform: "ios",
+    },
+    {
+      userId: "bob",
+      sessionId: "sess-bob",
+      token: "ExponentPushToken[bob]",
+      platform: "android",
+    },
+  ]);
+
+  const pushes: Record<string, unknown>[] = [];
+  const fetchMock = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        pushes.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return Response.json({ data: [{ status: "ok" }] });
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  try {
+    const res = await caller("bob").replay({ deliveryIds: ["r1", "r2"] });
+    expect(res.ok).toBe(true);
+    expect(typeof res.replayedAt).toBe("number");
+    expect(pushes).toHaveLength(1);
+    expect(pushes[0]).toMatchObject({
+      to: "ExponentPushToken[alice]",
+      title: "Replayed",
+      data: { type: "replay", senderId: "bob" },
+    });
+
+    const receipts = await database.select().from(schema.FriendReceipt);
+    expect(
+      receipts
+        .filter((r) => r.deliveryId === "r1" || r.deliveryId === "r2")
+        .every((r) => r.replayedAt !== null),
+    ).toBe(true);
+
+    await expect(
+      caller("bob").replay({ deliveryIds: ["r1"] }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+  } finally {
+    fetchMock.mockRestore();
+  }
+});
+
+test("replay rejects unopened, expired, disabled, wrong-sender, and blocked whisps", async () => {
+  const now = new Date();
+  const expired = new Date(now.getTime() - 151_000);
+  await seedDirectOpened("unopened", "alice", "bob", null);
+  await seedDirectOpened("expired", "alice", "bob", expired);
+  await seedDirectOpened("fresh-bob", "alice", "bob", now);
+  await seedDirectOpened("fresh-carol", "alice", "carol", now);
+
+  await expect(
+    caller("bob").replay({ deliveryIds: ["unopened"] }),
+  ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+  await expect(
+    caller("bob").replay({ deliveryIds: ["expired"] }),
+  ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+  await expect(
+    caller("alice").replay({ deliveryIds: ["fresh-bob"] }),
+  ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(
+    caller("carol").replay({ deliveryIds: ["fresh-bob"] }),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+  // Sender disables replays
+  await database
+    .update(schema.user)
+    .set({ allowReplays: false })
+    .where(eq(schema.user.id, "alice"));
+  await expect(
+    caller("bob").replay({ deliveryIds: ["fresh-bob"] }),
+  ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+  // Re-enable, then block
+  await database
+    .update(schema.user)
+    .set({ allowReplays: true })
+    .where(eq(schema.user.id, "alice"));
+  await Blocking.block(database, "alice", "bob");
+  await expect(
+    caller("bob").replay({ deliveryIds: ["fresh-bob"] }),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(
+    await caller("carol").replay({ deliveryIds: ["fresh-carol"] }),
+  ).toMatchObject({ ok: true });
 });

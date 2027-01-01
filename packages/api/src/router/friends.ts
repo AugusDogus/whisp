@@ -297,11 +297,12 @@ export const friendsRouter = {
             ? latestByFriendship.get(streakInfo.friendshipId)
             : undefined;
         const lastSent = lastSentMessageMap.get(u.id);
+        const lastReceived = hidden.has(u.id)
+          ? undefined
+          : lastReceivedMessageMap.get(u.id);
         const lastMessage = friendIdsWhereSentLast.includes(u.id)
           ? lastSent
-          : hidden.has(u.id)
-            ? null
-            : (lastReceivedMessageMap.get(u.id) ?? null);
+          : (lastReceived ?? null);
 
         return {
           id: u.id,
@@ -323,6 +324,8 @@ export const friendsRouter = {
             ? null
             : (streakInfo?.partnerLastActivity ?? null),
           lastSentOpened: lastSent?.opened ?? null,
+          lastSentReplayed: lastSent?.replayed ?? null,
+          lastReceivedReplayed: lastReceived?.replayed ?? null,
           lastSentDelivery: sentDelivery.get(u.id) ?? null,
           ...(latest &&
           latest.sentByMe === friendIdsWhereSentLast.includes(u.id)

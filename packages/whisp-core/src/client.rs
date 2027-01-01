@@ -10,7 +10,7 @@ use crate::{
     inbox::{Delivery, OpenedRecord, ViewTarget},
     listeners::{
         self, CountsChannel, Deliveries, FriendRequestsChannel, FriendsChannel, GroupsChannel,
-        InboxChannel, OutboxChannel, SessionChannel,
+        InboxChannel, OutboxChannel, ReplaysChannel, SessionChannel,
     },
     secure_store::keys,
     send::TransferReceipt,
@@ -57,6 +57,8 @@ pub struct WhispCore {
     /// Per-group unread whisps for `subscribe_group_inbox`, by group ID.
     pub(crate) group_inboxes: Mutex<HashMap<String, crate::groups::GroupInbox>>,
     pub(crate) counts: Arc<CountsChannel>,
+    pub(crate) replays: Arc<ReplaysChannel>,
+    pub(crate) replay_store: Mutex<crate::replay::ReplayStore>,
     pub(crate) lists_cache: AsyncMutex<Option<crate::lists_cache::ListsCache>>,
     /// The last `friends.list` rows; friend rows are derived from them plus
     /// the inbox and outbox snapshots (`views`).
@@ -152,6 +154,8 @@ impl WhispCore {
             groups: listeners::groups_channel(&deliveries),
             group_inboxes: Mutex::new(HashMap::new()),
             counts: listeners::counts_channel(&deliveries),
+            replays: listeners::replays_channel(&deliveries),
+            replay_store: Mutex::default(),
             notifications: deliveries,
             lists_cache: AsyncMutex::default(),
             friend_rows: Mutex::new(None),
@@ -365,10 +369,25 @@ impl WhispCore {
     }
 
     /// Deletes plaintext left behind by a crash or force quit, except whisps
-    /// currently open in this process. Call once at foreground launch.
+    /// currently open in this process. Also sweeps orphaned encrypted replay
+    /// files whose RAM-only keys no longer exist. Call once at foreground launch.
     pub fn purge_plaintext(&self) -> Result<(), CoreError> {
         // Encrypted leftovers only; nothing reads this directory any more.
         let _ = fs::remove_dir_all(self.config.legacy_ciphertext_dir());
+        let replay_dir = self.config.replay_dir();
+        if let Ok(entries) = fs::read_dir(&replay_dir) {
+            let active_replays: Vec<PathBuf> = self
+                .replay_store
+                .lock()
+                .map(|store| store.active_paths())
+                .unwrap_or_default();
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !active_replays.contains(&path) {
+                    let _ = remove_path(&path);
+                }
+            }
+        }
         let directory = self.config.plaintext_dir();
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
@@ -538,10 +557,19 @@ impl WhispCore {
             }
             self.reset_group_inboxes();
             self.reset_views();
-            self.opened
-                .lock()
-                .map(|mut opened| opened.drain().map(|(_, record)| record.plaintext).collect())
-                .unwrap_or_default()
+            let mut paths = self.reset_replays();
+            paths.extend(
+                self.opened
+                    .lock()
+                    .map(|mut opened| {
+                        opened
+                            .drain()
+                            .map(|(_, record)| record.plaintext)
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default(),
+            );
+            paths
         };
         drop(deferred);
         // Best effort and inline (a few small files, on account changes only):

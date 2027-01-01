@@ -55,6 +55,7 @@ final class AppModel {
   /// A send that just paused, failed, or skipped friends, announced once.
   var sendNotice: Toast?
   private(set) var requests: [FriendRequest] = []
+  private(set) var replays: [String: ReplayableFriend] = [:]
   private(set) var groups: [GroupSummary] = [] {
     didSet {
       rebuildGroupIndex()
@@ -142,6 +143,15 @@ final class AppModel {
     // Swiping the prompt away or following Settings also counts as declining.
     autoSaveSent = false
     return true
+  }
+
+  var hasSeenReplayPrompt: Bool {
+    account.map { preferences[seenReplayPromptFor: $0.id] } ?? true
+  }
+
+  func markReplayPromptSeen() {
+    guard let account else { return }
+    preferences[seenReplayPromptFor: account.id] = true
   }
 
   /// Unread direct and group whisps, for the tab badge.
@@ -308,6 +318,12 @@ final class AppModel {
           onCountsChanged?(unreadCount)
         }
       },
+      Task { [weak self] in
+        for await items in core.replaysUpdates() {
+          guard let self, !Task.isCancelled else { return }
+          self.replays = Dictionary(uniqueKeysWithValues: items.map { ($0.senderId, $0) })
+        }
+      },
     ]
   }
 
@@ -376,6 +392,7 @@ final class AppModel {
     inbox = []
     inboxProblem = nil
     requests = []
+    replays = [:]
     groups = []
     camera.discard()
     router.reset()
@@ -572,6 +589,33 @@ final class AppModel {
     let sender = person(for: senderId)
     let entries = inbox.filter { $0.senderId == senderId && $0.groupId == nil }.map { ViewerEntry(item: $0, sender: sender) }
     if let request = ViewerRequest(entries: entries) { router.view(request, from: source) }
+  }
+
+  func armReplay(for friendId: String) {
+    _ = try? core.armReplay(senderId: friendId)
+  }
+
+  /// Opens a friend's armed 2-minute replay batch via `core.openReplay`.
+  func openReplay(from friend: Friend, replayable: ReplayableFriend, source: String? = nil) {
+    let sender = person(for: friend.id)
+    let count = max(1, Int(replayable.count))
+    let entries = (0..<count).map { index in
+      ViewerEntry(
+        item: InboxItem(
+          deliveryId: "replay-\(friend.id)-\(index)",
+          messageId: "replay-\(friend.id)-\(index)",
+          senderId: friend.id,
+          senderName: friend.name,
+          receivedAt: replayable.openedAt,
+          mediaKind: replayable.mediaKind,
+          groupId: nil
+        ),
+        sender: sender
+      )
+    }
+    if let request = ViewerRequest(entries: entries, replaySenderId: friend.id) {
+      router.view(request, from: source)
+    }
   }
 
   /// Opens every unread whisp, direct and from groups, oldest first (the
@@ -897,7 +941,7 @@ final class AppModel {
       router.friendsPath = [.group(groupId)]
     case .friendRequest:
       router.friendsSheet = .addFriends
-    case .friendAccepted:
+    case .friendAccepted, .replayed:
       break
     case .updateRequired:
       Task { await checkAppVersion() }

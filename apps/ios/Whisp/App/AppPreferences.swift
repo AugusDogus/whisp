@@ -38,6 +38,12 @@ struct AppPreferences: @unchecked Sendable {
     nonmutating set { defaults.set(newValue, forKey: "whisp.camera.autoSave.\(accountID)") }
   }
 
+  /// Whether this account has already seen the one-time replay notification alert.
+  subscript(seenReplayPromptFor accountID: String) -> Bool {
+    get { defaults.bool(forKey: "whisp.replay.promptSeen.\(accountID)") }
+    nonmutating set { defaults.set(newValue, forKey: "whisp.replay.promptSeen.\(accountID)") }
+  }
+
   /// The personal color last derived for the signed-in account, so a launch
   /// paints it before the profile loads. Cleared on sign-out.
   var personalColor: DerivedPersonalColor? {

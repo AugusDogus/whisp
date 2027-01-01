@@ -27,6 +27,8 @@ export const user = sqliteTable(
       .integer({ mode: "boolean" })
       .notNull()
       .default(true),
+    // Whether friends can replay direct whisps you send once within 2 minutes of opening.
+    allowReplays: t.integer({ mode: "boolean" }).notNull().default(true),
   }),
   (t) => [
     // Friend search matches `lower(discordUsername) = lower(query)`.

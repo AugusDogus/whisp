@@ -115,6 +115,7 @@ export async function friendHistory(
     sentByMe: row.fromA === isA,
     sentAt: row.sentAt.getTime(),
     openedAt: row.openedAt?.getTime() ?? null,
+    replayedAt: row.replayedAt?.getTime() ?? null,
   }));
   const last = entries.at(-1);
   // Include the boundary second. Clocks on clients need not match the server.
@@ -124,13 +125,17 @@ export async function friendHistory(
           .select({
             id: FriendReceipt.deliveryId,
             openedAt: FriendReceipt.openedAt,
+            replayedAt: FriendReceipt.replayedAt,
           })
           .from(FriendReceipt)
           .where(
             and(
               eq(FriendReceipt.friendshipId, pair.id),
               sql`${FriendReceipt.sentAt} >= ${Math.ceil((now.getTime() - historyWindowMs) / 1000)}`,
-              sql`${FriendReceipt.openedAt} >= ${Math.floor(openedSince / 1000)}`,
+              or(
+                sql`${FriendReceipt.openedAt} >= ${Math.floor(openedSince / 1000)}`,
+                sql`${FriendReceipt.replayedAt} >= ${Math.floor(openedSince / 1000)}`,
+              ),
             ),
           )
           .limit(501)
@@ -139,9 +144,10 @@ export async function friendHistory(
     ...(referencesOnly
       ? {
           observedAt: now.getTime(),
-          changes: changes.map(({ id, openedAt }) => ({
+          changes: changes.map(({ id, openedAt, replayedAt }) => ({
             id,
             openedAt: openedAt?.getTime(),
+            ...(replayedAt ? { replayedAt: replayedAt.getTime() } : {}),
           })),
         }
       : {}),

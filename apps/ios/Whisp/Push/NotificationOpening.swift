@@ -17,7 +17,7 @@ final class NotificationOpening {
   var isMessage: Bool {
     switch target {
     case .whisp, .groupWhisp: true
-    case .friendRequest, .friendAccepted, .updateRequired: false
+    case .friendRequest, .friendAccepted, .replayed, .updateRequired: false
     }
   }
 }

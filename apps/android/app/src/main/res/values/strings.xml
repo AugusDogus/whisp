@@ -98,6 +98,8 @@
     <string name="auto_save_no">No thanks</string>
     <string name="auto_save_label">Auto-save sent whisps</string>
     <string name="auto_save_summary">Save photos and videos you send to this device’s camera roll.</string>
+    <string name="allow_replays_label">Allow replays</string>
+    <string name="allow_replays_summary">Let friends replay your whisps once within 2 minutes of opening.</string>
     <string name="auto_save_failed">Your whisp is queued, but couldn’t be saved to your camera roll. Check your storage.</string>
     <string name="review_save">Save to your photos</string>
     <string name="review_saved">Saved to your photos</string>
@@ -311,6 +313,13 @@
     </plurals>
     <string name="activity_they_opened">They opened</string>
     <string name="activity_you_opened">You opened</string>
+    <string name="activity_replayed">Replayed</string>
+    <string name="activity_hold_to_replay">Hold to replay</string>
+    <string name="replay_prompt_title_one">Replay %1$s’s whisp?</string>
+    <string name="replay_prompt_title_many">Replay %1$s’s whisps?</string>
+    <string name="replay_prompt_body">Friends are notified when you replay.</string>
+    <string name="replay_action">Replay</string>
+    <string name="history_replayed">Sent %1$s · Replayed %2$s</string>
     <string name="activity_none">Tap to send a whisp</string>
     <plurals name="streak_at_risk">
         <item quantity="one">%1$d day streak, ends in %2$d hours</item>

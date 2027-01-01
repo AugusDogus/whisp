@@ -34,6 +34,8 @@ import whisp.chat.core.OutboxListener
 import whisp.chat.core.ProfileRefresh
 import whisp.chat.core.PushRegistration
 import whisp.chat.core.RegisteredDevice
+import whisp.chat.core.ReplayableFriend
+import whisp.chat.core.ReplaysListener
 import whisp.chat.core.ReportRequest
 import whisp.chat.core.SafetyStatus
 import whisp.chat.core.SendInterruption
@@ -85,6 +87,8 @@ open class FakeCore : WhispCoreInterface {
     var onRefreshInbox: suspend () -> List<InboxItem> = { notImplemented("refresh_inbox") }
     var onOutbox: suspend () -> List<OutboxItem> = { notImplemented("outbox") }
     var onOpenWhisp: suspend (String) -> OpenedWhisp = { notImplemented("open_whisp") }
+    var onOpenReplay: suspend (String) -> List<OpenedWhisp> = { notImplemented("open_replay") }
+    var onArmReplay: (String) -> Boolean = { true }
     var onAcknowledge: suspend (String) -> Unit = { notImplemented("acknowledge_viewed") }
     var onRelease: suspend (String) -> Unit = { notImplemented("release_whisp") }
     var onConfirmUnviewed: suspend (String) -> Unit = {}
@@ -120,6 +124,8 @@ open class FakeCore : WhispCoreInterface {
     val requestListeners = mutableListOf<FriendRequestsListener>()
     val groupsListeners = mutableListOf<GroupsListener>()
     val groupInboxListeners = mutableMapOf<String, MutableList<GroupInboxListener>>()
+    val replayListeners = mutableListOf<ReplaysListener>()
+    var replayable: List<ReplayableFriend> = emptyList()
     val sessionListeners = mutableListOf<SessionListener>()
 
     /** Becomes [session] and tells every session listener, as the core does on a change. */
@@ -137,6 +143,11 @@ open class FakeCore : WhispCoreInterface {
     fun publishRequests(requests: List<FriendRequest>) = requestListeners.forEach { it.onFriendRequestsChanged(requests) }
 
     fun publishGroups(groups: List<GroupSummary>) = groupsListeners.forEach { it.onGroupsChanged(groups) }
+
+    fun publishReplays(items: List<ReplayableFriend>) {
+        replayable = items
+        replayListeners.forEach { it.onReplaysChanged(items) }
+    }
 
     private fun notImplemented(operation: String): Nothing = throw CoreException.NotImplemented(operation)
 
@@ -364,6 +375,24 @@ open class FakeCore : WhispCoreInterface {
     override fun subscribeInboxCounts(listener: InboxCountsListener): Subscription {
         listener.onInboxCountsChanged(counts)
         return subscription()
+    }
+
+    override fun replayableFriends(): List<ReplayableFriend> = replayable
+
+    override fun subscribeReplays(listener: ReplaysListener): Subscription {
+        replayListeners += listener
+        listener.onReplaysChanged(replayable)
+        return subscription()
+    }
+
+    override fun armReplay(senderId: String): Boolean {
+        calls += "armReplay:$senderId"
+        return onArmReplay(senderId)
+    }
+
+    override suspend fun openReplay(senderId: String): List<OpenedWhisp> {
+        calls += "openReplay:$senderId"
+        return onOpenReplay(senderId)
     }
 
     override suspend fun sentWhisps(): List<SentWhisp> = notImplemented("sent_whisps")

@@ -28,7 +28,8 @@ const caller = t.router(friendsRouter).createCaller({
 await db.run(sql`CREATE TABLE user (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, discordUsername TEXT, email TEXT,
   emailVerified INTEGER, image TEXT, createdAt INTEGER, updatedAt INTEGER,
-  notifyOnMessages INTEGER, notifyOnFriendActivity INTEGER
+  notifyOnMessages INTEGER, notifyOnFriendActivity INTEGER,
+  allowReplays INTEGER NOT NULL DEFAULT 1
 )`);
 await client.executeMultiple(
   await Bun.file(
@@ -44,6 +45,7 @@ await db.run(sql`CREATE TABLE friend_request (
 )`);
 await client.executeMultiple(`
   CREATE TABLE friend_totals (friendshipId TEXT PRIMARY KEY, sentA INTEGER, sentB INTEGER, bestStreak INTEGER);
+  CREATE TABLE friend_receipt (deliveryId TEXT PRIMARY KEY, friendshipId TEXT, fromA INTEGER, sentAt INTEGER, openedAt INTEGER, replayedAt INTEGER);
   CREATE TABLE account (id TEXT, userId TEXT, providerId TEXT, accountId TEXT);
   CREATE TABLE message (id TEXT, senderId TEXT, mimeType TEXT);
   CREATE TABLE mls_device (
@@ -304,9 +306,42 @@ describe("outgoing friend status", async () => {
     expect(await friends.list()).toMatchObject([
       {
         lastSentOpened: false,
+        lastSentReplayed: false,
+        lastReceivedReplayed: null,
         lastActivityTimestamp: sent,
         lastMessageId: "newer",
       },
     ]);
+  });
+
+  test("friends list surfaces lastSentReplayed and lastReceivedReplayed", async () => {
+    const opened = new Date(sent.getTime() + 10_000);
+    const replayed = new Date(sent.getTime() + 20_000);
+    await database
+      .update(schema.MessageDelivery)
+      .set({ readAt: opened })
+      .where(eq(schema.MessageDelivery.id, "newer"));
+    await database
+      .update(schema.FriendReceipt)
+      .set({ replayedAt: replayed })
+      .where(eq(schema.FriendReceipt.deliveryId, "newer"));
+
+    expect(await friends.list()).toMatchObject([
+      {
+        id: "alice",
+        lastSentOpened: true,
+        lastSentReplayed: true,
+        lastReceivedReplayed: null,
+      },
+    ]);
+    const alice = t.router(friendsRouter).createCaller({
+      db: database,
+      session: { user: { id: "alice" } },
+    });
+    expect((await alice.list()).find((row) => row.id === "bob")).toMatchObject({
+      id: "bob",
+      lastSentReplayed: null,
+      lastReceivedReplayed: true,
+    });
   });
 });

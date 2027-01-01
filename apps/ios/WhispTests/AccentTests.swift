@@ -6,10 +6,10 @@ import WhispCore
 
 @Suite struct AccentTests {
   @Test @MainActor func receiptsUseMediaColors() {
-    let video = FriendStatus.received(.video, at: .now, unread: true)
-    let photo = FriendStatus.received(.photo, at: .now, unread: true)
-    #expect(FriendStatus.received(nil, at: nil, unread: true).textStyle == Theme.signalInk)
-    #expect(FriendStatus.received(.video, at: .now, unread: false).textStyle == Theme.ash)
+    let video = FriendStatus.received(.video, at: .now, unread: true, replayed: false)
+    let photo = FriendStatus.received(.photo, at: .now, unread: true, replayed: false)
+    #expect(FriendStatus.received(nil, at: nil, unread: true, replayed: false).textStyle == Theme.signalInk)
+    #expect(FriendStatus.received(.video, at: .now, unread: false, replayed: false).textStyle == Theme.ash)
     for style in [UIUserInterfaceStyle.light, .dark] {
       for contrast in [UIAccessibilityContrast.normal, .high] {
         let traits = UITraitCollection(traitsFrom: [.init(userInterfaceStyle: style), .init(accessibilityContrast: contrast)])
@@ -34,7 +34,9 @@ import WhispCore
         for kind in [MediaKind.photo, .video, nil] {
           let now = Date.now
           let entry = FriendHistoryEntry(id: "test", sentByMe: outgoing, sentAt: now, openedAt: opened ? now : nil, mediaKind: kind)
-          let status: FriendStatus = outgoing ? .sent(kind, at: now, opened: opened) : .received(kind, at: now, unread: !opened)
+          let status: FriendStatus = outgoing
+            ? .sent(kind, at: now, opened: opened, replayed: false)
+            : .received(kind, at: now, unread: !opened, replayed: false)
           let expected: ReceiptGlyph = outgoing ? .sent(opened: opened, kind: kind) : .received(unread: !opened, kind: kind)
           #expect(status.receipt == expected)
           #expect(ReceiptGlyph(entry) == expected)

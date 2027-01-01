@@ -4,14 +4,28 @@ import { TRPCError } from "@trpc/server";
 import { UTApi } from "uploadthing/server";
 import { z } from "zod/v4";
 
-import { and, eq, isNotNull, isNull, or, sql } from "@acme/db";
-import { ListVersion, Message, MessageDelivery } from "@acme/db/schema";
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "@acme/db";
+import {
+  FriendReceipt,
+  Friendship,
+  ListVersion,
+  Message,
+  MessageDelivery,
+  user as User,
+} from "@acme/db/schema";
 
 import { reportFailure } from "../diagnostics";
+import { Blocking } from "../services/blocking";
+import { ContentAccess } from "../services/content-access";
 import { FileDeletions } from "../services/file-deletions";
 import { getMessageInbox } from "../services/message-inbox";
 import { protectedProcedure } from "../trpc";
 import { PreviewScope } from "../uploadthing/preview-scope";
+import { notifyReplayed, settlePushes } from "../utils/send-notification";
+
+// Clients enforce 2 minutes locally; allow a 30s grace window on the server
+// for clock skew and request latency.
+const REPLAY_WINDOW_GRACE_MS = 150_000;
 
 export const messagesRouter = {
   // `deviceId` (native clients) leaves out whisps that device cannot open yet.
@@ -177,5 +191,144 @@ export const messagesRouter = {
         .set({ deletedAt: new Date() })
         .where(and(eq(Message.id, input.messageId), isNull(Message.deletedAt)));
       return { ok: true } as const;
+    }),
+
+  // Authorizes a single replay within 2 minutes of opening, records replayedAt
+  // on the friendship receipts, and notifies the sender once for the batch.
+  replay: protectedProcedure
+    .input(
+      z.object({
+        deliveryIds: z.array(z.string().min(1)).min(1).max(20),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const me = ctx.session.user.id;
+      const ids = [...new Set(input.deliveryIds)];
+      const now = new Date();
+
+      const rows = await ctx.db
+        .select({
+          deliveryId: FriendReceipt.deliveryId,
+          friendshipId: FriendReceipt.friendshipId,
+          fromA: FriendReceipt.fromA,
+          openedAt: FriendReceipt.openedAt,
+          replayedAt: FriendReceipt.replayedAt,
+          userIdA: Friendship.userIdA,
+          userIdB: Friendship.userIdB,
+        })
+        .from(FriendReceipt)
+        .innerJoin(Friendship, eq(Friendship.id, FriendReceipt.friendshipId))
+        .where(
+          and(
+            inArray(FriendReceipt.deliveryId, ids),
+            or(eq(Friendship.userIdA, me), eq(Friendship.userIdB, me)),
+          ),
+        );
+
+      if (rows.length !== ids.length) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "One or more whisps can no longer be replayed.",
+        });
+      }
+
+      const first = rows[0];
+      if (!first) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "No replayable whisps found.",
+        });
+      }
+      const friendshipId = first.friendshipId;
+      const senderId = first.userIdA === me ? first.userIdB : first.userIdA;
+
+      for (const row of rows) {
+        if (row.friendshipId !== friendshipId) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Replay batches must belong to one friend.",
+          });
+        }
+        const iAmA = row.userIdA === me;
+        const sentToMe = row.fromA !== iAmA;
+        if (!sentToMe) {
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "Only received whisps can be replayed.",
+          });
+        }
+        if (!row.openedAt) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: "Open this whisp before replaying it.",
+          });
+        }
+        if (row.replayedAt) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: "This whisp has already been replayed.",
+          });
+        }
+        const elapsedMs = now.getTime() - row.openedAt.getTime();
+        if (elapsedMs > REPLAY_WINDOW_GRACE_MS) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: "The 2-minute replay window has expired.",
+          });
+        }
+      }
+
+      const [canContact, users] = await Promise.all([
+        Blocking.canContact(ctx.db, me, senderId),
+        ctx.db
+          .select({
+            id: User.id,
+            name: User.name,
+            allowReplays: User.allowReplays,
+          })
+          .from(User)
+          .where(
+            and(
+              inArray(User.id, [me, senderId]),
+              ContentAccess.notSuspended(User.id),
+            ),
+          ),
+      ]);
+      const sender = users.find((u) => u.id === senderId);
+      const replayer = users.find((u) => u.id === me);
+      if (!canContact || !sender || !replayer) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Replay is unavailable for this conversation.",
+        });
+      }
+      if (!sender.allowReplays) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "This friend has replays turned off.",
+        });
+      }
+
+      await ctx.db.transaction(async (tx) => {
+        const updated = await tx
+          .update(FriendReceipt)
+          .set({ replayedAt: now })
+          .where(
+            and(
+              eq(FriendReceipt.friendshipId, friendshipId),
+              inArray(FriendReceipt.deliveryId, ids),
+              isNull(FriendReceipt.replayedAt),
+            ),
+          );
+        if (updated.rowsAffected !== ids.length) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: "This whisp has already been replayed.",
+          });
+        }
+      });
+
+      await settlePushes([notifyReplayed(ctx.db, senderId, me, replayer.name)]);
+      return { ok: true, replayedAt: now.getTime(), senderId } as const;
     }),
 } satisfies TRPCRouterRecord;

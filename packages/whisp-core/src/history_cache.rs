@@ -108,9 +108,9 @@ impl FriendHistoryPage {
     pub(crate) fn refresh(
         mut self,
         mut previous: Self,
-        opened: HashMap<String, SystemTime>,
+        changes: HashMap<String, (SystemTime, Option<SystemTime>)>,
     ) -> Self {
-        if self.next_cursor.is_none() || opened.len() > 500 {
+        if self.next_cursor.is_none() || changes.len() > 500 {
             return self;
         }
         let Some(last) = self.entries.last() else {
@@ -133,8 +133,11 @@ impl FriendHistoryPage {
             .drain(index + 1..)
             .take_while(|entry| entry.sent_at >= cutoff);
         for mut entry in tail {
-            if let Some(time) = opened.get(&entry.id) {
-                entry.opened_at = Some(*time);
+            if let Some((opened, replayed)) = changes.get(&entry.id) {
+                entry.opened_at = Some(*opened);
+                if let Some(replayed_at) = replayed {
+                    entry.replayed_at = Some(*replayed_at);
+                }
             }
             self.entries.push(entry);
         }

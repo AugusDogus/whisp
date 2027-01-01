@@ -125,7 +125,7 @@ struct GroupScreen: View {
   /// and how many. A tap opens them oldest first.
   private func senderRow(_ group: GroupInboxSender) -> some View {
     let person = sender(of: group.newest)
-    let status = FriendStatus.received(group.newest.mediaKind, at: group.newest.receivedAt, unread: true)
+    let status = FriendStatus.received(group.newest.mediaKind, at: group.newest.receivedAt, unread: true, replayed: false)
     return Button {
       open(group)
     } label: {

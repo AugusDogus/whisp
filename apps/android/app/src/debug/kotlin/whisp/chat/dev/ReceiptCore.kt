@@ -51,6 +51,10 @@ internal class ReceiptCore(private val context: Context, private val scope: Coro
     override fun subscribeInboxCounts(listener: InboxCountsListener) = rows.listen { listener.onInboxCountsChanged(counts(it)) }
     override fun subscribeInbox(listener: InboxListener) = rows.listen { listener.onInboxChanged(it.flatMap(Sample::inbox)) }
     override fun subscribeFriends(listener: FriendsListener) = rows.listen { listener.onFriendsChanged(it.map(Sample::friend)) }
+    override fun replayableFriends() = emptyList<ReplayableFriend>()
+    override fun subscribeReplays(listener: ReplaysListener) = Subscription(NoHandle).also { listener.onReplaysChanged(emptyList()) }
+    override fun armReplay(senderId: String) = false
+    override suspend fun openReplay(senderId: String): List<OpenedWhisp> = unavailable("openReplay")
     override suspend fun friends() = rows.value.map(Sample::friend)
     override suspend fun refreshInbox() = rows.value.flatMap(Sample::inbox)
     override fun cachedFriendHistory(friendId: String) = sample(friendId).history
@@ -158,7 +162,7 @@ private data class Sample(val friend: Friend, val history: FriendHistoryPage) {
         return Sample(
             friend.copy(
                 unreadCount = entries.count { it.unread }.toUInt(),
-                activity = FriendActivity.Received(latest.mediaKind, latest.sentAt, latest.unread),
+                activity = FriendActivity.Received(latest.mediaKind, latest.sentAt, latest.unread, replayed = false),
             ),
             history.copy(entries = entries),
         )
@@ -170,13 +174,13 @@ private val FriendHistoryEntry.unread get() = !sentByMe && openedAt == null
 private fun samples(now: Instant): List<Sample> {
     fun row(name: String, avatar: String, streak: UInt, minutes: Long, kind: MediaKind, sent: Boolean, opened: Boolean, earlierPhoto: Boolean = false): Sample {
         val at = now.minusSeconds(minutes * 60)
-        val activity = if (sent) FriendActivity.Sent(kind, at, opened) else FriendActivity.Received(kind, at, !opened)
+        val activity = if (sent) FriendActivity.Sent(kind, at, opened, replayed = false) else FriendActivity.Received(kind, at, !opened, replayed = false)
         val entries = listOf(
-            FriendHistoryEntry("$avatar-latest", sent, at, if (opened) at.plusSeconds(20) else null, kind),
-            FriendHistoryEntry("$avatar-previous", false, at.minusSeconds(600), if (earlierPhoto) null else at.minusSeconds(540), MediaKind.PHOTO),
-            FriendHistoryEntry("$avatar-video", true, at.minusSeconds(900), null, MediaKind.VIDEO),
-            FriendHistoryEntry("$avatar-photo", true, at.minusSeconds(1200), at.minusSeconds(1100), MediaKind.PHOTO),
-            FriendHistoryEntry("$avatar-first", false, at.minusSeconds(3600), at.minusSeconds(3000), MediaKind.VIDEO),
+            FriendHistoryEntry("$avatar-latest", sent, at, if (opened) at.plusSeconds(20) else null, mediaKind = kind),
+            FriendHistoryEntry("$avatar-previous", false, at.minusSeconds(600), if (earlierPhoto) null else at.minusSeconds(540), mediaKind = MediaKind.PHOTO),
+            FriendHistoryEntry("$avatar-video", true, at.minusSeconds(900), null, mediaKind = MediaKind.VIDEO),
+            FriendHistoryEntry("$avatar-photo", true, at.minusSeconds(1200), at.minusSeconds(1100), mediaKind = MediaKind.PHOTO),
+            FriendHistoryEntry("$avatar-first", false, at.minusSeconds(3600), at.minusSeconds(3000), mediaKind = MediaKind.VIDEO),
         )
         val unread = entries.count { it.unread }.toUInt()
         val friend = Friend(avatar, name, "file:///android_asset/$avatar.jpg", streak, unreadCount = unread, activity = activity)

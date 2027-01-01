@@ -180,6 +180,7 @@ impl WhispCore {
         if let Ok(mut deliveries) = self.deliveries.lock() {
             deliveries.retain(|_, delivery| delivery.sender_id != user_id);
         }
+        self.forget_replay_sender(user_id);
         self.forget_group_sender(user_id)?;
         if let Some(requests) = self.friend_requests.latest() {
             self.friend_requests.publish(
@@ -196,7 +197,20 @@ impl WhispCore {
     /// flight. Run under `in_account`.
     pub(crate) fn forget_friend(&self, friend_id: &str) -> Result<(), CoreError> {
         self.record_forgotten(Forgotten::Unfriended(friend_id.into()))?;
+        self.forget_replay_sender(friend_id);
         self.forget_friend_rows(friend_id)
+    }
+
+    /// Marks the latest received whisp from `sender_id` as replayed in the
+    /// local friend rows and republishes immediately. Run under `in_account`.
+    pub(crate) fn mark_received_replayed(&self, sender_id: &str) {
+        if let Ok(mut rows) = self.friend_rows.lock()
+            && let Some(rows) = rows.as_mut()
+            && let Some(row) = rows.iter_mut().find(|row| row.id == sender_id)
+        {
+            row.last_received_replayed = Some(true);
+        }
+        self.publish_views();
     }
 }
 
@@ -346,6 +360,7 @@ fn activity(
             media_kind,
             at,
             opened: is_self || (row.last_sent_opened == Some(true) && outgoing_ms >= outbox_ms),
+            replayed: !is_self && row.last_sent_replayed == Some(true) && outgoing_ms >= outbox_ms,
         });
     }
     if let Some(item) = incoming.filter(|_| incoming_ms == latest) {
@@ -353,12 +368,14 @@ fn activity(
             media_kind: item.media_kind,
             at,
             unread: true,
+            replayed: false,
         });
     }
     Some(FriendActivity::Received {
         media_kind: last_mime_kind,
         at,
         unread: false,
+        replayed: row.last_received_replayed == Some(true),
     })
 }
 

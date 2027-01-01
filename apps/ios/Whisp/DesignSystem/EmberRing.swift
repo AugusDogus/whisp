@@ -42,8 +42,8 @@ struct RingState: Equatable {
       case .sending(.blocked): ring = .paused
       case .sending: ring = .sending
       case .failed, .notDelivered: ring = .failed
-      case .sent(_, _, false): ring = .sent
-      case .received(let kind, _, true): ring = .unread(kind, count: 1)
+      case .sent(_, _, false, _): ring = .sent
+      case .received(let kind, _, true, _): ring = .unread(kind, count: 1)
       case .needsUpdate, .sent, .received, .idle: ring = .none
       }
     }

@@ -64,6 +64,7 @@ class ViewerViewModel(
     private val deliveryIds: List<String>,
     /** Acknowledge and release must finish even after this view model is cleared. */
     private val applicationScope: CoroutineScope,
+    private val replaySenderId: String? = null,
     private val onViewed: (String) -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow<ViewerUiState>(ViewerUiState.Opening(ViewerPosition(0, deliveryIds.size)))
@@ -80,6 +81,8 @@ class ViewerViewModel(
     private var claimAttempted = false
     private var failedPlayback: ViewerUiState.Showing? = null
     private var recreation: Job? = null
+    /** Non-empty once a 2-minute replay batch has been authorized and decrypted. */
+    private var replayWhisps: List<OpenedWhisp> = emptyList()
 
     /** Opens that finished for a queue position that was not on screen yet. */
     private val ahead = mutableMapOf<Int, OpenedWhisp>()
@@ -89,12 +92,16 @@ class ViewerViewModel(
     private val released = mutableSetOf<String>()
 
     init {
-        if (deliveryIds.isEmpty()) _state.value = ViewerUiState.Closed else open()
+        when {
+            replaySenderId != null -> openReplay(replaySenderId)
+            deliveryIds.isEmpty() -> _state.value = ViewerUiState.Closed
+            else -> open()
+        }
     }
 
     fun retry() {
         when (_state.value) {
-            is ViewerUiState.Failed -> open()
+            is ViewerUiState.Failed -> if (replaySenderId != null) openReplay(replaySenderId) else open()
             is ViewerUiState.Unreadable -> failedPlayback?.let {
                 _state.value = it
                 failedPlayback = null
@@ -144,7 +151,7 @@ class ViewerViewModel(
         val showing = _state.value as? ViewerUiState.Showing ?: return
         if (showing.whisp.deliveryId != deliveryId) return
         drawn += deliveryId
-        acknowledge(deliveryId)
+        if (replaySenderId == null) acknowledge(deliveryId)
     }
 
     fun next() {
@@ -160,6 +167,19 @@ class ViewerViewModel(
     }
 
     private fun advance() {
+        if (replaySenderId != null) {
+            val current = replayWhisps.getOrNull(index)
+            if (current != null) release(current.deliveryId)
+            if (index + 1 >= replayWhisps.size) {
+                _state.value = ViewerUiState.Closed
+                return
+            }
+            index += 1
+            val nextWhisp = replayWhisps[index]
+            _state.value = ViewerUiState.Showing(nextWhisp, ViewerPosition(index, replayWhisps.size))
+            _upNext.value = replayWhisps.getOrNull(index + 1)
+            return
+        }
         finish(deliveryIds[index])
         if (index + 1 >= deliveryIds.size) {
             _state.value = ViewerUiState.Closed
@@ -239,6 +259,11 @@ class ViewerViewModel(
     fun close() {
         if (_state.value == ViewerUiState.Closed) return
         _state.value = ViewerUiState.Closed
+        if (replaySenderId != null) {
+            _upNext.value = null
+            replayWhisps.forEach { release(it.deliveryId) }
+            return
+        }
         finish(deliveryIds[index])
         releaseAhead()
     }
@@ -261,6 +286,41 @@ class ViewerViewModel(
     private fun open() {
         _state.value = ViewerUiState.Opening(position())
         load(index)
+    }
+
+    private fun openReplay(senderId: String) {
+        _state.value = ViewerUiState.Opening(ViewerPosition(0, deliveryIds.size.coerceAtLeast(1)))
+        applicationScope.launch {
+            val whisps = try {
+                core.openReplay(senderId)
+            } catch (e: CoreException) {
+                withContext(Dispatchers.Main) {
+                    if (_state.value != ViewerUiState.Closed) {
+                        Observability.record(TelemetryRecord.viewerFailure(e))
+                        _state.value = ViewerUiState.Failed(
+                            UiError.from(e),
+                            ViewerPosition(0, deliveryIds.size.coerceAtLeast(1)),
+                            claimAttempted = false,
+                        )
+                    }
+                }
+                return@launch
+            }
+            withContext(Dispatchers.Main) {
+                if (_state.value == ViewerUiState.Closed) {
+                    whisps.forEach { releaseNow(it.deliveryId) }
+                    return@withContext
+                }
+                if (whisps.isEmpty()) {
+                    _state.value = ViewerUiState.Closed
+                    return@withContext
+                }
+                replayWhisps = whisps
+                index = 0
+                _state.value = ViewerUiState.Showing(whisps[0], ViewerPosition(0, whisps.size))
+                _upNext.value = whisps.getOrNull(1)
+            }
+        }
     }
 
     private fun fail(error: CoreException) {

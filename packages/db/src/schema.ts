@@ -164,6 +164,7 @@ export const FriendReceipt = sqliteTable(
     fromA: t.integer({ mode: "boolean" }).notNull(),
     sentAt: t.integer({ mode: "timestamp" }).notNull(),
     openedAt: t.integer({ mode: "timestamp" }),
+    replayedAt: t.integer({ mode: "timestamp" }),
   }),
   (table) => [
     index("friend_receipt_page_idx").on(

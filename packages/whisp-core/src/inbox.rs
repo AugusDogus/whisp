@@ -80,6 +80,9 @@ pub(crate) struct Delivery {
     pub created_at: i64,
     /// Direct MLS session locator, present for encrypted direct whisps.
     conversation_id: Option<String>,
+    /// True when this is a direct 1:1 whisp and the sender allows replays.
+    #[serde(default)]
+    pub allow_replays: bool,
 }
 
 impl Delivery {
@@ -145,7 +148,43 @@ struct Descriptor {
 #[derive(Clone)]
 pub(crate) struct OpenedRecord {
     pub plaintext: PathBuf,
-    target: ViewTarget,
+    pub(crate) mode: OpenMode,
+}
+
+#[derive(Clone)]
+pub(crate) enum OpenMode {
+    FirstView(ViewTarget),
+    Replay { user_id: String, whisp: OpenedWhisp },
+}
+
+impl OpenedRecord {
+    fn first_view(&self) -> Option<&ViewTarget> {
+        match &self.mode {
+            OpenMode::FirstView(target) => Some(target),
+            OpenMode::Replay { .. } => None,
+        }
+    }
+
+    fn user_id(&self) -> &str {
+        match &self.mode {
+            OpenMode::FirstView(target) => &target.device.user_id,
+            OpenMode::Replay { user_id, .. } => user_id,
+        }
+    }
+
+    fn whisp(&self) -> &OpenedWhisp {
+        match &self.mode {
+            OpenMode::FirstView(target) => &target.whisp,
+            OpenMode::Replay { whisp, .. } => whisp,
+        }
+    }
+
+    fn abandoned(&self) -> bool {
+        match &self.mode {
+            OpenMode::FirstView(target) => target.view.abandoned(),
+            OpenMode::Replay { .. } => false,
+        }
+    }
 }
 
 /// What acknowledging an opened whisp needs. `release_whisp` keeps it (in
@@ -157,6 +196,7 @@ pub(crate) struct ViewTarget {
     device: Device,
     /// `Some` for MLS whisps: the descriptor to retire after acknowledgment.
     conversation_id: Option<String>,
+    allow_replays: bool,
     view: Arc<View>,
 }
 
@@ -234,6 +274,7 @@ enum ViewState {
 pub(crate) struct View {
     busy: AsyncMutex<()>,
     state: std::sync::Mutex<ViewState>,
+    opened_at: std::sync::Mutex<Option<SystemTime>>,
 }
 
 impl View {
@@ -241,6 +282,7 @@ impl View {
         Arc::new(Self {
             busy: AsyncMutex::new(()),
             state: std::sync::Mutex::new(ViewState::Unacknowledged),
+            opened_at: std::sync::Mutex::new(None),
         })
     }
 
@@ -254,10 +296,23 @@ impl View {
 
     /// Call only while holding `busy`.
     fn set(&self, state: ViewState) {
+        if state == ViewState::Acknowledged {
+            self.opened_at
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get_or_insert_with(SystemTime::now);
+        }
         *self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = state;
+    }
+
+    fn opened_at(&self) -> Option<SystemTime> {
+        *self
+            .opened_at
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Abandoned by a failed claim, possibly not released yet. Terminal, so
@@ -419,9 +474,9 @@ impl WhispCore {
             let mut opened = self.opened.lock().map_err(|_| poisoned())?;
             match opened.get(&delivery_id) {
                 // An abandoned preparation is prepared again: the insert below replaces it.
-                Some(open) if open.target.device.user_id == session.account.id => {
-                    if !open.target.view.abandoned() {
-                        return Ok(open.target.whisp.clone());
+                Some(open) if open.user_id() == session.account.id => {
+                    if !open.abandoned() {
+                        return Ok(open.whisp().clone());
                     }
                     None
                 }
@@ -534,6 +589,7 @@ impl WhispCore {
             remove_plaintext(&plaintext).await?;
             return Err(error);
         }
+        let allow_replays = delivery.allow_replays && delivery.group_id.is_none();
         let whisp = OpenedWhisp {
             delivery_id: delivery.delivery_id.clone(),
             message_id: delivery.message_id,
@@ -545,12 +601,13 @@ impl WhispCore {
         };
         let record = OpenedRecord {
             plaintext: plaintext.clone(),
-            target: ViewTarget {
+            mode: OpenMode::FirstView(ViewTarget {
                 whisp: whisp.clone(),
                 device,
                 conversation_id,
+                allow_replays,
                 view: View::new(),
-            },
+            }),
         };
         loop {
             let inserted = match self.insert_opened(epoch, &record) {
@@ -590,7 +647,7 @@ impl WhispCore {
     /// concurrent open's preparation is already registered. Never touches
     /// the filesystem: the caller removes plaintext outside these locks.
     fn insert_opened(&self, epoch: u64, record: &OpenedRecord) -> Result<Inserted, CoreError> {
-        let delivery_id = &record.target.whisp.delivery_id;
+        let delivery_id = &record.whisp().delivery_id;
         self.in_account(epoch, "opening a whisp", || {
             // Viewed while this open was in flight (acknowledgment records it
             // under the same epoch lock).
@@ -606,9 +663,9 @@ impl WhispCore {
             match opened.entry(delivery_id.clone()) {
                 // A concurrent open of the same delivery won: keep one plaintext.
                 std::collections::hash_map::Entry::Occupied(existing)
-                    if !existing.get().target.view.abandoned() =>
+                    if !existing.get().abandoned() =>
                 {
-                    return Ok(Inserted::Existing(existing.get().target.whisp.clone()));
+                    return Ok(Inserted::Existing(existing.get().whisp().clone()));
                 }
                 // A failed claim abandoned it and has not released it yet.
                 std::collections::hash_map::Entry::Occupied(existing) => {
@@ -774,7 +831,7 @@ impl WhispCore {
             .lock()
             .map_err(|_| poisoned())?
             .get(&delivery_id)
-            .map(|record| record.target.clone())
+            .and_then(|record| record.first_view().cloned())
             .ok_or_else(|| CoreError::input("claiming a view", "prepare the whisp first"))?;
         let busy = target.view.busy.lock_owned().await;
         match target.view.state() {
@@ -825,7 +882,8 @@ impl WhispCore {
             .lock()
             .map_err(|_| poisoned())?
             .get(delivery_id)
-            .is_some_and(|record| Arc::ptr_eq(&record.target.view, &target.view))
+            .and_then(OpenedRecord::first_view)
+            .is_some_and(|existing| Arc::ptr_eq(&existing.view, &target.view))
         {
             return Err(CoreError::input(
                 "claiming a view",
@@ -931,40 +989,56 @@ impl WhispCore {
         delivery_id: String,
         expected: Option<&Arc<View>>,
     ) -> Result<(), CoreError> {
+        let epoch = self.account_epoch();
         let record = {
             let mut opened = self.opened.lock().map_err(|_| poisoned())?;
             if let Some(view) = expected
                 && let Some(record) = opened.get(&delivery_id)
-                && !Arc::ptr_eq(&record.target.view, view)
+                && record
+                    .first_view()
+                    .is_none_or(|target| !Arc::ptr_eq(&target.view, view))
             {
                 return Ok(());
             }
             let record = opened.remove(&delivery_id);
             // In the same critical section, so an acknowledgment always finds
             // the whisp in one of the two registries.
-            if let Some(record) = &record {
+            if let Some(record) = &record
+                && let Some(target) = record.first_view()
+            {
                 self.released
                     .lock()
                     .map_err(|_| poisoned())?
-                    .insert(delivery_id.clone(), record.target.clone());
+                    .insert(delivery_id.clone(), target.clone());
             }
             record
         };
         let Some(record) = record else {
             return Ok(());
         };
+        let OpenMode::FirstView(target) = record.mode else {
+            remove_plaintext(&record.plaintext).await?;
+            return Ok(());
+        };
+        // If this direct whisp was already viewed and the sender allows replays,
+        // re-encrypt it with an ephemeral PQ RAM-only key before deleting plaintext.
+        if target.allow_replays && target.view.state() == ViewState::Acknowledged {
+            let opened_at = target.view.opened_at().unwrap_or_else(SystemTime::now);
+            self.cache_for_replay(epoch, &target.whisp, &record.plaintext, opened_at)
+                .await;
+        }
         remove_plaintext(&record.plaintext).await?;
         // Waits for an acknowledgment or claim in progress right now.
-        drop(record.target.view.busy.lock().await);
-        let state = record.target.view.state();
+        drop(target.view.busy.lock().await);
+        let state = target.view.state();
         if state != ViewState::Unacknowledged {
-            self.forget_release(&delivery_id, &record.target.view)?;
+            self.forget_release(&delivery_id, &target.view)?;
         }
         if state != ViewState::Acknowledged {
             return Ok(());
         }
         let session = self.active_session().await?;
-        if session.account.id != record.target.device.user_id {
+        if session.account.id != target.device.user_id {
             return Err(CoreError::AccountChanged {
                 operation: "whisp cleanup".into(),
             });
@@ -977,7 +1051,7 @@ impl WhispCore {
     fn view_target(&self, delivery_id: &str) -> Result<Option<ViewTarget>, CoreError> {
         let opened = self.opened.lock().map_err(|_| poisoned())?;
         if let Some(record) = opened.get(delivery_id) {
-            return Ok(Some(record.target.clone()));
+            return Ok(record.first_view().cloned());
         }
         // Lock order: `opened`, then `released` (as in `release_whisp`).
         let released = self.released.lock().map_err(|_| poisoned())?;
@@ -1093,7 +1167,7 @@ pub(crate) fn media_kind(mime_type: Option<&str>) -> Option<MediaKind> {
     }
 }
 
-fn plaintext_name(kind: MediaKind) -> String {
+pub(crate) fn plaintext_name(kind: MediaKind) -> String {
     let extension = match kind {
         MediaKind::Photo => "jpg",
         MediaKind::Video => "mp4",
@@ -1209,7 +1283,7 @@ impl OpenedRecord {
     /// A record that only pins `plaintext` (for purge tests).
     pub(crate) fn pinned(plaintext: PathBuf) -> Self {
         Self {
-            target: ViewTarget {
+            mode: OpenMode::FirstView(ViewTarget {
                 whisp: OpenedWhisp {
                     delivery_id: "delivery".into(),
                     message_id: "message".into(),
@@ -1226,8 +1300,9 @@ impl OpenedRecord {
                     storage_key: String::new(),
                 },
                 conversation_id: None,
+                allow_replays: false,
                 view: View::new(),
-            },
+            }),
             plaintext,
         }
     }

@@ -22,6 +22,7 @@ export async function getLastSentMessages(
       messageId: string | null;
       mimeType: string | null;
       opened: boolean;
+      replayed: boolean;
     }
   >();
   if (friendIds.length === 0) return result;
@@ -31,6 +32,7 @@ export async function getLastSentMessages(
       userIdA: Friendship.userIdA,
       userIdB: Friendship.userIdB,
       openedAt: FriendReceipt.openedAt,
+      replayedAt: FriendReceipt.replayedAt,
       messageId: Message.id,
       mimeType: Message.mimeType,
     })
@@ -57,6 +59,7 @@ export async function getLastSentMessages(
       messageId: row.messageId,
       mimeType: row.mimeType,
       opened: row.openedAt !== null,
+      replayed: row.replayedAt !== null,
     });
   }
   return result;
@@ -64,16 +67,18 @@ export async function getLastSentMessages(
 
 /**
  * For each friend where they sent the last message to me, find the mimeType
- * of their most recent message.
+ * and replay status of their most recent message.
  */
 export async function getLastReceivedMessages(
   dbClient: typeof db,
   me: string,
   friendIds: string[],
-): Promise<Map<string, { messageId: string; mimeType: string | null }>> {
+): Promise<
+  Map<string, { messageId: string; mimeType: string | null; replayed: boolean }>
+> {
   const mimeMap = new Map<
     string,
-    { messageId: string; mimeType: string | null }
+    { messageId: string; mimeType: string | null; replayed: boolean }
   >();
   if (friendIds.length === 0) return mimeMap;
 
@@ -82,12 +87,14 @@ export async function getLastReceivedMessages(
       senderId: Message.senderId,
       messageId: Message.id,
       mimeType: Message.mimeType,
+      replayedAt: FriendReceipt.replayedAt,
       rank: sql<number>`row_number() over (partition by ${Message.senderId} order by ${MessageDelivery.createdAt} desc, ${MessageDelivery.id} desc)`.as(
         "rank",
       ),
     })
     .from(MessageDelivery)
     .innerJoin(Message, eq(Message.id, MessageDelivery.messageId))
+    .leftJoin(FriendReceipt, eq(FriendReceipt.deliveryId, MessageDelivery.id))
     .where(
       and(
         eq(MessageDelivery.recipientId, me),
@@ -101,12 +108,17 @@ export async function getLastReceivedMessages(
       senderId: ranked.senderId,
       messageId: ranked.messageId,
       mimeType: ranked.mimeType,
+      replayedAt: ranked.replayedAt,
     })
     .from(ranked)
     .where(eq(ranked.rank, 1));
 
   for (const d of latest) {
-    mimeMap.set(d.senderId, { messageId: d.messageId, mimeType: d.mimeType });
+    mimeMap.set(d.senderId, {
+      messageId: d.messageId,
+      mimeType: d.mimeType,
+      replayed: d.replayedAt !== null,
+    });
   }
 
   return mimeMap;

@@ -1626,3 +1626,73 @@ final class CancellingSubscription: Subscription, @unchecked Sendable {
     #expect(camera.capture != nil, "shutter recovers after interruption ends")
   }
 }
+
+@Suite @MainActor struct ReplayFlowTests {
+  final class ReplayCore: StubCore, @unchecked Sendable {
+    let whisps: [OpenedWhisp]
+    var openedSenders: [String] = []
+    var acknowledged: [String] = []
+    var claimed: [String] = []
+    var released: [String] = []
+
+    init(whisps: [OpenedWhisp]) { self.whisps = whisps }
+
+    override func openReplay(senderId: String) async throws -> [OpenedWhisp] {
+      openedSenders.append(senderId)
+      return whisps
+    }
+
+    override func confirmUnviewed(deliveryId: String) async throws {
+      claimed.append(deliveryId)
+    }
+
+    override func acknowledgeViewed(deliveryId: String) async throws {
+      acknowledged.append(deliveryId)
+    }
+
+    override func releaseWhisp(deliveryId: String) async throws {
+      released.append(deliveryId)
+    }
+  }
+
+  @Test func replayViewerOpensBatchAdvancesAllAndReleasesWithoutAcknowledging() async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "replay-test-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let f1 = dir.appending(path: "r1.jpg")
+    let f2 = dir.appending(path: "r2.jpg")
+    let data = try #require(SampleArtwork.photo(seed: 1))
+    try data.write(to: f1)
+    try data.write(to: f2)
+
+    let core = ReplayCore(whisps: [
+      OpenedWhisp(deliveryId: "d1", messageId: "m1", senderId: "hazel", mediaKind: .photo, plaintextPath: f1.path(percentEncoded: false)),
+      OpenedWhisp(deliveryId: "d2", messageId: "m2", senderId: "hazel", mediaKind: .photo, plaintextPath: f2.path(percentEncoded: false)),
+    ])
+    let sender = Person(id: "hazel", name: "Hazel", imageURL: nil)
+    let entries = [0, 1].map { i in
+      ViewerEntry(
+        item: InboxItem(deliveryId: "replay-\(i)", messageId: "replay-\(i)", senderId: "hazel", senderName: "Hazel", receivedAt: .now, mediaKind: .photo),
+        sender: sender)
+    }
+    let request = try #require(ViewerRequest(entries: entries, replaySenderId: "hazel"))
+    let viewer = ViewerModel(request: request, core: core)
+
+    await viewer.open()
+    #expect(core.openedSenders == ["hazel"])
+    guard case .showing(.photo) = viewer.phase else {
+      Issue.record("expected first replay photo, got \(viewer.phase)")
+      return
+    }
+    await viewer.didDisplay("d1")
+    #expect(await viewer.advance())
+    #expect(viewer.index == 1)
+    #expect(core.released == ["d1"])
+    #expect(core.claimed.isEmpty)
+    #expect(core.acknowledged.isEmpty)
+
+    await viewer.didDisplay("d2")
+    await viewer.close()
+    #expect(Set(core.released) == ["d1", "d2"])
+  }
+}

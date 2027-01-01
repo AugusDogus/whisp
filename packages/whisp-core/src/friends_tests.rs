@@ -103,6 +103,7 @@ async fn friends_maps_streaks_and_activity_and_publishes_rows() {
                     media_kind: Some(MediaKind::Video),
                     at: crate::timestamp::system_time(1_709_210_096_789),
                     opened: true,
+                    replayed: false,
                 }),
                 encryption_ready: true,
             },
@@ -613,6 +614,7 @@ fn history_cache_separates_identities_and_bounds_pages() {
         sent_by_me: true,
         sent_at: now - std::time::Duration::from_secs(91 * 86400),
         opened_at: None,
+        replayed_at: None,
         media_kind: None,
         marker_pending: false,
     };

@@ -93,14 +93,17 @@ struct StatusGlyph: View {
 @MainActor extension FriendStatus {
   var receipt: ReceiptGlyph? {
     switch self {
-    case .sent(let kind, _, let opened): .sent(opened: opened, kind: kind)
-    case .received(let kind, _, let unread): .received(unread: unread, kind: kind)
+    case .sent(_, _, _, true), .received(_, _, false, true): nil
+    case .sent(let kind, _, let opened, false): .sent(opened: opened, kind: kind)
+    case .received(let kind, _, let unread, _): .received(unread: unread, kind: kind)
     default: nil
     }
   }
 
   fileprivate var symbol: (name: String, tint: Color)? {
     switch self {
+    case .sent(let kind, _, _, true), .received(let kind, _, false, true):
+      ("arrow.counterclockwise", kind?.receiptInk ?? Theme.signal)
     case .sent, .received, .idle: nil
     case .sending(.uploading): ("arrow.up.circle.dotted", Theme.primary)
     case .sending(.blocked): ("pause.circle", Theme.ash)
@@ -112,7 +115,7 @@ struct StatusGlyph: View {
 
   var textStyle: Color {
     switch self {
-    case .received(let kind, _, true): kind?.receiptInk ?? Theme.signalInk
+    case .received(let kind, _, true, _): kind?.receiptInk ?? Theme.signalInk
     case .failed, .notDelivered: .red
     default: Theme.ash
     }
@@ -120,7 +123,7 @@ struct StatusGlyph: View {
 
   var isEmphasized: Bool {
     switch self {
-    case .received(_, _, true), .failed, .notDelivered: true
+    case .received(_, _, true, _), .failed, .notDelivered: true
     default: false
     }
   }
