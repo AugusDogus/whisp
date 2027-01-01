@@ -199,18 +199,20 @@ async fn preferences_round_trip() {
         core.notification_preferences().await,
         Ok(NotificationPreferences {
             messages: false,
-            friend_activity: true
+            friend_activity: true,
+            allow_replays: true,
         })
     );
     core.set_notification_preferences(NotificationPreferences {
         messages: true,
         friend_activity: false,
+        allow_replays: false,
     })
     .await
     .expect("update");
     assert_eq!(
         server.requests()[1].input(),
-        json!({"notifyOnMessages": true, "notifyOnFriendActivity": false})
+        json!({"notifyOnMessages": true, "notifyOnFriendActivity": false, "allowReplays": false})
     );
 }
 

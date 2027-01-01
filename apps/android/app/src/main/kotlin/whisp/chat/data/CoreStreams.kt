@@ -17,6 +17,8 @@ import whisp.chat.core.InboxItem
 import whisp.chat.core.InboxListener
 import whisp.chat.core.OutboxItem
 import whisp.chat.core.OutboxListener
+import whisp.chat.core.ReplayableFriend
+import whisp.chat.core.ReplaysListener
 import whisp.chat.core.SessionListener
 import whisp.chat.core.SessionState
 import whisp.chat.core.WhispCoreInterface
@@ -103,6 +105,16 @@ fun WhispCoreInterface.inboxCountSnapshots(): Flow<InboxCounts> = callbackFlow {
     val subscription = subscribeInboxCounts(object : InboxCountsListener {
         override fun onInboxCountsChanged(counts: InboxCounts) {
             trySend(counts)
+        }
+    })
+    awaitClose { subscription.close() }
+}.conflate()
+
+/** Friends with active 2-minute replay batches: current value, then every change. */
+fun WhispCoreInterface.replaySnapshots(): Flow<List<ReplayableFriend>> = callbackFlow {
+    val subscription = subscribeReplays(object : ReplaysListener {
+        override fun onReplaysChanged(items: List<ReplayableFriend>) {
+            trySend(items)
         }
     })
     awaitClose { subscription.close() }

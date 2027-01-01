@@ -27,6 +27,7 @@ await client.executeMultiple(
     new URL("../../../db/drizzle/0017_friend_history.sql", import.meta.url),
   ).text(),
 );
+await client.execute("ALTER TABLE friend_receipt ADD replayedAt integer;");
 await client.executeMultiple(`
   INSERT INTO message (id, senderId, mimeType) VALUES
     ('old-photo', 'me', 'image/jpeg'),
@@ -70,11 +71,17 @@ test("sent status batches reads and excludes groups, orphans and other senders",
           messageId: "sent-encrypted",
           mimeType: "application/vnd.whisp.mls.v1",
           opened: false,
+          replayed: false,
         },
       ],
       [
         "read-only",
-        { messageId: "read", mimeType: "image/jpeg", opened: true },
+        {
+          messageId: "read",
+          mimeType: "image/jpeg",
+          opened: true,
+          replayed: false,
+        },
       ],
     ]),
   );
@@ -101,19 +108,52 @@ test("latest sent and received lookups pick the newest delivery per friend regar
   queries = 0;
   expect(await getLastSentMessages(database, "me", ["many", "friend"])).toEqual(
     new Map([
-      ["many", { messageId: "many-3", mimeType: "image/jpeg", opened: true }],
+      [
+        "many",
+        {
+          messageId: "many-3",
+          mimeType: "image/jpeg",
+          opened: true,
+          replayed: false,
+        },
+      ],
       [
         "friend",
         {
           messageId: "sent-encrypted",
           opened: false,
+          replayed: false,
           mimeType: "application/vnd.whisp.mls.v1",
         },
       ],
     ]),
   );
   expect(await getLastReceivedMessages(database, "me", ["many"])).toEqual(
-    new Map([["many", { messageId: "from-many-2", mimeType: "video/mp4" }]]),
+    new Map([
+      [
+        "many",
+        { messageId: "from-many-2", mimeType: "video/mp4", replayed: false },
+      ],
+    ]),
   );
   expect(queries).toBe(2);
+
+  await client.execute(
+    "UPDATE friend_receipt SET replayedAt = 30 WHERE deliveryId IN ('m3', 'r1')",
+  );
+  expect(
+    (await getLastSentMessages(database, "me", ["many"])).get("many"),
+  ).toEqual({
+    messageId: "many-3",
+    mimeType: "image/jpeg",
+    opened: true,
+    replayed: true,
+  });
+  expect(
+    (await getLastReceivedMessages(database, "me", ["many"])).get("many"),
+  ).toEqual({
+    messageId: "from-many-2",
+    mimeType: "video/mp4",
+    replayed: true,
+  });
 });

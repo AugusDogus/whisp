@@ -47,6 +47,7 @@ struct ProfileScreen: View {
   @State private var isSigningOut = false
   /// Loaded here: a section with no rows yet never runs its own tasks.
   @State private var safety: Loadable<SafetyStatus> = .loading
+  @State private var notificationSettings: NotificationSettingsModel?
   @State private var showingEnvironment = false
   @State private var problem: Problem?
 
@@ -150,6 +151,15 @@ struct ProfileScreen: View {
       guard let account = model.account else { return }
       await model.profileForAccount(account).load()
     }
+    .task(id: model.account?.id) {
+      guard model.account != nil else {
+        notificationSettings = nil
+        return
+      }
+      let settings = NotificationSettingsModel(core: model.core)
+      notificationSettings = settings
+      await settings.load()
+    }
     .confirmationDialog("Sign out of whisp?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
       Button("Sign Out", role: .destructive) {
         Task {
@@ -187,6 +197,30 @@ struct ProfileScreen: View {
     .accessibilityFocused($autoSaveFocused)
     .listRowBackground(Color(.secondarySystemGroupedBackground).overlay(Theme.signal.opacity(highlighted ? 0.24 : 0)))
     .id(Self.autoSaveID)
+  }
+
+  private var allowReplaysToggle: some View {
+    let enabled = notificationSettings?.preferences.value?.allowReplays ?? true
+    return Toggle(
+      isOn: Binding(
+        get: { enabled },
+        set: { value in
+          Task { await notificationSettings?.set(\.allowReplays, to: value) }
+        }
+      )
+    ) {
+      Label {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Allow replays")
+          Text("Let friends replay your whisps once within 2 minutes of opening.")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+        }
+      } icon: {
+        SettingsTile(systemImage: "arrow.counterclockwise", color: Theme.graphite)
+      }
+    }
+    .disabled(notificationSettings?.isSaving == true || notificationSettings?.preferences.value == nil)
   }
 
   private var settingsList: some View {
@@ -245,6 +279,7 @@ struct ProfileScreen: View {
 
       Section("App") {
         autoSaveToggle
+        allowReplaysToggle
         NavigationLink(value: ProfileRoute.notifications) {
           TileLabel("Notifications", systemImage: "bell.badge.fill", color: Theme.graphite)
         }

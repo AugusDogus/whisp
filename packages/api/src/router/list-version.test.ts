@@ -395,6 +395,16 @@ test("a device that joins a conversation moves its owner, whose whisps it can no
   ).toEqual(["bob"]);
 });
 
+test("replaying a whisp moves both friends and not a third friend", async () => {
+  await send("m", "bob", ["alice"]);
+  await as("alice").messages.markRead({ deliveryId: "m-alice" });
+  expect(
+    await moved(() =>
+      as("alice").messages.replay({ deliveryIds: ["m-alice"] }),
+    ),
+  ).toEqual(["alice", "bob"]);
+});
+
 test("deleting an account moves the people who listed it and leaves no row", async () => {
   await groupOf("alice", "bob");
   await send("m", "bob", ["alice"]);

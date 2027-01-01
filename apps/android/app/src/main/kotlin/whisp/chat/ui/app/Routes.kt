@@ -28,9 +28,15 @@ sealed interface Route : NavKey {
     /**
      * [source]: the avatar it was opened from ("rail-<id>", "row-<id>"),
      * whose face flies into the viewer header; null opens without a shared element.
+     * [replaySenderId]: when non-null, opens this sender's 2-minute replay batch
+     * via `core.openReplay` instead of claiming new inbox deliveries.
      */
     @Serializable
-    data class Viewer(val items: List<ViewerItem>, val source: String? = null) : Route
+    data class Viewer(
+        val items: List<ViewerItem>,
+        val source: String? = null,
+        val replaySenderId: String? = null,
+    ) : Route
 
     /** [autoOpenUnread]: start the viewer on the group's unread whisps once loaded (Expo `autoOpenUnread`). */
     @Serializable

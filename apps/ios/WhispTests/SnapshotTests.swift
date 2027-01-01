@@ -411,8 +411,8 @@ import WhispCore
       let friends = PreviewData.friends().map { friend in
         var friend = friend
         friend.unreadCount = 0
-        if case .received(let kind, let at, true)? = friend.activity {
-          friend.activity = .received(mediaKind: kind, at: at, unread: false)
+        if case .received(let kind, let at, true, _)? = friend.activity {
+          friend.activity = .received(mediaKind: kind, at: at, unread: false, replayed: false)
         }
         return friend
       }
@@ -1045,8 +1045,8 @@ import WhispCore
       let friends = PreviewData.friends().map { friend in
         var friend = friend
         friend.unreadCount = 0
-        if case .received(let kind, let at, true)? = friend.activity {
-          friend.activity = .received(mediaKind: kind, at: at, unread: false)
+        if case .received(let kind, let at, true, _)? = friend.activity {
+          friend.activity = .received(mediaKind: kind, at: at, unread: false, replayed: false)
         }
         return friend
       }

@@ -1,10 +1,18 @@
 package whisp.chat.feature.friends
 
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +35,7 @@ import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.PriorityHigh
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -86,6 +95,7 @@ import whisp.chat.core.MediaKind
 import whisp.chat.core.OutboxItem
 import whisp.chat.core.OutboxStatus
 import whisp.chat.core.PendingSendState
+import whisp.chat.core.ReplayableFriend
 import whisp.chat.data.FailureCopy
 import whisp.chat.ui.app.LocalPageInView
 import whisp.chat.ui.app.sharedAvatar
@@ -266,8 +276,11 @@ fun FriendRow(
     now: Instant,
     actions: FriendsActions,
     modifier: Modifier = Modifier,
+    replayable: ReplayableFriend? = null,
 ) {
     val unread = friend.unreadCount.toInt()
+    val replayLoaded = unread == 0 && replayable?.loaded == true
+    val canHoldReplay = unread == 0 && replayable != null && !replayable.loaded
     // Unread rings and numeric badges belong to New. Preserve send progress and errors.
     val ring = when (val state = AvatarRing.of(friend)) {
         is AvatarRing.Unread, AvatarRing.Sent -> AvatarRing.None
@@ -276,12 +289,14 @@ fun FriendRow(
     val shapes = ListItemDefaults.segmentedShapes(index = index, count = count)
     val sendLabel = stringResource(R.string.friends_swipe_send)
     val moreLabel = stringResource(R.string.friends_more_actions)
+    val holdReplayLabel = stringResource(R.string.activity_hold_to_replay)
     val historyLabel = stringResource(R.string.friends_history)
     val retryLabel = stringResource(R.string.friends_retry_send, friend.name)
-    // Unread whisps own the tap. Paused sends remain retryable in Needs attention.
+    // Unread whisps and loaded replays own the tap. Paused sends remain retryable in Needs attention.
     val open = {
         when {
             unread > 0 -> actions.onOpenWhisps(friend, "row-${friend.id}")
+            replayLoaded && replayable != null -> actions.onOpenReplay(friend, replayable, "row-${friend.id}")
             ring == AvatarRing.Paused -> actions.onRetryFriend(friend)
             else -> actions.onSendTo(friend)
         }
@@ -291,6 +306,9 @@ fun FriendRow(
         modifier = modifier.historySwipe(history, friend).semantics {
             customActions = buildList {
                 add(CustomAccessibilityAction(sendLabel) { actions.onSendTo(friend); true })
+                if (canHoldReplay && replayable != null) {
+                    add(CustomAccessibilityAction(holdReplayLabel) { actions.onHoldReplay(friend, replayable); true })
+                }
                 if (history != null) add(CustomAccessibilityAction(historyLabel) { history.open(friend); true })
                 if (ring == AvatarRing.Paused) add(CustomAccessibilityAction(retryLabel) { actions.onRetryFriend(friend); true })
                 add(CustomAccessibilityAction(moreLabel) { actions.onFriendMenu(friend); true })
@@ -300,8 +318,14 @@ fun FriendRow(
         SegmentedListItem(
             verticalAlignment = Alignment.CenterVertically,
             onClick = open,
-            onLongClick = { actions.onFriendMenu(friend) },
-            onLongClickLabel = moreLabel,
+            onLongClick = {
+                if (canHoldReplay && replayable != null) {
+                    actions.onHoldReplay(friend, replayable)
+                } else {
+                    actions.onFriendMenu(friend)
+                }
+            },
+            onLongClickLabel = if (canHoldReplay) holdReplayLabel else moreLabel,
             shapes = shapes,
             colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
             leadingContent = {
@@ -316,23 +340,87 @@ fun FriendRow(
             },
             supportingContent = {
                 val activity = friend.activity
-                if (unread > 0) {
-                    val received = (activity as? FriendActivity.Received)?.takeIf { it.unread }
-                    UnreadLine(unread, unreadKind, received?.at?.relativeToNow(now))
-                } else {
-                    ActivityLine(activity, now, needsUpdate = ring == AvatarRing.NeedsUpdate)
+                when {
+                    unread > 0 -> {
+                        val received = (activity as? FriendActivity.Received)?.takeIf { it.unread }
+                        UnreadLine(unread, unreadKind, received?.at?.relativeToNow(now))
+                    }
+                    replayLoaded && replayable != null -> {
+                        UnreadLine(
+                            count = replayable.count.toInt(),
+                            kind = replayable.mediaKind,
+                            time = replayable.openedAt.relativeToNow(now),
+                        )
+                    }
+                    canHoldReplay && replayable != null -> {
+                        val received = activity as? FriendActivity.Received
+                        HoldToReplayLine(
+                            kind = replayable.mediaKind ?: received?.mediaKind,
+                            time = (received?.at ?: replayable.openedAt).relativeToNow(now),
+                        )
+                    }
+                    else -> {
+                        ActivityLine(activity, now, needsUpdate = ring == AvatarRing.NeedsUpdate)
+                    }
                 }
             },
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     friend.name,
-                    style = if (unread > 0) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium,
+                    style = if (unread > 0 || replayLoaded) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (friend.streak > 0u) StreakBadge(friend.streak, friend.streakHoursLeft(now).takeIf { friend.streakAtRisk(now) })
+            }
+        }
+    }
+}
+
+/**
+ * Snapchat-style alternating status cue for a 2-minute replayable whisp: keeps
+ * the hollow regular whisp glyph stationary while vertically sliding the label
+ * between "You opened · <time>" and "Hold to replay" inside clipped bounds.
+ */
+@Composable
+private fun HoldToReplayLine(kind: MediaKind?, time: String) {
+    val ash = MaterialTheme.colorScheme.onSurfaceVariant
+    val ambient = WhispTheme.ambientMotion
+    var showHint by remember(time) { mutableStateOf(false) }
+    LaunchedEffect(ambient) {
+        if (!ambient) return@LaunchedEffect
+        while (true) {
+            delay(3_000)
+            showHint = !showHint
+        }
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        ReceiptGlyph(kind, sentByMe = false, opened = true)
+        Box(modifier = Modifier.clipToBounds()) {
+            AnimatedContent(
+                targetState = showHint,
+                transitionSpec = {
+                    (slideInVertically(tween(240)) { it } + fadeIn(tween(180))) togetherWith
+                        (slideOutVertically(tween(240)) { -it } + fadeOut(tween(140)))
+                },
+                label = "hold-to-replay",
+            ) { hint ->
+                Text(
+                    text = if (hint) {
+                        stringResource(R.string.activity_hold_to_replay)
+                    } else {
+                        "${stringResource(R.string.activity_you_opened)} · $time"
+                    },
+                    color = ash,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -434,7 +522,7 @@ fun Friend.showingUnread(newest: InboxItem?): Friend {
     return when (val latest = activity) {
         is FriendActivity.Sending, is FriendActivity.SendFailed -> this
         is FriendActivity.Received if latest.unread -> this
-        else -> copy(activity = FriendActivity.Received(newest.mediaKind, newest.receivedAt, unread = true))
+        else -> copy(activity = FriendActivity.Received(newest.mediaKind, newest.receivedAt, unread = true, replayed = false))
     }
 }
 
@@ -495,17 +583,33 @@ fun ActivityLine(
             color = MaterialTheme.colorScheme.error,
             bold = true,
         )
-        is FriendActivity.Sent -> StatusRow(
-            leading = { ReceiptGlyph(activity.mediaKind, sentByMe = true, opened = activity.opened) },
-            text = stringResource(if (activity.opened) R.string.activity_they_opened else R.string.activity_sent),
-            time = activity.at.relativeToNow(now),
-            color = ash,
-            kind = activity.mediaKind,
-        )
-        is FriendActivity.Received -> if (activity.unread) {
-            UnreadLine(1, activity.mediaKind, activity.at.relativeToNow(now))
+        is FriendActivity.Sent -> if (activity.replayed) {
+            StatusRow(
+                leading = { StatusGlyph(Icons.Rounded.Replay, receiptInk(activity.mediaKind)) },
+                text = stringResource(R.string.activity_replayed),
+                time = activity.at.relativeToNow(now),
+                color = ash,
+                kind = activity.mediaKind,
+            )
         } else {
             StatusRow(
+                leading = { ReceiptGlyph(activity.mediaKind, sentByMe = true, opened = activity.opened) },
+                text = stringResource(if (activity.opened) R.string.activity_they_opened else R.string.activity_sent),
+                time = activity.at.relativeToNow(now),
+                color = ash,
+                kind = activity.mediaKind,
+            )
+        }
+        is FriendActivity.Received -> when {
+            activity.unread -> UnreadLine(1, activity.mediaKind, activity.at.relativeToNow(now))
+            activity.replayed -> StatusRow(
+                leading = { StatusGlyph(Icons.Rounded.Replay, receiptInk(activity.mediaKind)) },
+                text = stringResource(R.string.activity_replayed),
+                kind = activity.mediaKind,
+                time = activity.at.relativeToNow(now),
+                color = ash,
+            )
+            else -> StatusRow(
                 leading = { ReceiptGlyph(activity.mediaKind, sentByMe = false, opened = true) },
                 text = stringResource(R.string.activity_you_opened),
                 kind = activity.mediaKind,

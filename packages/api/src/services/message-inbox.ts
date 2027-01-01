@@ -1,7 +1,7 @@
 import type { MlsDatabase } from "./mls";
 
 import { and, eq, isNull } from "@acme/db";
-import { Message, MessageDelivery } from "@acme/db/schema";
+import { Message, MessageDelivery, user as User } from "@acme/db/schema";
 
 import { Blocking } from "./blocking";
 import { ContentAccess } from "./content-access";
@@ -29,9 +29,11 @@ export async function getMessageInbox(
       mimeType: Message.mimeType,
       thumbhash: Message.thumbhash,
       createdAt: Message.createdAt,
+      senderAllowReplays: User.allowReplays,
     })
     .from(MessageDelivery)
     .innerJoin(Message, eq(Message.id, MessageDelivery.messageId))
+    .innerJoin(User, eq(User.id, Message.senderId))
     .where(
       and(
         eq(MessageDelivery.recipientId, userId),
@@ -79,12 +81,15 @@ export async function getMessageInbox(
         inScope[0];
       if (session) locator.conversationId = session.conversation.id;
     }
+    const { senderAllowReplays, ...rest } = delivery;
     return {
-      ...delivery,
+      ...rest,
       ...locator,
       groupId: delivery.groupId ?? undefined,
       mimeType: delivery.mimeType ?? undefined,
       thumbhash: delivery.thumbhash ?? undefined,
+      allowReplays:
+        !delivery.groupId && delivery.senderId !== userId && senderAllowReplays,
     };
   });
 }

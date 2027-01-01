@@ -8,10 +8,13 @@ import java.time.Instant
 /** How friends are ordered on screen; the core's order is not meant for display. */
 object FriendOrder {
     /**
-     * The Friends list: whoever has whisps waiting, then sends in flight or stuck
-     * (they may need you), then the latest exchange, then name.
+     * The Friends list: sends in flight or stuck (they may need you), then
+     * everyone with activity strictly by latest exchange (sent or received,
+     * opened or unopened), then people with no activity alphabetically.
+     * The New rail at the top surfaces unopened whisps separately so opening
+     * a friend's whisp does not drop them down the list.
      */
-    val list: Comparator<Friend> = compareBy<Friend> { listTier(AvatarRing.of(it)) }
+    val list: Comparator<Friend> = compareBy<Friend> { listTier(it) }
         .thenByDescending { lastActivityAt(it) ?: Instant.MIN }
         .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
 
@@ -27,9 +30,9 @@ object FriendOrder {
         is FriendActivity.Sending, is FriendActivity.SendFailed, null -> null
     }
 
-    private fun listTier(ring: AvatarRing): Int = when (ring) {
-        is AvatarRing.Unread -> 0
-        is AvatarRing.Sending, AvatarRing.Paused, AvatarRing.Failed -> 1
-        else -> 2
+    private fun listTier(friend: Friend): Int = when (AvatarRing.of(friend)) {
+        is AvatarRing.Sending, AvatarRing.Paused, AvatarRing.Failed -> 0
+        AvatarRing.NeedsUpdate if friend.activity != null -> 0
+        else -> 1
     }
 }

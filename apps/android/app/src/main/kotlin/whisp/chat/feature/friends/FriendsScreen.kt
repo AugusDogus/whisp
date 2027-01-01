@@ -112,6 +112,7 @@ import whisp.chat.ui.components.Tooltipped
 import whisp.chat.ui.components.SkeletonBar
 import whisp.chat.core.Friend
 import whisp.chat.core.GroupSummary
+import whisp.chat.core.ReplayableFriend
 import whisp.chat.migration.MigrationNotice
 import whisp.chat.ui.components.ErrorPane
 import whisp.chat.ui.components.EmberBadge
@@ -131,6 +132,10 @@ data class FriendsActions(
     val onQueryChange: (String) -> Unit = {},
     /** Opens [Friend]'s unread whisps; the second argument is the avatar they fly out of. */
     val onOpenWhisps: (Friend, String) -> Unit = { _, _ -> },
+    /** Long-pressing a recently opened friend to arm a 2-minute replay. */
+    val onHoldReplay: (Friend, ReplayableFriend) -> Unit = { _, _ -> },
+    /** Tapping an armed replay row to open the replay batch in the viewer. */
+    val onOpenReplay: (Friend, ReplayableFriend, String) -> Unit = { _, _, _ -> },
     /** A stranger's whisps from the New rail: sender id, name, source avatar. */
     val onOpenStranger: (String, String?, String) -> Unit = { _, _, _ -> },
     val onSendTo: (Friend) -> Unit = {},
@@ -404,6 +409,7 @@ private fun FriendsList(
                     count = friends.size,
                     now = now,
                     actions = actions,
+                    replayable = state.replays[friend.id],
                     modifier = Modifier.animateItem(),
                 )
             }

@@ -21,6 +21,7 @@ import whisp.chat.core.MediaKind
 import java.time.Instant
 import whisp.chat.core.OutboxItem
 import whisp.chat.core.OutboxStatus
+import whisp.chat.core.ReplayableFriend
 import whisp.chat.core.WhispCoreInterface
 import whisp.chat.data.CoreOutcome
 import whisp.chat.data.ListRefreshes
@@ -30,6 +31,7 @@ import whisp.chat.data.friendSnapshots
 import whisp.chat.data.groupSnapshots
 import whisp.chat.data.inboxSnapshots
 import whisp.chat.data.outboxSnapshots
+import whisp.chat.data.replaySnapshots
 import whisp.chat.feature.send.SendScheduling
 import whisp.chat.feature.send.SendStart
 
@@ -49,6 +51,7 @@ data class FriendsUiState(
     val groups: List<GroupSummary> = emptyList(),
     val inbox: List<InboxItem> = emptyList(),
     val outbox: List<OutboxItem> = emptyList(),
+    val replays: Map<String, ReplayableFriend> = emptyMap(),
     val requestCount: Int = 0,
     val query: String = "",
     /** True until the first refresh finishes. */
@@ -220,6 +223,11 @@ class FriendsViewModel(
         viewModelScope.launch {
             core.friendRequestSnapshots().collect { requests -> _state.update { it.copy(requestCount = requests.size) } }
         }
+        viewModelScope.launch {
+            core.replaySnapshots().collect { items ->
+                _state.update { it.copy(replays = items.associateBy { r -> r.senderId }) }
+            }
+        }
         refresh()
     }
 
@@ -271,6 +279,13 @@ class FriendsViewModel(
     }
 
     fun dismissSend(jobId: String) = act { core.dismissSend(jobId) }
+
+    /** Arms a friend's 2-minute replay batch so tapping the row replays it. */
+    fun armReplay(friendId: String) {
+        viewModelScope.launch {
+            CoreOutcome.action("armReplay") { core.armReplay(friendId) }
+        }
+    }
 
     /**
      * How the direct conversation with [friendId] is protected, for the friend menu;

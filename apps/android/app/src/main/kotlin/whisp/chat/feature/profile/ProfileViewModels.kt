@@ -44,6 +44,8 @@ data class ProfileUiState(
     val stats: ProfileStats? = null,
     /** What the outbox holds; null while it is empty (no Sending row). */
     val outbox: OutboxSummary? = null,
+    /** Server-backed preference: allow friends to replay your whisps once within 2 minutes. */
+    val allowReplays: Boolean = true,
 )
 
 /** The numbers on Profile's tiles. */
@@ -71,10 +73,13 @@ class ProfileViewModel(
     val messages: Flow<ProfileMessage> = _messages.receiveAsFlow()
 
     private var staleRefreshDone = false
+    private var lastPreferences: NotificationPreferences? = null
+    private var savingReplays = false
 
     init {
         load()
         loadSafety()
+        loadPreferences()
         viewModelScope.launch {
             combine(core.friendSnapshots(), core.groupSnapshots(), ProfileStats::of)
                 .collect { stats -> _state.update { it.copy(stats = stats) } }
@@ -82,6 +87,51 @@ class ProfileViewModel(
         viewModelScope.launch {
             core.outboxSnapshots().collect { items ->
                 _state.update { it.copy(outbox = items.takeIf { list -> list.isNotEmpty() }?.let(OutboxSummary::of)) }
+            }
+        }
+    }
+
+    fun loadPreferences() {
+        viewModelScope.launch {
+            when (val outcome = CoreOutcome.of("notificationPreferences") { core.notificationPreferences() }) {
+                is CoreOutcome.Success -> {
+                    lastPreferences = outcome.value
+                    _state.update { it.copy(allowReplays = outcome.value.allowReplays) }
+                }
+                is CoreOutcome.Failure -> Unit
+            }
+        }
+    }
+
+    fun setAllowReplays(enabled: Boolean) {
+        val current = lastPreferences ?: NotificationPreferences(
+            messages = true,
+            friendActivity = true,
+            allowReplays = _state.value.allowReplays,
+        )
+        val next = current.copy(allowReplays = enabled)
+        lastPreferences = next
+        _state.update { it.copy(allowReplays = enabled) }
+        if (savingReplays) return
+        savingReplays = true
+        viewModelScope.launch {
+            var accepted = current
+            try {
+                while (true) {
+                    val target = lastPreferences ?: accepted
+                    if (target == accepted) break
+                    when (val outcome = CoreOutcome.action("setNotificationPreferences") { core.setNotificationPreferences(target) }) {
+                        is CoreOutcome.Success -> accepted = target
+                        is CoreOutcome.Failure -> {
+                            lastPreferences = accepted
+                            _state.update { it.copy(allowReplays = accepted.allowReplays) }
+                            _messages.send(ProfileMessage.Failed(outcome.error))
+                            return@launch
+                        }
+                    }
+                }
+            } finally {
+                savingReplays = false
             }
         }
     }

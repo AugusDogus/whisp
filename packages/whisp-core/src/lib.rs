@@ -47,7 +47,8 @@ mod media;
 mod migration;
 pub use listeners::{
     FriendRequestsListener, FriendsListener, GroupInboxListener, GroupsListener,
-    InboxCountsListener, InboxListener, OutboxListener, SessionListener, Subscription,
+    InboxCountsListener, InboxListener, OutboxListener, ReplaysListener, SessionListener,
+    Subscription,
 };
 pub use migration::{
     LegacyAccountFailure, LegacyAccountImport, LegacyAccountResult, LegacyImportFailure,
@@ -62,6 +63,8 @@ pub use notifications::{
 mod prefetch;
 mod profile;
 mod receipts;
+mod replay;
+pub use replay::ReplayableFriend;
 mod sent_kinds;
 pub use profile::{DiscordCosmetics, DiscordProfile, GuildTag, ProfileRefresh};
 mod safety;

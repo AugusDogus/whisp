@@ -105,12 +105,14 @@ export const notificationsRouter = {
       columns: {
         notifyOnMessages: true,
         notifyOnFriendActivity: true,
+        allowReplays: true,
       },
     });
 
     return {
       notifyOnMessages: userData?.notifyOnMessages ?? true,
       notifyOnFriendActivity: userData?.notifyOnFriendActivity ?? true,
+      allowReplays: userData?.allowReplays ?? true,
     };
   }),
 
@@ -119,6 +121,7 @@ export const notificationsRouter = {
       z.object({
         notifyOnMessages: z.boolean().optional(),
         notifyOnFriendActivity: z.boolean().optional(),
+        allowReplays: z.boolean().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -130,11 +133,16 @@ export const notificationsRouter = {
       if (input.notifyOnFriendActivity !== undefined) {
         updates.notifyOnFriendActivity = input.notifyOnFriendActivity;
       }
+      if (input.allowReplays !== undefined) {
+        updates.allowReplays = input.allowReplays;
+      }
 
-      await ctx.db
-        .update(user)
-        .set(updates)
-        .where(eq(user.id, ctx.session.user.id));
+      if (Object.keys(updates).length > 0) {
+        await ctx.db
+          .update(user)
+          .set(updates)
+          .where(eq(user.id, ctx.session.user.id));
+      }
 
       return { success: true };
     }),

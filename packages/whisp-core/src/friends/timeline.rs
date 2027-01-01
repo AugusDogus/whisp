@@ -30,6 +30,8 @@ pub struct FriendHistoryEntry {
     pub sent_by_me: bool,
     pub sent_at: SystemTime,
     pub opened_at: Option<SystemTime>,
+    #[uniffi(default)]
+    pub replayed_at: Option<SystemTime>,
     /// None for older deliveries and when this device has no verified copy.
     #[uniffi(default)]
     pub media_kind: Option<MediaKind>,
@@ -54,6 +56,8 @@ struct HistoryPage {
 struct OpenChange {
     id: String,
     opened_at: i64,
+    #[serde(default)]
+    replayed_at: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -112,6 +116,8 @@ struct HistoryRow {
     has_marker: bool,
     sent_at: i64,
     opened_at: Option<i64>,
+    #[serde(default)]
+    replayed_at: Option<i64>,
 }
 
 #[whisp_core_macros::export]
@@ -249,6 +255,7 @@ impl WhispCore {
                     sent_by_me: row.marker.sent_by_me,
                     sent_at: crate::timestamp::system_time(row.sent_at),
                     opened_at: row.opened_at.map(crate::timestamp::system_time),
+                    replayed_at: row.replayed_at.map(crate::timestamp::system_time),
                 };
                 let legacy = row
                     .marker
@@ -287,7 +294,15 @@ impl WhispCore {
                     previous,
                     page.changes
                         .into_iter()
-                        .map(|change| (change.id, crate::timestamp::system_time(change.opened_at)))
+                        .map(|change| {
+                            (
+                                change.id,
+                                (
+                                    crate::timestamp::system_time(change.opened_at),
+                                    change.replayed_at.map(crate::timestamp::system_time),
+                                ),
+                            )
+                        })
                         .collect(),
                 )
             } else {

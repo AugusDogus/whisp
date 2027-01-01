@@ -36,7 +36,8 @@
       var directory: [UserSearchResult]
       var blocked: [BlockedUser]
       var safety: SafetyStatus
-      var preferences = NotificationPreferences(messages: true, friendActivity: true)
+      var preferences = NotificationPreferences(messages: true, friendActivity: true, allowReplays: true)
+      var replays: [ReplayableFriend] = []
       var devices: [RegisteredDevice]
       var stages: [String: Stage] = [:]
       var listeners: [UUID: Listener] = [:]
@@ -54,6 +55,7 @@
       case requests(any FriendRequestsListener)
       case groups(any GroupsListener)
       case counts(any InboxCountsListener)
+      case replays(any ReplaysListener)
       case groupInbox(groupId: String, any GroupInboxListener)
     }
 
@@ -483,8 +485,8 @@
             state.histories[item.senderId]?.entries[receipt].openedAt = AppClock.now
           }
           state.friends[index].unreadCount -= 1
-          if state.friends[index].unreadCount == 0, case .received(let kind, let at, true)? = state.friends[index].activity {
-            state.friends[index].activity = .received(mediaKind: kind, at: at, unread: false)
+          if state.friends[index].unreadCount == 0, case .received(let kind, let at, true, _)? = state.friends[index].activity {
+            state.friends[index].activity = .received(mediaKind: kind, at: at, unread: false, replayed: false)
           }
         }
         state.inbox.removeAll { $0.deliveryId == deliveryId }
@@ -612,6 +614,34 @@
       subscribe(.counts(listener))
     }
 
+    func replayableFriends() -> [ReplayableFriend] {
+      state.withLock { $0.replays }
+    }
+
+    func subscribeReplays(listener: any ReplaysListener) -> Subscription {
+      subscribe(.replays(listener))
+    }
+
+    func armReplay(senderId: String) throws -> Bool {
+      let updated: (Bool, [ReplayableFriend], [any ReplaysListener]) = state.withLock { state in
+        guard let index = state.replays.firstIndex(where: { $0.senderId == senderId }) else {
+          return (false, state.replays, [])
+        }
+        state.replays[index].loaded = true
+        let listeners = state.listeners.values.compactMap { listener -> (any ReplaysListener)? in
+          if case .replays(let l) = listener { l } else { nil }
+        }
+        return (true, state.replays, listeners)
+      }
+      for listener in updated.2 { listener.onReplaysChanged(items: updated.1) }
+      return updated.0
+    }
+
+    func openReplay(senderId: String) async throws -> [OpenedWhisp] {
+      try await network("open_replay")
+      throw CoreError.NotFound(what: "Replay window")
+    }
+
     // MARK: Helpers
 
     private enum Channel: Hashable, Sendable { case inbox, friends, requests, groups }
@@ -638,6 +668,7 @@
         listener.onFriendRequestsChanged(requests: state.requests)
       case .groups(let listener) where state.loaded.contains(.groups): listener.onGroupsChanged(groups: state.groups)
       case .counts(let listener) where !state.loaded.isEmpty: listener.onInboxCountsChanged(counts: counts(state))
+      case .replays(let listener): listener.onReplaysChanged(items: state.replays)
       case .groupInbox(let groupId, let listener) where state.loadedGroupInboxes.contains(groupId):
         listener.onGroupInboxChanged(items: state.groupInbox[groupId] ?? [])
       case .inbox, .friends, .requests, .groups, .counts, .groupInbox: break
@@ -694,7 +725,7 @@
         case .requests: channels.contains(.requests)
         case .groups: channels.contains(.groups)
         case .counts: true
-        case .session, .outbox, .groupInbox: false
+        case .session, .outbox, .groupInbox, .replays: false
         }
       }
     }

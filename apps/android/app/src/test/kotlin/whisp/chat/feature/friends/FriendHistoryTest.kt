@@ -170,8 +170,8 @@ class FriendHistoryTest {
     @Test
     fun pagingKeepsEachWhispTappableAndPreservesTheExpandedReceipt() {
         val now = LocalDate.now().atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
-        val latest = FriendHistoryEntry("last", true, now, now, MediaKind.VIDEO)
-        val first = FriendHistoryEntry("first", true, now.minusSeconds(90), now, MediaKind.PHOTO)
+        val latest = FriendHistoryEntry("last", true, now, now, mediaKind = MediaKind.VIDEO)
+        val first = FriendHistoryEntry("first", true, now.minusSeconds(90), now, mediaKind = MediaKind.PHOTO)
         compose.setContent {
             WhispTheme(reduceMotion = true) {
                 FriendHistoryScreen(person, source = testHistory { _, _, cursor ->
@@ -220,8 +220,8 @@ class FriendHistoryTest {
     fun verifiedTypesAreSpokenAndShownOnTapWhileUnknownStaysGeneric() {
         val now = Instant.now()
         val rows = listOf(
-            FriendHistoryEntry("video", true, now, now, MediaKind.VIDEO),
-            FriendHistoryEntry("photo", false, now.minusSeconds(60), null, MediaKind.PHOTO),
+            FriendHistoryEntry("video", true, now, now, mediaKind = MediaKind.VIDEO),
+            FriendHistoryEntry("photo", false, now.minusSeconds(60), null, mediaKind = MediaKind.PHOTO),
             FriendHistoryEntry("legacy", true, now.minusSeconds(120), null),
         )
         compose.setContent {

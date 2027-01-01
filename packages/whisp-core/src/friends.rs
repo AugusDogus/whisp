@@ -79,6 +79,9 @@ pub enum FriendActivity {
         at: SystemTime,
         /// The friend opened it.
         opened: bool,
+        /// The friend replayed it.
+        #[uniffi(default = false)]
+        replayed: bool,
     },
     /// The latest exchange was a whisp you received.
     Received {
@@ -87,6 +90,9 @@ pub enum FriendActivity {
         at: SystemTime,
         /// Still unread (tap to open). `false` once you opened it.
         unread: bool,
+        /// You replayed it.
+        #[uniffi(default = false)]
+        replayed: bool,
     },
 }
 
@@ -185,6 +191,10 @@ pub(crate) struct FriendRow {
     pub partner_last_activity_timestamp: Option<i64>,
     #[serde(default)]
     pub last_sent_opened: Option<bool>,
+    #[serde(default)]
+    pub last_sent_replayed: Option<bool>,
+    #[serde(default)]
+    pub last_received_replayed: Option<bool>,
     /// Set while none of the friend's devices can open the last whisp you
     /// sent them (`MlsReadability.sent`). Older servers omit it.
     #[serde(default)]

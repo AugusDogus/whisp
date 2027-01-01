@@ -58,6 +58,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -323,7 +324,10 @@ fun ProfileRoute(
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
     val context = LocalContext.current
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.loadSafety() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.loadSafety()
+        viewModel.loadPreferences()
+    }
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { message ->
             when (message) {
@@ -339,6 +343,8 @@ fun ProfileRoute(
         navigation = navigation,
         autoSave = autoSave,
         onAutoSave = onAutoSave,
+        allowReplays = state.allowReplays,
+        onAllowReplays = viewModel::setAllowReplays,
         highlightAutoSave = highlightAutoSave,
         onHighlighted = onHighlighted,
         updateState = updateState,
@@ -364,6 +370,8 @@ fun ProfileScreen(
     onOpenUrl: (String) -> Unit,
     autoSave: Boolean = false,
     onAutoSave: (Boolean) -> Unit = {},
+    allowReplays: Boolean = true,
+    onAllowReplays: (Boolean) -> Unit = {},
     highlightAutoSave: Boolean = false,
     onHighlighted: () -> Unit = {},
     updateState: AppUpdateState = AppUpdateState.Idle,
@@ -440,7 +448,7 @@ fun ProfileScreen(
         item(key = "devices") { SettingsRow(Icons.Rounded.PhoneAndroid, stringResource(R.string.profile_devices), 2, 4, navigation.onDevices, trailing = { Chevron() }) }
         item(key = "encryption") { SettingsRow(Icons.Rounded.Key, stringResource(R.string.profile_encryption), 3, 4, navigation.onEncryption, trailing = { Chevron() }) }
         sectionHeader("app", appTitle)
-        val appRowCount = if (updateState == AppUpdateState.Idle) 2 else 3
+        val appRowCount = if (updateState == AppUpdateState.Idle) 3 else 4
         item(key = "notifications") {
             SettingsRow(Icons.Rounded.Notifications, stringResource(R.string.profile_notifications), 0, appRowCount, navigation.onNotifications, trailing = { Chevron() })
         }
@@ -460,13 +468,27 @@ fun ProfileScreen(
                 trailingContent = { ExpressiveSwitch(checked = autoSave) },
             ) { Text(stringResource(R.string.auto_save_label)) }
         }
+        item(key = "allow-replays") {
+            SegmentedListItem(
+                onClick = { onAllowReplays(!allowReplays) },
+                modifier = Modifier.semantics {
+                    role = Role.Switch
+                    toggleableState = ToggleableState(allowReplays)
+                },
+                shapes = ListItemDefaults.segmentedShapes(index = 2, count = appRowCount),
+                colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
+                leadingContent = { Icon(Icons.Rounded.Replay, contentDescription = null) },
+                supportingContent = { Text(stringResource(R.string.allow_replays_summary)) },
+                trailingContent = { ExpressiveSwitch(checked = allowReplays) },
+            ) { Text(stringResource(R.string.allow_replays_label)) }
+        }
         when (updateState) {
             AppUpdateState.Idle -> Unit
             is AppUpdateState.Available -> item(key = "app-update") {
                 SettingsRow(
                     icon = Icons.Rounded.SystemUpdate,
                     label = stringResource(R.string.update_available_label),
-                    index = 2,
+                    index = 3,
                     count = appRowCount,
                     onClick = onStartUpdate,
                     supporting = stringResource(R.string.update_available_summary),
@@ -477,7 +499,7 @@ fun ProfileScreen(
                 SettingsRow(
                     icon = Icons.Rounded.SystemUpdate,
                     label = stringResource(R.string.update_downloading_label),
-                    index = 2,
+                    index = 3,
                     count = appRowCount,
                     trailing = { LoadingIndicator(Modifier.size(28.dp)) },
                 )
@@ -486,7 +508,7 @@ fun ProfileScreen(
                 SettingsRow(
                     icon = Icons.Rounded.SystemUpdate,
                     label = stringResource(R.string.update_ready_label),
-                    index = 2,
+                    index = 3,
                     count = appRowCount,
                     onClick = onCompleteUpdate,
                     supporting = stringResource(R.string.update_ready_summary),

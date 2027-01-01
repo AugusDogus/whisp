@@ -226,8 +226,9 @@ private struct HistoryReceipt: View {
     let name = entry.sentByMe ? Text("You") : Text(friendName)
     let sender = entry.sentByMe ? Accent.current.historyYou : Accent.current.historyFriend
     let unopened = entry.openedAt == nil
+    let replayed = entry.replayedAt != nil
     let sent = Text(entry.sentAt, style: .time)
-    let status = unopened ? Text("Unopened") : Text("Opened")
+    let status = replayed ? Text("Replayed") : unopened ? Text("Unopened") : Text("Opened")
     let summary = kind.map { Text("\($0), \(status)") } ?? status
     Button(action: toggle) {
       VStack(alignment: .leading, spacing: 2) {
@@ -241,7 +242,15 @@ private struct HistoryReceipt: View {
         }
         VStack(alignment: .leading, spacing: 0) {
           HStack(spacing: 6) {
-            ReceiptGlyph(entry).frame(width: 18, height: 18)
+            if replayed {
+              Image(systemName: "arrow.counterclockwise")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(entry.mediaKind?.receiptInk ?? Theme.signal)
+                .frame(width: 18, height: 18)
+                .accessibilityHidden(true)
+            } else {
+              ReceiptGlyph(entry).frame(width: 18, height: 18)
+            }
             status.font(.subheadline.weight(unopened ? .semibold : .regular)).foregroundStyle(Theme.primary)
           }
           .frame(minHeight: showSender ? 32 : 44)
@@ -276,6 +285,12 @@ private struct HistoryReceipt: View {
 
   private var times: Text {
     let sent = Text(entry.sentAt, style: .time)
+    if let replayed = entry.replayedAt {
+      let sameDay = Calendar.current.isDate(replayed, inSameDayAs: entry.sentAt)
+      let stamp = sameDay ? replayed.formatted(date: .omitted, time: .shortened)
+        : replayed.formatted(.dateTime.month().day().hour().minute())
+      return Text("Sent \(sent) · Replayed \(stamp)")
+    }
     guard let opened = entry.openedAt else { return Text("Sent \(sent)") }
     let sameDay = Calendar.current.isDate(opened, inSameDayAs: entry.sentAt)
     let stamp = sameDay ? opened.formatted(date: .omitted, time: .shortened)

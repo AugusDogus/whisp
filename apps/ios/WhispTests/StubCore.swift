@@ -15,6 +15,10 @@ class StubCore: WhispCoreProtocol, @unchecked Sendable {
   func subscribeFriendRequests(listener: any FriendRequestsListener) -> Subscription { Subscription(noHandle: .init()) }
   func subscribeGroups(listener: any GroupsListener) -> Subscription { Subscription(noHandle: .init()) }
   func subscribeInboxCounts(listener: any InboxCountsListener) -> Subscription { Subscription(noHandle: .init()) }
+  func replayableFriends() -> [ReplayableFriend] { [] }
+  func subscribeReplays(listener: any ReplaysListener) -> Subscription { Subscription(noHandle: .init()) }
+  func armReplay(senderId: String) throws -> Bool { false }
+  func openReplay(senderId: String) async throws -> [OpenedWhisp] { throw stub("open_replay") }
   func restoreSession() async throws -> SessionState { throw stub("restore_session") }
   func beginSignIn(provider: AuthProvider) async throws -> SignInRequest { throw stub("begin_sign_in") }
   func completeSignIn(callbackUrl: String) async throws -> Account { throw stub("complete_sign_in") }

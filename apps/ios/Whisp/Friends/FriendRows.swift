@@ -38,12 +38,12 @@ struct FriendRows: Equatable, Sendable {
       guard friend.unreadCount > 0 else { return latest }
       if let direct {
         let kind = direct.count == friend.unreadCount ? direct.commonKind : nil
-        return .received(kind, at: direct.newest.receivedAt, unread: true)
+        return .received(kind, at: direct.newest.receivedAt, unread: true, replayed: false)
       }
-      if case .received(let kind, let at, true) = latest {
-        return .received(friend.unreadCount == 1 ? kind : nil, at: at, unread: true)
+      if case .received(let kind, let at, true, _) = latest {
+        return .received(friend.unreadCount == 1 ? kind : nil, at: at, unread: true, replayed: false)
       }
-      return .received(nil, at: nil, unread: true)
+      return .received(nil, at: nil, unread: true, replayed: false)
     }
   }
 
@@ -69,7 +69,7 @@ struct FriendRows: Equatable, Sendable {
         friend: Friend(
           id: senderId, name: info.name ?? "Someone", imageUrl: nil, streak: 0,
           unreadCount: UInt32(info.count),
-          activity: .received(mediaKind: info.newest.mediaKind, at: info.newest.receivedAt, unread: true)),
+          activity: .received(mediaKind: info.newest.mediaKind, at: info.newest.receivedAt, unread: true, replayed: false)),
         isFriend: false, direct: info)
     }
     rows.insert(contentsOf: strangers, at: 0)
@@ -80,20 +80,19 @@ struct FriendRows: Equatable, Sendable {
     query.isEmpty ? rows : rows.filter { $0.friend.name.localizedStandardContains(query) }
   }
 
-  /// What waits for you first (newest first), then your own sends that are
-  /// in flight or stuck, then everyone else by latest activity, then people
-  /// with no activity by name. In-flight and stuck sends sort by name too
-  /// (as on Android); the incoming order breaks any remaining tie.
+  /// Sends in flight or stuck first, then everyone with activity strictly by
+  /// latest exchange (sent or received, opened or unopened), then people with
+  /// no activity by name. Opening a friend's whisp keeps them in place
+  /// chronologically while the New rail at the top surfaces unread whisps.
   static func ordered(_ rows: [Row]) -> [Row] {
     func rank(_ row: Row) -> (tier: Int, date: Date) {
       let status = row.status
       switch status {
-      case .received(_, let at, true): return (0, at ?? .distantPast)
-      case .sending, .failed, .notDelivered: return (1, .distantPast)
-      case .needsUpdate where row.friend.activity != nil: return (1, .distantPast)
-      case .sent(_, let at, _): return (2, at)
-      case .received(_, let at, false): return (2, at ?? .distantPast)
-      case .needsUpdate, .idle: return (3, .distantPast)
+      case .sending, .failed, .notDelivered: return (0, .distantPast)
+      case .needsUpdate where row.friend.activity != nil: return (0, .distantPast)
+      case .sent(_, let at, _, _): return (1, at)
+      case .received(_, let at, _, _): return (1, at ?? .distantPast)
+      case .needsUpdate, .idle: return (2, .distantPast)
       }
     }
     return rows.enumerated()
@@ -101,7 +100,7 @@ struct FriendRows: Equatable, Sendable {
       .sorted { a, b in
         if a.rank.tier != b.rank.tier { return a.rank.tier < b.rank.tier }
         if a.rank.date != b.rank.date { return a.rank.date > b.rank.date }
-        if a.rank.tier == 1 || a.rank.tier == 3 {
+        if a.rank.tier == 0 || a.rank.tier == 2 {
           let order = a.row.friend.name.localizedStandardCompare(b.row.friend.name)
           if order != .orderedSame { return order == .orderedAscending }
         }
@@ -141,10 +140,10 @@ enum FriendStatus: Equatable {
   /// The friend cannot receive whisps until they update whisp: a send skipped
   /// them, or they have no encryption device yet and nothing was exchanged.
   case needsUpdate
-  case sent(MediaKind?, at: Date, opened: Bool)
+  case sent(MediaKind?, at: Date, opened: Bool, replayed: Bool)
   /// `at` is nil only when unread whisps are known by count but none is in
   /// the inbox yet.
-  case received(MediaKind?, at: Date?, unread: Bool)
+  case received(MediaKind?, at: Date?, unread: Bool, replayed: Bool)
   case idle
 
   init(_ activity: FriendActivity?, encryptionReady: Bool = true) {
@@ -153,8 +152,10 @@ enum FriendStatus: Equatable {
     case .sendFailed(_, .recipientUpdateRequired)?: self = .needsUpdate
     case .sendFailed(_, .notDelivered)?: self = .notDelivered
     case .sendFailed?: self = .failed
-    case .sent(let kind, let at, let opened)?: self = .sent(kind, at: at, opened: opened)
-    case .received(let kind, let at, let unread)?: self = .received(kind, at: at, unread: unread)
+    case .sent(let kind, let at, let opened, let replayed)?:
+      self = .sent(kind, at: at, opened: opened, replayed: replayed)
+    case .received(let kind, let at, let unread, let replayed)?:
+      self = .received(kind, at: at, unread: unread, replayed: replayed)
     case nil: self = encryptionReady ? .idle : .needsUpdate
     }
   }
@@ -163,8 +164,8 @@ enum FriendStatus: Equatable {
   init(_ friend: Friend) {
     let latest = FriendStatus(friend.activity, encryptionReady: friend.encryptionReady)
     switch latest {
-    case _ where friend.unreadCount == 0, .received(_, _, true), .sending, .failed, .notDelivered: self = latest
-    case .sent, .received, .needsUpdate, .idle: self = .received(nil, at: nil, unread: true)
+    case _ where friend.unreadCount == 0, .received(_, _, true, _), .sending, .failed, .notDelivered: self = latest
+    case .sent, .received, .needsUpdate, .idle: self = .received(nil, at: nil, unread: true, replayed: false)
     }
   }
 
@@ -178,17 +179,21 @@ enum FriendStatus: Equatable {
     case .failed: "Failed to send"
     case .notDelivered: "Not delivered"
     case .needsUpdate: "Needs to update whisp"
-    case .sent(_, _, let opened): opened ? "They opened" : "Sent"
-    case .received(_, _, false): "You opened"
-    case .received(_, _, true): unreadCount > 1 ? "\(unreadCount) new \(mediaName)s" : "New \(mediaName)"
+    case .sent(_, _, _, true): "Replayed"
+    case .sent(_, _, let opened, false): opened ? "They opened" : "Sent"
+    case .received(_, _, false, true): "Replayed"
+    case .received(_, _, false, false): "You opened"
+    case .received(_, _, true, _): unreadCount > 1 ? "\(unreadCount) new \(mediaName)s" : "New \(mediaName)"
     case .idle: "Tap to send a whisp"
     }
   }
 
   func spokenText(unreadCount: UInt32) -> String {
     switch self {
-    case .sent(_, _, let opened): opened ? "They opened your \(mediaName)" : "You sent a \(mediaName)"
-    case .received(_, _, false): "You opened a \(mediaName)"
+    case .sent(_, _, _, true): "They replayed your \(mediaName)"
+    case .sent(_, _, let opened, false): opened ? "They opened your \(mediaName)" : "You sent a \(mediaName)"
+    case .received(_, _, false, true): "You replayed a \(mediaName)"
+    case .received(_, _, false, false): "You opened a \(mediaName)"
     default: text(unreadCount: unreadCount)
     }
   }
@@ -206,15 +211,15 @@ enum FriendStatus: Equatable {
 
   var mediaKind: MediaKind? {
     switch self {
-    case .sent(let kind, _, _), .received(let kind, _, _): kind
+    case .sent(let kind, _, _, _), .received(let kind, _, _, _): kind
     case .sending, .failed, .notDelivered, .needsUpdate, .idle: nil
     }
   }
 
   var date: Date? {
     switch self {
-    case .sent(_, let at, _): at
-    case .received(_, let at, _): at
+    case .sent(_, let at, _, _): at
+    case .received(_, let at, _, _): at
     case .sending, .failed, .notDelivered, .needsUpdate, .idle: nil
     }
   }
@@ -225,9 +230,9 @@ extension Friend {
   /// activity, unless that already says so or a send of yours is in flight
   /// or stuck (`FriendStatus.init(_:)` decides which line wins).
   func showingUnread(_ newest: InboxItem?) -> Friend {
-    guard unreadCount > 0, let newest, case .received(nil, nil, true) = FriendStatus(self) else { return self }
+    guard unreadCount > 0, let newest, case .received(nil, nil, true, _) = FriendStatus(self) else { return self }
     var friend = self
-    friend.activity = .received(mediaKind: newest.mediaKind, at: newest.receivedAt, unread: true)
+    friend.activity = .received(mediaKind: newest.mediaKind, at: newest.receivedAt, unread: true, replayed: false)
     return friend
   }
 }

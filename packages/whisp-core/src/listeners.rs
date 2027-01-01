@@ -1,7 +1,8 @@
 //! Push-based state for native view models. Each channel keeps its latest
 //! value, replays it to new subscribers, and fans out every change.
 use crate::{
-    Friend, FriendRequest, GroupSummary, InboxCounts, InboxItem, OutboxItem, SessionState,
+    Friend, FriendRequest, GroupSummary, InboxCounts, InboxItem, OutboxItem, ReplayableFriend,
+    SessionState,
 };
 use std::sync::{Arc, Mutex, Weak};
 
@@ -56,6 +57,12 @@ pub trait GroupsListener: Send + Sync {
 #[uniffi::export(callback_interface)]
 pub trait InboxCountsListener: Send + Sync {
     fn on_inbox_counts_changed(&self, counts: InboxCounts);
+}
+
+/// Receives friends with active 2-minute replay batches whenever they change.
+#[uniffi::export(callback_interface)]
+pub trait ReplaysListener: Send + Sync {
+    fn on_replays_changed(&self, items: Vec<ReplayableFriend>);
 }
 
 /// Keeps a listener registered. Call `cancel()` (Kotlin: also `close()`), or
@@ -281,6 +288,11 @@ pub(crate) type FriendsChannel = Channel<Vec<Friend>, dyn FriendsListener>;
 pub(crate) type FriendRequestsChannel = Channel<Vec<FriendRequest>, dyn FriendRequestsListener>;
 pub(crate) type GroupsChannel = Channel<Vec<GroupSummary>, dyn GroupsListener>;
 pub(crate) type CountsChannel = Channel<InboxCounts, dyn InboxCountsListener>;
+pub(crate) type ReplaysChannel = Channel<Vec<ReplayableFriend>, dyn ReplaysListener>;
+
+pub(crate) fn replays_channel(deliveries: &Arc<Deliveries>) -> Arc<ReplaysChannel> {
+    Channel::new(Some(Vec::new()), |l, v| l.on_replays_changed(v), deliveries)
+}
 
 pub(crate) fn friends_channel(deliveries: &Arc<Deliveries>) -> Arc<FriendsChannel> {
     Channel::new(None, |l, v| l.on_friends_changed(v), deliveries)

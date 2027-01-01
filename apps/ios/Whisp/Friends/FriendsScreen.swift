@@ -25,6 +25,8 @@ struct FriendsScreen: View {
   @State private var heldRail: [RailEntry]?
   /// A group whose whisps are loading for the viewer (one at a time).
   @State private var openingGroup: String?
+  @State private var replayPrompt: (friend: Friend, replayable: ReplayableFriend)?
+  @State private var replayHaptic = 0
 
   init(query: String = "") {
     _query = State(initialValue: query)
@@ -106,6 +108,29 @@ struct FriendsScreen: View {
       }
     }
     .sensoryFeedback(.impact(weight: .light), trigger: refreshes)
+    .sensoryFeedback(.impact(weight: .medium), trigger: replayHaptic)
+    .alert(
+      replayPrompt.map { prompt in
+        prompt.replayable.count > 1
+          ? "Replay \(prompt.friend.name)’s whisps?"
+          : "Replay \(prompt.friend.name)’s whisp?"
+      } ?? "",
+      isPresented: Binding(
+        get: { replayPrompt != nil },
+        set: { if !$0 { replayPrompt = nil } }
+      ),
+      presenting: replayPrompt
+    ) { prompt in
+      Button("Cancel", role: .cancel) { replayPrompt = nil }
+      Button("Replay") {
+        replayPrompt = nil
+        model.markReplayPromptSeen()
+        replayHaptic += 1
+        model.armReplay(for: prompt.friend.id)
+      }
+    } message: { _ in
+      Text("Friends are notified when you replay.")
+    }
     .problemAlert($problem)
   }
 
@@ -290,9 +315,25 @@ struct FriendsScreen: View {
       if !rows.isEmpty {
         Section("Friends") {
           ForEach(rows) { row in
+            let replayable = model.replays[row.id]
             FriendRowView(
-              row: row, retry: { retry(row.friend) },
-              more: { router.friendsSheet = .actions(row) }
+              row: row,
+              replayable: replayable,
+              retry: { retry(row.friend) },
+              more: { router.friendsSheet = .actions(row) },
+              holdReplay: {
+                guard let replayable else { return }
+                if model.hasSeenReplayPrompt {
+                  replayHaptic += 1
+                  model.armReplay(for: row.friend.id)
+                } else {
+                  replayPrompt = (row.friend, replayable)
+                }
+              },
+              openReplay: {
+                guard let replayable else { return }
+                model.openReplay(from: row.friend, replayable: replayable, source: "row-\(row.id)")
+              }
             ) {
               model.select(row.friend, source: "row-\(row.id)")
             }
@@ -521,8 +562,11 @@ struct FriendsScreen: View {
 struct FriendRowView: View {
   let row: FriendRows.Row
   private var friend: Friend { row.friend }
+  var replayable: ReplayableFriend? = nil
   var retry: (() -> Void)?
   var more: (() -> Void)?
+  var holdReplay: (() -> Void)?
+  var openReplay: (() -> Void)?
   let action: () -> Void
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.isStill) private var isStill
@@ -530,6 +574,8 @@ struct FriendRowView: View {
 
   private var status: FriendStatus { row.status }
   private var hasUnread: Bool { friend.unreadCount > 0 }
+  private var replayLoaded: Bool { !hasUnread && replayable?.loaded == true }
+  private var canHoldReplay: Bool { !hasUnread && replayable != nil && replayable?.loaded == false }
 
   var body: some View {
     Group {
@@ -563,8 +609,10 @@ struct FriendRowView: View {
     .gesture(
       LongPressGesture().exclusively(before: TapGesture()).onEnded { result in
         switch result {
-        case .first: more?()
-        case .second: action()
+        case .first:
+          if canHoldReplay { holdReplay?() } else { more?() }
+        case .second:
+          if replayLoaded { openReplay?() } else { action() }
         }
       }
     )
@@ -576,9 +624,18 @@ struct FriendRowView: View {
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(accessibilityText)
     .accessibilityAddTraits(.isButton)
-    .accessibilityHint(hasUnread ? "Opens the whisps. Each can be viewed once." : "Takes a photo for \(friend.name)")
-    .accessibilityAction(.default, action)
+    .accessibilityHint(
+      hasUnread ? "Opens the whisps. Each can be viewed once."
+        : replayLoaded ? "Replays the whisp."
+        : "Takes a photo for \(friend.name)"
+    )
+    .accessibilityAction(.default) {
+      if replayLoaded { openReplay?() } else { action() }
+    }
     .accessibilityActions {
+      if canHoldReplay, let holdReplay {
+        Button("Hold to replay", action: holdReplay)
+      }
       if let retry, status.isPaused {
         Button("Retry sending whisp to \(friend.name)", action: retry)
       }
@@ -612,30 +669,45 @@ struct FriendRowView: View {
   }
 
   private var name: some View {
-    Text(friend.name).font(.body.weight(hasUnread ? .bold : .semibold))
+    Text(friend.name).font(.body.weight((hasUnread || replayLoaded) ? .bold : .semibold))
   }
 
   @ViewBuilder
   private var statusLine: some View {
-    let line = HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .firstTextBaseline : .center, spacing: 6) {
-      StatusGlyph(status: status)
-        .keyframeAnimator(initialValue: CGFloat.zero, trigger: isStill ? 0 : deliveries) { view, y in
-          view.offset(y: y)
-        } keyframes: { _ in
-          KeyframeTrack {
-            CubicKeyframe(CGFloat(-3), duration: 0.12)
-            CubicKeyframe(CGFloat.zero, duration: 0.16)
-          }
-        }
-      status.line(unreadCount: friend.unreadCount)
-    }
-    .font(.subheadline)
-    if let retry, status.isPaused {
-      Button(action: retry) { line.contentShape(.rect.inset(by: -10)) }
-        .buttonStyle(.borderless)
-        .foregroundStyle(.primary)
+    if replayLoaded, let replayable {
+      let loadedStatus = FriendStatus.received(replayable.mediaKind, at: replayable.openedAt, unread: true, replayed: false)
+      HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .firstTextBaseline : .center, spacing: 6) {
+        StatusGlyph(status: loadedStatus)
+        loadedStatus.line(unreadCount: replayable.count)
+      }
+      .font(.subheadline)
+    } else if canHoldReplay, let replayable {
+      HoldToReplayLine(
+        kind: replayable.mediaKind ?? status.mediaKind,
+        date: status.date ?? replayable.openedAt
+      )
+      .font(.subheadline)
     } else {
-      line
+      let line = HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .firstTextBaseline : .center, spacing: 6) {
+        StatusGlyph(status: status)
+          .keyframeAnimator(initialValue: CGFloat.zero, trigger: isStill ? 0 : deliveries) { view, y in
+            view.offset(y: y)
+          } keyframes: { _ in
+            KeyframeTrack {
+              CubicKeyframe(CGFloat(-3), duration: 0.12)
+              CubicKeyframe(CGFloat.zero, duration: 0.16)
+            }
+          }
+        status.line(unreadCount: friend.unreadCount)
+      }
+      .font(.subheadline)
+      if let retry, status.isPaused {
+        Button(action: retry) { line.contentShape(.rect.inset(by: -10)) }
+          .buttonStyle(.borderless)
+          .foregroundStyle(.primary)
+      } else {
+        line
+      }
     }
   }
 
@@ -647,6 +719,58 @@ struct FriendRowView: View {
       parts.append(friend.streakExpiresAt == nil ? "\(friend.streak) day streak" : "\(friend.streak) day streak, ending soon")
     }
     return parts.joined(separator: ", ")
+  }
+}
+
+/// Snapchat-style alternating cue for a 2-minute replayable whisp: keeps the
+/// hollow regular whisp diamond stationary while vertically sliding the label
+/// between "You opened · <time>" and "Hold to replay" inside clipped bounds.
+private struct HoldToReplayLine: View {
+  let kind: MediaKind?
+  let date: Date
+  @Environment(\.isStill) private var isStill
+  @ScaledMetric(relativeTo: .subheadline) private var glyphSize: CGFloat = 18
+  @State private var showHint = false
+
+  var body: some View {
+    HStack(spacing: 6) {
+      ReceiptGlyph.received(unread: false, kind: kind)
+        .frame(width: glyphSize, height: glyphSize)
+      ZStack(alignment: .leading) {
+        if showHint {
+          Text("Hold to replay")
+            .foregroundStyle(Theme.ash)
+            .lineLimit(1)
+            .transition(
+              .asymmetric(
+                insertion: .move(edge: .bottom).combined(with: .opacity),
+                removal: .move(edge: .top).combined(with: .opacity)
+              )
+            )
+        } else {
+          Text("You opened · \(RelativeTime.short(date))")
+            .foregroundStyle(Theme.ash)
+            .lineLimit(1)
+            .transition(
+              .asymmetric(
+                insertion: .move(edge: .bottom).combined(with: .opacity),
+                removal: .move(edge: .top).combined(with: .opacity)
+              )
+            )
+        }
+      }
+      .clipped()
+    }
+    .task(id: isStill) {
+      guard !isStill else { return }
+      while !Task.isCancelled {
+        try? await Task.sleep(for: .seconds(3))
+        guard !Task.isCancelled else { return }
+        withAnimation(.easeInOut(duration: 0.24)) {
+          showHint.toggle()
+        }
+      }
+    }
   }
 }
 
@@ -705,7 +829,7 @@ struct GroupRowView: View {
   @ViewBuilder
   private var subtitle: some View {
     if hasUnread {
-      let status = FriendStatus.received(nil, at: group.lastMessageAt, unread: true)
+      let status = FriendStatus.received(nil, at: group.lastMessageAt, unread: true, replayed: false)
       HStack(spacing: 6) {
         StatusGlyph(status: status)
         status.line(unreadCount: group.unreadCount)

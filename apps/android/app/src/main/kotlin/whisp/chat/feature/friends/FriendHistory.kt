@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -93,6 +94,7 @@ import whisp.chat.data.UiError
 import whisp.chat.data.message
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.ReceiptGlyph
+import whisp.chat.ui.components.receiptInk
 import whisp.chat.ui.theme.Oklch
 import whisp.chat.ui.theme.SignalHue
 import whisp.chat.ui.theme.WhispTheme
@@ -447,24 +449,37 @@ private fun Receipt(
     showSender: Boolean, endsGroup: Boolean, expanded: Boolean, onToggle: () -> Unit,
 ) {
     val opened = entry.openedAt
+    val replayed = entry.replayedAt
     val sender = if (entry.sentByMe) stringResource(R.string.history_you) else friendName
     val tint = if (entry.sentByMe) senders.you else senders.friend
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val time = remember(context, zone) { DateFormat.getTimeFormat(context) }
     val sent = time.format(Date.from(entry.sentAt))
-    val status = stringResource(if (opened == null) R.string.history_unopened else R.string.activity_opened)
+    val status = stringResource(
+        when {
+            replayed != null -> R.string.activity_replayed
+            opened == null -> R.string.history_unopened
+            else -> R.string.activity_opened
+        },
+    )
     val kind = when (entry.mediaKind) {
         MediaKind.PHOTO -> stringResource(R.string.history_photo)
         MediaKind.VIDEO -> stringResource(R.string.history_video)
         null -> null
     }
-    val times = if (!expanded) null else if (opened == null) {
-        stringResource(R.string.history_sent_at, sent)
-    } else {
-        val date = opened.atZone(zone).toLocalDate()
-        val prefix = if (date == entry.sentAt.atZone(zone).toLocalDate()) "" else date.format(DateTimeFormatter.ofPattern("MMM d, "))
-        stringResource(R.string.history_opened, sent, prefix + time.format(Date.from(opened)))
+    val times = if (!expanded) null else when {
+        replayed != null -> {
+            val date = replayed.atZone(zone).toLocalDate()
+            val prefix = if (date == entry.sentAt.atZone(zone).toLocalDate()) "" else date.format(DateTimeFormatter.ofPattern("MMM d, "))
+            stringResource(R.string.history_replayed, sent, prefix + time.format(Date.from(replayed)))
+        }
+        opened == null -> stringResource(R.string.history_sent_at, sent)
+        else -> {
+            val date = opened.atZone(zone).toLocalDate()
+            val prefix = if (date == entry.sentAt.atZone(zone).toLocalDate()) "" else date.format(DateTimeFormatter.ofPattern("MMM d, "))
+            stringResource(R.string.history_opened, sent, prefix + time.format(Date.from(opened)))
+        }
     }
     val details = if (times != null && kind != null) "$kind · $times" else times
     val description = stringResource(R.string.history_receipt, sender, sent, if (kind == null) status else "$kind, $status")
@@ -503,7 +518,16 @@ private fun Receipt(
                 Modifier.heightIn(min = if (showSender) 28.dp else 48.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                ReceiptGlyph(entry.mediaKind, entry.sentByMe, opened = opened != null)
+                if (replayed != null) {
+                    Icon(
+                        Icons.Rounded.Replay,
+                        contentDescription = null,
+                        tint = receiptInk(entry.mediaKind),
+                        modifier = Modifier.size(16.dp),
+                    )
+                } else {
+                    ReceiptGlyph(entry.mediaKind, entry.sentByMe, opened = opened != null)
+                }
                 Text(
                     status, style = MaterialTheme.typography.bodyMedium, fontSize = 15.sp,
                     fontWeight = if (opened == null) FontWeight.SemiBold else FontWeight.Normal,

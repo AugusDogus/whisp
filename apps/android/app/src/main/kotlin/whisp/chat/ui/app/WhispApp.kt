@@ -672,6 +672,20 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             sendNotices = container.sendNotices.notices,
             navigation = FriendsNavigation(
                 onOpenWhisps = { items, source -> navigator.push(Route.Friends, Route.Viewer(items, source)) },
+                onOpenReplay = { friend, replayable, source ->
+                    val reply = SendTarget.Friend(friend.id, friend.name, friend.imageUrl).takeIf { friend.encryptionReady }
+                    val items = List(replayable.count.toInt().coerceAtLeast(1)) { i ->
+                        ViewerItem(
+                            deliveryId = "replay-${friend.id}-$i",
+                            senderId = friend.id,
+                            senderName = friend.name,
+                            replyTo = reply,
+                            senderImageUrl = friend.imageUrl,
+                            receivedAtMillis = replayable.openedAt.toEpochMilli(),
+                        )
+                    }
+                    navigator.push(Route.Friends, Route.Viewer(items, source, replaySenderId = friend.id))
+                },
                 onSendTo = { friend -> navigator.openCamera(SendTarget.Friend(friend.id, friend.name, friend.imageUrl)) },
                 onSendToGroup = { group -> navigator.openCamera(SendTarget.Group(group.id, group.name)) },
                 onOpenGroup = { group ->
@@ -685,6 +699,8 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
             migrationNotices = notices,
             onDismissNotice = container.migrationNotices::dismiss,
             onFriendProfileChange = { friendProfileOpen = it },
+            hasSeenReplayPrompt = { container.preferences.hasSeenReplayPrompt(account.id) },
+            onReplayPromptSeen = { container.preferences.markReplayPromptSeen(account.id) },
         )
     }
     val profileRoot: @Composable () -> Unit = {
@@ -903,7 +919,12 @@ private fun SignedInNavigation(container: AppContainer, account: Account, notice
                 ViewerRoute(
                     viewModel = viewModel {
                         val app = context.applicationContext
-                        ViewerViewModel(container.core, route.items.map { it.deliveryId }, container.applicationScope) { id ->
+                        ViewerViewModel(
+                            container.core,
+                            route.items.map { it.deliveryId },
+                            container.applicationScope,
+                            replaySenderId = route.replaySenderId,
+                        ) { id ->
                             WhispNotifications.dismissViewed(app, id)
                         }
                     },

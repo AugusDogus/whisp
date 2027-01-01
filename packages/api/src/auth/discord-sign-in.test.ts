@@ -43,6 +43,9 @@ for (const name of [
     ).text(),
   );
 }
+await client.execute(
+  "ALTER TABLE `user` ADD `allowReplays` integer DEFAULT true NOT NULL;",
+);
 const config = {
   key: "test-enforcement-key-at-least-32-characters",
   policyVersion: "test-policy",

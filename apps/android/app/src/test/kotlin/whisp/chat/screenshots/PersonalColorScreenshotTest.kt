@@ -274,7 +274,7 @@ class PersonalColorScreenshotTest {
         val today = LocalDate.of(2026, 12, 5)
         val start = today.atStartOfDay(ZoneId.systemDefault()).toInstant()
         fun entry(minute: Int, sent: Boolean, opened: Int?, kind: MediaKind = MediaKind.PHOTO) = FriendHistoryEntry(
-            minute.toString(), sent, start.plusSeconds(minute * 60L), opened?.let { start.plusSeconds(it * 60L) }, kind,
+            minute.toString(), sent, start.plusSeconds(minute * 60L), opened?.let { start.plusSeconds(it * 60L) }, mediaKind = kind,
         )
         val entries = listOf(
             entry(702, false, null, MediaKind.VIDEO), entry(694, true, 697, MediaKind.VIDEO), entry(693, true, 693),

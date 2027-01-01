@@ -196,6 +196,10 @@ await client.executeMultiple(
     ),
   ).text(),
 );
+await client.execute(
+  "ALTER TABLE `user` ADD `allowReplays` integer DEFAULT true NOT NULL;",
+);
+await client.execute("ALTER TABLE friend_receipt ADD replayedAt integer;");
 beforeEach(async () => {
   metrics.keyCleanup = "";
   await client.executeMultiple(

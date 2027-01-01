@@ -46,6 +46,9 @@ pub struct NotificationPreferences {
     pub messages: bool,
     /// Pushes for friend requests and accepted requests.
     pub friend_activity: bool,
+    /// Allow friends to replay direct whisps you send once within 2 minutes of opening.
+    #[uniffi(default = true)]
+    pub allow_replays: bool,
 }
 
 /// Where a tapped notification should navigate. Push data is only a hint:
@@ -65,6 +68,8 @@ pub enum NotificationTarget {
     FriendRequest { request_id: Option<String> },
     /// Friends list.
     FriendAccepted,
+    /// A friend replayed your whisp: jump to Friends and refresh.
+    Replayed { sender_id: String },
     /// Server asked this install to update before continuing.
     UpdateRequired,
 }
@@ -74,6 +79,12 @@ pub enum NotificationTarget {
 struct Preferences {
     notify_on_messages: bool,
     notify_on_friend_activity: bool,
+    #[serde(default = "allow_replays_default")]
+    allow_replays: bool,
+}
+
+fn allow_replays_default() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
@@ -122,6 +133,9 @@ fn target(data: &Value) -> Option<NotificationTarget> {
             request_id: text("requestId"),
         }),
         "friend_accept" => Some(NotificationTarget::FriendAccepted),
+        "replay" => Some(NotificationTarget::Replayed {
+            sender_id: text("senderId")?,
+        }),
         "update_required" => Some(NotificationTarget::UpdateRequired),
         _ => None,
     }
@@ -212,10 +226,11 @@ impl WhispCore {
         Ok(NotificationPreferences {
             messages: preferences.notify_on_messages,
             friend_activity: preferences.notify_on_friend_activity,
+            allow_replays: preferences.allow_replays,
         })
     }
 
-    /// Saves both preferences.
+    /// Saves notification and replay preferences.
     pub async fn set_notification_preferences(
         &self,
         preferences: NotificationPreferences,
@@ -229,6 +244,7 @@ impl WhispCore {
                 json!({
                     "notifyOnMessages": preferences.messages,
                     "notifyOnFriendActivity": preferences.friend_activity,
+                    "allowReplays": preferences.allow_replays,
                 }),
             )
             .await;
@@ -256,6 +272,9 @@ impl WhispCore {
                 let (friends, requests) = tokio::join!(self.friends_impl(), self.friend_requests());
                 friends?;
                 requests?;
+            }
+            NotificationTarget::Replayed { .. } => {
+                self.friends_impl().await?;
             }
             NotificationTarget::UpdateRequired => {}
         }

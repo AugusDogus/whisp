@@ -9,6 +9,7 @@ export const FRIEND_REQUEST_STATUS = {
 
 export const NOTIFICATION_TYPE = {
   MESSAGE: "message",
+  REPLAY: "replay",
   FRIEND_REQUEST: "friend_request",
   FRIEND_ACCEPT: "friend_accept",
   // Older apps ignore unknown types on tap, so this only opens the app.

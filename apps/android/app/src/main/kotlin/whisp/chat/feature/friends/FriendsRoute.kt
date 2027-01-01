@@ -10,6 +10,8 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -19,6 +21,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +51,7 @@ import whisp.chat.core.Account
 import whisp.chat.core.ConversationEncryption
 import whisp.chat.core.Friend
 import whisp.chat.core.GroupSummary
+import whisp.chat.core.ReplayableFriend
 import whisp.chat.data.message
 import kotlinx.coroutines.flow.Flow
 import whisp.chat.feature.safety.SafetyMessage
@@ -65,6 +69,8 @@ import whisp.chat.ui.components.GroupAvatar
 data class FriendsNavigation(
     /** Opens the viewer on these whisps, oldest first, out of the avatar keyed by the source. */
     val onOpenWhisps: (List<ViewerItem>, String?) -> Unit,
+    /** Opens the viewer for a friend's 2-minute replay batch. */
+    val onOpenReplay: (Friend, ReplayableFriend, String?) -> Unit = { _, _, _ -> },
     val onSendTo: (Friend) -> Unit,
     val onSendToGroup: (GroupSummary) -> Unit,
     val onOpenGroup: (GroupSummary) -> Unit,
@@ -82,6 +88,8 @@ private sealed interface FriendsSheet {
     data class GroupMenu(val group: GroupSummary) : FriendsSheet
 
     data class ConfirmLeave(val group: GroupSummary) : FriendsSheet
+
+    data class ConfirmReplay(val friend: Friend, val replayable: ReplayableFriend) : FriendsSheet
 }
 
 @Composable
@@ -97,6 +105,8 @@ fun FriendsRoute(
     onDismissNotice: (MigrationNotice) -> Unit = {},
     /** Whether a friend's menu (the FriendProfile screen for analytics) is open. */
     onFriendProfileChange: (Boolean) -> Unit = {},
+    hasSeenReplayPrompt: () -> Boolean = { true },
+    onReplayPromptSeen: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -161,6 +171,17 @@ fun FriendsRoute(
             onRefresh = viewModel::pullToRefresh,
             onQueryChange = viewModel::setQuery,
             onOpenWhisps = openWhisps,
+            onHoldReplay = { friend, replayable ->
+                if (hasSeenReplayPrompt()) {
+                    haptics.confirm()
+                    viewModel.armReplay(friend.id)
+                } else {
+                    sheet = FriendsSheet.ConfirmReplay(friend, replayable)
+                }
+            },
+            onOpenReplay = { friend, replayable, source ->
+                navigation.onOpenReplay(friend, replayable, source)
+            },
             onOpenStranger = openStranger,
             onSendTo = navigation.onSendTo,
             onFriendMenu = { sheet = FriendsSheet.FriendMenu(it) },
@@ -220,6 +241,35 @@ fun FriendsRoute(
             onReport = {
                 sheet = null
                 safety.requestReport(SafetyUser(current.friend.id, current.friend.name))
+            },
+        )
+        is FriendsSheet.ConfirmReplay -> AlertDialog(
+            onDismissRequest = { sheet = null },
+            title = {
+                Text(
+                    stringResource(
+                        if (current.replayable.count > 1u) {
+                            R.string.replay_prompt_title_many
+                        } else {
+                            R.string.replay_prompt_title_one
+                        },
+                        current.friend.name,
+                    ),
+                )
+            },
+            text = { Text(stringResource(R.string.replay_prompt_body)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        sheet = null
+                        onReplayPromptSeen()
+                        haptics.confirm()
+                        viewModel.armReplay(current.friend.id)
+                    },
+                ) { Text(stringResource(R.string.replay_action)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { sheet = null }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
         is FriendsSheet.ConfirmRemove -> ConfirmDialog(

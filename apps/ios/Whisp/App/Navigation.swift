@@ -63,15 +63,18 @@ struct ViewerEntry: Hashable, Sendable {
 struct ViewerRequest: Identifiable, Hashable, Sendable {
   let id: UUID
   let entries: [ViewerEntry]
+  /// Non-nil when replaying a friend's 2-minute replay batch via `core.openReplay`.
+  let replaySenderId: String?
 
-  init?(entries: [ViewerEntry]) {
+  init?(entries: [ViewerEntry], replaySenderId: String? = nil) {
     guard let first = entries.first else { return nil }
-    self.init(first, Array(entries.dropFirst()))
+    self.init(first, Array(entries.dropFirst()), replaySenderId: replaySenderId)
   }
 
-  init(_ first: ViewerEntry, _ rest: [ViewerEntry] = []) {
+  init(_ first: ViewerEntry, _ rest: [ViewerEntry] = [], replaySenderId: String? = nil) {
     id = UUID()
     entries = [first] + rest
+    self.replaySenderId = replaySenderId
   }
 }
 

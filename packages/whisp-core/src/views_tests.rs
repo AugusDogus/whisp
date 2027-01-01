@@ -60,7 +60,8 @@ fn unread_direct_whisps_are_counted_and_latest_wins() {
         Some(FriendActivity::Received {
             media_kind: Some(MediaKind::Video),
             at: at(T0 + 5),
-            unread: true
+            unread: true,
+            replayed: false,
         })
     );
 }
@@ -77,7 +78,8 @@ fn sent_last_reports_opened_from_the_server() {
         Some(FriendActivity::Sent {
             media_kind: Some(MediaKind::Photo),
             at: at(T0 + 10),
-            opened: true
+            opened: true,
+            replayed: false,
         })
     );
     friend.last_sent_opened = Some(false);
@@ -97,7 +99,8 @@ fn received_and_opened_when_the_partner_was_last() {
         Some(FriendActivity::Received {
             media_kind: None,
             at: at(T0 + 10),
-            unread: false
+            unread: false,
+            replayed: false,
         })
     );
 }
@@ -236,7 +239,8 @@ fn a_sent_job_newer_than_the_server_shows_sent_not_opened() {
         Some(FriendActivity::Sent {
             media_kind: Some(MediaKind::Video),
             at: at(T0 + 100),
-            opened: false
+            opened: false,
+            replayed: false,
         })
     );
     // Sending to yourself always reads as opened and ignores the outbox.
@@ -247,7 +251,8 @@ fn a_sent_job_newer_than_the_server_shows_sent_not_opened() {
         Some(FriendActivity::Sent {
             media_kind: None,
             at: at(T0),
-            opened: true
+            opened: true,
+            replayed: false,
         })
     );
 }
@@ -307,7 +312,8 @@ fn a_sent_whisp_keeps_its_saved_kind_once_its_job_is_gone() {
         Some(FriendActivity::Sent {
             media_kind: Some(MediaKind::Video),
             at: at(T0),
-            opened: false
+            opened: false,
+            replayed: false,
         })
     );
 }

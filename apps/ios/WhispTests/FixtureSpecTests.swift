@@ -131,8 +131,8 @@ import WhispCore
   private func describe(_ activity: FriendActivity?, now: Date) -> String {
     switch activity {
     case nil: "none"
-    case .received(let kind, let at, let unread)?: "received \(media(kind) ?? "") \(at.timeIntervalSince(now)) \(unread)"
-    case .sent(let kind, let at, let opened)?: "sent \(media(kind) ?? "") \(at.timeIntervalSince(now)) \(opened)"
+    case .received(let kind, let at, let unread, _)?: "received \(media(kind) ?? "") \(at.timeIntervalSince(now)) \(unread)"
+    case .sent(let kind, let at, let opened, _)?: "sent \(media(kind) ?? "") \(at.timeIntervalSince(now)) \(opened)"
     case .sending(_, let state)?: "sending \(state)"
     case .sendFailed(let kind, let failure)?: "failed \(media(kind) ?? "") \(failure)"
     }

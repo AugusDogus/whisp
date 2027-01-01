@@ -122,6 +122,12 @@ impl ValidatedConfig {
         self.cache_dir.join("whisp-plaintext")
     }
 
+    /// Ephemeral PQ-encrypted replay copies whose keys exist only in RAM.
+    /// Swept by `purge_plaintext` on launch.
+    pub(crate) fn replay_dir(&self) -> PathBuf {
+        self.cache_dir.join("whisp-replay")
+    }
+
     /// Key-free upload completion receipts, writable while protected data is locked.
     pub(crate) fn transfer_receipt_dir(&self) -> PathBuf {
         self.app_data_dir.join("transfer-receipts")
