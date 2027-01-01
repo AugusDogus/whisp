@@ -118,6 +118,7 @@ open class FakeCore : WhispCoreInterface {
     val outboxListeners = mutableListOf<OutboxListener>()
     val friendsListeners = mutableListOf<FriendsListener>()
     val requestListeners = mutableListOf<FriendRequestsListener>()
+    val groupsListeners = mutableListOf<GroupsListener>()
     val groupInboxListeners = mutableMapOf<String, MutableList<GroupInboxListener>>()
     val sessionListeners = mutableListOf<SessionListener>()
 
@@ -134,6 +135,8 @@ open class FakeCore : WhispCoreInterface {
     fun publishOutbox(items: List<OutboxItem>) = outboxListeners.forEach { it.onOutboxChanged(items) }
 
     fun publishRequests(requests: List<FriendRequest>) = requestListeners.forEach { it.onFriendRequestsChanged(requests) }
+
+    fun publishGroups(groups: List<GroupSummary>) = groupsListeners.forEach { it.onGroupsChanged(groups) }
 
     private fun notImplemented(operation: String): Nothing = throw CoreException.NotImplemented(operation)
 
@@ -265,6 +268,7 @@ open class FakeCore : WhispCoreInterface {
     override suspend fun groups(): List<GroupSummary> = onGroups()
 
     override fun subscribeGroups(listener: GroupsListener): Subscription {
+        groupsListeners += listener
         return subscription()
     }
 
