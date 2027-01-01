@@ -4,6 +4,8 @@
 #   android/src/main/jniLibs/<abi>/libwhisp_core.so
 #   android/src/main/kotlin/whisp/chat/core/whisp_core.kt
 # Both are build outputs (gitignored). apps/android includes android/ as :whisp-core.
+# WHISP_CORE_TARGETS (comma-separated Rust targets) builds only those ABIs, for CI
+# jobs that never load the others. The bindings are read from the first one.
 set -euo pipefail
 
 crate="$(cd "$(dirname "$0")/.." && pwd)"
@@ -11,7 +13,7 @@ module="$crate/android"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/27.1.12297006}"
 min_sdk=29
-abis=(arm64-v8a x86_64 armeabi-v7a)
+IFS=, read -ra rust_targets <<<"${WHISP_CORE_TARGETS:-aarch64-linux-android,x86_64-linux-android,armv7-linux-androideabi}"
 
 if [[ ! -d "$ANDROID_NDK_HOME" ]]; then
   echo "error: Android NDK not found at $ANDROID_NDK_HOME. Install NDK 27.1.12297006 or set ANDROID_NDK_HOME." >&2
@@ -24,9 +26,9 @@ fi
 
 cd "$crate"
 targets=()
-for abi in "${abis[@]}"; do targets+=(-t "$abi"); done
+for target in "${rust_targets[@]}"; do targets+=(-t "$target"); done
 rm -rf "$module/src/main/jniLibs"
-echo "==> cargo ndk build --release (${abis[*]})"
+echo "==> cargo ndk build --release (${rust_targets[*]})"
 # Keep a matching build ID in the stripped library and its crash symbols.
 RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,--build-id=sha1" \
 cargo ndk --platform "$min_sdk" "${targets[@]}" -o "$module/src/main/jniLibs" \
@@ -38,7 +40,7 @@ find "$module/src/main/jniLibs" -name '*.so' ! -name libwhisp_core.so -delete
 echo "==> Generating Kotlin bindings"
 rm -rf "$module/src/main/kotlin"
 cargo run --locked --features bindgen --bin uniffi-bindgen -- generate \
-  --library "$module/src/main/jniLibs/arm64-v8a/libwhisp_core.so" \
+  --library "target/${rust_targets[0]}/release/libwhisp_core.so" \
   --crate whisp_core \
   --language kotlin \
   --out-dir "$module/src/main/kotlin" \
