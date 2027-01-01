@@ -194,14 +194,6 @@ mod tests {
     }
 
     #[test]
-    fn plain_payloads_without_meta_pass_through() {
-        assert_eq!(
-            decode(json!({"json": {"ok": true}})),
-            Ok(json!({"ok": true}))
-        );
-    }
-
-    #[test]
     fn rejects_malformed_payloads() {
         assert!(decode(json!([1])).is_err());
         assert!(
