@@ -108,13 +108,11 @@ object Observability {
      */
     fun record(error: Throwable, action: String) {
         if (error is kotlinx.coroutines.CancellationException) return
-        if (testSink == null && settings?.sentry == null) return
         record(TelemetryRecord.error(error, action))
     }
 
     internal fun actionFailed(error: Throwable, action: String) {
         if (error is kotlinx.coroutines.CancellationException) return
-        if (testSink == null && settings?.sentry == null) return
         record(TelemetryRecord.actionFailure(error, action))
     }
 

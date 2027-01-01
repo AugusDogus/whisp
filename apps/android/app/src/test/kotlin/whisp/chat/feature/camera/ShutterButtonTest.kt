@@ -39,7 +39,6 @@ class ShutterButtonTest {
                 ShutterButton(
                     state = ShutterState.Recording(progress = 0.25f),
                     enabled = true,
-                    canRecord = true,
                     labels = labels,
                     onTap = {},
                     onHoldStart = {},
@@ -64,7 +63,6 @@ class ShutterButtonTest {
                 ShutterButton(
                     state = ShutterState.Idle,
                     enabled = true,
-                    canRecord = true,
                     labels = labels,
                     onTap = { events += "photo" },
                     onHoldStart = { events += "record" },
@@ -85,7 +83,6 @@ class ShutterButtonTest {
                 ShutterButton(
                     state = ShutterState.Idle,
                     enabled = true,
-                    canRecord = true,
                     labels = labels,
                     onTap = { events += "photo" },
                     onHoldStart = { events += "record" },

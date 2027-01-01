@@ -67,7 +67,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import whisp.chat.R
-import whisp.chat.ui.theme.WhispTheme
 import whisp.chat.ui.components.SkeletonRows
 import androidx.compose.material3.toShape
 import androidx.compose.ui.graphics.Color
@@ -455,7 +454,6 @@ private fun ResultRow(
                             },
                             enabled = !busy,
                             shapes = ButtonDefaults.shapes(),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                         ) {
                             if (busy) {
                                 LoadingIndicator(color = Color.White, modifier = Modifier.size(20.dp))
@@ -549,8 +547,6 @@ private fun RequestRow(
                         },
                         enabled = !busy,
                         shapes = ButtonDefaults.shapes(ButtonGroupDefaults.connectedLeadingButtonShape, ButtonGroupDefaults.connectedLeadingButtonPressShape),
-                        // The filled CTA is ember (white label on emberCta); Decline is a neutral tone beside it.
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp),

@@ -11,7 +11,6 @@ import whisp.chat.core.DiscordProfile
 import whisp.chat.core.Friend
 import whisp.chat.core.InboxItem
 import whisp.chat.core.MediaKind
-import whisp.chat.feature.groups.Load
 import whisp.chat.testing.FakeCore
 import whisp.chat.testing.MainDispatcherRule
 import java.time.Instant
@@ -43,7 +42,7 @@ class FriendProfileViewModelTest {
         advanceUntilIdle()
 
         val state = vm.state.value
-        assertEquals("Maya Chen", (state.profile as Load.Loaded).value.name)
+        assertEquals("Maya Chen", state.profile?.name)
         assertEquals(12u, state.friend?.streak)
         assertEquals(listOf("d2", "d1"), state.unread.map { it.deliveryId })
         assertEquals(ConversationEncryption.PostQuantum, state.encryption)

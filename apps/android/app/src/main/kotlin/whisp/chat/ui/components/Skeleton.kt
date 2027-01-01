@@ -44,7 +44,6 @@ fun SkeletonRows(
     count: Int = 5,
     face: Dp = 40.dp,
     faceShape: Shape = CircleShape,
-    rowColor: Color = MaterialTheme.colorScheme.surface,
 ) {
     val fill = MaterialTheme.colorScheme.surfaceContainerHighest
     Column(
@@ -59,7 +58,7 @@ fun SkeletonRows(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(rowColor, ListItemDefaults.segmentedShapes(index = index, count = count).shape)
+                    .background(MaterialTheme.colorScheme.surface, ListItemDefaults.segmentedShapes(index = index, count = count).shape)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 Box(Modifier.size(face).background(fill, faceShape))

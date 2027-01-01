@@ -14,7 +14,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import whisp.chat.core.Account
 import whisp.chat.core.Friend
 import whisp.chat.core.InboxItem
 import whisp.chat.core.MediaKind
@@ -42,7 +41,7 @@ class FriendsTitleTest {
         var refreshed = 0
         compose.setContent {
             WhispTheme(darkTheme = true, dynamicColor = false, reduceMotion = true) {
-                FriendsScreen(state, Account("me", "Avery", null, "avery"), SnackbarHostState(), FriendsActions(onRefresh = { refreshed += 1 }), now = now)
+                FriendsScreen(state, SnackbarHostState(), FriendsActions(onRefresh = { refreshed += 1 }), now = now)
             }
         }
         compose.onRoot().performTouchInput { swipe(Offset(centerX, centerY - 100f), Offset(centerX, bottom - 20f), durationMillis = 500) }

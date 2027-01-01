@@ -110,7 +110,6 @@ import whisp.chat.R
 import whisp.chat.ui.app.LocalBarOverlap
 import whisp.chat.ui.components.Tooltipped
 import whisp.chat.ui.components.SkeletonBar
-import whisp.chat.core.Account
 import whisp.chat.core.Friend
 import whisp.chat.core.GroupSummary
 import whisp.chat.migration.MigrationNotice
@@ -151,7 +150,6 @@ data class FriendsActions(
 @Composable
 fun FriendsScreen(
     state: FriendsUiState,
-    @Suppress("UNUSED_PARAMETER") account: Account,
     snackbarHostState: SnackbarHostState,
     actions: FriendsActions,
     now: Instant = Instant.now(),
@@ -325,7 +323,7 @@ private fun FriendsList(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomPadding + 24.dp),
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         modifier = Modifier
-            .wrapReadableWidth()
+            .widthIn(max = ReadableWidth)
             .fillMaxSize(),
     ) {
         item(key = "search", contentType = "search") {
@@ -455,7 +453,7 @@ private fun FriendsSkeleton() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
-                .wrapReadableWidth()
+                .widthIn(max = ReadableWidth)
                 .fillMaxSize()
                 .padding(start = 16.dp, end = 16.dp, top = 4.dp)
                 .graphicsLayer { alpha = pulse?.value ?: 1f }
@@ -514,9 +512,6 @@ private fun FriendsSkeleton() {
 
 /** The list's cap on medium and expanded windows (spec 2.5). */
 private val ReadableWidth = 640.dp
-
-/** Caps lists at a readable width on medium and expanded windows (spec 2.5). */
-private fun Modifier.wrapReadableWidth(): Modifier = this.widthIn(max = ReadableWidth)
 
 @Composable
 private fun RequestsRow(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {

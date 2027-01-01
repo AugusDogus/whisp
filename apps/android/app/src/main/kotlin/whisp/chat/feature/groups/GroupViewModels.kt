@@ -131,7 +131,7 @@ class GroupViewModel(private val core: WhispCoreInterface, private val groupId: 
 sealed interface GroupSettingsMessage {
     data object Renamed : GroupSettingsMessage
 
-    data class Left(val name: String) : GroupSettingsMessage
+    data object Left : GroupSettingsMessage
 
     data class Failed(val error: UiError) : GroupSettingsMessage
 }
@@ -209,12 +209,12 @@ class GroupSettingsViewModel(private val core: WhispCoreInterface, private val g
     }
 
     fun leave() {
-        val name = (_state.value.details as? Load.Loaded)?.value?.name ?: return
+        if (_state.value.details !is Load.Loaded) return
         if (_state.value.leaving) return
         _state.update { it.copy(leaving = true) }
         viewModelScope.launch {
             when (val outcome = CoreOutcome.action("leaveGroup") { core.leaveGroup(groupId) }) {
-                is CoreOutcome.Success -> _messages.send(GroupSettingsMessage.Left(name))
+                is CoreOutcome.Success -> _messages.send(GroupSettingsMessage.Left)
                 is CoreOutcome.Failure -> {
                     _state.update { it.copy(leaving = false) }
                     _messages.send(GroupSettingsMessage.Failed(outcome.error))
@@ -258,10 +258,9 @@ data class MemberPickerUiState(
 sealed interface MemberPickerResult {
     data class Created(val groupId: String, val name: String) : MemberPickerResult
 
-    data class Added(val count: Int) : MemberPickerResult
+    data object Added : MemberPickerResult
 }
 
-/** Mirrors Expo `create-group.tsx` and `group-add-members.tsx`. */
 class MemberPickerViewModel(
     private val core: WhispCoreInterface,
     val mode: MemberPickerMode,
@@ -348,7 +347,7 @@ class MemberPickerViewModel(
                     is MemberPickerMode.AddTo -> {
                         core.addGroupMembers(mode.groupId, state.selected)
                         CoreOutcome.of("groups") { core.groups() }
-                        MemberPickerResult.Added(state.selected.size)
+                        MemberPickerResult.Added
                     }
                 }
             }

@@ -280,7 +280,7 @@ fun ZoomControl(zoom: ZoomState, onZoom: (Float) -> Unit, modifier: Modifier = M
                 modifier = Modifier
                     .heightIn(min = 40.dp)
                     .clearAndSetSemantics {
-                        contentDescription = labelFor(stop)
+                        contentDescription = formatZoom(stop, selected = true)
                         role = Role.RadioButton
                         onClick { onZoom(stop); true }
                     },
@@ -295,8 +295,6 @@ private fun formatZoom(stop: Float, selected: Boolean): String {
     val number = if (stop % 1f == 0f) stop.toInt().toString() else NumberFormat.getInstance().format(stop.toDouble())
     return if (selected) "${number}x" else number
 }
-
-private fun labelFor(stop: Float): String = formatZoom(stop, selected = true)
 
 /** "0:12" on a record-red capsule (white digits, 5.4:1), over a wavy progress line. */
 @Composable

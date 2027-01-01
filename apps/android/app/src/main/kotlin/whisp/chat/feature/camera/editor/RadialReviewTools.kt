@@ -234,7 +234,7 @@ private fun ToolArc(
             val motion = arcKeyboardMotion()
             val bend = motion.bend
             val inset = 8.dp + (8.dp + ToolArc.sendPadding + ToolArc.inset) * bend
-            val crown = inset + ToolArc(bend = bend).height - 28.dp
+            val crown = inset + ToolArc.height(bend) - 28.dp
             val progress by animateFloatAsState(
                 if (expanded) 1f else 0f,
                 tween(if (reduced) 0 else if (expanded) 240 else 200, easing = FoldEasing),
@@ -328,7 +328,7 @@ private fun ArcTools(
     val colors = MaterialTheme.colorScheme
     val visible by remember(progress) { derivedStateOf { progress() > 0.25f } }
     val interactive by remember(progress) { derivedStateOf { progress() > 0.8f } }
-    val height = if (flat) 56.dp else ToolArc(bend = bend).height
+    val height = if (flat) 56.dp else ToolArc.height(bend)
     Box(modifier.size(if (flat) 224.dp else ToolArc.width, height), contentAlignment = Alignment.Center) {
         val surface = colors.surfaceContainerLow.copy(alpha = 0.96f)
         Canvas(Modifier.matchParentSize()) {

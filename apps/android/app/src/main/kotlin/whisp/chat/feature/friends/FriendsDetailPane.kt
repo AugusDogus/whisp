@@ -52,13 +52,14 @@ import whisp.chat.ui.components.GroupEmberAvatar
 import whisp.chat.ui.components.PersonEmberAvatar
 import whisp.chat.ui.components.hearthGlow
 
-/** "maya, theo and riley", or "maya, theo and 3 others": who is waiting, first names (groups by name). */
+/** Their first name, or the group's name. */
 fun RailItem.waitingName(resources: Resources): String = when (this) {
     is RailItem.FromFriend -> friend.name.substringBefore(' ')
     is RailItem.FromStranger -> name?.substringBefore(' ') ?: resources.getString(R.string.inbox_unknown_sender)
     is RailItem.FromGroup -> group.name
 }
 
+/** "maya, theo and riley", or "maya, theo and 3 others": who is waiting. */
 fun waitingNames(resources: Resources, rail: List<RailItem>): String {
     val names = rail.map { it.waitingName(resources) }
     if (names.size <= 3) return RecipientNames.list(resources, names)
@@ -108,9 +109,9 @@ fun FriendsDetailContent(state: FriendsUiState, onViewWhisps: () -> Unit, onOpen
                 Row(horizontalArrangement = Arrangement.spacedBy((-12).dp)) {
                     rail.take(4).forEach { item ->
                         when (item) {
-                            is RailItem.FromFriend -> PersonEmberAvatar(item.friend.name, item.friend.id, item.friend.imageUrl, AvatarRing.Unread(item.count, item.kind), 64.dp)
-                            is RailItem.FromStranger -> PersonEmberAvatar(item.name ?: "", item.senderId, null, AvatarRing.Unread(item.count, item.kind), 64.dp)
-                            is RailItem.FromGroup -> GroupEmberAvatar(item.group.memberAvatars, AvatarRing.Unread(item.count, null), 64.dp)
+                            is RailItem.FromFriend -> PersonEmberAvatar(item.friend.name, item.friend.id, item.friend.imageUrl, AvatarRing.Unread(item.count), 64.dp)
+                            is RailItem.FromStranger -> PersonEmberAvatar(item.name ?: "", item.senderId, null, AvatarRing.Unread(item.count), 64.dp)
+                            is RailItem.FromGroup -> GroupEmberAvatar(item.group.memberAvatars, AvatarRing.Unread(item.count), 64.dp)
                         }
                     }
                 }

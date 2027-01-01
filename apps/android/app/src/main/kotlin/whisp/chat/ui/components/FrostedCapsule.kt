@@ -6,7 +6,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.LayerBackdrop
@@ -16,18 +15,14 @@ import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
 
 @Composable
-internal fun Modifier.frostedCapsule(
-    backdrop: LayerBackdrop,
-    blurRadius: Dp = 32.dp,
-    tintAlpha: Float = 0.55f,
-): Modifier {
+internal fun Modifier.frostedCapsule(backdrop: LayerBackdrop): Modifier {
     val scheme = MaterialTheme.colorScheme
-    val tint = scheme.surfaceContainer.copy(alpha = tintAlpha)
+    val tint = scheme.surfaceContainer.copy(alpha = 0.55f)
     val edge = scheme.outlineVariant.copy(alpha = 0.35f)
     return drawBackdrop(
         backdrop = backdrop,
         shape = { Capsule() },
-        effects = { blur(blurRadius.toPx()) },
+        effects = { blur(32.dp.toPx()) },
         highlight = null,
         // Material's level-2 elevation.
         shadow = { Shadow(radius = 12.dp, offset = DpOffset(0.dp, 3.dp), color = Color.Black.copy(alpha = 0.18f)) },

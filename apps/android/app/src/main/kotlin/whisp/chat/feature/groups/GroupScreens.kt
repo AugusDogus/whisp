@@ -33,13 +33,11 @@ import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.GroupAdd
-import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,10 +45,8 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumFlexibleTopAppBar
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarHost
@@ -84,7 +80,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -100,7 +95,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import whisp.chat.R
-import androidx.compose.material.icons.rounded.LocalFireDepartment
 import whisp.chat.ui.components.skeletonPulse
 import whisp.chat.ui.components.SkeletonBar
 import whisp.chat.ui.components.SkeletonRows
@@ -119,6 +113,7 @@ import whisp.chat.feature.safety.SafetyMessage
 import whisp.chat.feature.safety.SafetyPrompts
 import whisp.chat.feature.safety.SafetyUser
 import whisp.chat.feature.safety.UserSafetyViewModel
+import whisp.chat.feature.send.Streak
 import whisp.chat.ui.components.Avatar
 import whisp.chat.ui.components.AvatarRing
 import whisp.chat.ui.components.ConfirmDialog
@@ -292,7 +287,7 @@ private fun GroupContent(
                 shapes = ListItemDefaults.segmentedShapes(index = index, count = senders.size),
                 colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
                 leadingContent = {
-                    PersonEmberAvatar(sender.name, sender.senderId, sender.imageUrl, AvatarRing.Unread(count, kind), size = 52.dp)
+                    PersonEmberAvatar(sender.name, sender.senderId, sender.imageUrl, AvatarRing.Unread(count), size = 52.dp)
                 },
                 supportingContent = {
                     ActivityLine(FriendActivity.Received(kind, newest.receivedAt, unread = true), now)
@@ -364,14 +359,6 @@ private fun GroupHeader(group: GroupDetails, myId: String, onOpenMember: (GroupM
             }
         }
     }
-}
-
-/** "a, b and c": names in reading order. */
-@Composable
-private fun joinNames(names: List<String>): String = when (names.size) {
-    0 -> ""
-    1 -> names.single()
-    else -> stringResource(R.string.list_and, names.dropLast(1).joinToString(", "), names.last())
 }
 
 /** Nothing waiting: a calm card, not an empty list. */
@@ -451,7 +438,7 @@ fun GroupSettingsRoute(
         viewModel.messages.collect { message ->
             when (message) {
                 GroupSettingsMessage.Renamed -> snackbar.showSnackbar(resources.getString(R.string.group_renamed))
-                is GroupSettingsMessage.Left -> onLeft()
+                GroupSettingsMessage.Left -> onLeft()
                 is GroupSettingsMessage.Failed -> snackbar.showSnackbar(message.error.message(resources))
             }
         }
@@ -1013,7 +1000,7 @@ private fun PickRow(friend: Friend, checked: Boolean, index: Int, count: Int, on
             }
         },
         supportingContent = if (friend.streak > 0u) {
-            { StreakLine(friend.streak.toInt()) }
+            { Streak(friend.streak, atRisk = false) }
         } else {
             null
         },
@@ -1022,25 +1009,6 @@ private fun PickRow(friend: Friend, checked: Boolean, index: Int, count: Int, on
             friend.name,
             style = if (checked) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium,
         )
-    }
-}
-
-/** Flame and day count under a friend's name, spoken as "41 day streak". */
-@Composable
-private fun StreakLine(days: Int) {
-    val description = pluralStringResource(R.plurals.send_streak, days, days)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.clearAndSetSemantics { contentDescription = description },
-    ) {
-        Icon(
-            Icons.Rounded.LocalFireDepartment,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(16.dp),
-        )
-        Text(days.toString(), style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"))
     }
 }
 

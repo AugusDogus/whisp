@@ -52,11 +52,7 @@ class MediaCaptionBurner(private val context: Context) : CaptionBurner {
             when (media.kind) {
                 MediaKind.PHOTO -> withContext(Dispatchers.Default) {
                     if (overlay.durationMs == 0L) {
-                        if (target == ExportTarget.Send) {
-                            photo(media.file, overlay, aspect, output, PhotoFormat.SEND)
-                        } else {
-                            photo(media.file, overlay, aspect, output, PhotoFormat.LIBRARY)
-                        }
+                        photo(media.file, overlay, aspect, output, if (target == ExportTarget.Send) PhotoFormat.SEND else PhotoFormat.LIBRARY)
                     } else {
                         // Feed Media3 only upright, already cropped pixels. Input JPEGs can
                         // have EXIF rotation or a different aspect ratio from the review.
@@ -205,7 +201,7 @@ class ReviewOverlay(captions: Captions, private val marks: List<Mark>) {
         bands.forEach { caption ->
             val text = caption.text.trim()
             val style = caption.style
-            if (style == null) CaptionBand.draw(canvas, width, height, text, caption.position, null)
+            if (style == null) CaptionBand.draw(canvas, width, height, text, caption.position)
             else style.prepare(text, size).draw(canvas)
         }
     }

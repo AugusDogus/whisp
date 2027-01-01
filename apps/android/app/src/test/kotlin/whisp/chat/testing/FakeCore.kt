@@ -66,14 +66,12 @@ open class FakeCore : WhispCoreInterface {
     var onFriendRequests: suspend () -> List<FriendRequest> = { notImplemented("friend_requests") }
     var onSendFriendRequest: suspend (String) -> Unit = { notImplemented("send_friend_request") }
     var onAcceptFriendRequest: suspend (String) -> Unit = { notImplemented("accept_friend_request") }
-    var onDeclineFriendRequest: suspend (String) -> Unit = { notImplemented("decline_friend_request") }
     var onRemoveFriend: suspend (String) -> Unit = { notImplemented("remove_friend") }
     var onGroups: suspend () -> List<GroupSummary> = { notImplemented("groups") }
     var onGroup: suspend (String) -> GroupDetails = { notImplemented("group") }
     var onCreateGroup: suspend (String, List<String>) -> String = { _, _ -> notImplemented("create_group") }
     var onAddGroupMembers: suspend (String, List<String>) -> Unit = { _, _ -> notImplemented("add_group_members") }
     var onRenameGroup: suspend (String, String) -> Unit = { _, _ -> notImplemented("rename_group") }
-    var onLeaveGroup: suspend (String) -> Unit = { notImplemented("leave_group") }
     var onGroupInbox: suspend (String) -> List<InboxItem> = { notImplemented("group_inbox") }
     var onConversationEncryption: suspend (ConversationTarget) -> ConversationEncryption = { notImplemented("conversation_encryption") }
     var onEnqueueSend: suspend (SendRequest) -> String = { notImplemented("enqueue_send") }
@@ -120,9 +118,7 @@ open class FakeCore : WhispCoreInterface {
     val outboxListeners = mutableListOf<OutboxListener>()
     val friendsListeners = mutableListOf<FriendsListener>()
     val requestListeners = mutableListOf<FriendRequestsListener>()
-    val groupsListeners = mutableListOf<GroupsListener>()
     val groupInboxListeners = mutableMapOf<String, MutableList<GroupInboxListener>>()
-    val countsListeners = mutableListOf<InboxCountsListener>()
     val sessionListeners = mutableListOf<SessionListener>()
 
     /** Becomes [session] and tells every session listener, as the core does on a change. */
@@ -138,8 +134,6 @@ open class FakeCore : WhispCoreInterface {
     fun publishOutbox(items: List<OutboxItem>) = outboxListeners.forEach { it.onOutboxChanged(items) }
 
     fun publishRequests(requests: List<FriendRequest>) = requestListeners.forEach { it.onFriendRequestsChanged(requests) }
-
-    fun publishGroups(groups: List<GroupSummary>) = groupsListeners.forEach { it.onGroupsChanged(groups) }
 
     private fun notImplemented(operation: String): Nothing = throw CoreException.NotImplemented(operation)
 
@@ -258,7 +252,7 @@ open class FakeCore : WhispCoreInterface {
 
     override suspend fun declineFriendRequest(requestId: String) {
         calls += "declineFriendRequest:$requestId"
-        onDeclineFriendRequest(requestId)
+        notImplemented("decline_friend_request")
     }
 
     override suspend fun removeFriend(friendId: String) {
@@ -271,7 +265,6 @@ open class FakeCore : WhispCoreInterface {
     override suspend fun groups(): List<GroupSummary> = onGroups()
 
     override fun subscribeGroups(listener: GroupsListener): Subscription {
-        groupsListeners += listener
         return subscription()
     }
 
@@ -294,7 +287,7 @@ open class FakeCore : WhispCoreInterface {
 
     override suspend fun leaveGroup(groupId: String) {
         calls += "leaveGroup:$groupId"
-        onLeaveGroup(groupId)
+        notImplemented("leave_group")
     }
 
     /** Publishes what it loaded before returning it, as the core does. */
@@ -365,7 +358,6 @@ open class FakeCore : WhispCoreInterface {
     override fun inboxCounts(): InboxCounts = counts
 
     override fun subscribeInboxCounts(listener: InboxCountsListener): Subscription {
-        countsListeners += listener
         listener.onInboxCountsChanged(counts)
         return subscription()
     }

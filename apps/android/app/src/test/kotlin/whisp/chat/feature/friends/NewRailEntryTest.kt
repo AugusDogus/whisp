@@ -20,7 +20,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import whisp.chat.core.Account
 import whisp.chat.core.Friend
 import whisp.chat.core.InboxItem
 import whisp.chat.core.MediaKind
@@ -53,7 +52,7 @@ class NewRailEntryTest {
             WhispTheme(darkTheme = false, dynamicColor = false, reduceMotion = false) {
                 if (onScreen) {
                     saved.SaveableStateProvider("friends") {
-                        FriendsScreen(state, Account("me", "leo", null, "leo"), SnackbarHostState(), FriendsActions(), now = now)
+                        FriendsScreen(state, SnackbarHostState(), FriendsActions(), now = now)
                     }
                 }
             }
