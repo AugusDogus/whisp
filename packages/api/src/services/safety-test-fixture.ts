@@ -38,6 +38,7 @@ export async function createSafetyTestDatabase() {
     "0022_mls_pq_signature_key.sql",
     "0023_push_token_app_version.sql",
     "0024_replay_support.sql",
+    "0025_mls_event_created_at.sql",
   ]) {
     await client.executeMultiple(
       await Bun.file(

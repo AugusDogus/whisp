@@ -12,6 +12,7 @@ import {
 
 import { FileDeletions } from "./file-deletions";
 import { MessageRetention } from "./message-retention";
+import { MlsStorageRetention } from "./mls-retention";
 
 export const SafetyCleanup = {
   async run(
@@ -38,7 +39,9 @@ export const SafetyCleanup = {
             sql`${AbuseReport.reporterId} is null or ${AbuseReport.reportedUserId} is null`,
           ),
         );
-      return MessageRetention.purge(tx, now);
+      const purgedMessages = await MessageRetention.purge(tx, now);
+      const purgedMls = await MlsStorageRetention.purge(tx, now);
+      return { ...purgedMessages, mls: purgedMls };
     });
     const files = await FileDeletions.run(database, scope, deleteFile, now);
     return { ...files, messages };

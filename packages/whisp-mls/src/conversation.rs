@@ -79,8 +79,27 @@ enum Pending {
         application: application::PendingApplication,
     },
 }
+const CONVERSATION_RECORD_VERSION: u32 = 1;
+
+fn default_record_version() -> u32 {
+    CONVERSATION_RECORD_VERSION
+}
+
 #[derive(Default, Deserialize, Serialize)]
 struct Record {
+    current: Option<State>,
+    pending: Option<Pending>,
+}
+#[derive(Serialize)]
+struct SavedRecord<'a> {
+    version: u32,
+    current: &'a Option<State>,
+    pending: &'a Option<Pending>,
+}
+#[derive(Deserialize)]
+struct LoadedRecord {
+    #[serde(default = "default_record_version")]
+    version: u32,
     current: Option<State>,
     pending: Option<Pending>,
 }
@@ -128,7 +147,12 @@ fn read(path: &str) -> Result<String, MlsError> {
     fs::read_to_string(path).map_err(|_| MlsError::protocol("conversation state read"))
 }
 fn save(c: &SendConfig, id: &str, record: &Record) -> Result<(), MlsError> {
-    let json = serde_json::to_string(record)
+    let envelope = SavedRecord {
+        version: CONVERSATION_RECORD_VERSION,
+        current: &record.current,
+        pending: &record.pending,
+    };
+    let json = serde_json::to_string(&envelope)
         .map_err(|_| MlsError::protocol("conversation state encoding"))?;
     write_private_file(
         path(c, id)?,
@@ -301,11 +325,21 @@ fn load(c: &SendConfig, id: &str) -> Result<Option<Record>, MlsError> {
     let decoded = decode_base64(encoded)
         .and_then(|bytes| open_local(bytes, c.storage_key.clone()))
         .and_then(|text| {
-            serde_json::from_str::<Record>(&text)
+            serde_json::from_str::<LoadedRecord>(&text)
                 .map_err(|_| MlsError::protocol("conversation state decoding"))
         });
     match decoded {
-        Ok(record) => Ok(Some(record)),
+        Ok(loaded) => {
+            if loaded.version != CONVERSATION_RECORD_VERSION {
+                return Err(MlsError::protocol(
+                    "unsupported conversation journal version",
+                ));
+            }
+            Ok(Some(Record {
+                current: loaded.current,
+                pending: loaded.pending,
+            }))
+        }
         Err(_) => Err(if identity_readable(c) {
             MlsError::conversation_state_lost(id, "conversation state could not be decoded")
         } else {
@@ -462,6 +496,8 @@ struct Sync {
     conversation: ConversationRevision,
     welcome: Option<Welcome>,
     events: Vec<Event>,
+    #[serde(default, rename = "historyPruned")]
+    history_pruned: bool,
     #[serde(default, rename = "retainedMessageIds")]
     retained_message_ids: Option<Vec<String>>,
     #[serde(default, rename = "descriptorPublished")]
@@ -545,6 +581,16 @@ fn sync(
                 MlsError::protocol("missing private conversation state")
             }
         })?;
+        if result.history_pruned {
+            return Err(if identity_readable(c) {
+                MlsError::conversation_state_lost(
+                    id,
+                    "MLS event history expired after 90 days offline",
+                )
+            } else {
+                MlsError::protocol("MLS event history expired")
+            });
+        }
         let empty = result.events.is_empty();
         if !empty {
             let client = restore_conversation(c, id, &current.snapshot)?;
@@ -847,16 +893,20 @@ fn publish_descriptor(
     );
     let mut commits = Vec::new();
     let mut welcomes = Vec::new();
-    for member in roster.clone() {
-        if operation
-            .members
-            .iter()
-            .any(|m| m.device_id == member.device_id)
-        {
-            continue;
-        }
-        let data = encode_base64(client.remove_member(member.device_id.clone())?);
-        roster.retain(|m| m.device_id != member.device_id);
+    let removed: Vec<String> = roster
+        .iter()
+        .filter(|member| {
+            !operation
+                .members
+                .iter()
+                .any(|m| m.device_id == member.device_id)
+        })
+        .map(|member| member.device_id.clone())
+        .collect();
+    if !removed.is_empty() {
+        let data = encode_base64(client.remove_members(removed.clone())?);
+        let removed_set: HashSet<&str> = removed.iter().map(String::as_str).collect();
+        roster.retain(|m| !removed_set.contains(m.device_id.as_str()));
         commits.push(json!({"data":data,"members":roster}));
     }
     if !operation.packages.is_empty() {

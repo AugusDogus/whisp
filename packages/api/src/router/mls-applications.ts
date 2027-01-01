@@ -201,6 +201,7 @@ export const mlsApplicationsRouter = {
           id: crypto.randomUUID(),
           conversationId: conversation.id,
           sequence: revision,
+          createdAt: new Date(),
           entry: {
             kind: "application",
             data: input.ciphertext,

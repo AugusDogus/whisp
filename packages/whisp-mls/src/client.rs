@@ -221,6 +221,7 @@ impl MlsClient {
             .read()
             .map_err(|_| MlsError::SessionUnavailable)?;
         let snapshot = IdentitySnapshot {
+            version: IDENTITY_SNAPSHOT_VERSION,
             group_id: state
                 .group
                 .as_ref()
@@ -590,6 +591,16 @@ impl MlsClient {
     }
 
     pub fn remove_member(&self, device_id: String) -> Result<Vec<u8>, MlsError> {
+        self.remove_members(vec![device_id])
+    }
+
+    pub fn remove_members(&self, device_ids: Vec<String>) -> Result<Vec<u8>, MlsError> {
+        if device_ids.is_empty() {
+            return Err(MlsError::input(
+                "device_ids",
+                "must contain at least one device ID to remove",
+            ));
+        }
         let mut state = self.lock()?;
         let suite = MlsCiphersuite::from_suite(
             state
@@ -612,16 +623,21 @@ impl MlsClient {
                 .ok_or_else(|| MlsError::protocol("post-quantum signature identity"))?,
         };
         let group = group.as_mut().ok_or(MlsError::NotJoined)?;
-        let indices: Vec<_> = group
-            .members()
-            .filter_map(|member| {
-                BasicCredential::try_from(member.credential)
-                    .ok()
-                    .filter(|credential| credential.identity() == device_id.as_bytes())
-                    .map(|_| member.index)
-            })
-            .collect();
-        if indices.is_empty() {
+        let mut matched = std::collections::HashSet::new();
+        let mut indices = Vec::new();
+        for member in group.members() {
+            let Ok(credential) = BasicCredential::try_from(member.credential) else {
+                continue;
+            };
+            if let Some(id) = device_ids
+                .iter()
+                .find(|id| credential.identity() == id.as_bytes())
+            {
+                matched.insert(id.as_str());
+                indices.push(member.index);
+            }
+        }
+        if indices.is_empty() || device_ids.iter().any(|id| !matched.contains(id.as_str())) {
             return Err(MlsError::MemberNotFound);
         }
         let (commit, _, _) = group
@@ -788,6 +804,9 @@ impl OpenedState {
     pub fn restore(&self) -> Result<MlsClient, MlsError> {
         let saved: SavedIdentity = serde_json::from_slice(&self.bytes)
             .map_err(|_| MlsError::protocol("identity decoding"))?;
+        if saved.version != IDENTITY_SNAPSHOT_VERSION {
+            return Err(MlsError::protocol("unsupported identity snapshot version"));
+        }
         let provider = OpenMlsRustCrypto::default();
         *provider
             .storage()
@@ -815,8 +834,15 @@ impl OpenedState {
     }
 }
 
+const IDENTITY_SNAPSHOT_VERSION: u32 = 1;
+
+fn default_snapshot_version() -> u32 {
+    IDENTITY_SNAPSHOT_VERSION
+}
+
 #[derive(serde::Serialize)]
 struct IdentitySnapshot<'a> {
+    version: u32,
     group_id: Option<Vec<u8>>,
     signer: &'a SignatureKeyPair,
     credential: &'a CredentialWithKey,
@@ -829,6 +855,8 @@ struct IdentitySnapshot<'a> {
 
 #[derive(serde::Deserialize)]
 struct SavedIdentity {
+    #[serde(default = "default_snapshot_version")]
+    version: u32,
     group_id: Option<Vec<u8>>,
     signer: SignatureKeyPair,
     credential: CredentialWithKey,
@@ -957,5 +985,33 @@ mod tests {
             .unwrap();
         // The conversation snapshot must not carry the reusable init key.
         assert!(!stored_key_packages(&bob, &package));
+    }
+
+    #[test]
+    fn identity_snapshot_writes_version_reads_legacy_unversioned_and_rejects_future_versions() {
+        let key = crate::generate_storage_key();
+        let client = MlsClient::new("alice".into()).unwrap();
+        let exported = client.export_state(key.clone()).unwrap();
+        let text = crate::open_local(exported, key.clone()).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["version"], IDENTITY_SNAPSHOT_VERSION);
+
+        // Legacy unversioned snapshot (without `version`) still restores as v1.
+        value.as_object_mut().unwrap().remove("version");
+        let legacy_bytes = crate::seal_local(value.to_string(), key.clone()).unwrap();
+        let restored = MlsClient::restore_state(legacy_bytes, key.clone()).unwrap();
+        assert_eq!(
+            restored.signature_key().unwrap(),
+            client.signature_key().unwrap()
+        );
+
+        // Unknown future snapshot versions fail cleanly instead of mis-parsing.
+        value["version"] = serde_json::json!(IDENTITY_SNAPSHOT_VERSION + 1);
+        let future_bytes = crate::seal_local(value.to_string(), key.clone()).unwrap();
+        assert!(matches!(
+            MlsClient::restore_state(future_bytes, key),
+            Err(MlsError::Protocol { operation, .. })
+                if operation == "unsupported identity snapshot version"
+        ));
     }
 }

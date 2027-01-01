@@ -348,3 +348,73 @@ fn legacy_identity_gains_mldsa87_signer_without_changing_ed25519_key() -> Result
     );
     Ok(())
 }
+
+#[test]
+fn bulk_removal_emits_one_commit_and_large_cnsa_group_stays_bounded() -> Result<(), MlsError> {
+    let creator = MlsClient::new("creator".into())?;
+    creator.create_group_with(b"large-cnsa-group".to_vec(), CNSA)?;
+
+    // Build a 25-device CNSA 2.0 group (ML-DSA-87 + ML-KEM-1024).
+    let member_count = 24;
+    let mut members = Vec::with_capacity(member_count);
+    let mut packages = Vec::with_capacity(member_count);
+    for i in 0..member_count {
+        let client = MlsClient::new(format!("device-{i:02}"))?;
+        packages.push(client.key_package_for(CNSA)?);
+        members.push(client);
+    }
+
+    let invitation = creator.add_members(packages)?;
+    for member in &members {
+        member.join_group(invitation.welcome.clone())?;
+    }
+    assert_eq!(creator.members()?.len(), member_count + 1);
+
+    // Verify encrypted messaging works across the full 25-device group.
+    let before = creator.encrypt(b"hello all 25 devices".to_vec())?;
+    for member in &members {
+        assert_eq!(
+            member.process(before.clone())?,
+            application("creator", b"hello all 25 devices")
+        );
+    }
+
+    // Remove 10 devices in ONE batched commit instead of 10 separate commits.
+    let removed_ids: Vec<String> = (0..10).map(|i| format!("device-{i:02}")).collect();
+    let removal_commit = creator.remove_members(removed_ids)?;
+    assert_eq!(creator.members()?.len(), member_count + 1 - 10);
+
+    for (i, member) in members.iter().enumerate() {
+        let result = member.process(removal_commit.clone())?;
+        if i < 10 {
+            assert_eq!(result, ReceivedMessage::Removed);
+        } else {
+            assert!(matches!(result, ReceivedMessage::GroupUpdated { .. }));
+        }
+    }
+
+    // Remaining 14 members decrypt post-removal traffic; removed devices cannot.
+    let after = creator.encrypt(b"after bulk removal".to_vec())?;
+    for (i, member) in members.iter().enumerate() {
+        if i < 10 {
+            assert!(member.process(after.clone()).is_err());
+        } else {
+            assert_eq!(
+                member.process(after.clone())?,
+                application("creator", b"after bulk removal")
+            );
+        }
+    }
+
+    // Verify the post-removal CNSA group snapshot stays bounded and restores cleanly.
+    let storage_key = generate_storage_key();
+    let snapshot = creator.export_state(storage_key.clone())?;
+    assert!(
+        snapshot.len() < 2 * 1024 * 1024,
+        "25-device CNSA snapshot unexpectedly large: {} bytes",
+        snapshot.len()
+    );
+    let restored = MlsClient::restore_state(snapshot, storage_key)?;
+    assert_eq!(restored.members()?.len(), member_count + 1 - 10);
+    Ok(())
+}
