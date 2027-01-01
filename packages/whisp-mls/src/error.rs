@@ -25,6 +25,13 @@ pub enum MlsError {
     // Do not include library Debug output: it can contain sensitive protocol data.
     #[error("MLS {operation} failed. {recovery}")]
     Protocol { operation: String, recovery: String },
+    #[error(
+        "Local encryption state for conversation {conversation_id} was lost ({reason}). Other conversations and queued whisps are intact."
+    )]
+    ConversationStateLost {
+        conversation_id: String,
+        reason: String,
+    },
 }
 
 impl MlsError {
@@ -32,6 +39,13 @@ impl MlsError {
         Self::Protocol {
             operation: operation.into(),
             recovery: "Check the message, membership, and delivery order before retrying.".into(),
+        }
+    }
+
+    pub(crate) fn conversation_state_lost(conversation_id: &str, reason: &str) -> Self {
+        Self::ConversationStateLost {
+            conversation_id: conversation_id.into(),
+            reason: reason.into(),
         }
     }
 

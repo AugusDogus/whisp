@@ -651,10 +651,11 @@ impl WhispCore {
         let device = self.device(&session, DeviceAccess::Existing).await?;
         let config = self.mls_config(&session, &device);
         let lease = lease(&device.root).await?;
-        let result = whisp_mls::reshare_held_whisps(config)
-            .await
-            .map_err(CoreError::from);
-        drop(lease);
+        let result = blocking(move || {
+            let _lease = lease;
+            whisp_mls::reshare_held_whisps_locked(&_lease, &config).map_err(CoreError::from)
+        })
+        .await;
         self.authorized(&session, result).await
     }
 

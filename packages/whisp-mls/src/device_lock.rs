@@ -8,6 +8,7 @@ use std::{
 
 #[derive(uniffi::Object)]
 pub struct DeviceLease {
+    root: String,
     file: Mutex<Option<File>>,
 }
 impl DeviceLease {
@@ -18,13 +19,25 @@ impl DeviceLease {
     pub(crate) fn try_acquire(root: &str) -> Result<Option<Self>, MlsError> {
         Self::open(root, true)
     }
+    pub(crate) fn verify_root(&self, root: &str) -> Result<(), MlsError> {
+        let held = self
+            .file
+            .lock()
+            .map_err(|_| MlsError::SessionUnavailable)?
+            .is_some();
+        if !held || self.root != root.trim_end_matches('/') {
+            return Err(MlsError::protocol("device lock scope verification"));
+        }
+        Ok(())
+    }
     fn open(root: &str, nonblocking: bool) -> Result<Option<Self>, MlsError> {
+        let normalized = root.trim_end_matches('/').to_owned();
         let file = OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
-            .open(format!("{}.lock", root.trim_end_matches('/')))
+            .open(format!("{normalized}.lock"))
             .map_err(|_| MlsError::protocol("device lock creation"))?;
         let result = if nonblocking {
             file.try_lock_exclusive()
@@ -39,6 +52,7 @@ impl DeviceLease {
             Ok(()) => (),
         }
         Ok(Some(Self {
+            root: normalized,
             file: Mutex::new(Some(file)),
         }))
     }

@@ -1,5 +1,6 @@
 //! Native sender uses the same versioned, encrypted records as foreground receives.
 //! All entry points require the caller's cross-process device lease.
+use crate::device_lock::DeviceLease;
 use crate::send_api::{Api, SendConfig};
 use crate::{
     MlsCiphersuite, MlsClient, MlsError, ReceivedMessage, decode_base64, encode_base64, open_local,
@@ -96,6 +97,32 @@ fn path(c: &SendConfig, id: &str) -> Result<String, MlsError> {
 }
 fn restore(c: &SendConfig, snapshot: &str) -> Result<MlsClient, MlsError> {
     MlsClient::restore_state(decode_base64(snapshot.into())?, c.storage_key.clone())
+}
+fn identity_readable(c: &SendConfig) -> bool {
+    let identity_path = format!("{}/identity.age", c.root.trim_end_matches('/'));
+    let Ok(encoded) = fs::read_to_string(identity_path) else {
+        return false;
+    };
+    restore(c, &encoded).is_ok()
+}
+pub(super) fn restore_conversation(
+    c: &SendConfig,
+    id: &str,
+    snapshot: &str,
+) -> Result<MlsClient, MlsError> {
+    match restore(c, snapshot) {
+        Ok(client) => Ok(client),
+        Err(error) => {
+            if identity_readable(c) {
+                Err(MlsError::conversation_state_lost(
+                    id,
+                    "conversation snapshot could not be restored",
+                ))
+            } else {
+                Err(error)
+            }
+        }
+    }
 }
 fn read(path: &str) -> Result<String, MlsError> {
     fs::read_to_string(path).map_err(|_| MlsError::protocol("conversation state read"))
@@ -263,11 +290,59 @@ fn load(c: &SendConfig, id: &str) -> Result<Option<Record>, MlsError> {
     let encoded = match fs::read_to_string(path(c, id)?) {
         Ok(encoded) => encoded,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(_) => return Err(MlsError::protocol("conversation state read")),
+        Err(_) => {
+            return Err(if identity_readable(c) {
+                MlsError::conversation_state_lost(id, "conversation state could not be read")
+            } else {
+                MlsError::protocol("conversation state read")
+            });
+        }
     };
-    serde_json::from_str(&open_local(decode_base64(encoded)?, c.storage_key.clone())?)
-        .map(Some)
-        .map_err(|_| MlsError::protocol("conversation state decoding"))
+    let decoded = decode_base64(encoded)
+        .and_then(|bytes| open_local(bytes, c.storage_key.clone()))
+        .and_then(|text| {
+            serde_json::from_str::<Record>(&text)
+                .map_err(|_| MlsError::protocol("conversation state decoding"))
+        });
+    match decoded {
+        Ok(record) => Ok(Some(record)),
+        Err(_) => Err(if identity_readable(c) {
+            MlsError::conversation_state_lost(id, "conversation state could not be decoded")
+        } else {
+            MlsError::protocol("conversation state decoding")
+        }),
+    }
+}
+
+/// Replaces one lost or unreadable conversation on the server and deletes only
+/// its local state file, keeping device identity, other conversations, and
+/// queued sends intact. Returns `true` when the server retired the broken
+/// session and created a replacement.
+pub(crate) fn recover_conversation(api: &Api, id: &str) -> Result<bool, MlsError> {
+    let file = path(api.config, id)?;
+    if !identity_readable(api.config) {
+        return Err(MlsError::protocol("device identity verification"));
+    }
+    #[derive(Deserialize)]
+    struct Replaced {
+        replaced: bool,
+    }
+    let replaced = match api.call::<Replaced>(
+        "replaceConversation",
+        true,
+        json!({"deviceId": api.config.device_id, "conversationId": id}),
+    ) {
+        Ok(result) => result.replaced,
+        // Older backends without targeted replacement keep the original error path.
+        Err(MlsError::Request { status: 404, .. }) => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    match fs::remove_file(file) {
+        Ok(()) => (),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+        Err(_) => return Err(MlsError::protocol("corrupt conversation state removal")),
+    }
+    Ok(replaced)
 }
 
 fn cached_descriptor(
@@ -463,11 +538,16 @@ fn sync(
             retire(api, id, &mut current)?;
             state = Some(current);
         }
-        let mut current =
-            state.ok_or_else(|| MlsError::protocol("missing private conversation state"))?;
+        let mut current = state.ok_or_else(|| {
+            if identity_readable(c) {
+                MlsError::conversation_state_lost(id, "private conversation state is missing")
+            } else {
+                MlsError::protocol("missing private conversation state")
+            }
+        })?;
         let empty = result.events.is_empty();
         if !empty {
-            let client = restore(c, &current.snapshot)?;
+            let client = restore_conversation(c, id, &current.snapshot)?;
             for event in result.events {
                 if event.sequence != current.cursor + 1 {
                     return Err(MlsError::protocol("MLS event sequence verification"));
@@ -742,7 +822,7 @@ fn publish_descriptor(
     let ciphersuite = suite::parse(operation.ciphersuite)?;
     pin(&c.root, &operation.members, ciphersuite)?;
     let client = match &current {
-        Some(s) => restore(c, &s.snapshot)?,
+        Some(s) => restore_conversation(c, id, &s.snapshot)?,
         None => restore(
             c,
             &read(&format!("{}/identity.age", c.root.trim_end_matches('/')))?,
@@ -856,6 +936,100 @@ fn publish_descriptor(
     )
 }
 
+fn sync_native_conversation_inner(
+    config: &SendConfig,
+    conversation_id: &str,
+) -> Result<String, MlsError> {
+    let (current, _) = sync(&Api::new(config)?, conversation_id, None)?;
+    serde_json::to_string(&current.map(|s| s.descriptors))
+        .map_err(|_| MlsError::protocol("received descriptor encoding"))
+}
+
+fn forget_native_descriptor_inner(
+    config: &SendConfig,
+    conversation_id: &str,
+    message_id: &str,
+) -> Result<(), MlsError> {
+    let api = Api::new(config)?;
+    if let (Some(mut current), _) = recover(&api, conversation_id)? {
+        if current.descriptors.remove(message_id).is_none() {
+            return Ok(());
+        }
+        save(
+            config,
+            conversation_id,
+            &Record {
+                current: Some(current),
+                pending: None,
+            },
+        )?;
+    }
+    Ok(())
+}
+
+/// Synchronizes one conversation while the caller keeps `lease` alive on the
+/// blocking thread (cancellation-safe).
+pub fn sync_native_conversation_locked(
+    lease: &DeviceLease,
+    config: &str,
+    conversation_id: &str,
+) -> Result<String, MlsError> {
+    let config = SendConfig::parse(config)?;
+    lease.verify_root(&config.root)?;
+    sync_native_conversation_inner(&config, conversation_id)
+}
+
+/// Reads one cached authenticated descriptor while the caller keeps `lease`
+/// alive on the blocking thread (cancellation-safe).
+pub fn read_native_descriptor_locked(
+    lease: &DeviceLease,
+    config: &str,
+    conversation_id: &str,
+    message_id: &str,
+) -> Result<Option<String>, MlsError> {
+    let config = SendConfig::parse(config)?;
+    lease.verify_root(&config.root)?;
+    cached_descriptor(&config, conversation_id, message_id)
+}
+
+/// Reads multiple cached authenticated descriptors while the caller keeps
+/// `lease` alive on the blocking thread (cancellation-safe).
+pub fn read_native_descriptors_locked(
+    lease: &DeviceLease,
+    config: &str,
+    conversation_id: &str,
+    message_ids: &[String],
+) -> Result<Vec<Option<String>>, MlsError> {
+    let config = SendConfig::parse(config)?;
+    lease.verify_root(&config.root)?;
+    cached_descriptors(&config, conversation_id, message_ids)
+}
+
+/// Retires one consumed descriptor while the caller keeps `lease` alive on the
+/// blocking thread (cancellation-safe).
+pub fn forget_native_descriptor_locked(
+    lease: &DeviceLease,
+    config: &str,
+    conversation_id: &str,
+    message_id: &str,
+) -> Result<(), MlsError> {
+    let config = SendConfig::parse(config)?;
+    lease.verify_root(&config.root)?;
+    forget_native_descriptor_inner(&config, conversation_id, message_id)
+}
+
+/// Recovers one lost or unreadable conversation while the caller keeps `lease`
+/// alive on the blocking thread (cancellation-safe).
+pub fn recover_native_conversation_locked(
+    lease: &DeviceLease,
+    config: &str,
+    conversation_id: &str,
+) -> Result<bool, MlsError> {
+    let config = SendConfig::parse(config)?;
+    lease.verify_root(&config.root)?;
+    recover_conversation(&Api::new(&config)?, conversation_id)
+}
+
 /// The caller holds its device lease, shared with native sends, across this call.
 #[uniffi::export(async_runtime = "tokio")]
 pub async fn sync_native_conversation(
@@ -864,9 +1038,7 @@ pub async fn sync_native_conversation(
 ) -> Result<String, MlsError> {
     tokio::task::spawn_blocking(move || {
         let config = SendConfig::parse(&config)?;
-        let (current, _) = sync(&Api::new(&config)?, &conversation_id, None)?;
-        serde_json::to_string(&current.map(|s| s.descriptors))
-            .map_err(|_| MlsError::protocol("received descriptor encoding"))
+        sync_native_conversation_inner(&config, &conversation_id)
     })
     .await
     .map_err(|_| MlsError::protocol("conversation synchronization worker"))?
@@ -910,21 +1082,7 @@ pub async fn forget_native_descriptor(
 ) -> Result<(), MlsError> {
     tokio::task::spawn_blocking(move || {
         let config = SendConfig::parse(&config)?;
-        let api = Api::new(&config)?;
-        if let (Some(mut current), _) = recover(&api, &conversation_id)? {
-            if current.descriptors.remove(&message_id).is_none() {
-                return Ok(());
-            }
-            save(
-                &config,
-                &conversation_id,
-                &Record {
-                    current: Some(current),
-                    pending: None,
-                },
-            )?;
-        }
-        Ok(())
+        forget_native_descriptor_inner(&config, &conversation_id, &message_id)
     })
     .await
     .map_err(|_| MlsError::protocol("descriptor retirement worker"))?

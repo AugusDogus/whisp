@@ -437,5 +437,74 @@ export function registerConversationTests() {
         ).not.toContain(draft.draftId);
       }
     });
+    test("replaceConversation retires one lost session, rebinds unpublished drafts, and preserves published ones", async () => {
+      const initial = await prepare();
+      // Revision-0 sessions have no private state yet and are not replaced.
+      expect(
+        await sender.replaceConversation({
+          deviceId: senderDevice,
+          conversationId: initial.conversationId,
+        }),
+      ).toEqual({ replaced: false, conversationId: initial.conversationId });
+
+      const first = await begin(initial.conversationId);
+      await sender.append({ ...first.request, draftId: initial.draftId });
+
+      // A non-member user cannot replace the conversation.
+      const outsiderDevice = crypto.randomUUID();
+      await outsider.register({ deviceId: outsiderDevice, signatureKey });
+      await expect(
+        outsider.replaceConversation({
+          deviceId: outsiderDevice,
+          conversationId: initial.conversationId,
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+      // An unpublished second draft starts bound to the established session.
+      const unpublished = await prepare();
+      expect(unpublished.conversationId).toBe(initial.conversationId);
+
+      // Targeted replacement retires only this conversation and opens a new one.
+      const replaced = await sender.replaceConversation({
+        deviceId: senderDevice,
+        conversationId: initial.conversationId,
+      });
+      expect(replaced.replaced).toBe(true);
+      const replacementId = replaced.conversationId;
+      if (!replacementId) throw new Error("Missing replacement conversation");
+      expect(replacementId).not.toBe(initial.conversationId);
+
+      // Calling replaceConversation again on the already-retired ID is idempotent.
+      expect(
+        await sender.replaceConversation({
+          deviceId: senderDevice,
+          conversationId: initial.conversationId,
+        }),
+      ).toEqual({ replaced: true, conversationId: replacementId });
+
+      // Re-preparing the unpublished draft rebinds it to the replacement session.
+      const rebound = await sender.prepare({
+        deviceId: senderDevice,
+        recipients: ["bob"],
+        draftId: unpublished.draftId,
+      });
+      expect(rebound.conversations.map((c) => c.id)).toEqual([replacementId]);
+
+      // The already-published draft stays bound to its original session.
+      expect(
+        await sender.prepare({
+          deviceId: senderDevice,
+          recipients: ["bob"],
+          draftId: initial.draftId,
+        }),
+      ).toMatchObject({ conversations: [{ id: initial.conversationId }] });
+
+      // New sends use the replacement session with replacesId pointing back.
+      const [replacementRow] = await db
+        .select()
+        .from(schema.MlsConversation)
+        .where(eq(schema.MlsConversation.id, replacementId));
+      expect(replacementRow?.replacesId).toBe(initial.conversationId);
+    });
   });
 }

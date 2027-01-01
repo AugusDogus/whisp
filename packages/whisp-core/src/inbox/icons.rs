@@ -157,8 +157,13 @@ impl WhispCore {
         device: &Device,
     ) -> Result<std::sync::Arc<whisp_mls::DeviceLease>, CoreError> {
         let lease = device::lease(&device.root).await?;
+        let guard = std::sync::Arc::clone(&lease);
         let device = device.clone();
-        blocking(move || device.check_manifest()).await?;
+        blocking(move || {
+            let _guard = guard;
+            device.check_manifest()
+        })
+        .await?;
         Ok(lease)
     }
 
@@ -171,24 +176,25 @@ impl WhispCore {
         let device = self.device(session, DeviceAccess::Existing).await?;
         let config = self.mls_config(session, &device);
         let lease = self.icon_lease(&device).await?;
-        let mut kinds = HashMap::new();
-        for (conversation, deliveries) in unknown {
-            let descriptors = whisp_mls::read_native_descriptors(
-                config.clone(),
-                conversation.clone(),
-                deliveries.iter().map(|d| d.message_id.clone()).collect(),
-            )
-            .await
-            .unwrap_or_default();
-            for (delivery, text) in deliveries.iter().zip(descriptors) {
-                let descriptor = text.and_then(|text| serde_json::from_str(&text).ok());
-                if let Some(kind) = descriptor.and_then(|d| verified_kind(delivery, &d)) {
-                    kinds.insert(delivery.message_id.clone(), kind);
+        let unknown = unknown.to_vec();
+        blocking(move || {
+            let _lease = lease;
+            let mut kinds = HashMap::new();
+            for (conversation, deliveries) in &unknown {
+                let ids: Vec<String> = deliveries.iter().map(|d| d.message_id.clone()).collect();
+                let descriptors =
+                    whisp_mls::read_native_descriptors_locked(&_lease, &config, conversation, &ids)
+                        .unwrap_or_default();
+                for (delivery, text) in deliveries.iter().zip(descriptors) {
+                    let descriptor = text.and_then(|text| serde_json::from_str(&text).ok());
+                    if let Some(kind) = descriptor.and_then(|d| verified_kind(delivery, &d)) {
+                        kinds.insert(delivery.message_id.clone(), kind);
+                    }
                 }
             }
-        }
-        drop(lease);
-        Ok(kinds)
+            Ok(kinds)
+        })
+        .await
     }
 
     /// Syncs one conversation and publishes its kinds. The device lease is
@@ -212,12 +218,24 @@ impl WhispCore {
         if self.account_epoch() != work.epoch {
             return Ok(false);
         }
-        let synced = whisp_mls::sync_native_conversation(
-            self.mls_config(&work.session, device),
-            conversation,
-        )
-        .await;
-        drop(lease);
+        let config = self.mls_config(&work.session, device);
+        let synced = blocking(move || {
+            let _lease = lease;
+            let result =
+                whisp_mls::sync_native_conversation_locked(&_lease, &config, &conversation);
+            if let Err(MlsError::ConversationStateLost {
+                conversation_id, ..
+            }) = &result
+            {
+                let _ = whisp_mls::recover_native_conversation_locked(
+                    &_lease,
+                    &config,
+                    conversation_id,
+                );
+            }
+            Ok(result)
+        })
+        .await?;
         if matches!(synced, Err(MlsError::Transport)) {
             // The server's list version won't change when connectivity returns.
             // Retry on the next poll without marking these icons as unavailable.

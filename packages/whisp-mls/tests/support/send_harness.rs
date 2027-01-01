@@ -88,12 +88,27 @@ impl SendHarness {
         let applications_enabled = capabilities == Capabilities::Applications;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let f = Fixture::new(&format!("http://{}", listener.local_addr().unwrap()));
-        let conversation = new_id();
+        let mut conversation = new_id();
         let conversation_for_receive = conversation.clone();
         let operation = new_id();
         let receiver_id = new_id();
         let receiver = MlsClient::new(receiver_id.clone()).unwrap();
-        let package = encode_base64(receiver.key_package_for(ciphersuite).unwrap());
+        let mut package = encode_base64(receiver.key_package_for(ciphersuite).unwrap());
+        let receiver_for_server = MlsClient::restore_state(
+            receiver
+                .export_state(
+                    serde_json::from_str::<Value>(&f.config).unwrap()["storageKey"]
+                        .as_str()
+                        .unwrap()
+                        .into(),
+                )
+                .unwrap(),
+            serde_json::from_str::<Value>(&f.config).unwrap()["storageKey"]
+                .as_str()
+                .unwrap()
+                .into(),
+        )
+        .unwrap();
         let sender = MlsClient::restore_state(
             decode_base64(fs::read_to_string(f.root.join("identity.age")).unwrap()).unwrap(),
             serde_json::from_str::<Value>(&f.config).unwrap()["storageKey"]
@@ -289,6 +304,19 @@ impl SendHarness {
                         }
                     }
                     "/api/trpc/mls.settle" => json!({"revision":revision}),
+                    "/api/trpc/mls.replaceConversation" => {
+                        if input["json"]["conversationId"] == json!(conversation) && revision > 0 {
+                            conversation = new_id();
+                            revision = 0;
+                            application_revision = None;
+                            package = encode_base64(
+                                receiver_for_server.key_package_for(ciphersuite).unwrap(),
+                            );
+                            json!({"replaced":true,"conversationId":conversation})
+                        } else {
+                            json!({"replaced":false,"conversationId":conversation})
+                        }
+                    }
                     "/api/uploadthing" => {
                         json!([{"url":"https://upload.example.test/signed-ciphertext"}])
                     }

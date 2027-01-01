@@ -1102,27 +1102,63 @@ impl WhispCore {
         message_id: &str,
     ) -> Result<Option<Descriptor>, CoreError> {
         let config = self.mls_config(session, device);
+        let conversation_id = conversation_id.to_owned();
+        let message_id = message_id.to_owned();
         let lease = device::lease(&device.root).await?;
-        let result: Result<Option<Value>, CoreError> = async {
-            if let Some(text) = whisp_mls::read_native_descriptor(
-                config.clone(),
-                conversation_id.into(),
-                message_id.into(),
-            )
-            .await?
-            {
-                return Ok(Some(
-                    serde_json::from_str(&text).map_err(|_| descriptor_invalid())?,
-                ));
+        let result: Result<Option<Value>, CoreError> = blocking(move || {
+            let _lease = lease;
+            let cached = whisp_mls::read_native_descriptor_locked(
+                &_lease,
+                &config,
+                &conversation_id,
+                &message_id,
+            );
+            match cached {
+                Ok(Some(text)) => {
+                    return Ok(Some(
+                        serde_json::from_str(&text).map_err(|_| descriptor_invalid())?,
+                    ));
+                }
+                Ok(None) => {}
+                Err(whisp_mls::MlsError::ConversationStateLost {
+                    conversation_id: lost_id,
+                    reason,
+                }) => {
+                    let _ =
+                        whisp_mls::recover_native_conversation_locked(&_lease, &config, &lost_id);
+                    return Err(whisp_mls::MlsError::ConversationStateLost {
+                        conversation_id: lost_id,
+                        reason,
+                    }
+                    .into());
+                }
+                Err(error) => return Err(error.into()),
             }
-            let synced =
-                whisp_mls::sync_native_conversation(config, conversation_id.into()).await?;
+            let synced = match whisp_mls::sync_native_conversation_locked(
+                &_lease,
+                &config,
+                &conversation_id,
+            ) {
+                Ok(synced) => synced,
+                Err(whisp_mls::MlsError::ConversationStateLost {
+                    conversation_id: lost_id,
+                    reason,
+                }) => {
+                    let _ =
+                        whisp_mls::recover_native_conversation_locked(&_lease, &config, &lost_id);
+                    return Err(whisp_mls::MlsError::ConversationStateLost {
+                        conversation_id: lost_id,
+                        reason,
+                    }
+                    .into());
+                }
+                Err(error) => return Err(error.into()),
+            };
             let mut all: Option<BTreeMap<String, Value>> =
                 serde_json::from_str(&synced).map_err(|_| descriptor_invalid())?;
-            Ok(all.as_mut().and_then(|all| all.remove(message_id)))
-        }
+            Ok(all.as_mut().and_then(|all| all.remove(&message_id)))
+        })
         .await;
-        drop(lease);
         let value = self.authorized(session, result).await?;
         value
             .map(|value| serde_json::from_value(value).map_err(|_| descriptor_invalid()))

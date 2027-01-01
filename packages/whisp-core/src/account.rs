@@ -140,8 +140,13 @@ impl WhispCore {
             let session = self.active_session().await?;
             let paths = AccountPaths::new(&self.config.app_data_dir, &session.account.id);
             let lease = crate::device::lease(&paths.root).await?;
+            let guard = Arc::clone(&lease);
             let root = paths.root.clone();
-            let current = blocking(move || manifest_device_id(&root)).await?;
+            let current = blocking(move || {
+                let _guard = guard;
+                manifest_device_id(&root)
+            })
+            .await?;
             if current != confirmed_device_id {
                 return Err(CoreError::AccountChanged {
                     operation: "encryption reset".into(),
@@ -203,6 +208,35 @@ impl WhispCore {
 }
 
 impl WhispCore {
+    /// Targeted recovery for one conversation whose local encrypted state was
+    /// lost or corrupted. Retires only that conversation on the server (so the
+    /// next send establishes a fresh session) and deletes only its local state
+    /// file, preserving the device identity, unrelated conversations, and all
+    /// queued sends.
+    pub async fn recover_conversation(&self, conversation_id: String) -> Result<bool, CoreError> {
+        if uuid::Uuid::parse_str(&conversation_id).is_err() {
+            return Err(CoreError::input(
+                "conversation_id",
+                "must be a valid conversation UUID",
+            ));
+        }
+        let session = self.active_session().await?;
+        let device = self
+            .device(&session, crate::device::DeviceAccess::Existing)
+            .await?;
+        let config = self.mls_config(&session, &device);
+        let lease = crate::device::lease(&device.root).await?;
+        let checked = device.clone();
+        let result = blocking(move || {
+            let _lease = lease;
+            checked.check_manifest()?;
+            whisp_mls::recover_native_conversation_locked(&_lease, &config, &conversation_id)
+                .map_err(CoreError::from)
+        })
+        .await;
+        self.authorized(&session, result).await
+    }
+
     /// This install's device ID for the session's account, without creating it.
     async fn local_device_id(&self, session: &ActiveSession) -> Result<Option<String>, CoreError> {
         let root = AccountPaths::new(&self.config.app_data_dir, &session.account.id).root;

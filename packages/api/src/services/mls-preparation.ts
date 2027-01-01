@@ -1,4 +1,6 @@
 /* eslint-disable unicorn/no-array-sort -- Every sorted array is newly allocated. */
+import { TRPCError } from "@trpc/server";
+
 import { and, eq, exists, gt, inArray, isNull, or } from "@acme/db";
 import {
   MlsConversation,
@@ -13,6 +15,7 @@ import {
 
 import { ContentAccess } from "./content-access";
 import {
+  conversationUsers,
   directRecipient,
   mlsConflict,
   requireDevice,
@@ -252,7 +255,8 @@ export async function prepareMlsDraft(
     if (
       prior &&
       (published.some((entry) => entry.conversationId === prior.id) ||
-        (!incomplete.has(prior.id) &&
+        (prior.scope === scope.scope &&
+          !incomplete.has(prior.id) &&
           canSend(prior, input.deviceId) &&
           (prior.revision > 0 ||
             (await choose(scope.users, prior)).ciphersuite ===
@@ -475,4 +479,77 @@ async function conversationReadiness(
       }
     return { id, recipientId, ready };
   });
+}
+
+/**
+ * Retires one active conversation whose local private state was lost on
+ * `input.deviceId` and opens a fresh canonical session in its place, keeping
+ * the device identity, unrelated conversations, and suite protections intact.
+ */
+export async function replaceMlsConversation(
+  tx: MlsDatabase,
+  me: string,
+  input: { deviceId: string; conversationId: string },
+) {
+  await requireDevice(tx, me, input.deviceId);
+  const [conversation] = await tx
+    .select()
+    .from(MlsConversation)
+    .where(eq(MlsConversation.id, input.conversationId));
+  if (
+    !conversation ||
+    !(await conversationUsers(tx, conversation)).includes(me)
+  )
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "You are not a member of this encrypted conversation.",
+    });
+  if (conversation.scope.startsWith('["retired",')) {
+    const parsed: unknown = JSON.parse(conversation.scope);
+    const canonical =
+      Array.isArray(parsed) && typeof parsed[1] === "string" ? parsed[1] : null;
+    if (!canonical)
+      return { replaced: false, conversationId: null as string | null };
+    const [active] = await tx
+      .select({ id: MlsConversation.id })
+      .from(MlsConversation)
+      .where(eq(MlsConversation.scope, canonical));
+    return {
+      replaced: Boolean(active && active.id !== conversation.id),
+      conversationId: active?.id ?? null,
+    };
+  }
+  if (
+    conversation.revision === 0 ||
+    !conversation.members.some((member) => member.deviceId === input.deviceId)
+  )
+    return { replaced: false, conversationId: conversation.id };
+
+  const users = await conversationUsers(tx, conversation);
+  const devicesByUser = await suiteDevices(tx, users, input.deviceId);
+  const selection = MlsCiphersuite.select({
+    devices: users.flatMap((user) => devicesByUser.get(user) ?? []),
+    replacing: conversation,
+  });
+  if (selection.kind === "refused")
+    mlsConflict(
+      `${selection.deviceIds.length} device(s) that already used post-quantum encryption in this conversation now report classical encryption only, so whisp will not lower its protection. Nothing was changed. Remove and re-add the affected device, then retry.`,
+    );
+
+  await tx
+    .update(MlsConversation)
+    .set({ scope: retiredScope(conversation.scope, conversation.id) })
+    .where(eq(MlsConversation.id, conversation.id));
+  const created = {
+    id: crypto.randomUUID(),
+    scope: conversation.scope,
+    users,
+    groupId: conversation.groupId,
+    members: [],
+    ciphersuite: selection.ciphersuite,
+    replacesId: conversation.id,
+    downgrade: selection.downgrade,
+  } satisfies typeof MlsConversation.$inferInsert;
+  await tx.insert(MlsConversation).values(created);
+  return { replaced: true, conversationId: created.id };
 }
