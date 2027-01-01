@@ -1,7 +1,7 @@
 import { TRPCError, type TRPCRouterRecord } from "@trpc/server";
 import { z } from "zod/v4";
 
-import { and, desc, eq, gt, inArray, isNull } from "@acme/db";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, or } from "@acme/db";
 import {
   MlsDevice,
   MlsOperation,
@@ -149,28 +149,40 @@ export const mlsRouter = {
     .input(z.object({ deviceId: id }))
     .query(async ({ ctx, input }) => {
       await requireDevice(ctx.db, ctx.session.user.id, input.deviceId);
+      const now = new Date();
+      // Filter in SQL and avoid reading KeyPackage / Welcome wire payloads.
       const rows = await ctx.db
         .select({
-          key: MlsKeyPackage,
-          operation: MlsOperation,
-          welcome: MlsWelcome,
+          id: MlsKeyPackage.id,
+          sourceId: MlsKeyPackage.sourceId,
         })
         .from(MlsKeyPackage)
         .leftJoin(MlsOperation, eq(MlsOperation.id, MlsKeyPackage.operationId))
         .leftJoin(MlsWelcome, eq(MlsWelcome.keyPackageId, MlsKeyPackage.id))
-        .where(eq(MlsKeyPackage.deviceId, input.deviceId));
-      const now = new Date();
-      const retained = rows
-        .filter(({ key, operation, welcome }) =>
-          welcome
-            ? !welcome.acknowledgedAt
-            : operation
-              ? operation.revision === null && operation.expiresAt > now
-              : key.expiresAt > now,
-        )
-        // Claims of a last-resort key keep its shared private key file.
-        .map(({ key }) => key.sourceId ?? key.id);
-      return [...new Set(retained)];
+        .where(
+          and(
+            eq(MlsKeyPackage.deviceId, input.deviceId),
+            or(
+              and(
+                isNotNull(MlsWelcome.keyPackageId),
+                isNull(MlsWelcome.acknowledgedAt),
+              ),
+              and(
+                isNull(MlsWelcome.keyPackageId),
+                isNotNull(MlsOperation.id),
+                isNull(MlsOperation.revision),
+                gt(MlsOperation.expiresAt, now),
+              ),
+              and(
+                isNull(MlsWelcome.keyPackageId),
+                isNull(MlsOperation.id),
+                gt(MlsKeyPackage.expiresAt, now),
+              ),
+            ),
+          ),
+        );
+      // Claims of a last-resort key keep its shared private key file.
+      return [...new Set(rows.map((key) => key.sourceId ?? key.id))];
     }),
   publish: protectedProcedure
     .input(

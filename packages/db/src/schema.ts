@@ -527,9 +527,12 @@ export const MlsEvent = sqliteTable(
       .references(() => MlsConversation.id, { onDelete: "cascade" }),
     sequence: t.integer().notNull(),
     entry: t.text({ mode: "json" }).$type<MlsLogEntry>().notNull(),
+    // Null on legacy rows predating 90-day MLS event retention.
+    createdAt: t.integer({ mode: "timestamp" }),
   }),
   (t) => [
     uniqueIndex("mls_event_sequence_idx").on(t.conversationId, t.sequence),
+    index("mls_event_createdAt_idx").on(t.createdAt),
   ],
 );
 export const MlsWelcome = sqliteTable(

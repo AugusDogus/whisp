@@ -506,5 +506,30 @@ export function registerConversationTests() {
         .where(eq(schema.MlsConversation.id, replacementId));
       expect(replacementRow?.replacesId).toBe(initial.conversationId);
     });
+    test("sync reports historyPruned when older events were pruned past a device's cursor", async () => {
+      const first = await prepare();
+      const op1 = await begin(first.conversationId);
+      await sender.append({ ...op1.request, draftId: first.draftId });
+      // Events 1 (commit) and 2 (application) exist; simulate pruning seq 2's predecessor after 90d.
+      await db.delete(schema.MlsEvent).where(eq(schema.MlsEvent.sequence, 2));
+      const second = await prepare();
+      const op2 = await begin(second.conversationId, 2);
+      await sender.append({ ...op2.request, draftId: second.draftId });
+      // Now seq 1, 3, 4 exist while seq 2 is pruned: syncing from after=1 hits a gap.
+      const gapped = await sender.sync({
+        deviceId: senderDevice,
+        conversationId: first.conversationId,
+        after: 1,
+      });
+      expect(gapped.historyPruned).toBe(true);
+      expect(gapped.events[0]?.sequence).toBe(3);
+
+      const contiguous = await sender.sync({
+        deviceId: senderDevice,
+        conversationId: first.conversationId,
+        after: 2,
+      });
+      expect(contiguous.historyPruned).toBe(false);
+    });
   });
 }

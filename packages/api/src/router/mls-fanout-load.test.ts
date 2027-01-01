@@ -78,6 +78,7 @@ CREATE TABLE message_delivery (id TEXT PRIMARY KEY, messageId TEXT, recipientId 
       "0014_view_claim.sql",
       "0018_encrypted_receipts.sql",
       "0022_mls_pq_signature_key.sql",
+      "0025_mls_event_created_at.sql",
     ])
       await sqld.client.executeMultiple(
         await Bun.file(

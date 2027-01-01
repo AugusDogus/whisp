@@ -336,3 +336,83 @@ fn warm_send_uses_atomic_begin_and_prunes_retired_descriptors() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn conversation_journal_writes_version_reads_legacy_unversioned_and_rejects_future_versions() {
+    let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    fs::create_dir_all(root.join("conversations")).unwrap();
+    let key = crate::generate_storage_key();
+    let identity = MlsClient::new(uuid::Uuid::new_v4().to_string()).unwrap();
+    fs::write(
+        root.join("identity.age"),
+        encode_base64(identity.export_state(key.clone()).unwrap()),
+    )
+    .unwrap();
+    let config = SendConfig {
+        root: root.to_string_lossy().into_owned(),
+        user_id: "alice".into(),
+        device_id: uuid::Uuid::new_v4().to_string(),
+        storage_key: key.clone(),
+        cookie: "session=test".into(),
+        base_url: "https://unused.invalid".into(),
+        uploadthing_version: String::new(),
+        allow_insecure_http: false,
+    };
+    let id = uuid::Uuid::new_v4().to_string();
+    let state = State {
+        snapshot: String::new(),
+        cursor: 3,
+        members: vec![Member {
+            device_id: config.device_id.clone(),
+            user_id: config.user_id.clone(),
+            signature_key: "pinned-key".into(),
+        }],
+        descriptors: BTreeMap::new(),
+        welcome_key_package_id: None,
+        last_key_update: None,
+        sent_since_key_update: 0,
+        outgoing: BTreeMap::new(),
+    };
+    save(
+        &config,
+        &id,
+        &Record {
+            current: Some(state),
+            pending: None,
+        },
+    )
+    .unwrap();
+
+    // Saved journal stamps explicit version 1.
+    let raw = fs::read_to_string(path(&config, &id).unwrap()).unwrap();
+    let text = open_local(decode_base64(raw).unwrap(), key.clone()).unwrap();
+    let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(value["version"], CONVERSATION_RECORD_VERSION);
+
+    // Legacy unversioned journal still loads cleanly.
+    value.as_object_mut().unwrap().remove("version");
+    fs::write(
+        path(&config, &id).unwrap(),
+        encode_base64(seal_local(value.to_string(), key.clone()).unwrap()),
+    )
+    .unwrap();
+    assert_eq!(
+        load(&config, &id).unwrap().unwrap().current.unwrap().cursor,
+        3
+    );
+
+    // Unknown future journal versions fail cleanly as Protocol (NOT
+    // ConversationStateLost) even when identity.age is readable.
+    value["version"] = json!(CONVERSATION_RECORD_VERSION + 1);
+    fs::write(
+        path(&config, &id).unwrap(),
+        encode_base64(seal_local(value.to_string(), key).unwrap()),
+    )
+    .unwrap();
+    assert!(matches!(
+        load(&config, &id),
+        Err(MlsError::Protocol { operation, .. })
+            if operation == "unsupported conversation journal version"
+    ));
+    fs::remove_dir_all(root).unwrap();
+}

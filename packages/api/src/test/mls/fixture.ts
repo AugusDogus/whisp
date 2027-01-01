@@ -196,6 +196,14 @@ await client.executeMultiple(
     ),
   ).text(),
 );
+await client.executeMultiple(
+  await Bun.file(
+    new URL(
+      "../../../../db/drizzle/0025_mls_event_created_at.sql",
+      import.meta.url,
+    ),
+  ).text(),
+);
 await client.execute(
   "ALTER TABLE `user` ADD `allowReplays` integer DEFAULT true NOT NULL;",
 );

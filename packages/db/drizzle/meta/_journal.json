@@ -176,6 +176,13 @@
       "when": 1798781127362,
       "tag": "0024_replay_support",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1798791555116,
+      "tag": "0025_mls_event_created_at",
+      "breakpoints": true
     }
   ]
 }

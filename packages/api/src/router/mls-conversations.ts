@@ -264,10 +264,15 @@ export const mlsConversationsRouter = {
         )
         .orderBy(asc(MlsEvent.sequence))
         .limit(100);
+      const historyPruned =
+        after > 0 &&
+        after < conversation.revision &&
+        (events.length === 0 || (events[0]?.sequence ?? 0) > after + 1);
       return {
         conversation,
         welcome: input.after < (welcome?.sequence ?? 0) ? welcome : null,
         events,
+        historyPruned,
         descriptorPublished: input.draftId
           ? await descriptorPublished(ctx.db, ctx.session.user.id, {
               deviceId: input.deviceId,
@@ -652,11 +657,13 @@ export const mlsConversationsRouter = {
             !draft.groupId && !input.reshare && Boolean(draft.receiptIds),
           ),
         });
+        const now = new Date();
         const events: (typeof MlsEvent.$inferInsert)[] = input.commits.map(
           (entry, index) => ({
             id: crypto.randomUUID(),
             conversationId: conversation.id,
             sequence: operation.baseRevision + index + 1,
+            createdAt: now,
             entry: { kind: "commit", data: entry.data, members: entry.members },
           }),
         );
@@ -664,6 +671,7 @@ export const mlsConversationsRouter = {
           id: crypto.randomUUID(),
           conversationId: conversation.id,
           sequence: revision,
+          createdAt: now,
           entry: {
             kind: "application",
             data: input.ciphertext,

@@ -90,6 +90,7 @@ describe.skipIf(!sqldBinary)("mls.publish under a stalled API", () => {
       "0010_mls_ciphersuites.sql",
       "0018_encrypted_receipts.sql",
       "0022_mls_pq_signature_key.sql",
+      "0025_mls_event_created_at.sql",
     ])
       await sqld.client.executeMultiple(
         await Bun.file(
