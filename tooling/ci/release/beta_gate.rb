@@ -70,12 +70,20 @@ module BetaGate
   end
 end
 
+# Usage: beta_gate.rb platforms   selects the platforms to build
+#        beta_gate.rb wait        returns once every check of this commit passed
 if $PROGRAM_NAME == __FILE__
   $stdout.sync = true
   sha = ENV.fetch("GITHUB_SHA")
   paths = BetaGate.read("git", "diff", "--no-renames", "--name-only", "-z", ENV.fetch("BEFORE_SHA"), sha).split("\0")
-  targets = BetaGate.platforms(paths)
-  abort "No native platform changed" if targets.empty?
-  BetaGate.wait_for_checks(paths, sha)
-  File.open(ENV.fetch("GITHUB_OUTPUT"), "a") { |f| f.puts "platforms=#{targets.size == 2 ? 'both' : targets.first}" }
+  case ARGV
+  when ["platforms"]
+    targets = BetaGate.platforms(paths)
+    abort "No native platform changed" if targets.empty?
+    File.open(ENV.fetch("GITHUB_OUTPUT"), "a") { |f| f.puts "platforms=#{targets.size == 2 ? 'both' : targets.first}" }
+  when ["wait"]
+    BetaGate.wait_for_checks(paths, sha)
+  else
+    abort "Usage: beta_gate.rb platforms|wait"
+  end
 end

@@ -61,6 +61,18 @@ runs:
         grep -q "Pkg.Revision = $version" "$ANDROID_HOME/ndk/$version/source.properties"
         echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$version" >> "$GITHUB_ENV"
 
+    # The runner image sets ANDROID_NDK_HOME to its own NDK, so point it at the pinned one.
+    - name: Install the Android NDK
+      if: steps.cache.outputs.cache-hit != 'true' && inputs.platform == 'android'
+      shell: bash
+      env:
+        TOOLCHAIN: ${{ inputs.toolchain }}
+      run: |
+        version="${TOOLCHAIN#ndk}"
+        yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" >/dev/null || true
+        grep -q "Pkg.Revision = $version" "$ANDROID_HOME/ndk/$version/source.properties"
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$version" >> "$GITHUB_ENV"
+
     # The Rust cache keeps ~/.cargo/bin, so this only compiles on a cache miss.
     - name: Install cargo-ndk
       if: steps.cache.outputs.cache-hit != 'true' && inputs.platform == 'android'
