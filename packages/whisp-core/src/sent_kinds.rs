@@ -1,9 +1,9 @@
 //! Photo or video, for whisps this device sent. The server stores encrypted
 //! whisps without a media type, so this record is what keeps an unopened sent
 //! whisp shown as a photo or video once its send job is gone (delivered jobs
-//! are removed from the send journal). Entries last [`MAX_AGE`], as the Expo
-//! app keeps its saved types (`MEDIA_KIND_MAX_AGE`).
-use crate::{CoreError, MediaKind, OutboxItem, OutboxStatus};
+//! are removed from the send journal). Entries last [`MAX_AGE`], as the
+//! removed Expo app kept its saved types (`MEDIA_KIND_MAX_AGE` in git history).
+use crate::{CoreError, MediaKind, OutboxItem, OutboxStatus, session::unix_ms};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -12,7 +12,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-pub(crate) const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,11 +25,6 @@ struct Entry {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct SentKinds(HashMap<String, Entry>);
 
-fn ms(time: SystemTime) -> u64 {
-    time.duration_since(UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-}
-
 impl SentKinds {
     pub(crate) fn kind(&self, message_id: &str) -> Option<MediaKind> {
         self.0.get(message_id).map(|entry| entry.kind)
@@ -38,12 +33,12 @@ impl SentKinds {
     /// Records every sent job of `jobs` younger than [`MAX_AGE`] at `now`,
     /// and drops older entries. Returns whether anything changed.
     pub(crate) fn update(&mut self, jobs: &[OutboxItem], now: SystemTime) -> bool {
-        let oldest = ms(now).saturating_sub(ms(UNIX_EPOCH + MAX_AGE));
+        let oldest = unix_ms(now).saturating_sub(unix_ms(UNIX_EPOCH + MAX_AGE));
         let before = self.0.len();
         self.0.retain(|_, entry| entry.sent_at_ms >= oldest);
         let mut changed = self.0.len() != before;
         for job in jobs.iter().filter(|job| job.status == OutboxStatus::Sent) {
-            let sent_at_ms = ms(job.created_at);
+            let sent_at_ms = unix_ms(job.created_at);
             if sent_at_ms >= oldest && !self.0.contains_key(&job.job_id) {
                 let entry = Entry {
                     kind: job.media_kind,

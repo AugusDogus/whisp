@@ -27,11 +27,7 @@ impl WhispCore {
     ) -> Result<(ActiveSession, Device, String), CoreError> {
         let session = self.active_session().await?;
         let device = self.device(&session, access).await?;
-        let config = device.mls_config(
-            &session.cookie,
-            self.api.base_url(),
-            self.config.allow_cleartext,
-        );
+        let config = self.mls_config(&session, &device);
         Ok((session, device, config))
     }
 
@@ -69,10 +65,7 @@ impl WhispCore {
             "id": mls::new_id(),
             "deviceId": device.device_id,
             "source": source_path,
-            "kind": match media_kind {
-                MediaKind::Photo => "photo",
-                MediaKind::Video => "video",
-            },
+            "kind": media_kind,
             "recipients": recipients,
             "groupId": group_id,
         })

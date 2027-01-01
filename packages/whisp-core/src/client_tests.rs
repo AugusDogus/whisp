@@ -445,7 +445,9 @@ async fn a_read_whose_callers_all_cancel_finishes_and_keeps_no_session() {
             let read = core.active_session();
             tokio::pin!(read);
             // Poll once so the read starts, then drop it.
-            assert!(futures_poll_once(read.as_mut()).await.is_none());
+            let polled =
+                std::future::poll_fn(|cx| std::task::Poll::Ready(read.as_mut().poll(cx))).await;
+            assert!(polled.is_pending());
             let _ = started.send(());
         })
     };
@@ -458,16 +460,6 @@ async fn a_read_whose_callers_all_cancel_finishes_and_keeps_no_session() {
     core.active_session().await.expect("session");
     assert_eq!(store.reads(), 2, "the later operation reads storage again");
     assert!(!core.session_reads.has_inflight());
-}
-
-async fn futures_poll_once<F: std::future::Future + Unpin>(mut future: F) -> Option<F::Output> {
-    std::future::poll_fn(|cx| {
-        std::task::Poll::Ready(match std::pin::Pin::new(&mut future).poll(cx) {
-            std::task::Poll::Ready(value) => Some(value),
-            std::task::Poll::Pending => None,
-        })
-    })
-    .await
 }
 
 #[test]
