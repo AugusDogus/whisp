@@ -60,6 +60,7 @@ class SessionBootstrapperTest {
         var registered = 0
         core.session = whisp.chat.core.SessionState.SignedIn(whisp.chat.core.Account("me", "Augie", null, null))
         core.onPrepareDevice = { core.calls += "prepareDevice"; whisp.chat.core.DeviceInfo("dev") }
+        core.onReshareSentKeys = { core.calls += "reshareSentKeys"; 0u }
         core.onOutbox = { core.calls += "outbox"; emptyList() }
         core.onRefreshInbox = { emptyList() }
         core.onFriendRequests = { core.calls += "friendRequests"; emptyList() }
@@ -72,6 +73,7 @@ class SessionBootstrapperTest {
 
         assertTrue("outbox" in core.calls)
         assertTrue(core.calls.indexOf("outbox") < core.calls.indexOf("prepareDevice"))
+        assertTrue(core.calls.indexOf("prepareDevice") < core.calls.indexOf("reshareSentKeys"))
         assertTrue("friendRequests" in core.calls)
         assertTrue("groups" in core.calls)
         assertTrue(registered >= 1)

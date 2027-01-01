@@ -18,23 +18,6 @@
       #expect(!SevenTV.claimFirstLaunch(in: reopened))
     }
 
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["WHISP_BENCH_LIVE"] == "1"))
-    func firstLaunchPrefetchFeedsThePicker() async throws {
-      let dir = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-      defer { try? FileManager.default.removeItem(at: dir) }
-      let client = SevenTV(diskDirectory: dir)
-      let clock = ContinuousClock()
-      let background = await clock.measure { await client.prefetchPopularPreviews() }
-      let opened = clock.now
-      let page = try #require(client.cachedSearch("", page: 1))
-      let first = page.emotes.prefix(16)
-      let ready = first.compactMap { client.cachedPreview(for: $0) }
-      let elapsed = clock.now - opened
-      #expect(ready.count == 16)
-      #expect(first.allSatisfy { client.cachedImage(for: $0) == nil })
-      print("7TV first launch \(background), 16 cached previews \(elapsed)")
-    }
-
     private func item(
       _ id: String, animated: Bool = false, listed: Bool = true, hidden: Bool = false,
       nsfw: Bool = false, deleted: Bool = false
@@ -243,6 +226,12 @@
         """.utf8)
     }
 
+    private func catalog(_ items: [String]) -> Data {
+      Data("""
+        {"data":{"emotes":{"search":{"pageCount":1,"items":[\(items.joined(separator: ","))]}}}}
+        """.utf8)
+    }
+
     /// Waits up to five seconds for `condition`.
     private func eventually(_ condition: @Sendable () -> Bool) async -> Bool {
       let deadline = ContinuousClock.now + .seconds(5)
@@ -292,6 +281,27 @@
       #expect(editor.stamps[0].content == .emote(full))
       #expect(editor.stamps[0].scale == 2 && editor.stamps[0].center == CGPoint(x: 0.25, y: 0.75))
       #expect(editor.stamps[0].pending == nil)
+    }
+
+    @Test func firstLaunchPrefetchesOnlyThePreviewsThePickerOpensWith() async throws {
+      let held = HeldTransfers()
+      let (client, dir) = client(held)
+      defer { try? FileManager.default.removeItem(at: dir) }
+      let bytes = try #require(Data(base64Encoded:
+        "UklGRoQAAABXRUJQVlA4WAoAAAACAAAABwAABwAAQU5JTQYAAAD/////AABBTk1GJgAAAAAAAAAAAAcAAAcAAMgAAABWUDhMDgAAAC8HwAEABxAR/Q9ERP8DQU5NRioAAAAAAAAAAAAHAAAHAACQAQAAVlA4TBEAAAAvB8ABAAfQ//73v/+BiOh/AAA="))
+      let items = (0..<20).map { item(String(id.dropLast(2)) + String(format: "%02d", $0), animated: true) }
+      let emotes = try page(items).emotes
+      #expect(emotes.count == 20)
+      held.answer("search:", with: catalog(items))
+      for emote in emotes {
+        for url in emote.previewRenditions + [emote.url] { held.answer(url.absoluteString, with: bytes) }
+      }
+
+      await client.prefetchPopularPreviews()
+
+      #expect(client.cachedSearch("", page: 1)?.emotes == emotes)
+      #expect(emotes.map { client.cachedPreview(for: $0) != nil } == (0..<20).map { $0 < 16 })
+      #expect(emotes.allSatisfy { client.cachedImage(for: $0) == nil })
     }
 
     @Test func aSearchEveryCallerLeftCancelsItsRequestAndALaterSearchStartsAgain() async throws {

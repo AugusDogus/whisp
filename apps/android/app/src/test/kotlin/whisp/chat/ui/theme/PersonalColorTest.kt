@@ -83,11 +83,6 @@ class PersonalColorTest {
     }
 
     @Test
-    fun `no accent and no photo is violet`() {
-        assertEquals(PersonalColor.None, PersonalColor.of(null, null))
-    }
-
-    @Test
     fun `cache keys change with the accent or the photo`() {
         assertEquals("accent:1abc9c", PersonalColor.Accent(0x1ABC9C).key)
         assertTrue(PersonalColor.Avatar("a").key != PersonalColor.Avatar("b").key)

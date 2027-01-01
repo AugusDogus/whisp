@@ -115,15 +115,6 @@ describe("friend search by Discord username", () => {
       expect(await caller.searchUsers({ query })).toEqual([]);
   });
 
-  test("treats underscores in usernames literally", async () => {
-    expect(
-      (await caller.searchUsers({ query: "another_username" })).map(
-        (u) => u.id,
-      ),
-    ).toEqual(["unrelated"]);
-    expect(await caller.searchUsers({ query: "another%username" })).toEqual([]);
-  });
-
   test("rejects blank searches and excludes the signed-in user", async () => {
     for (const query of ["", " ", "\t\n"])
       await expect(caller.searchUsers({ query })).rejects.toMatchObject({

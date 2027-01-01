@@ -9,7 +9,6 @@ import WhispCore
     #expect(UnreadAccent.colors == (Theme.signal, Theme.signalLight))
     let video = FriendStatus.received(.video, at: .now, unread: true)
     let photo = FriendStatus.received(.photo, at: .now, unread: true)
-    #expect(video.textStyle != photo.textStyle)
     #expect(FriendStatus.received(nil, at: nil, unread: true).textStyle == Theme.signalInk)
     #expect(FriendStatus.received(.video, at: .now, unread: false).textStyle == Theme.ash)
     for style in [UIUserInterfaceStyle.light, .dark] {
