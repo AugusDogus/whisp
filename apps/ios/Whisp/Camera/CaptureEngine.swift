@@ -54,9 +54,6 @@ enum CaptureEngineError: Error, LocalizedError {
   }
 }
 
-/// Owns the `AVCaptureSession`. Every session mutation and the blocking
-/// `startRunning`/`stopRunning` calls run on the actor's private serial queue,
-/// never the main thread.
 /// What the active camera offers the controls.
 struct CameraLens: Equatable, Sendable {
   let hasFlash: Bool
@@ -64,6 +61,9 @@ struct CameraLens: Equatable, Sendable {
   let minZoom: CGFloat
 }
 
+/// Owns the `AVCaptureSession`. Every session mutation and the blocking
+/// `startRunning`/`stopRunning` calls run on the actor's private serial queue,
+/// never the main thread.
 actor CaptureEngine {
   private nonisolated let queue = DispatchSerialQueue(label: "whisp.chat.camera", qos: .userInitiated)
   nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }

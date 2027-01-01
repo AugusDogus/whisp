@@ -24,9 +24,6 @@ final class PushCoordinator: NSObject {
   private let preferences: AppPreferences
   private let configuration: Configuration
   weak var model: AppModel?
-  /// The Expo token from the last successful registration.
-  private(set) var expoToken: String?
-  private var lastDeviceToken: String?
 
   init(core: any WhispCoreProtocol, preferences: AppPreferences, configuration: Configuration) {
     self.core = core
@@ -51,16 +48,13 @@ final class PushCoordinator: NSObject {
   }
 
   /// Asks for alert, sound, and badge permission, then registers on success.
-  @discardableResult
-  func requestAuthorization() async -> Bool {
+  func requestAuthorization() async {
     do {
       let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
       if granted { UIApplication.shared.registerForRemoteNotifications() }
-      return granted
     } catch {
       Observability.recordLater(error, during: "notification permission")
       Logger.push.error("Requesting notification permission failed: \(error.localizedDescription, privacy: .private)")
-      return false
     }
   }
 
@@ -79,14 +73,13 @@ final class PushCoordinator: NSObject {
       return
     }
     guard model?.account != nil else { return }
-    lastDeviceToken = hex
     let registration = PushRegistration(
       deviceToken: hex, service: .apns(environment: configuration.environment),
       installationId: preferences.installationId, appId: configuration.appId, expoProjectId: projectId)
     let core = core
     Task {
       do {
-        expoToken = try await core.registerPushToken(registration: registration)
+        _ = try await core.registerPushToken(registration: registration)
       } catch {
         // Notifications stay off for this session; the next activation retries.
         Logger.push.error("Registering the push token failed: \(error.localizedDescription, privacy: .private)")

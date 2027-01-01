@@ -142,12 +142,12 @@ struct BlockedAccountsScreen: View {
     .navigationTitle("Blocked Accounts")
     .overlay(alignment: .bottom) {
       if let undo = blocked?.undo {
-        UndoToast(text: "Unblocked \(undo.user.name)") {
+        UndoToast(text: "Unblocked \(undo.name)") {
           perform { try await blocked?.undoUnblock() }
         } expire: {
           blocked?.forgetUndo()
         }
-        .id(undo.user.id)
+        .id(undo.id)
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
         .transition(.move(edge: .bottom).combined(with: .opacity))

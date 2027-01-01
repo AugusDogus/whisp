@@ -889,7 +889,7 @@ import WhispCore
     #expect(Set(core.released) == ["d-1", "d-2"])
   }
 
-  @Test func videosOpenAsVideoWithTheirDuration() async throws {
+  @Test func videosOpenAsVideo() async throws {
     let core = PreviewCore(latency: .zero)
     let item = PreviewData.inbox()[2]
     let viewer = ViewerModel(
@@ -898,12 +898,11 @@ import WhispCore
 
     await viewer.open()
 
-    guard case .showing(.video(let url, let duration)) = viewer.phase else {
+    guard case .showing(.video(let url)) = viewer.phase else {
       Issue.record("expected a video, got \(viewer.phase)")
       return
     }
     #expect(FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
-    #expect(duration == .seconds(2))
     #expect(AVAudioSession.sharedInstance().category == .playback, "sound plays with the silent switch on")
     await viewer.close()
     #expect(!FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
@@ -1090,10 +1089,9 @@ import WhispCore
     let empty = Caption(y: 0.2)
     let next = Caption(text: "keep me", y: 0.6)
     var captions = [empty, next]
-    let editor = CaptionEditor(
-      captions: Binding(get: { captions }, set: { captions = $0 }), editing: .constant(empty.id))
-    let field = editor.binding(for: empty).text
-    let survivingField = editor.binding(for: next).text
+    let binding = Binding(get: { captions }, set: { captions = $0 })
+    let field = binding.field(for: empty).text
+    let survivingField = binding.field(for: next).text
 
     captions.removeAll(where: \.isEmpty)
     #expect(field.wrappedValue == "")
@@ -1399,8 +1397,7 @@ import WhispCore
     let inbox = GroupInbox(groupId: "g-climb")
     let following = Task { await inbox.follow(core: core) }
 
-    let loaded = await inbox.load(core: core)
-    #expect(loaded == [Self.first])
+    await inbox.load(core: core)
     try await waitUntil { inbox.items.value == [Self.first] }
 
     // An acknowledgment, a refresh, or leaving publishes without another load.
@@ -1517,7 +1514,6 @@ final class CancellingSubscription: Subscription, @unchecked Sendable {
   @Test func deliveredSendsReadAsAllSent() {
     let sent = PreviewData.outbox().filter { if case .sent = $0.status { true } else { false } }
     #expect(OutboxSummary(sent).text == "All sent")
-    #expect(OutboxSummary(sent).isSettled)
   }
 }
 

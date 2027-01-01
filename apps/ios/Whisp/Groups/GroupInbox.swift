@@ -28,16 +28,13 @@ final class GroupInbox {
 
   /// Loads the group's whisps, which also names their senders for later
   /// snapshots. The listener applies the result; it is applied here only
-  /// while nothing is shown yet. Returns the loaded whisps, nil on failure.
-  @discardableResult
-  func load(core: any WhispCoreProtocol) async -> [InboxItem]? {
+  /// while nothing is shown yet.
+  func load(core: any WhispCoreProtocol) async {
     do {
       let loaded = try await core.groupInbox(groupId: groupId)
       if items.value == nil { items = .loaded(loaded) }
-      return loaded
     } catch {
       if items.value == nil { items = .failed(Problem(error)) }
-      return nil
     }
   }
 }

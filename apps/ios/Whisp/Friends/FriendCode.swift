@@ -106,8 +106,6 @@ struct FriendQR: Equatable, Sendable {
     let inEye = eyes.contains { (0..<Self.eye).contains(x - $0.x) && (0..<Self.eye).contains(y - $0.y) }
     return bits[y * size + x] && !inEye && !inHole
   }
-
-  static func == (lhs: FriendQR, rhs: FriendQR) -> Bool { lhs.bits == rhs.bits }
 }
 
 /// A whisp code drawn black: dots for the data, rounded eyes and the flame in the center.

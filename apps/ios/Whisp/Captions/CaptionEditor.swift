@@ -16,7 +16,7 @@ struct CaptionEditor: View {
       ZStack(alignment: .topLeading) {
         background(canvas: canvas)
         ForEach(captions) { caption in
-          bar(binding(for: caption), canvas: canvas)
+          bar($captions.field(for: caption), canvas: canvas)
         }
       }
     }
@@ -51,10 +51,6 @@ struct CaptionEditor: View {
       .contentShape(.rect)
       .onTapGesture { location in tapEmpty(at: location, canvas: canvas) }
       .accessibilityHidden(true)
-  }
-
-  func binding(for caption: Caption) -> Binding<Caption> {
-    $captions.field(for: caption)
   }
 
   @ViewBuilder

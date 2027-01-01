@@ -32,7 +32,6 @@ struct StalledSend: Identifiable, Equatable {
   /// "To Maya Chen", "To Climbing crew".
   var title: String { "To \(recipients)" }
   var id: String { item.jobId }
-  var isPaused: Bool { action == .retry }
 
   /// Paused waits on you; failed is red; a friend who must update is
   /// theirs to fix: no ring, dimmed, the download badge (design.md 3.1).

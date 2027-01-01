@@ -172,8 +172,8 @@ private struct Lab {
     let fy = (l + 16) / 116
     let fx = a / 500 + fy
     let fz = fy - b / 200
-    return ColorMath.argb(x: Self.inverse(fx) * 95.047, y: Self.inverse(fy) * 100, z: Self.inverse(fz) * 108.883)
-      & 0xFFFFFF
+    return ColorMath.argb(
+      x: ColorMath.labInvF(fx) * 95.047, y: ColorMath.labInvF(fy) * 100, z: ColorMath.labInvF(fz) * 108.883) & 0xFFFFFF
   }
 
   func distanceSquared(to other: Lab) -> Double {
@@ -185,10 +185,5 @@ private struct Lab {
 
   private static func f(_ t: Double) -> Double {
     t > 216.0 / 24389 ? cbrt(t) : (24389.0 / 27 * t + 16) / 116
-  }
-
-  private static func inverse(_ ft: Double) -> Double {
-    let cube = ft * ft * ft
-    return cube > 216.0 / 24389 ? cube : (116 * ft - 16) / (24389.0 / 27)
   }
 }

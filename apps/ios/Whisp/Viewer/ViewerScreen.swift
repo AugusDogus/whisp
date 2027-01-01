@@ -46,7 +46,7 @@ struct ViewerScreen: View {
       .animation(model.canTapToAdvance && !motionFrozen ? Motion.reveal(reduceMotion) : nil, value: model.canTapToAdvance)
       if let burning {
         Burning(
-          style: .photo, duration: burning.isLast ? Self.lastBurn : 0.6,
+          duration: burning.isLast ? Self.lastBurn : 0.6,
           onFinish: { if self.burning?.id == burning.id { self.burning = nil } }
         ) {
           ViewerPhoto(image: burning.image)
@@ -122,7 +122,7 @@ struct ViewerScreen: View {
           Task { await model.didDisplay(deliveryId) }
         }
         .id(deliveryId)
-    case .showing(.video(let url, _)):
+    case .showing(.video(let url)):
       // Captured now: a late ready callback acknowledges this video, never its successor.
       let deliveryId = model.current.item.deliveryId
       LoopingVideo(
@@ -340,7 +340,7 @@ struct ViewerScreen: View {
       if burning != nil {
         isClosing = true
         Task {
-          let burn = reduceMotion ? Motion.burnDuration(true) : Self.lastBurn * Self.zoomBackAt
+          let burn = reduceMotion ? 0.2 : Self.lastBurn * Self.zoomBackAt
           do { try await Task.sleep(for: .seconds(burn)) } catch { return }
           close()
         }

@@ -10,8 +10,7 @@ import SwiftUI
 /// tone mapping keeps each stop's guarantee (the signal 3:1 on light and dark
 /// surfaces, white digits 4.5:1 on it, the inks 7:1). Chroma stays whisp's, as
 /// far as sRGB allows at that hue and luminance. Surfaces and actions never
-/// take the hue. Photos and videos share it (the play glyph tells a video
-/// apart). The same mapping as Android's `SignalHue.kt`.
+/// take the hue. The same mapping as Android's `SignalHue.kt`.
 enum SignalHue: Hashable, Sendable {
   /// whisp violet: no color of its own, or a source too gray to carry meaning.
   case violet
@@ -42,18 +41,12 @@ enum SignalHue: Hashable, Sendable {
     return lch.c < minimumChroma ? .violet : .turned(clearOfError(lch.h))
   }
 
-  /// How far the violet family turns.
-  var turn: Double {
-    switch self {
-    case .violet: 0
-    case .turned(let hue): hue - Self.violetHue
-    }
-  }
-
   /// This violet-family color (`0xRRGGBB`) in this hue.
   func signal(_ rgb: UInt32) -> UInt32 {
-    if case .violet = self { return rgb }
-    return Oklch.turn(rgb, by: turn)
+    switch self {
+    case .violet: rgb
+    case .turned(let hue): Oklch.turn(rgb, by: hue - Self.violetHue)
+    }
   }
 
 }
@@ -83,7 +76,7 @@ struct SignalPalette: Equatable, Sendable {
   /// The ring gradient's sheen stop: deeper on light surfaces, lighter on
   /// dark, so every point of the ring keeps 3:1 against what it sits on.
   let signalSheen: Tones
-  /// Accent text on surfaces ("New whisp", "New video"): 7.2:1 on white,
+  /// Accent text on surfaces ("New whisp"): 7.2:1 on white,
   /// 8.24:1 on #1C1C1E.
   let signalInk: Tones
 
