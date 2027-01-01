@@ -531,6 +531,14 @@ impl WhispCore {
         // Serialize maintenance runs; a concurrent caller waits and then finds
         // the inventory already topped up.
         let _maintenance = self.maintenance.lock().await;
+        // Slide the 400-day Better Auth session cookie forward once it is 30+
+        // days old so active users are never signed out on day 400. Best-effort
+        // when offline; a revoked session still clears itself via `authorized`.
+        if let Ok(stored) = self.active_stored().await
+            && stored.needs_refresh(SystemTime::now())
+        {
+            let _ = self.current_account_impl().await;
+        }
         let session = self.active_session().await?;
         let device = self.device(&session, DeviceAccess::CreateIfMissing).await?;
         self.register_device(&session, &device).await?;

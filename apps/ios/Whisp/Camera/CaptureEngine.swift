@@ -65,6 +65,12 @@ struct CameraLens: Equatable, Sendable {
 /// `startRunning`/`stopRunning` calls run on the actor's private serial queue,
 /// never the main thread.
 actor CaptureEngine {
+  enum SessionEvent: Equatable, Sendable {
+    case interrupted
+    case interruptionEnded
+    case runtimeError(shouldRestart: Bool)
+  }
+
   private nonisolated let queue = DispatchSerialQueue(label: "whisp.chat.camera", qos: .userInitiated)
   nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
@@ -76,8 +82,11 @@ actor CaptureEngine {
   /// system Camera does: no extra stream and no frames in the app.
   private let codeOutput = AVCaptureMetadataOutput()
   private nonisolated let codeReader = CodeReader()
+  private nonisolated let sessionObserver: SessionObserver
   /// QR payloads in view, a few times a second while one is.
   nonisolated var codes: AsyncStream<String> { codeReader.codes }
+  /// System camera interruption and recovery events for `session`.
+  nonisolated var sessionEvents: AsyncStream<SessionEvent> { sessionObserver.events }
   private var input: AVCaptureDeviceInput?
   /// The device zoom factor that is the wide lens's 1x: above 1 on a virtual
   /// camera that starts at its ultra wide lens, 1 otherwise.
@@ -88,6 +97,10 @@ actor CaptureEngine {
   private var recording: MovieRecordingDelegate?
   /// Set by a stop, which can arrive before the output starts the file.
   private var stopRequested = false
+
+  init() {
+    sessionObserver = SessionObserver(session: session)
+  }
 
   /// Longest video a hold on the shutter records.
   static let maxRecordingDuration = CMTime(seconds: 60, preferredTimescale: 600)
@@ -140,6 +153,13 @@ actor CaptureEngine {
   func stop() {
     stopRecording()
     if session.isRunning { session.stopRunning() }
+  }
+
+  /// Restarts the capture session after a system interruption or media-services reset.
+  func resumeIfNeeded(zoom factor: CGFloat) {
+    guard isConfigured, !session.isRunning else { return }
+    zoom(to: factor)
+    session.startRunning()
   }
 
   /// Adds the microphone for one recording when access is granted; videos
@@ -403,5 +423,39 @@ private final class CodeReader: NSObject, AVCaptureMetadataOutputObjectsDelegate
       }
       if fresh { continuation.yield(payload) }
     }
+  }
+}
+
+/// Bridges `AVCaptureSession` interruption and runtime error notifications into an `AsyncStream`.
+private final class SessionObserver: @unchecked Sendable {
+  let events: AsyncStream<CaptureEngine.SessionEvent>
+  private let continuation: AsyncStream<CaptureEngine.SessionEvent>.Continuation
+  private var tokens: [any NSObjectProtocol] = []
+
+  init(session: AVCaptureSession) {
+    let (stream, continuation) = AsyncStream<CaptureEngine.SessionEvent>.makeStream(
+      bufferingPolicy: .bufferingNewest(8))
+    events = stream
+    self.continuation = continuation
+    let center = NotificationCenter.default
+    tokens = [
+      center.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: nil) { _ in
+        continuation.yield(.interrupted)
+      },
+      center.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: session, queue: nil) { _ in
+        continuation.yield(.interruptionEnded)
+      },
+      center.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: nil) { note in
+        let error = note.userInfo?[AVCaptureSessionErrorKey] as? AVError
+        let shouldRestart = error?.code == .mediaServicesWereReset || !session.isRunning
+        continuation.yield(.runtimeError(shouldRestart: shouldRestart))
+      },
+    ]
+  }
+
+  deinit {
+    let center = NotificationCenter.default
+    for token in tokens { center.removeObserver(token) }
+    continuation.finish()
   }
 }

@@ -21,6 +21,47 @@ export const FileDeletions = {
     );
   },
 
+  /**
+   * Attempts an immediate storage deletion for `fileKey`. On failure or throw,
+   * queues the key in `FileDeletion` so `SafetyCleanup` retries it instead of
+   * leaving viewed media orphaned in storage.
+   */
+  async deleteOrQueue(
+    database: typeof db,
+    scope: PreviewScope | undefined,
+    fileKey: string,
+    deleteFile: DeleteFile,
+  ): Promise<
+    | { status: "skipped" }
+    | { status: "deleted" }
+    | { status: "queued"; error?: unknown }
+  > {
+    if (!(await PreviewUploads.canDelete(database, scope, fileKey))) {
+      return { status: "skipped" };
+    }
+    let failure: unknown;
+    let deleted = false;
+    try {
+      const result = await deleteFile(fileKey);
+      deleted = result.success;
+    } catch (error) {
+      failure = error;
+    }
+    if (deleted) {
+      await database
+        .delete(PreviewUpload)
+        .where(eq(PreviewUpload.fileKey, fileKey));
+      return { status: "deleted" };
+    }
+    await database
+      .insert(FileDeletion)
+      .values({ fileKey })
+      .onConflictDoNothing();
+    return failure === undefined
+      ? { status: "queued" }
+      : { status: "queued", error: failure };
+  },
+
   async process(
     database: typeof db,
     scope: PreviewScope | undefined,

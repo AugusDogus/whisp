@@ -318,7 +318,7 @@ pub(crate) const SESSION_COOKIE: &str = "better-auth.session_token=token.signatu
 
 /// Stores a live session for `session::tests::account()` (`user-1`).
 pub(crate) fn sign_in(store: &crate::secure_store::tests::MemoryStore) {
-    let expires = crate::session::unix_ms(std::time::SystemTime::now()) + 86_400_000;
+    let expires = crate::session::unix_ms(std::time::SystemTime::now()) + 400 * 86_400_000;
     let stored = crate::session::tests::session("better-auth.session_token", Some(expires));
     store.values.lock().expect("values").insert(
         crate::secure_store::keys::SESSION.into(),

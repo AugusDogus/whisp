@@ -28,7 +28,7 @@ type Receipt = {
   id: string;
   incomplete: boolean;
   draftId: string;
-  members: { deviceId: string }[];
+  members: { deviceId: string; userId: string }[];
   conversation: typeof MlsConversation.$inferSelect;
 };
 

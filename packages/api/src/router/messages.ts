@@ -8,10 +8,10 @@ import { and, eq, isNotNull, isNull, or, sql } from "@acme/db";
 import { ListVersion, Message, MessageDelivery } from "@acme/db/schema";
 
 import { reportFailure } from "../diagnostics";
+import { FileDeletions } from "../services/file-deletions";
 import { getMessageInbox } from "../services/message-inbox";
 import { protectedProcedure } from "../trpc";
 import { PreviewScope } from "../uploadthing/preview-scope";
-import { PreviewUploads } from "../uploadthing/preview-uploads";
 
 export const messagesRouter = {
   // `deviceId` (native clients) leaves out whisps that device cannot open yet.
@@ -155,31 +155,19 @@ export const messagesRouter = {
           .limit(1)
       )[0];
 
-      const derivedKey =
-        message?.fileKey ??
-        (() => {
-          const url = message?.fileUrl;
-          if (!url) return undefined;
-          const idx = url.indexOf("/f/");
-          return idx >= 0 ? url.slice(idx + 3) : undefined;
-        })();
+      const derivedKey = message ? FileDeletions.keyOf(message) : undefined;
 
-      // Never use the client's fileKey for deletion. In previews, only files
-      // registered by this PR's upload callback can be deleted.
-      if (
-        derivedKey &&
-        (await PreviewUploads.canDelete(
+      // Never use the client's fileKey for deletion. Failed deletes enqueue in
+      // FileDeletion so SafetyCleanup retries them instead of orphaning media.
+      if (derivedKey) {
+        const outcome = await FileDeletions.deleteOrQueue(
           ctx.db,
           PreviewScope.fromEnvironment(process.env),
           derivedKey,
-        ))
-      ) {
-        const utapi = new UTApi();
-        try {
-          const result = await utapi.deleteFiles(derivedKey);
-          if (!result.success) reportFailure("message.delete");
-        } catch (error) {
-          reportFailure("message.delete", error);
+          (key) => new UTApi().deleteFiles(key),
+        );
+        if (outcome.status === "queued") {
+          reportFailure("message.delete", outcome.error);
         }
       }
 

@@ -532,4 +532,94 @@ export function registerReshareTests() {
       .where(eq(schema.MessageDelivery.id, whisp.deliveryId));
     expect(await MlsReadability.sent(db, "alice", last)).toEqual(new Map());
   });
+
+  test("group reshare still reaches another member's new phone when sender blocked a third member", async () => {
+    await db.insert(schema.GroupMember).values([
+      { groupId: "blocked-group", userId: "alice" },
+      { groupId: "blocked-group", userId: "bob" },
+      { groupId: "blocked-group", userId: "mallory" },
+    ]);
+    const malloryDevice = crypto.randomUUID();
+    await outsider.register({ deviceId: malloryDevice, signatureKey });
+    await outsider.publish({
+      deviceId: malloryDevice,
+      packages: [{ id: crypto.randomUUID(), data: keyPackage() }],
+    });
+    // Alice blocks Mallory before sending. Mallory stays in the group's MLS
+    // conversation, but gets no MessageDelivery and is omitted from draft.recipients.
+    await db
+      .insert(schema.UserBlock)
+      .values({ blockerId: "alice", blockedId: "mallory" });
+
+    const whisp = await sentWhisp("blocked-group");
+    const bobNewPhone = await newPhone();
+
+    expect(await sender.reshares({ deviceId: senderDevice })).toEqual({
+      held: [whisp.messageId],
+      reshare: [
+        {
+          messageId: whisp.messageId,
+          conversationId: whisp.conversationId,
+        },
+      ],
+    });
+    const { revision } = await revisionOf(whisp.conversationId);
+    const begun = await sender.beginSend({
+      deviceId: senderDevice,
+      conversationId: whisp.conversationId,
+      draftId: whisp.messageId,
+      revision,
+      reshare: true,
+    });
+    if (begun.kind !== "operation") throw new Error("Expected an operation");
+    expect(begun.operation.packages.map((p) => p.deviceId)).toEqual([
+      bobNewPhone,
+    ]);
+    await sender.append({
+      operationId: begun.operation.operationId,
+      deviceId: senderDevice,
+      draftId: whisp.messageId,
+      commits: [
+        { data: wire, members: begun.operation.members, welcome: wire },
+      ],
+      welcomes: begun.operation.packages.map((p) => ({
+        keyPackageId: p.keyPackageId,
+        commitIndex: 0,
+      })),
+      ciphertext: wire,
+      reshare: true,
+    });
+    expect(await sender.reshares({ deviceId: senderDevice })).toEqual({
+      held: [whisp.messageId],
+      reshare: [],
+    });
+  });
+
+  test("leaving and rejoining a group does not leave unopenable pre-leave unread whisps", async () => {
+    await db.insert(schema.GroupMember).values([
+      { groupId: "rejoin-group", userId: "alice" },
+      { groupId: "rejoin-group", userId: "bob" },
+    ]);
+    const whisp = await sentWhisp("rejoin-group");
+    expect(
+      (
+        await receiverGroups.inbox({
+          groupId: "rejoin-group",
+          deviceId: recipientDevice,
+        })
+      ).map((d) => d.messageId),
+    ).toEqual([whisp.messageId]);
+
+    await receiverGroups.leave({ groupId: "rejoin-group" });
+    // Bob is added back later.
+    await db
+      .insert(schema.GroupMember)
+      .values({ groupId: "rejoin-group", userId: "bob" });
+    expect(
+      await receiverGroups.inbox({
+        groupId: "rejoin-group",
+        deviceId: recipientDevice,
+      }),
+    ).toEqual([]);
+  });
 }

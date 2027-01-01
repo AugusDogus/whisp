@@ -227,7 +227,15 @@ struct CameraScreen: View {
         }
       }
       .overlay {
-        if let capture = camera.capture { review(capture) }
+        if let capture = camera.capture {
+          review(capture)
+        } else if camera.isInterrupted {
+          Label("Camera paused", systemImage: "pause.circle")
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .glassEffect(.regular, in: .capsule)
+        }
       }
       .clipped()
       .onGeometryChange(for: CGSize.self, of: \.size) {
