@@ -334,6 +334,11 @@
       return items
     }
 
+    func groupHistory(groupId: String) async throws -> [GroupHistoryEntry] {
+      try await network("group_history")
+      return []
+    }
+
     func subscribeGroupInbox(groupId: String, listener: any GroupInboxListener) throws -> Subscription {
       guard !groupId.isEmpty else { throw CoreError.InvalidInput(field: "group_id", requirement: "must not be empty") }
       return subscribe(.groupInbox(groupId: groupId, listener))

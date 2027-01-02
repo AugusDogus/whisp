@@ -9,6 +9,7 @@ struct GroupScreen: View {
   @Environment(Router.self) private var router
   @State private var details: Loadable<GroupDetails> = .loading
   @State private var groupInbox: GroupInbox
+  @State private var history: [GroupHistoryEntry] = []
   @State private var width: CGFloat = 0
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -44,6 +45,12 @@ struct GroupScreen: View {
       .onChange(of: summary == nil) { _, gone in
         // Left (here or elsewhere): close the screen.
         if gone, details.value != nil { router.friendsPath.removeAll() }
+      }
+      .onChange(of: inbox.value?.count) { _, _ in
+        Task { await loadHistory() }
+      }
+      .onChange(of: summary?.lastMessageId) { _, _ in
+        Task { await loadHistory() }
       }
   }
 
@@ -87,22 +94,34 @@ struct GroupScreen: View {
       .scrollContentBackground(.hidden)
       .background { Color(.systemGroupedBackground).ignoresSafeArea() }
     case (_, .loaded(let items)):
+      let unreadIds = Set(items.map(\.messageId))
+      let recent = history.filter { entry in
+        entry.sentByMe || (entry.openedByMeAt != nil && !unreadIds.contains(entry.messageId))
+      }
       List {
         Section {
           header
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
         }
-        if items.isEmpty {
+        if items.isEmpty && recent.isEmpty {
           Section {
             NothingNew(name: name)
               .listRowInsets(EdgeInsets())
               .listRowBackground(Color.clear)
           }
-        } else {
+        }
+        if !items.isEmpty {
           Section("New whisps") {
             ForEach(GroupInboxSender.grouped(items)) { group in
               senderRow(group)
+            }
+          }
+        }
+        if !recent.isEmpty {
+          Section("Recent") {
+            ForEach(recent, id: \.messageId) { entry in
+              historyRow(entry)
             }
           }
         }
@@ -284,10 +303,57 @@ struct GroupScreen: View {
     router.view(request, from: "group-sender-\(group.id)")
   }
 
+  private func historyRow(_ entry: GroupHistoryEntry) -> some View {
+    let person = Person(id: entry.senderId, name: entry.senderName, imageURL: entry.senderImageUrl.flatMap(URL.init(string:)))
+    let title = entry.sentByMe ? "You" : entry.senderName
+    let statusText: String = {
+      guard entry.sentByMe else { return "Received" }
+      let viewers = entry.openedBy
+      switch viewers.count {
+      case 0: return "Delivered"
+      case 1: return "Opened by \(viewers[0].name.split(separator: " ").first.map(String.init) ?? viewers[0].name)"
+      case 2:
+        let first = viewers[0].name.split(separator: " ").first.map(String.init) ?? viewers[0].name
+        let second = viewers[1].name.split(separator: " ").first.map(String.init) ?? viewers[1].name
+        return "Opened by \(first) and \(second)"
+      default:
+        let total = max(Int(entry.recipientCount), viewers.count)
+        return "Opened by \(viewers.count) of \(total)"
+      }
+    }()
+    let glyph: ReceiptGlyph = entry.sentByMe
+      ? .sent(opened: entry.openedByAll, kind: entry.mediaKind)
+      : .received(unread: false, kind: entry.mediaKind)
+    return HStack(spacing: 14) {
+      Avatar(person, size: 44)
+      VStack(alignment: .leading, spacing: 3) {
+        Text(title).font(.body.weight(.semibold)).lineLimit(1)
+        HStack(spacing: 6) {
+          glyph.frame(width: 16, height: 16)
+          Text("\(statusText) · \(RelativeTime.short(entry.sentAt))")
+            .foregroundStyle(Theme.ash)
+            .lineLimit(1)
+        }
+        .font(.subheadline)
+      }
+      Spacer(minLength: 8)
+    }
+    .frame(minHeight: 56)
+    .listRowInsets(FriendRowView.insets)
+    .accessibilityElement(children: .combine)
+  }
+
   private func load() async {
     async let details: Void = loadDetails()
     async let inbox: Void = groupInbox.load(core: model.core)
-    _ = await (details, inbox)
+    async let history: Void = loadHistory()
+    _ = await (details, inbox, history)
+  }
+
+  private func loadHistory() async {
+    if let loaded = try? await model.core.groupHistory(groupId: groupId) {
+      history = loaded
+    }
   }
 
   private func loadDetails() async {

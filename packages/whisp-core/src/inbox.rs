@@ -72,7 +72,7 @@ pub struct OpenedWhisp {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Delivery {
     pub delivery_id: String,
-    message_id: String,
+    pub(crate) message_id: String,
     pub sender_id: String,
     pub group_id: Option<String>,
     file_url: String,
@@ -434,7 +434,7 @@ impl WhispCore {
                     )
                 })
                 .collect();
-            self.publish_group_inboxes(&deliveries, &names)?;
+            self.publish_group_inboxes(&deliveries, &names, &known, &local)?;
             if let Ok(mut prefetch) = self.prefetch.lock() {
                 prefetch.update(&self.api, &deliveries);
             }
@@ -590,6 +590,8 @@ impl WhispCore {
             return Err(error);
         }
         let allow_replays = delivery.allow_replays && delivery.group_id.is_none();
+        self.remember_verified_kind(&session.account.id, &delivery.message_id, kind)
+            .await;
         let whisp = OpenedWhisp {
             delivery_id: delivery.delivery_id.clone(),
             message_id: delivery.message_id,

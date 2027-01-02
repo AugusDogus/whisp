@@ -227,11 +227,11 @@ import WhispCore
     #expect(FriendStatus(.sending(mediaKind: .photo, state: .blocked)).text == "Send paused · Tap to retry")
     #expect(FriendStatus(.sendFailed(mediaKind: .video, failure: .unknown)).text == "Failed to send")
     for (kind, noun) in [(MediaKind.photo, "photo"), (.video, "video"), (nil, "whisp")] as [(MediaKind?, String)] {
-      #expect(FriendStatus(.sent(mediaKind: kind, at: now, opened: false, replayed: false)).text == "Sent")
-      #expect(FriendStatus(.sent(mediaKind: kind, at: now, opened: true, replayed: false)).text == "They opened")
+      #expect(FriendStatus(.sent(mediaKind: kind, at: now, opened: false, replayed: false)).text == "Delivered")
+      #expect(FriendStatus(.sent(mediaKind: kind, at: now, opened: true, replayed: false)).text == "Opened")
       #expect(FriendStatus(.sent(mediaKind: kind, at: now, opened: true, replayed: true)).text == "Replayed")
       #expect(FriendStatus(.received(mediaKind: kind, at: now, unread: true, replayed: false)).text == "New \(noun)")
-      #expect(FriendStatus(.received(mediaKind: kind, at: now, unread: false, replayed: false)).text == "You opened")
+      #expect(FriendStatus(.received(mediaKind: kind, at: now, unread: false, replayed: false)).text == "Received")
       #expect(FriendStatus(.received(mediaKind: kind, at: now, unread: false, replayed: true)).text == "Replayed")
     }
     #expect(FriendStatus(nil).text == "Tap to send a whisp")

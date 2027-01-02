@@ -12,7 +12,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+const MAX_AGE: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,6 +49,46 @@ impl SentKinds {
             }
         }
         changed
+    }
+
+    /// Records verified media kinds (sent or received) younger than [`MAX_AGE`]
+    /// at `now`, dropping older entries. Returns whether anything changed.
+    pub(crate) fn record_entries(
+        &mut self,
+        entries: &[(String, MediaKind, SystemTime)],
+        now: SystemTime,
+    ) -> bool {
+        let oldest = unix_ms(now).saturating_sub(unix_ms(UNIX_EPOCH + MAX_AGE));
+        let before = self.0.len();
+        self.0.retain(|_, entry| entry.sent_at_ms >= oldest);
+        let mut changed = self.0.len() != before;
+        for (message_id, kind, at) in entries {
+            let sent_at_ms = unix_ms(*at);
+            if sent_at_ms >= oldest && !self.0.contains_key(message_id) {
+                self.0.insert(
+                    message_id.clone(),
+                    Entry {
+                        kind: *kind,
+                        sent_at_ms,
+                    },
+                );
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Loads `path`, records `entries` at `now`, and saves when that changed it.
+    pub(crate) fn remember_entries(
+        path: &Path,
+        entries: &[(String, MediaKind, SystemTime)],
+        now: SystemTime,
+    ) -> Result<Self, CoreError> {
+        let mut kinds = Self::load(path)?;
+        if kinds.record_entries(entries, now) {
+            kinds.save(path)?;
+        }
+        Ok(kinds)
     }
 
     /// The saved record at `path`. A missing file is empty, and so is an

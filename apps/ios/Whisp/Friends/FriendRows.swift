@@ -180,9 +180,9 @@ enum FriendStatus: Equatable {
     case .notDelivered: "Not delivered"
     case .needsUpdate: "Needs to update whisp"
     case .sent(_, _, _, true): "Replayed"
-    case .sent(_, _, let opened, false): opened ? "They opened" : "Sent"
+    case .sent(_, _, let opened, false): opened ? "Opened" : "Delivered"
     case .received(_, _, false, true): "Replayed"
-    case .received(_, _, false, false): "You opened"
+    case .received(_, _, false, false): "Received"
     case .received(_, _, true, _): unreadCount > 1 ? "\(unreadCount) new \(mediaName)s" : "New \(mediaName)"
     case .idle: "Tap to send a whisp"
     }

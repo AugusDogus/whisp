@@ -5,10 +5,14 @@ import { Message, MessageDelivery, user as User } from "@acme/db/schema";
 
 import { Blocking } from "./blocking";
 import { ContentAccess } from "./content-access";
-import { directScope, hasConversationScope } from "./mls-preparation";
+import {
+  directScope,
+  groupScope,
+  hasConversationScope,
+} from "./mls-preparation";
 import { MlsReadability } from "./mls-readability";
 
-/** Return unread deliveries and their direct MLS session in the same response.
+/** Return unread deliveries and their MLS session in the same response.
  * The locator lets clients resolve display metadata without another delivery
  * request. Opening media still requires fresh device/delivery authorization.
  * With `deviceId`, whisps that device cannot open yet are left out: they
@@ -45,11 +49,7 @@ export async function getMessageInbox(
   const sessions = await MlsReadability.receiptsOf(
     database,
     unread
-      .filter(
-        (d) =>
-          deviceId ||
-          (!d.groupId && d.mimeType === "application/vnd.whisp.mls.v1"),
-      )
+      .filter((d) => deviceId || d.mimeType === "application/vnd.whisp.mls.v1")
       .map((d) => d.messageId),
     deviceId !== undefined,
   );
@@ -65,11 +65,10 @@ export async function getMessageInbox(
   const deliveries = unread.filter((d) => !hidden.has(d.messageId));
   return deliveries.map((delivery) => {
     const locator: { conversationId?: string } = {};
-    if (
-      !delivery.groupId &&
-      delivery.mimeType === "application/vnd.whisp.mls.v1"
-    ) {
-      const scope = directScope(delivery.senderId, userId);
+    if (delivery.mimeType === "application/vnd.whisp.mls.v1") {
+      const scope = delivery.groupId
+        ? groupScope(delivery.groupId)
+        : directScope(delivery.senderId, userId);
       const inScope = sessions.filter(
         (s) =>
           s.draftId === delivery.messageId &&

@@ -37,7 +37,10 @@ pub use friends::{
 mod groups;
 mod history;
 mod history_cache;
-pub use groups::{GroupDetails, GroupMember, GroupMemberAvatar, GroupSendRequest, GroupSummary};
+pub use groups::{
+    GroupDetails, GroupHistoryEntry, GroupHistoryViewer, GroupMember, GroupMemberAvatar,
+    GroupSendRequest, GroupSummary,
+};
 mod inbox;
 pub use inbox::{InboxItem, OpenedWhisp};
 mod listeners;

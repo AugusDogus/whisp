@@ -24,10 +24,48 @@ pub struct GroupSummary {
     pub member_avatars: Vec<GroupMemberAvatar>,
     pub last_message_at: Option<SystemTime>,
     /// The newest whisp (`last_message_at`) is yours: show "Sent", else
-    /// "Received".
+    /// "You opened".
     pub last_sent_by_me: bool,
     /// Unread group whisps addressed to you.
     pub unread_count: u32,
+    /// ID of the newest group whisp, used to match locally verified media kinds.
+    #[uniffi(default)]
+    #[serde(default)]
+    pub last_message_id: Option<String>,
+    /// Photo or video for the newest group whisp, when verified locally.
+    #[uniffi(default)]
+    #[serde(default)]
+    pub last_media_kind: Option<MediaKind>,
+    /// When `last_sent_by_me` is true, whether every recipient has opened it.
+    #[uniffi(default)]
+    #[serde(default)]
+    pub last_opened_by_all: bool,
+}
+
+/// One group member who opened a sent group whisp.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct GroupHistoryViewer {
+    pub user_id: String,
+    pub name: String,
+    pub opened_at: SystemTime,
+}
+
+/// One recent whisp in a group's 90-day activity feed (`groups.history`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct GroupHistoryEntry {
+    pub message_id: String,
+    pub sender_id: String,
+    pub sender_name: String,
+    pub sender_image_url: Option<String>,
+    pub sent_at: SystemTime,
+    pub sent_by_me: bool,
+    pub opened_by_me_at: Option<SystemTime>,
+    pub opened_by: Vec<GroupHistoryViewer>,
+    pub recipient_count: u32,
+    pub opened_by_all: bool,
+    #[uniffi(default)]
+    #[serde(default)]
+    pub media_kind: Option<MediaKind>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
@@ -91,9 +129,36 @@ struct GroupRow {
     name: String,
     member_count: u32,
     member_avatars: Vec<AvatarRow>,
+    #[serde(default)]
+    last_message_id: Option<String>,
     last_message_at: Option<i64>,
     last_sent_by_me: bool,
+    #[serde(default)]
+    last_opened_by_all: bool,
     unread_count: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GroupHistoryRow {
+    message_id: String,
+    sender_id: String,
+    sender_name: String,
+    sender_image: Option<String>,
+    sent_at: i64,
+    sent_by_me: bool,
+    opened_by_me_at: Option<i64>,
+    opened_by: Vec<GroupHistoryViewerRow>,
+    recipient_count: u32,
+    opened_by_all: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GroupHistoryViewerRow {
+    user_id: String,
+    name: String,
+    opened_at: i64,
 }
 
 #[derive(Deserialize)]
@@ -172,24 +237,50 @@ impl WhispCore {
             .collect();
         names.insert(session.account.id.clone(), session.account.name.clone());
         let known = |id: &str| names.get(id).cloned();
+        let known_kinds = self.known_kinds();
+        let outbox = self.outbox.latest().unwrap_or_default();
+        let sent_kinds = self
+            .sent_kinds
+            .lock()
+            .map(|kinds| kinds.clone())
+            .unwrap_or_default();
+        let resolve_kind = |message_id: Option<&str>| -> Option<MediaKind> {
+            let id = message_id?;
+            known_kinds
+                .get(id)
+                .copied()
+                .or_else(|| sent_kinds.kind(id))
+                .or_else(|| {
+                    outbox
+                        .iter()
+                        .find(|job| job.job_id == id)
+                        .map(|job| job.media_kind)
+                })
+        };
         let groups: Vec<GroupSummary> = rows
             .into_iter()
-            .map(|row| GroupSummary {
-                id: row.id,
-                name: row.name,
-                member_count: row.member_count,
-                member_avatars: row
-                    .member_avatars
-                    .into_iter()
-                    .map(|a| GroupMemberAvatar {
-                        name: a.name.or_else(|| known(&a.user_id)),
-                        user_id: a.user_id,
-                        image_url: a.image,
-                    })
-                    .collect(),
-                last_message_at: row.last_message_at.map(crate::timestamp::system_time),
-                last_sent_by_me: row.last_sent_by_me,
-                unread_count: row.unread_count,
+            .map(|row| {
+                let last_media_kind = resolve_kind(row.last_message_id.as_deref());
+                GroupSummary {
+                    id: row.id,
+                    name: row.name,
+                    member_count: row.member_count,
+                    member_avatars: row
+                        .member_avatars
+                        .into_iter()
+                        .map(|a| GroupMemberAvatar {
+                            name: a.name.or_else(|| known(&a.user_id)),
+                            user_id: a.user_id,
+                            image_url: a.image,
+                        })
+                        .collect(),
+                    last_message_at: row.last_message_at.map(crate::timestamp::system_time),
+                    last_sent_by_me: row.last_sent_by_me,
+                    unread_count: row.unread_count,
+                    last_message_id: row.last_message_id,
+                    last_media_kind,
+                    last_opened_by_all: row.last_opened_by_all,
+                }
             })
             .collect();
         self.update_lists(epoch, "groups refresh", || {
@@ -360,8 +451,9 @@ impl WhispCore {
         let pending = self.pending_receipts(&session).await?;
         self.remember_receipts(epoch, pending)?;
         let input = json!({"groupId": group_id});
+        let device = self.device_input(&session).await;
         let mut inbox_input = input.clone();
-        if let Some(device) = self.device_input(&session).await {
+        if let Some(device) = &device {
             inbox_input["deviceId"] = device["deviceId"].clone();
         }
         let (deliveries, details) = tokio::join!(
@@ -380,12 +472,20 @@ impl WhispCore {
             delivery.group_id = Some(group_id.clone());
         }
         deliveries.sort_by_key(|d| std::cmp::Reverse(d.created_at));
-        self.in_account(epoch, "group inbox refresh", || {
+        let local = self.local_kinds(&session, &deliveries).await;
+        let mut needs_sync = false;
+        let items = self.in_account(epoch, "group inbox refresh", || {
             let forgets = self.forgotten_since(mark)?;
             let acknowledged = self
                 .acknowledged
                 .lock()
                 .map_err(|_| crate::friends::poisoned())?;
+            let known = self.known_kinds();
+            let sent_kinds = self
+                .sent_kinds
+                .lock()
+                .map(|kinds| kinds.clone())
+                .unwrap_or_default();
             let mut cache = self
                 .deliveries
                 .lock()
@@ -396,7 +496,15 @@ impl WhispCore {
                     !acknowledged.viewed(&d.delivery_id) && !forgets.hides_sender(&d.sender_id)
                 })
                 .map(|d| {
-                    let item = d.item(names.get(&d.sender_id).cloned(), None);
+                    let verified = known
+                        .get(&d.message_id)
+                        .or_else(|| local.get(&d.message_id))
+                        .copied()
+                        .or_else(|| sent_kinds.kind(&d.message_id));
+                    let item = d.item(names.get(&d.sender_id).cloned(), verified);
+                    if item.media_kind.is_none() {
+                        needs_sync = true;
+                    }
                     cache.insert(d.delivery_id.clone(), d);
                     item
                 })
@@ -414,7 +522,74 @@ impl WhispCore {
             self.lists_updated();
             drop(acknowledged);
             Ok(items)
-        })
+        })?;
+        if needs_sync {
+            self.load_group_icons(session, epoch, mark, device);
+        }
+        Ok(items)
+    }
+
+    /// Recent 90-day activity in one group (sent and received whisps, newest
+    /// first), including who opened each sent whisp and locally verified media
+    /// kinds. Empty when you are not a member.
+    pub async fn group_history(
+        &self,
+        group_id: String,
+    ) -> Result<Vec<GroupHistoryEntry>, CoreError> {
+        require_id("group_id", &group_id)?;
+        let session = self.active_session().await?;
+        let rows = self
+            .api
+            .query::<Vec<GroupHistoryRow>>(
+                &session.cookie,
+                "groups.history",
+                Some(json!({"groupId": group_id})),
+            )
+            .await;
+        let rows = self.authorized(&session, rows).await?;
+        let known_kinds = self.known_kinds();
+        let outbox = self.outbox.latest().unwrap_or_default();
+        let sent_kinds = self
+            .sent_kinds
+            .lock()
+            .map(|kinds| kinds.clone())
+            .unwrap_or_default();
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let media_kind = known_kinds
+                    .get(&row.message_id)
+                    .copied()
+                    .or_else(|| sent_kinds.kind(&row.message_id))
+                    .or_else(|| {
+                        outbox
+                            .iter()
+                            .find(|job| job.job_id == row.message_id)
+                            .map(|job| job.media_kind)
+                    });
+                GroupHistoryEntry {
+                    message_id: row.message_id,
+                    sender_id: row.sender_id,
+                    sender_name: row.sender_name,
+                    sender_image_url: row.sender_image,
+                    sent_at: crate::timestamp::system_time(row.sent_at),
+                    sent_by_me: row.sent_by_me,
+                    opened_by_me_at: row.opened_by_me_at.map(crate::timestamp::system_time),
+                    opened_by: row
+                        .opened_by
+                        .into_iter()
+                        .map(|viewer| GroupHistoryViewer {
+                            user_id: viewer.user_id,
+                            name: viewer.name,
+                            opened_at: crate::timestamp::system_time(viewer.opened_at),
+                        })
+                        .collect(),
+                    recipient_count: row.recipient_count,
+                    opened_by_all: row.opened_by_all,
+                    media_kind,
+                }
+            })
+            .collect())
     }
 
     /// Queues a group whisp; behaves like `enqueue_send` (schedule the worker
@@ -486,7 +661,14 @@ impl WhispCore {
         &self,
         deliveries: &[Delivery],
         friends: &HashMap<String, String>,
+        known: &HashMap<String, MediaKind>,
+        local: &HashMap<String, MediaKind>,
     ) -> Result<(), CoreError> {
+        let sent_kinds = self
+            .sent_kinds
+            .lock()
+            .map(|kinds| kinds.clone())
+            .unwrap_or_default();
         let updates: Vec<(Arc<GroupInboxChannel>, Vec<InboxItem>)> = self
             .group_inboxes
             .lock()
@@ -498,7 +680,12 @@ impl WhispCore {
                     .filter(|d| d.group_id.as_deref() == Some(group_id.as_str()))
                     .map(|d| {
                         let name = inbox.names.get(&d.sender_id).or(friends.get(&d.sender_id));
-                        d.item(name.cloned(), None)
+                        let verified = known
+                            .get(&d.message_id)
+                            .or_else(|| local.get(&d.message_id))
+                            .copied()
+                            .or_else(|| sent_kinds.kind(&d.message_id));
+                        d.item(name.cloned(), verified)
                     })
                     .collect();
                 (Arc::clone(&inbox.channel), items)
@@ -508,6 +695,98 @@ impl WhispCore {
             channel.publish(items);
         }
         Ok(())
+    }
+
+    /// Already-known media kinds across every loaded group inbox.
+    pub(crate) fn group_inbox_kinds(&self) -> HashMap<String, MediaKind> {
+        let Ok(inboxes) = self.group_inboxes.lock() else {
+            return HashMap::new();
+        };
+        let mut map = HashMap::new();
+        for inbox in inboxes.values() {
+            if let Some(items) = inbox.channel.latest() {
+                for item in items {
+                    if let Some(kind) = item.media_kind {
+                        map.entry(item.message_id).or_insert(kind);
+                    }
+                }
+            }
+        }
+        map
+    }
+
+    /// Updates loaded group inboxes and `GroupSummary.last_media_kind` in place
+    /// when background icon work resolves encrypted group descriptors.
+    pub(crate) fn apply_group_kinds(
+        &self,
+        kinds: &HashMap<String, MediaKind>,
+    ) -> Result<(), CoreError> {
+        let updates: Vec<(Arc<GroupInboxChannel>, Vec<InboxItem>)> = self
+            .group_inboxes
+            .lock()
+            .map_err(|_| poisoned())?
+            .values()
+            .filter_map(|inbox| {
+                let mut items = inbox.channel.latest()?;
+                let mut changed = false;
+                for item in &mut items {
+                    if item.media_kind.is_none()
+                        && let Some(kind) = kinds.get(&item.message_id).copied()
+                    {
+                        item.media_kind = Some(kind);
+                        changed = true;
+                    }
+                }
+                changed.then(|| (Arc::clone(&inbox.channel), items))
+            })
+            .collect();
+        for (channel, items) in updates {
+            channel.publish(items);
+        }
+        self.refresh_group_summary_kinds(kinds);
+        Ok(())
+    }
+
+    /// Updates `GroupSummary.last_media_kind` from resolved `kinds`, `sent_kinds`,
+    /// and active `outbox` jobs without changing ordering or unread counts.
+    pub(crate) fn refresh_group_summary_kinds(&self, extra: &HashMap<String, MediaKind>) {
+        let Some(groups) = self.groups.latest() else {
+            return;
+        };
+        let outbox = self.outbox.latest().unwrap_or_default();
+        let sent_kinds = self
+            .sent_kinds
+            .lock()
+            .map(|kinds| kinds.clone())
+            .unwrap_or_default();
+        let mut changed = false;
+        let updated: Vec<GroupSummary> = groups
+            .into_iter()
+            .map(|mut group| {
+                if group.last_media_kind.is_none()
+                    && let Some(id) = group.last_message_id.as_deref()
+                {
+                    let resolved = extra
+                        .get(id)
+                        .copied()
+                        .or_else(|| sent_kinds.kind(id))
+                        .or_else(|| {
+                            outbox
+                                .iter()
+                                .find(|job| job.job_id == id)
+                                .map(|job| job.media_kind)
+                        });
+                    if let Some(kind) = resolved {
+                        group.last_media_kind = Some(kind);
+                        changed = true;
+                    }
+                }
+                group
+            })
+            .collect();
+        if changed {
+            self.groups.publish(updated);
+        }
     }
 
     /// Empties loaded group inboxes and forgets member names (account reset).

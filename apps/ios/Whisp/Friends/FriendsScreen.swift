@@ -724,7 +724,7 @@ struct FriendRowView: View {
 
 /// Snapchat-style alternating cue for a 2-minute replayable whisp: keeps the
 /// hollow regular whisp diamond stationary while vertically sliding the label
-/// between "You opened · <time>" and "Hold to replay" inside clipped bounds.
+/// between "Received · <time>" and "Hold to replay" inside clipped bounds.
 private struct HoldToReplayLine: View {
   let kind: MediaKind?
   let date: Date
@@ -748,7 +748,7 @@ private struct HoldToReplayLine: View {
               )
             )
         } else {
-          Text("You opened · \(RelativeTime.short(date))")
+          Text("Received · \(RelativeTime.short(date))")
             .foregroundStyle(Theme.ash)
             .lineLimit(1)
             .transition(
@@ -829,17 +829,18 @@ struct GroupRowView: View {
   @ViewBuilder
   private var subtitle: some View {
     if hasUnread {
-      let status = FriendStatus.received(nil, at: group.lastMessageAt, unread: true, replayed: false)
+      let status = FriendStatus.received(group.lastMediaKind, at: group.lastMessageAt, unread: true, replayed: false)
       HStack(spacing: 6) {
         StatusGlyph(status: status)
         status.line(unreadCount: group.unreadCount)
       }
     } else if let at = group.lastMessageAt {
-      // Groups report sends but never an opened receipt.
+      let status: FriendStatus = group.lastSentByMe
+        ? .sent(group.lastMediaKind, at: at, opened: group.lastOpenedByAll, replayed: false)
+        : .received(group.lastMediaKind, at: at, unread: false, replayed: false)
       HStack(spacing: 6) {
-        let glyph: ReceiptGlyph = group.lastSentByMe ? .sent(opened: false) : .received(unread: false)
-        glyph.frame(width: 18, height: 18)
-        Text("\(group.lastSentByMe ? "Sent" : "Received") · \(RelativeTime.short(at))").foregroundStyle(Theme.ash)
+        StatusGlyph(status: status)
+        status.line
       }
     } else {
       Text(group.memberCount == 1 ? "1 member" : "\(group.memberCount) members").foregroundStyle(Theme.ash)

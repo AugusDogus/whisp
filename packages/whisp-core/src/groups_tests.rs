@@ -147,6 +147,9 @@ async fn groups_list_maps_and_publishes_with_unread_counts() {
             last_message_at: Some(crate::timestamp::system_time(1_709_251_200_000)),
             last_sent_by_me: true,
             unread_count: 2,
+            last_message_id: None,
+            last_media_kind: None,
+            last_opened_by_all: false,
         }
     );
     assert_eq!(groups[1].last_message_at, None);
@@ -536,6 +539,9 @@ async fn an_acknowledgment_finishing_after_an_account_switch_leaves_the_new_snap
         last_message_at: None,
         last_sent_by_me: false,
         unread_count: 3,
+        last_message_id: None,
+        last_media_kind: None,
+        last_opened_by_all: false,
     }];
     core.groups.publish(theirs.clone());
     {
@@ -686,4 +692,88 @@ async fn a_group_whisp_shown_before_a_relaunch_stays_hidden_while_its_receipt_is
             .expect("inbox")
             .is_empty()
     );
+}
+
+#[tokio::test]
+async fn group_history_and_summary_resolve_persisted_media_kinds() {
+    let server = MockServer::start(|request| match request.path.as_str() {
+        "/api/trpc/groups.list" => Response::trpc(
+            json!([
+                {
+                    "id": "g1",
+                    "name": "crew",
+                    "memberCount": 3,
+                    "memberAvatars": [
+                        {"userId": "u2", "name": "Wingus", "image": null},
+                        {"userId": "u3", "name": "Swift", "image": null}
+                    ],
+                    "lastMessageId": "m-sent",
+                    "lastMessageAt": "2027-01-01T18:00:00.000Z",
+                    "lastSentByMe": true,
+                    "lastOpenedByAll": true,
+                    "unreadCount": 0
+                }
+            ]),
+            Some(json!({"values": {"0.lastMessageAt": ["Date"]}})),
+        ),
+        "/api/trpc/groups.history" => Response::trpc(
+            json!([
+                {
+                    "messageId": "m-sent",
+                    "senderId": "user-1",
+                    "senderName": "augie",
+                    "senderImage": null,
+                    "sentAt": "2027-01-01T18:00:00.000Z",
+                    "sentByMe": true,
+                    "openedByMeAt": null,
+                    "openedBy": [
+                        {"userId": "u2", "name": "Wingus", "openedAt": "2027-01-01T18:01:00.000Z"}
+                    ],
+                    "recipientCount": 2,
+                    "openedByAll": false
+                },
+                {
+                    "messageId": "m-recv",
+                    "senderId": "u2",
+                    "senderName": "Wingus",
+                    "senderImage": null,
+                    "sentAt": "2027-01-01T17:55:00.000Z",
+                    "sentByMe": false,
+                    "openedByMeAt": "2027-01-01T17:56:00.000Z",
+                    "openedBy": [
+                        {"userId": "user-1", "name": "augie", "openedAt": "2027-01-01T17:56:00.000Z"}
+                    ],
+                    "recipientCount": 2,
+                    "openedByAll": false
+                }
+            ]),
+            Some(json!({"values": {
+                "0.sentAt": ["Date"],
+                "0.openedBy.0.openedAt": ["Date"],
+                "1.sentAt": ["Date"],
+                "1.openedByMeAt": ["Date"],
+                "1.openedBy.0.openedAt": ["Date"]
+            }})),
+        ),
+        _ => Response::json(404, &Value::Null),
+    });
+    let root = tempfile::tempdir().expect("temp dir");
+    let core = core(&server, root.path());
+    core.remember_verified_kind("user-1", "m-sent", crate::MediaKind::Video)
+        .await;
+    core.remember_verified_kind("user-1", "m-recv", crate::MediaKind::Photo)
+        .await;
+
+    let groups = core.groups().await.expect("groups");
+    assert_eq!(groups[0].last_message_id.as_deref(), Some("m-sent"));
+    assert_eq!(groups[0].last_media_kind, Some(crate::MediaKind::Video));
+    assert!(groups[0].last_opened_by_all);
+
+    let history = core.group_history("g1".into()).await.expect("history");
+    assert_eq!(history.len(), 2);
+    assert_eq!(history[0].media_kind, Some(crate::MediaKind::Video));
+    assert_eq!(history[0].opened_by.len(), 1);
+    assert_eq!(history[0].opened_by[0].name, "Wingus");
+    assert_eq!(history[1].media_kind, Some(crate::MediaKind::Photo));
+    assert!(history[1].opened_by_me_at.is_some());
 }

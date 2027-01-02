@@ -66,10 +66,10 @@ class FriendGlyphTest {
         val cases = listOf(MediaKind.PHOTO, MediaKind.VIDEO, null).flatMap { kind ->
             val type = kind?.name?.lowercase() ?: "whisp"
             listOf(
-                FriendActivity.Sent(kind, now, opened = false) to "Sent",
-                FriendActivity.Sent(kind, now, opened = true) to "They opened",
+                FriendActivity.Sent(kind, now, opened = false) to "Delivered",
+                FriendActivity.Sent(kind, now, opened = true) to "Opened",
                 FriendActivity.Received(kind, now, unread = true) to "New $type",
-                FriendActivity.Received(kind, now, unread = false) to "You opened",
+                FriendActivity.Received(kind, now, unread = false) to "Received",
             )
         }
         compose.setContent {
