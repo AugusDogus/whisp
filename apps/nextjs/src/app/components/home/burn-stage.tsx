@@ -19,17 +19,17 @@ const WHISPS: Record<WhispId, WhispSpec> = {
   miso: {
     src: "/showcase/ios-viewer-whisp.webp",
     sender: "miso",
-    alt: "Viewing a photo whisp from miso on iPhone",
+    alt: "Viewing a raccoon photo whisp from miso on iPhone",
   },
   weekend: {
     src: "/showcase/ios-viewer-whisp-3.webp",
     sender: "weekend",
-    alt: "Viewing a group photo whisp from weekend on iPhone",
+    alt: "Viewing an arcade plushies group photo whisp from weekend on iPhone",
   },
   liv: {
     src: "/showcase/ios-viewer-whisp-2.webp",
     sender: "liv",
-    alt: "Viewing a photo whisp from liv on iPhone",
+    alt: "Viewing a close-up cat photo whisp from liv on iPhone",
   },
 };
 
@@ -79,9 +79,8 @@ const FRIEND_TARGETS: readonly FriendHitTarget[] = [
   },
 ];
 
-const BURN_DURATION_MS = 1180;
+const BURN_DURATION_MS = 920;
 const FRONT_MAX_HEIGHT = 58;
-const PAPER_LIFT_PX = 18;
 const SPARK_COUNT = 22;
 
 const FIRE_EMBER = "#F96A3E";
@@ -149,7 +148,6 @@ function renderBurnFrame(
   const scale = width / 390;
   const frontHeight = FRONT_MAX_HEIGHT * scale;
   const base = height + frontHeight - progress * (height + 2 * frontHeight);
-  const lift = -PAPER_LIFT_PX * scale * progress;
   const step = Math.max(2, Math.round(2 * scale));
 
   ctx.clearRect(0, 0, width, height);
@@ -164,7 +162,6 @@ function renderBurnFrame(
   }
 
   ctx.save();
-  ctx.translate(0, lift);
 
   // Soft ember glow laid over the Friends screen beneath.
   ctx.save();

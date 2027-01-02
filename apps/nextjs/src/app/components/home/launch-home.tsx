@@ -153,7 +153,7 @@ export function LaunchHome() {
                 </figure>
 
                 <figure className="flex flex-col items-center gap-3">
-                  <PhoneFrame className="aspect-[606/1347] w-full">
+                  <PhoneFrame className="aspect-[606/1347] w-[97.25%]">
                     <img
                       src="/showcase/android-friends-dark.webp"
                       alt="whisp Friends screen on Android in dark mode"
@@ -178,7 +178,7 @@ export function LaunchHome() {
               </div>
             </div>
 
-            <div className="flex flex-col justify-center rounded-[18px] bg-[var(--whisp-pane)] p-7 ring-1 ring-inset ring-[var(--whisp-line)] sm:p-10 lg:p-12">
+            <div className="flex flex-col justify-center gap-7 rounded-[18px] bg-[var(--whisp-pane)] p-7 ring-1 ring-inset ring-[var(--whisp-line)] sm:p-10 lg:p-12">
               <div className="max-w-[30ch] text-pretty text-xl font-medium leading-[1.35]">
                 <h2 id="native-heading" className="inline">
                   Built native for both phones.
@@ -187,6 +187,25 @@ export function LaunchHome() {
                   SwiftUI on iPhone, Jetpack Compose on Android.
                 </p>
               </div>
+
+              <dl className="divide-y divide-[var(--whisp-line)] border-y border-[var(--whisp-line)] text-sm">
+                <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                  <dt className="font-mono text-xs text-[var(--whisp-ink-3)]">
+                    iOS
+                  </dt>
+                  <dd className="text-[var(--whisp-ink-2)] sm:text-right">
+                    SwiftUI, Liquid Glass, system camera
+                  </dd>
+                </div>
+                <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                  <dt className="font-mono text-xs text-[var(--whisp-ink-3)]">
+                    Android
+                  </dt>
+                  <dd className="text-[var(--whisp-ink-2)] sm:text-right">
+                    Jetpack Compose, Material 3 Expressive, CameraX
+                  </dd>
+                </div>
+              </dl>
             </div>
           </section>
 
@@ -194,9 +213,9 @@ export function LaunchHome() {
           <section className="grid gap-3 md:grid-cols-2">
             <article className="flex flex-col justify-between gap-7 rounded-[18px] bg-[var(--whisp-pane)] p-7 ring-1 ring-inset ring-[var(--whisp-line)] sm:p-10">
               <div className="max-w-[34ch] text-pretty text-[19px] font-medium leading-[1.35]">
-                <h2 className="inline">Draw, caption, drop a 7TV emote.</h2>{" "}
+                <h2 className="inline">Captions, drawing, and 7TV emotes.</h2>{" "}
                 <p className="inline font-normal text-[var(--whisp-ink-3)]">
-                  Everything sits at the bottom right where your thumb is.
+                  Mark up a photo or video right after you take it.
                 </p>
               </div>
               <div className="flex justify-center rounded-2xl bg-[var(--whisp-stage)] px-6 py-7 sm:py-9">
@@ -221,14 +240,14 @@ export function LaunchHome() {
                 </p>
               </div>
               <div className="flex justify-center rounded-2xl bg-[var(--whisp-stage)] px-6 py-7 sm:py-9">
-                <PhoneFrame className="aspect-[520/1130] w-full max-w-[260px]">
+                <PhoneFrame className="aspect-[460/1000] w-full max-w-[260px]">
                   <ShowcaseVideo
                     webmSrc="/showcase/ios-send-loop.webm"
                     mp4Src="/showcase/ios-send-loop.mp4"
-                    posterSrc="/showcase/ios-send-dark.webp"
+                    posterSrc="/showcase/ios-send-poster.webp"
                     alt="Picking friends and groups in the Send To sheet on iPhone"
-                    width={520}
-                    height={1130}
+                    width={460}
+                    height={1000}
                   />
                 </PhoneFrame>
               </div>
@@ -282,10 +301,10 @@ export function LaunchHome() {
           >
             <div className="max-w-[34ch] text-pretty text-xl font-medium leading-[1.35]">
               <h2 id="get-heading" className="inline">
-                Get whisp.
+                No feed. No archive.
               </h2>{" "}
               <p className="inline font-normal text-[var(--whisp-ink-3)]">
-                Free on iPhone and Android with your Discord account.
+                Just photos and videos for your closest friends.
               </p>
             </div>
 
