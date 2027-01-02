@@ -382,7 +382,7 @@ fun FriendRow(
 /**
  * Snapchat-style alternating status cue for a 2-minute replayable whisp: keeps
  * the hollow regular whisp glyph stationary while vertically sliding the label
- * between "You opened · <time>" and "Hold to replay" inside clipped bounds.
+ * between "Received · <time>" and "Hold to replay" inside clipped bounds.
  */
 @Composable
 private fun HoldToReplayLine(kind: MediaKind?, time: String) {
@@ -414,7 +414,7 @@ private fun HoldToReplayLine(kind: MediaKind?, time: String) {
                     text = if (hint) {
                         stringResource(R.string.activity_hold_to_replay)
                     } else {
-                        "${stringResource(R.string.activity_you_opened)} · $time"
+                        "${stringResource(R.string.activity_received)} · $time"
                     },
                     color = ash,
                     style = MaterialTheme.typography.bodyMedium,
@@ -484,7 +484,7 @@ fun GroupRow(
     }
 }
 
-/** A group's line: "New photo", "Sent · 6h ago", "They opened · 2m ago", "You opened · 15m ago", or "5 members" before anything was sent. */
+/** A group's line: "New photo", "Delivered · 6h ago", "Opened · 2m ago", "Received · 15m ago", or "5 members" before anything was sent. */
 @Composable
 fun GroupActivityLine(group: GroupSummary, now: Instant) {
     val ash = MaterialTheme.colorScheme.onSurfaceVariant
@@ -499,14 +499,14 @@ fun GroupActivityLine(group: GroupSummary, now: Instant) {
         )
         group.lastSentByMe -> StatusRow(
             leading = { ReceiptGlyph(kind, sentByMe = true, opened = group.lastOpenedByAll) },
-            text = stringResource(if (group.lastOpenedByAll) R.string.activity_they_opened else R.string.activity_sent),
+            text = stringResource(if (group.lastOpenedByAll) R.string.activity_opened else R.string.activity_delivered),
             time = at.relativeToNow(now),
             color = ash,
             kind = kind,
         )
         else -> StatusRow(
             leading = { ReceiptGlyph(kind, sentByMe = false, opened = true) },
-            text = stringResource(R.string.activity_you_opened),
+            text = stringResource(R.string.activity_received),
             time = at.relativeToNow(now),
             color = ash,
             kind = kind,
@@ -597,7 +597,7 @@ fun ActivityLine(
         } else {
             StatusRow(
                 leading = { ReceiptGlyph(activity.mediaKind, sentByMe = true, opened = activity.opened) },
-                text = stringResource(if (activity.opened) R.string.activity_they_opened else R.string.activity_sent),
+                text = stringResource(if (activity.opened) R.string.activity_opened else R.string.activity_delivered),
                 time = activity.at.relativeToNow(now),
                 color = ash,
                 kind = activity.mediaKind,
@@ -614,7 +614,7 @@ fun ActivityLine(
             )
             else -> StatusRow(
                 leading = { ReceiptGlyph(activity.mediaKind, sentByMe = false, opened = true) },
-                text = stringResource(R.string.activity_you_opened),
+                text = stringResource(R.string.activity_received),
                 kind = activity.mediaKind,
                 time = activity.at.relativeToNow(now),
                 color = ash,

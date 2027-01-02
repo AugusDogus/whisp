@@ -307,10 +307,10 @@ struct GroupScreen: View {
     let person = Person(id: entry.senderId, name: entry.senderName, imageURL: entry.senderImageUrl.flatMap(URL.init(string:)))
     let title = entry.sentByMe ? "You" : entry.senderName
     let statusText: String = {
-      guard entry.sentByMe else { return "You opened" }
+      guard entry.sentByMe else { return "Received" }
       let viewers = entry.openedBy
       switch viewers.count {
-      case 0: return "Sent"
+      case 0: return "Delivered"
       case 1: return "Opened by \(viewers[0].name.split(separator: " ").first.map(String.init) ?? viewers[0].name)"
       case 2:
         let first = viewers[0].name.split(separator: " ").first.map(String.init) ?? viewers[0].name

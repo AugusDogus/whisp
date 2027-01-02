@@ -312,7 +312,7 @@ private fun GroupContent(
                 val status = if (entry.sentByMe) {
                     val viewers = entry.openedBy
                     when {
-                        viewers.isEmpty() -> stringResource(R.string.activity_sent)
+                        viewers.isEmpty() -> stringResource(R.string.activity_delivered)
                         viewers.size == 1 -> stringResource(R.string.group_opened_by_one, viewers[0].name.substringBefore(' '))
                         viewers.size == 2 -> stringResource(
                             R.string.group_opened_by_two,
@@ -326,7 +326,7 @@ private fun GroupContent(
                         )
                     }
                 } else {
-                    stringResource(R.string.activity_you_opened)
+                    stringResource(R.string.activity_received)
                 }
                 SegmentedListItem(
                     onClick = {},

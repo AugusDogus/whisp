@@ -297,6 +297,7 @@
     <string name="activity_failed">Failed to send</string>
     <string name="activity_not_delivered">Not delivered</string>
     <string name="activity_sent">Sent</string>
+    <string name="activity_delivered">Delivered</string>
     <string name="activity_opened">Opened</string>
     <string name="activity_received">Received</string>
     <plurals name="activity_new_whisps">
@@ -311,8 +312,6 @@
         <item quantity="one">New photo</item>
         <item quantity="other">%d new photos</item>
     </plurals>
-    <string name="activity_they_opened">They opened</string>
-    <string name="activity_you_opened">You opened</string>
     <string name="activity_replayed">Replayed</string>
     <string name="activity_hold_to_replay">Hold to replay</string>
     <string name="replay_prompt_title_one">Replay %1$s’s whisp?</string>

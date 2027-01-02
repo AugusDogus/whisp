@@ -724,7 +724,7 @@ struct FriendRowView: View {
 
 /// Snapchat-style alternating cue for a 2-minute replayable whisp: keeps the
 /// hollow regular whisp diamond stationary while vertically sliding the label
-/// between "You opened · <time>" and "Hold to replay" inside clipped bounds.
+/// between "Received · <time>" and "Hold to replay" inside clipped bounds.
 private struct HoldToReplayLine: View {
   let kind: MediaKind?
   let date: Date
@@ -748,7 +748,7 @@ private struct HoldToReplayLine: View {
               )
             )
         } else {
-          Text("You opened · \(RelativeTime.short(date))")
+          Text("Received · \(RelativeTime.short(date))")
             .foregroundStyle(Theme.ash)
             .lineLimit(1)
             .transition(
