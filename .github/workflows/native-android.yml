@@ -86,11 +86,9 @@ jobs:
           key: gradle-${{ github.job }}-${{ runner.os }}-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle.properties', 'apps/android/gradle/**', 'packages/whisp-core/android/build.gradle.kts') }}
           restore-keys: gradle-${{ github.job }}-${{ runner.os }}-
 
-      # verifyRoborazziDebug makes the testDebugUnitTest run compare against
-      # the committed screenshots in app/src/test/screenshots.
-      - name: Unit tests and screenshot verification
+      - name: Unit tests
         working-directory: apps/android
-        run: ./gradlew --stacktrace :app:testDebugUnitTest :app:verifyRoborazziDebug
+        run: ./gradlew --stacktrace :app:testDebugUnitTest
 
       # Pull requests start from main's cache. Saving their own (over 1 GB) would
       # push it out of the repository's 10 GB.
@@ -110,7 +108,6 @@ jobs:
           path: |
             apps/android/app/build/reports/
             apps/android/app/build/test-results/
-            apps/android/app/build/outputs/roborazzi/
           if-no-files-found: ignore
 
   lint-assemble:

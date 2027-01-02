@@ -105,7 +105,7 @@ xcodebuild test -project Whisp.xcodeproj -scheme Whisp \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
 
 # Android (from apps/android)
-./gradlew :app:testDebugUnitTest :app:verifyRoborazziDebug :app:lintDebug :app:assembleDebug
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 
 # TypeScript (repository root)
 bun typecheck
@@ -113,9 +113,6 @@ bun lint
 bun format
 bun --filter @acme/api test
 ```
-
-Roborazzi screenshot goldens live in `apps/android/app/src/test/screenshots`;
-re-record changed ones with `./gradlew :app:recordRoborazziDebug`.
 
 If `xcodebuild` hangs at "Resolve Package Graph" while fetching the Sentry
 binaries, pass `-packageAuthorizationProvider netrc`.

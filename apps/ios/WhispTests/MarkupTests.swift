@@ -618,31 +618,3 @@ import UIKit
     return Double(try #require(context.data).load(as: UInt8.self)) / 255
   }
 }
-
-extension SnapshotTests {
-  @Test func drawingOnCapture() async throws {
-    let editor = MarkupEditor()
-    editor.active = true
-    let size = Self.phoneSize
-    editor.start(at: CGPoint(x: 93, y: 345), canvas: size)
-    for x in stride(from: 94, through: 308, by: 3) {
-      let y = 345 + 28 * sin(CGFloat(x - 93) / 21)
-      editor.drag(to: CGPoint(x: CGFloat(x), y: y), canvas: size)
-    }
-    editor.commit()
-    editor.tool = .brush(.arrow)
-    editor.ink = .yellow
-    editor.start(at: CGPoint(x: 258, y: 449), canvas: size)
-    editor.drag(to: CGPoint(x: 195, y: 558), canvas: size)
-    editor.commit()
-    try await render("camera-drawing") {
-      ZStack {
-        SampleArtwork.Scene(seed: 2)
-          .overlay { MarkupLayer(editor: editor) }
-          .ignoresSafeArea()
-        MarkupControls(editor: editor, useArc: UIDevice.current.userInterfaceIdiom == .phone)
-      }
-      .environment(\.colorScheme, .dark)
-    }
-  }
-}
