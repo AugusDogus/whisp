@@ -4,7 +4,7 @@ import type { TRPCRouterRecord } from "@trpc/server";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod/v4";
 
-import { and, eq, inArray, isNull, sql } from "@acme/db";
+import { and, desc, eq, inArray, isNull, sql } from "@acme/db";
 import {
   FileDeletion,
   Group,
@@ -12,19 +12,24 @@ import {
   ListVersion,
   Message,
   MessageDelivery,
+  user as User,
 } from "@acme/db/schema";
 
 import { Blocking } from "../services/blocking";
 import { ContentAccess } from "../services/content-access";
 import { FileDeletions } from "../services/file-deletions";
+import { historyWindowMs } from "../services/friend-history";
 import { getFriendIds } from "../services/friendship";
 import { GroupMetadata } from "../services/group-metadata";
 import {
   getGroupMemberAvatars,
   getGroupMembersWithDiscordIds,
 } from "../services/member";
+import { groupScope, hasConversationScope } from "../services/mls-preparation";
 import { MlsReadability } from "../services/mls-readability";
 import { protectedProcedure, sharingProcedure } from "../trpc";
+
+const GROUP_HISTORY_LIMIT = 50;
 
 export const groupsRouter = {
   create: sharingProcedure
@@ -102,17 +107,21 @@ export const groupsRouter = {
           name: string;
           memberCount: number;
           memberAvatars: GroupMemberAvatar[];
+          lastMessageId: string | null;
           lastMessageAt: Date | null;
           lastSentByMe: boolean;
+          lastOpenedByAll: boolean;
           unreadCount: number;
         }[];
       }
 
       const latestGroupMessages = ctx.db
         .select({
+          id: Message.id,
           groupId: Message.groupId,
           senderId: Message.senderId,
           createdAt: Message.createdAt,
+          deletedAt: Message.deletedAt,
           rank: sql<number>`row_number() over (partition by ${Message.groupId} order by ${Message.createdAt} desc, ${Message.id} desc)`.as(
             "rank",
           ),
@@ -121,7 +130,6 @@ export const groupsRouter = {
         .where(
           and(
             inArray(Message.groupId, groupIds),
-            isNull(Message.deletedAt),
             Blocking.allowed(me, Message.senderId),
             ContentAccess.notSuspended(Message.senderId),
           ),
@@ -151,9 +159,11 @@ export const groupsRouter = {
           // Only the newest visible whisp per group leaves the database.
           ctx.db
             .select({
+              id: latestGroupMessages.id,
               groupId: latestGroupMessages.groupId,
               senderId: latestGroupMessages.senderId,
               createdAt: latestGroupMessages.createdAt,
+              deletedAt: latestGroupMessages.deletedAt,
             })
             .from(latestGroupMessages)
             .where(eq(latestGroupMessages.rank, 1)),
@@ -175,28 +185,49 @@ export const groupsRouter = {
         }
       }
 
-      // The newest whisp per group: its time and whether it is mine, so the
-      // row reads "Sent" or "Received" at that time.
-      const groupToLast = new Map<string, { at: Date; sentByMe: boolean }>();
+      // The newest whisp per group: its ID, time, whether it is mine, and
+      // whether everyone opened it (deletedAt is set once all deliveries read).
+      const groupToLast = new Map<
+        string,
+        {
+          id: string;
+          at: Date;
+          sentByMe: boolean;
+          openedByAll: boolean;
+        }
+      >();
       for (const m of lastMessages) {
         if (m.groupId)
           groupToLast.set(m.groupId, {
+            id: m.id,
             at: m.createdAt,
             sentByMe: m.senderId === me,
+            openedByAll: m.senderId === me && m.deletedAt !== null,
           });
       }
 
       return groups.map((g) => {
         const members = groupToMembers.get(g.id) ?? [];
-        const memberAvatars = members.slice(0, 4);
+        const others = members.filter((m) => m.userId !== me);
+        // oxlint-disable-next-line unicorn/no-array-sort -- fresh array from filter
+        others.sort((a, b) =>
+          a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+        );
+        const memberAvatars = (others.length > 0 ? others : members).slice(
+          0,
+          4,
+        );
+        const last = groupToLast.get(g.id);
 
         return {
           id: g.id,
           name: g.name,
           memberCount: members.length,
           memberAvatars,
-          lastMessageAt: groupToLast.get(g.id)?.at ?? null,
-          lastSentByMe: groupToLast.get(g.id)?.sentByMe ?? false,
+          lastMessageId: last?.id ?? null,
+          lastMessageAt: last?.at ?? null,
+          lastSentByMe: last?.sentByMe ?? false,
+          lastOpenedByAll: last?.openedByAll ?? false,
           unreadCount: groupToUnread.get(g.id) ?? 0,
         };
       });
@@ -513,19 +544,153 @@ export const groupsRouter = {
           ),
         );
 
+      const sessions = input.deviceId
+        ? await MlsReadability.receiptsOf(
+            ctx.db,
+            unread.map((d) => d.messageId),
+            true,
+          )
+        : [];
       const hidden = input.deviceId
         ? await MlsReadability.unreadable(
             ctx.db,
             me,
             input.deviceId,
             unread.map((d) => ({ ...d, groupId: input.groupId })),
+            sessions,
           )
         : new Set<string>();
+      const scope = groupScope(input.groupId);
       const deliveries = unread.filter((d) => !hidden.has(d.messageId));
-      return deliveries.map((delivery) => ({
-        ...delivery,
-        mimeType: delivery.mimeType ?? undefined,
-        thumbhash: delivery.thumbhash ?? undefined,
-      }));
+      return deliveries.map((delivery) => {
+        const locator: { conversationId?: string } = {};
+        if (
+          input.deviceId &&
+          delivery.mimeType === "application/vnd.whisp.mls.v1"
+        ) {
+          const inScope = sessions.filter(
+            (s) =>
+              s.draftId === delivery.messageId &&
+              hasConversationScope(s.conversation, scope),
+          );
+          const session =
+            inScope.find((s) =>
+              s.members.some((m) => m.deviceId === input.deviceId),
+            ) ?? inScope[0];
+          if (session) locator.conversationId = session.conversation.id;
+        }
+        return {
+          ...delivery,
+          ...locator,
+          mimeType: delivery.mimeType ?? undefined,
+          thumbhash: delivery.thumbhash ?? undefined,
+        };
+      });
+    }),
+
+  history: protectedProcedure
+    .input(z.object({ groupId: z.string().min(1) }))
+    .query(async ({ ctx, input }) => {
+      const me = ctx.session.user.id;
+
+      const membership = (
+        await ctx.db
+          .select()
+          .from(GroupMember)
+          .where(
+            and(
+              eq(GroupMember.groupId, input.groupId),
+              eq(GroupMember.userId, me),
+            ),
+          )
+      )[0];
+      if (!membership) return [];
+
+      const cutoffSec = Math.ceil((Date.now() - historyWindowMs) / 1000);
+      const messages = await ctx.db
+        .select({
+          id: Message.id,
+          senderId: Message.senderId,
+          senderName: User.name,
+          senderImage: User.image,
+          createdAt: Message.createdAt,
+          deletedAt: Message.deletedAt,
+        })
+        .from(Message)
+        .innerJoin(User, eq(User.id, Message.senderId))
+        .where(
+          and(
+            eq(Message.groupId, input.groupId),
+            sql`${Message.createdAt} >= ${cutoffSec}`,
+            Blocking.allowed(me, Message.senderId),
+            ContentAccess.notSuspended(Message.senderId),
+          ),
+        )
+        .orderBy(desc(Message.createdAt), desc(Message.id))
+        .limit(GROUP_HISTORY_LIMIT);
+
+      if (messages.length === 0) return [];
+
+      const deliveries = await ctx.db
+        .select({
+          messageId: MessageDelivery.messageId,
+          recipientId: MessageDelivery.recipientId,
+          recipientName: User.name,
+          readAt: MessageDelivery.readAt,
+        })
+        .from(MessageDelivery)
+        .innerJoin(User, eq(User.id, MessageDelivery.recipientId))
+        .where(
+          and(
+            inArray(
+              MessageDelivery.messageId,
+              messages.map((m) => m.id),
+            ),
+            Blocking.allowed(me, MessageDelivery.recipientId),
+          ),
+        );
+
+      const deliveriesByMessage = new Map<
+        string,
+        { recipientId: string; recipientName: string; readAt: Date | null }[]
+      >();
+      for (const d of deliveries) {
+        const list = deliveriesByMessage.get(d.messageId) ?? [];
+        list.push(d);
+        deliveriesByMessage.set(d.messageId, list);
+      }
+
+      return messages.map((msg) => {
+        const rows = deliveriesByMessage.get(msg.id) ?? [];
+        const sentByMe = msg.senderId === me;
+        const myDelivery = sentByMe
+          ? undefined
+          : rows.find((r) => r.recipientId === me);
+        const recipients = rows.filter((r) => r.recipientId !== msg.senderId);
+        const openedRows = recipients.filter(
+          (r): r is typeof r & { readAt: Date } => r.readAt !== null,
+        );
+        // oxlint-disable-next-line unicorn/no-array-sort -- fresh array from filter
+        openedRows.sort((a, b) => a.readAt.getTime() - b.readAt.getTime());
+        const openedBy = openedRows.map((r) => ({
+          userId: r.recipientId,
+          name: r.recipientName,
+          openedAt: r.readAt,
+        }));
+        return {
+          messageId: msg.id,
+          senderId: msg.senderId,
+          senderName: msg.senderName,
+          senderImage: msg.senderImage ?? null,
+          sentAt: msg.createdAt,
+          sentByMe,
+          openedByMeAt: myDelivery?.readAt ?? null,
+          openedBy,
+          recipientCount: recipients.length,
+          openedByAll:
+            msg.deletedAt !== null ||
+            (recipients.length > 0 && openedBy.length >= recipients.length),
+        };
+      });
     }),
 } satisfies TRPCRouterRecord;

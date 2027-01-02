@@ -17,6 +17,7 @@ import whisp.chat.core.CoreException
 import whisp.chat.core.ConversationTarget
 import whisp.chat.core.Friend
 import whisp.chat.core.GroupDetails
+import whisp.chat.core.GroupHistoryEntry
 import whisp.chat.core.GroupMember
 import whisp.chat.core.InboxItem
 import whisp.chat.core.WhispCoreInterface
@@ -51,6 +52,7 @@ data class SenderWhisps(val senderId: String, val name: String, val imageUrl: St
 data class GroupUiState(
     val details: Load<GroupDetails> = Load.Loading,
     val unread: List<InboxItem> = emptyList(),
+    val history: List<GroupHistoryEntry> = emptyList(),
     val refreshing: Boolean = false,
 ) {
     /** Unread whisps grouped by sender, the sender with the newest unread first. */
@@ -68,6 +70,15 @@ data class GroupUiState(
                     )
                 }
                 .sortedByDescending { it.items.last().receivedAt }
+        }
+
+    /** Recent sent and already-opened group whisps (unread items appear above in [bySender]). */
+    val recentHistory: List<GroupHistoryEntry>
+        get() {
+            val unreadMessageIds = unread.mapTo(HashSet()) { it.messageId }
+            return history.filter { entry ->
+                entry.sentByMe || (entry.openedByMeAt != null && entry.messageId !in unreadMessageIds)
+            }
         }
 }
 
@@ -105,19 +116,35 @@ class GroupViewModel(private val core: WhispCoreInterface, private val groupId: 
         viewModelScope.launch {
             val details = async { CoreOutcome.of("group") { core.group(groupId) } }
             val inbox = async { CoreOutcome.of("groupInbox") { core.groupInbox(groupId) } }
+            val history = async { CoreOutcome.of("groupHistory") { core.groupHistory(groupId) } }
             val loaded = details.await()
             inbox.await()
-            _state.update { it.copy(details = merge(it.details, loaded), refreshing = false) }
+            val loadedHistory = history.await()
+            _state.update { current ->
+                current.copy(
+                    details = merge(current.details, loaded),
+                    history = (loadedHistory as? CoreOutcome.Success)?.value ?: current.history,
+                    refreshing = false,
+                )
+            }
         }
     }
 
-    /** Back from settings: the name or members may have changed; nothing publishes those. */
+    /** Back from settings, camera, or viewer: reload members and recent activity. */
     fun reloadDetails() {
         // The first resume comes while the opening refresh is still loading them.
         if (_state.value.refreshing) return
         viewModelScope.launch {
-            val details = CoreOutcome.of("group") { core.group(groupId) }
-            _state.update { it.copy(details = merge(it.details, details)) }
+            val details = async { CoreOutcome.of("group") { core.group(groupId) } }
+            val history = async { CoreOutcome.of("groupHistory") { core.groupHistory(groupId) } }
+            val loaded = details.await()
+            val loadedHistory = history.await()
+            _state.update { current ->
+                current.copy(
+                    details = merge(current.details, loaded),
+                    history = (loadedHistory as? CoreOutcome.Success)?.value ?: current.history,
+                )
+            }
         }
     }
 

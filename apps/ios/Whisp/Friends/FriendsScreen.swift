@@ -829,17 +829,18 @@ struct GroupRowView: View {
   @ViewBuilder
   private var subtitle: some View {
     if hasUnread {
-      let status = FriendStatus.received(nil, at: group.lastMessageAt, unread: true, replayed: false)
+      let status = FriendStatus.received(group.lastMediaKind, at: group.lastMessageAt, unread: true, replayed: false)
       HStack(spacing: 6) {
         StatusGlyph(status: status)
         status.line(unreadCount: group.unreadCount)
       }
     } else if let at = group.lastMessageAt {
-      // Groups report sends but never an opened receipt.
+      let status: FriendStatus = group.lastSentByMe
+        ? .sent(group.lastMediaKind, at: at, opened: group.lastOpenedByAll, replayed: false)
+        : .received(group.lastMediaKind, at: at, unread: false, replayed: false)
       HStack(spacing: 6) {
-        let glyph: ReceiptGlyph = group.lastSentByMe ? .sent(opened: false) : .received(unread: false)
-        glyph.frame(width: 18, height: 18)
-        Text("\(group.lastSentByMe ? "Sent" : "Received") · \(RelativeTime.short(at))").foregroundStyle(Theme.ash)
+        StatusGlyph(status: status)
+        status.line
       }
     } else {
       Text(group.memberCount == 1 ? "1 member" : "\(group.memberCount) members").foregroundStyle(Theme.ash)

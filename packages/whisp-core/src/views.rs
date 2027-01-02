@@ -96,6 +96,7 @@ impl WhispCore {
             self.friends.publish(friends.clone());
             friends
         });
+        self.refresh_group_summary_kinds(&std::collections::HashMap::new());
         self.publish_counts();
         friends.unwrap_or_default()
     }

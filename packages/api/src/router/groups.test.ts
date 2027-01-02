@@ -69,45 +69,92 @@ test("group inbox authorizes membership then reads unread messages in one joined
   expect(queries).toBe(1);
 });
 
-test("group list preserves unread counts, named avatars, and latest activity within memberships", async () => {
+test("group list preserves unread counts, excludes self from avatars when others exist, and tracks opened status", async () => {
   expect(await caller.list()).toEqual([
     {
       id: "ours",
       name: "Our group",
       memberCount: 2,
-      memberAvatars: [
-        { userId: "me", name: "Me", image: null },
-        { userId: "friend", name: "Friend", image: "avatar" },
-      ],
+      memberAvatars: [{ userId: "friend", name: "Friend", image: "avatar" }],
+      lastMessageId: "incoming",
       lastMessageAt: new Date(3000),
       lastSentByMe: false,
+      lastOpenedByAll: false,
       unreadCount: 1,
     },
   ]);
 });
 
-test("a group reads as sent by me only when its newest whisp is mine", async () => {
+test("a group reads as sent by me even after all recipients open it, and history reports viewers", async () => {
+  const recentSec = Math.floor(Date.now() / 1000) - 30;
   await client.executeMultiple(`
     INSERT INTO "group" VALUES ('mine-older', 'Older', 'me', 1), ('mine-newer', 'Newer', 'me', 1);
     INSERT INTO group_member VALUES
       ('c', 'mine-older', 'me', 1), ('d', 'mine-older', 'friend', 1),
       ('e', 'mine-newer', 'me', 1), ('f', 'mine-newer', 'friend', 1);
     INSERT INTO message VALUES
-      ('my-old', 'me', 'mine-older', 'a', 'image/jpeg', NULL, 5, NULL),
-      ('their-new', 'friend', 'mine-older', 'b', 'image/jpeg', NULL, 9, NULL),
-      ('their-old', 'friend', 'mine-newer', 'c', 'image/jpeg', NULL, 5, NULL),
-      ('my-new', 'me', 'mine-newer', 'd', 'image/jpeg', NULL, 9, NULL);
+      ('my-old', 'me', 'mine-older', 'a', 'image/jpeg', NULL, ${recentSec - 10}, NULL),
+      ('their-new', 'friend', 'mine-older', 'b', 'image/jpeg', NULL, ${recentSec}, NULL),
+      ('their-old', 'friend', 'mine-newer', 'c', 'image/jpeg', NULL, ${recentSec - 10}, NULL),
+      ('my-new', 'me', 'mine-newer', 'd', 'image/jpeg', NULL, ${recentSec}, ${recentSec + 5});
+    INSERT INTO message_delivery VALUES
+      ('del-my-new', 'my-new', 'friend', 'mine-newer', ${recentSec + 5}),
+      ('del-their-old', 'their-old', 'me', 'mine-newer', ${recentSec - 5});
   `);
   const rows = new Map((await caller.list()).map((group) => [group.id, group]));
 
   expect(rows.get("mine-older")).toMatchObject({
-    lastMessageAt: new Date(9000),
+    lastMessageId: "their-new",
+    lastMessageAt: new Date(recentSec * 1000),
     lastSentByMe: false,
+    lastOpenedByAll: false,
   });
   expect(rows.get("mine-newer")).toMatchObject({
-    lastMessageAt: new Date(9000),
+    lastMessageId: "my-new",
+    lastMessageAt: new Date(recentSec * 1000),
     lastSentByMe: true,
+    lastOpenedByAll: true,
   });
+
+  const history = await caller.history({ groupId: "mine-newer" });
+  expect(history).toEqual([
+    {
+      messageId: "my-new",
+      senderId: "me",
+      senderName: "Me",
+      senderImage: null,
+      sentAt: new Date(recentSec * 1000),
+      sentByMe: true,
+      openedByMeAt: null,
+      openedBy: [
+        {
+          userId: "friend",
+          name: "Friend",
+          openedAt: new Date((recentSec + 5) * 1000),
+        },
+      ],
+      recipientCount: 1,
+      openedByAll: true,
+    },
+    {
+      messageId: "their-old",
+      senderId: "friend",
+      senderName: "Friend",
+      senderImage: "avatar",
+      sentAt: new Date((recentSec - 10) * 1000),
+      sentByMe: false,
+      openedByMeAt: new Date((recentSec - 5) * 1000),
+      openedBy: [
+        {
+          userId: "me",
+          name: "Me",
+          openedAt: new Date((recentSec - 5) * 1000),
+        },
+      ],
+      recipientCount: 1,
+      openedByAll: true,
+    },
+  ]);
 });
 
 // Uses the full migrated schema, seeded with alice, bob, and carol.

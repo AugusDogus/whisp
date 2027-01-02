@@ -101,6 +101,7 @@ import whisp.chat.ui.components.SkeletonRows
 import whisp.chat.core.Friend
 import whisp.chat.core.FriendActivity
 import whisp.chat.core.GroupDetails
+import whisp.chat.core.GroupHistoryEntry
 import whisp.chat.core.GroupMember
 import whisp.chat.core.GroupMemberAvatar
 import whisp.chat.data.UiError
@@ -123,9 +124,11 @@ import whisp.chat.ui.components.EncryptionRow
 import whisp.chat.ui.components.ErrorPane
 import whisp.chat.ui.components.GroupAvatar
 import whisp.chat.ui.components.PersonEmberAvatar
+import whisp.chat.ui.components.ReceiptGlyph
 import whisp.chat.ui.components.SelectableFace
 import whisp.chat.ui.components.StatusPane
 import whisp.chat.ui.components.hearthGlow
+import whisp.chat.ui.components.relativeToNow
 import whisp.chat.ui.components.rememberWhispHaptics
 import whisp.chat.ui.components.sectionHeader
 
@@ -224,7 +227,7 @@ fun GroupScreen(
             when (val load = state.details) {
                 Load.Loading -> GroupSkeleton(rows = 2)
                 is Load.Failed -> ErrorPane(stringResource(R.string.group_failed), load.error, onRefresh, Modifier.padding(top = 48.dp))
-                is Load.Loaded -> GroupContent(load.value, state.bySender, myId, onOpen, onOpenMember, now, bottom = padding.calculateBottomPadding())
+                is Load.Loaded -> GroupContent(load.value, state.bySender, state.recentHistory, myId, onOpen, onOpenMember, now, bottom = padding.calculateBottomPadding())
             }
         }
     }
@@ -256,6 +259,7 @@ private fun GroupSkeleton(rows: Int, modifier: Modifier = Modifier) {
 private fun GroupContent(
     group: GroupDetails,
     senders: List<SenderWhisps>,
+    recent: List<GroupHistoryEntry>,
     myId: String,
     onOpen: (SenderWhisps) -> Unit,
     onOpenMember: (GroupMember) -> Unit,
@@ -263,6 +267,7 @@ private fun GroupContent(
     bottom: Dp,
 ) {
     val unreadTitle = stringResource(R.string.group_unread)
+    val recentTitle = stringResource(R.string.group_recent)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = bottom + 16.dp),
@@ -272,31 +277,99 @@ private fun GroupContent(
             .fillMaxSize(),
     ) {
         item(key = "hero") { GroupHeader(group, myId, onOpenMember) }
-        if (senders.isEmpty()) {
+        if (senders.isEmpty() && recent.isEmpty()) {
             item(key = "none") { NothingNewCard(group.name, Modifier.padding(top = 16.dp).animateItem()) }
-        } else {
-            sectionHeader("unread", unreadTitle)
         }
-        itemsIndexed(senders, key = { _, sender -> "sender-${sender.senderId}" }) { index, sender ->
-            val count = sender.items.size
-            val newest = sender.items.last()
-            val kind = newest.mediaKind
-            val label = pluralStringResource(R.plurals.friends_rail_label, count, sender.name, count)
-            SegmentedListItem(
-                onClick = { onOpen(sender) },
-                shapes = ListItemDefaults.segmentedShapes(index = index, count = senders.size),
-                colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
-                leadingContent = {
-                    PersonEmberAvatar(sender.name, sender.senderId, sender.imageUrl, AvatarRing.Unread(count), size = 52.dp)
-                },
-                supportingContent = {
-                    ActivityLine(FriendActivity.Received(kind, newest.receivedAt, unread = true, replayed = false), now)
-                },
-                trailingContent = { CountBadge(count) },
-                modifier = Modifier
-                    .animateItem()
-                    .semantics(mergeDescendants = true) { contentDescription = label },
-            ) { Text(sender.name, style = MaterialTheme.typography.titleMediumEmphasized) }
+        if (senders.isNotEmpty()) {
+            sectionHeader("unread", unreadTitle)
+            itemsIndexed(senders, key = { _, sender -> "sender-${sender.senderId}" }) { index, sender ->
+                val count = sender.items.size
+                val newest = sender.items.last()
+                val kind = newest.mediaKind
+                val label = pluralStringResource(R.plurals.friends_rail_label, count, sender.name, count)
+                SegmentedListItem(
+                    onClick = { onOpen(sender) },
+                    shapes = ListItemDefaults.segmentedShapes(index = index, count = senders.size),
+                    colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surface),
+                    leadingContent = {
+                        PersonEmberAvatar(sender.name, sender.senderId, sender.imageUrl, AvatarRing.Unread(count), size = 52.dp)
+                    },
+                    supportingContent = {
+                        ActivityLine(FriendActivity.Received(kind, newest.receivedAt, unread = true, replayed = false), now)
+                    },
+                    trailingContent = { CountBadge(count) },
+                    modifier = Modifier
+                        .animateItem()
+                        .semantics(mergeDescendants = true) { contentDescription = label },
+                ) { Text(sender.name, style = MaterialTheme.typography.titleMediumEmphasized) }
+            }
+        }
+        if (recent.isNotEmpty()) {
+            sectionHeader("recent", recentTitle)
+            itemsIndexed(recent, key = { _, entry -> "history-${entry.messageId}" }) { index, entry ->
+                val title = if (entry.sentByMe) stringResource(R.string.group_you_title) else entry.senderName
+                val time = entry.sentAt.relativeToNow(now)
+                val status = if (entry.sentByMe) {
+                    val viewers = entry.openedBy
+                    when {
+                        viewers.isEmpty() -> stringResource(R.string.activity_sent)
+                        viewers.size == 1 -> stringResource(R.string.group_opened_by_one, viewers[0].name.substringBefore(' '))
+                        viewers.size == 2 -> stringResource(
+                            R.string.group_opened_by_two,
+                            viewers[0].name.substringBefore(' '),
+                            viewers[1].name.substringBefore(' '),
+                        )
+                        else -> stringResource(
+                            R.string.group_opened_by_count,
+                            viewers.size,
+                            entry.recipientCount.toInt().coerceAtLeast(viewers.size),
+                        )
+                    }
+                } else {
+                    stringResource(R.string.activity_you_opened)
+                }
+                SegmentedListItem(
+                    onClick = {},
+                    enabled = false,
+                    shapes = ListItemDefaults.segmentedShapes(index = index, count = recent.size),
+                    colors = ListItemDefaults.segmentedColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        disabledContainerColor = MaterialTheme.colorScheme.surface,
+                        disabledContentColor = MaterialTheme.colorScheme.onSurface,
+                        disabledSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                    leadingContent = {
+                        Avatar(entry.senderName, entry.senderId, entry.senderImageUrl, size = 44.dp, shape = CircleShape)
+                    },
+                    supportingContent = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            ReceiptGlyph(
+                                kind = entry.mediaKind,
+                                sentByMe = entry.sentByMe,
+                                opened = if (entry.sentByMe) entry.openedByAll else true,
+                            )
+                            Text(
+                                "$status · $time",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                    modifier = Modifier.animateItem(),
+                ) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
     }

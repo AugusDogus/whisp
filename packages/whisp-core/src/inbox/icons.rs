@@ -54,6 +54,54 @@ impl Icons {
 }
 
 impl WhispCore {
+    /// Persists one verified media kind (e.g. on opening a whisp) so group rows
+    /// and group history retain photo/video colors after the media key retires.
+    pub(crate) async fn remember_verified_kind(
+        &self,
+        user_id: &str,
+        message_id: &str,
+        kind: MediaKind,
+    ) {
+        let now = std::time::SystemTime::now();
+        let entry = vec![(message_id.to_owned(), kind, now)];
+        let kinds_path =
+            crate::device::AccountPaths::new(&self.config.app_data_dir, user_id).sent_kinds;
+        let saved = blocking(move || {
+            crate::sent_kinds::SentKinds::remember_entries(&kinds_path, &entry, now)
+        })
+        .await
+        .ok();
+        if let Ok(mut sent_kinds) = self.sent_kinds.lock() {
+            if let Some(saved) = saved {
+                *sent_kinds = saved;
+            } else {
+                sent_kinds.record_entries(&[(message_id.to_owned(), kind, now)], now);
+            }
+        }
+        let mut one = HashMap::new();
+        one.insert(message_id.to_owned(), kind);
+        self.refresh_group_summary_kinds(&one);
+    }
+
+    /// Loads icons for group deliveries in the background (reuses the single
+    /// icon task).
+    pub(crate) fn load_group_icons(
+        &self,
+        session: ActiveSession,
+        epoch: u64,
+        mark: usize,
+        device: Option<Value>,
+    ) {
+        self.load_icons(IconWork {
+            session,
+            epoch,
+            mark,
+            sync: KindSync::Untried,
+            device,
+            markers: PendingMarkers::default(),
+        });
+    }
+
     /// Loads icons in the background. Newer work replaces older work that is
     /// waiting, because it lists the same rows or their successors.
     pub(super) fn load_icons(&self, mut work: IconWork) {
@@ -109,10 +157,13 @@ impl WhispCore {
         )
         .await?;
         let unknown = {
-            let items = self.inbox.latest().unwrap_or_default();
+            let known = self.known_kinds();
             let deliveries = self.deliveries.lock().map_err(|_| poisoned())?;
-            let listed = items.iter().filter(|item| item.media_kind.is_none());
-            by_conversation(listed.filter_map(|item| deliveries.get(&item.delivery_id)))
+            by_conversation(
+                deliveries
+                    .values()
+                    .filter(|d| !known.contains_key(&d.message_id)),
+            )
         };
         if unknown.is_empty() {
             return Ok(());
@@ -129,7 +180,7 @@ impl WhispCore {
     /// Kinds this device already verified, for the first publication of
     /// `deliveries`. Rows never wait for long: while a send holds the device
     /// lease, `load_icons` finds the kinds later.
-    pub(super) async fn local_kinds(
+    pub(crate) async fn local_kinds(
         &self,
         session: &ActiveSession,
         deliveries: &[Delivery],
@@ -258,7 +309,8 @@ impl WhispCore {
                 None => missing.push(delivery.message_id.clone()),
             }
         }
-        self.publish_kinds(work.epoch, kinds, &missing).await?;
+        self.publish_kinds(&work.session.account.id, work.epoch, kinds, &missing)
+            .await?;
         let superseded = self.icons.lock().is_ok_and(|icons| icons.next.is_some());
         Ok(!superseded)
     }
@@ -268,6 +320,7 @@ impl WhispCore {
     /// Polls do not sync `missing` whisps again.
     async fn publish_kinds(
         &self,
+        user_id: &str,
         epoch: u64,
         kinds: HashMap<String, MediaKind>,
         missing: &[String],
@@ -280,8 +333,31 @@ impl WhispCore {
         if kinds.is_empty() {
             return self.in_account(epoch, "media kinds", record);
         }
+        let now = std::time::SystemTime::now();
+        let persisted_entries: Vec<(String, MediaKind, std::time::SystemTime)> = kinds
+            .iter()
+            .map(|(id, kind)| (id.clone(), *kind, now))
+            .collect();
+        let kinds_path =
+            crate::device::AccountPaths::new(&self.config.app_data_dir, user_id).sent_kinds;
+        let saved = blocking(move || {
+            crate::sent_kinds::SentKinds::remember_entries(&kinds_path, &persisted_entries, now)
+        })
+        .await
+        .ok();
         self.update_lists(epoch, "media kinds", || {
             record()?;
+            if let Ok(mut sent_kinds) = self.sent_kinds.lock() {
+                if let Some(saved) = saved {
+                    *sent_kinds = saved;
+                } else {
+                    let entries: Vec<(String, MediaKind, std::time::SystemTime)> = kinds
+                        .iter()
+                        .map(|(id, kind)| (id.clone(), *kind, now))
+                        .collect();
+                    sent_kinds.record_entries(&entries, now);
+                }
+            }
             if let Some(mut items) = self.inbox.latest() {
                 for item in &mut items {
                     item.media_kind = item
@@ -291,27 +367,35 @@ impl WhispCore {
                 self.inbox.publish(items);
                 self.publish_views();
             }
+            self.apply_group_kinds(&kinds)?;
             Ok(())
         })
         .await
     }
 
-    /// Kinds of the rows shown now, by message ID, so a refresh keeps them.
-    pub(super) fn known_kinds(&self) -> HashMap<String, MediaKind> {
-        let items = self.inbox.latest().unwrap_or_default();
-        items
+    /// Kinds of the rows shown now (direct, group, and persisted), by message
+    /// ID, so a refresh keeps them.
+    pub(crate) fn known_kinds(&self) -> HashMap<String, MediaKind> {
+        let mut map: HashMap<String, MediaKind> = self
+            .inbox
+            .latest()
+            .unwrap_or_default()
             .into_iter()
             .filter_map(|item| Some((item.message_id, item.media_kind?)))
-            .collect()
+            .collect();
+        for (id, kind) in self.group_inbox_kinds() {
+            map.entry(id).or_insert(kind);
+        }
+        map
     }
 }
 
-/// Encrypted direct whisps per conversation, in the order given.
+/// Encrypted direct and group whisps per conversation, in the order given.
 fn by_conversation<'a>(deliveries: impl Iterator<Item = &'a Delivery>) -> Vec<Unknown> {
     let mut unknown: Vec<Unknown> = Vec::new();
     let mut positions: HashMap<&str, usize> = HashMap::new();
     for delivery in deliveries {
-        if delivery.group_id.is_some() || delivery.mime_type.as_deref() != Some(ENCRYPTED_MIME) {
+        if delivery.mime_type.as_deref() != Some(ENCRYPTED_MIME) {
             continue;
         }
         let Some(conversation) = &delivery.conversation_id else {
@@ -330,9 +414,9 @@ fn by_conversation<'a>(deliveries: impl Iterator<Item = &'a Delivery>) -> Vec<Un
 fn verified_kind(delivery: &Delivery, descriptor: &Descriptor) -> Option<MediaKind> {
     (descriptor.message_id == delivery.message_id
         && descriptor.sender_id == delivery.sender_id
-        && descriptor.group_id.is_none())
-    .then(|| media_kind(Some(&descriptor.mime_type)))
-    .flatten()
+        && descriptor.group_id == delivery.group_id)
+        .then(|| media_kind(Some(&descriptor.mime_type)))
+        .flatten()
 }
 
 #[cfg(test)]

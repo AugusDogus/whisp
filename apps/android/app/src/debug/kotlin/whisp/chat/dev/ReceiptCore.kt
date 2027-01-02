@@ -134,6 +134,7 @@ internal class ReceiptCore(private val context: Context, private val scope: Coro
     override suspend fun createGroup(name: String, memberIds: List<String>): String = unavailable("createGroup")
     override suspend fun enqueueGroupSend(request: GroupSendRequest): String = unavailable("enqueueGroupSend")
     override suspend fun group(groupId: String): GroupDetails = unavailable("group")
+    override suspend fun groupHistory(groupId: String): List<GroupHistoryEntry> = unavailable("groupHistory")
     override suspend fun groupInbox(groupId: String): List<InboxItem> = unavailable("groupInbox")
     override suspend fun leaveGroup(groupId: String): Unit = unavailable("leaveGroup")
     override suspend fun renameGroup(groupId: String, name: String): Unit = unavailable("renameGroup")

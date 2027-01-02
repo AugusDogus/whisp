@@ -378,6 +378,11 @@
     <string name="group_send">Send to %1$s</string>
     <string name="group_members_title">Members</string>
     <string name="group_unread">New whisps</string>
+    <string name="group_recent">Recent</string>
+    <string name="group_you_title">You</string>
+    <string name="group_opened_by_one">Opened by %1$s</string>
+    <string name="group_opened_by_two">Opened by %1$s and %2$s</string>
+    <string name="group_opened_by_count">Opened by %1$d of %2$d</string>
     <string name="group_name">Group name</string>
     <string name="group_rename">Save</string>
     <string name="group_renamed">Group renamed</string>

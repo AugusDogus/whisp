@@ -232,7 +232,7 @@ fun NewRow(item: RailItem, index: Int, count: Int, actions: FriendsActions, modi
             val kind = when (item) {
                 is RailItem.FromFriend -> item.kind
                 is RailItem.FromStranger -> item.kind
-                is RailItem.FromGroup -> null
+                is RailItem.FromGroup -> item.group.lastMediaKind
             }
             StatusRow(
                 leading = { ReceiptGlyph(kind, sentByMe = false, opened = false) },
@@ -484,29 +484,32 @@ fun GroupRow(
     }
 }
 
-/** A group's line: "New whisp", "Sent · 6h ago", "Received · 15m ago", or "5 members" before anything was sent. */
+/** A group's line: "New photo", "Sent · 6h ago", "They opened · 2m ago", "You opened · 15m ago", or "5 members" before anything was sent. */
 @Composable
 fun GroupActivityLine(group: GroupSummary, now: Instant) {
     val ash = MaterialTheme.colorScheme.onSurfaceVariant
     val at = group.lastMessageAt
+    val kind = group.lastMediaKind
     when {
-        group.unreadCount > 0u -> UnreadLine(group.unreadCount.toInt(), null, at?.relativeToNow(now))
+        group.unreadCount > 0u -> UnreadLine(group.unreadCount.toInt(), kind, at?.relativeToNow(now))
         at == null -> Text(
             pluralStringResource(R.plurals.group_members, group.memberCount.toInt(), group.memberCount.toInt()),
             color = ash,
             style = MaterialTheme.typography.bodyMedium,
         )
         group.lastSentByMe -> StatusRow(
-            leading = { ReceiptGlyph(sentByMe = true, opened = false) },
-            text = stringResource(R.string.activity_sent),
+            leading = { ReceiptGlyph(kind, sentByMe = true, opened = group.lastOpenedByAll) },
+            text = stringResource(if (group.lastOpenedByAll) R.string.activity_they_opened else R.string.activity_sent),
             time = at.relativeToNow(now),
             color = ash,
+            kind = kind,
         )
         else -> StatusRow(
-            leading = { ReceiptGlyph(sentByMe = false, opened = true) },
-            text = stringResource(R.string.activity_received),
+            leading = { ReceiptGlyph(kind, sentByMe = false, opened = true) },
+            text = stringResource(R.string.activity_you_opened),
             time = at.relativeToNow(now),
             color = ash,
+            kind = kind,
         )
     }
 }

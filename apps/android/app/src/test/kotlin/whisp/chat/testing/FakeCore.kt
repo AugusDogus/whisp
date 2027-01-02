@@ -16,6 +16,7 @@ import whisp.chat.core.FriendRequest
 import whisp.chat.core.FriendRequestsListener
 import whisp.chat.core.FriendsListener
 import whisp.chat.core.GroupDetails
+import whisp.chat.core.GroupHistoryEntry
 import whisp.chat.core.GroupInboxListener
 import whisp.chat.core.GroupSendRequest
 import whisp.chat.core.GroupSummary
@@ -75,6 +76,7 @@ open class FakeCore : WhispCoreInterface {
     var onAddGroupMembers: suspend (String, List<String>) -> Unit = { _, _ -> notImplemented("add_group_members") }
     var onRenameGroup: suspend (String, String) -> Unit = { _, _ -> notImplemented("rename_group") }
     var onGroupInbox: suspend (String) -> List<InboxItem> = { notImplemented("group_inbox") }
+    var onGroupHistory: suspend (String) -> List<GroupHistoryEntry> = { emptyList() }
     var onConversationEncryption: suspend (ConversationTarget) -> ConversationEncryption = { notImplemented("conversation_encryption") }
     var onEnqueueSend: suspend (SendRequest) -> String = { notImplemented("enqueue_send") }
     var onEnqueueGroupSend: suspend (GroupSendRequest) -> String = { notImplemented("enqueue_group_send") }
@@ -308,6 +310,8 @@ open class FakeCore : WhispCoreInterface {
     /** Publishes what it loaded before returning it, as the core does. */
     override suspend fun groupInbox(groupId: String): List<InboxItem> =
         onGroupInbox(groupId).also { items -> groupInboxListeners[groupId].orEmpty().forEach { it.onGroupInboxChanged(items) } }
+
+    override suspend fun groupHistory(groupId: String): List<GroupHistoryEntry> = onGroupHistory(groupId)
 
     override fun subscribeGroupInbox(groupId: String, listener: GroupInboxListener): Subscription {
         groupInboxListeners.getOrPut(groupId) { mutableListOf() } += listener

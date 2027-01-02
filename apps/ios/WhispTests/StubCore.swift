@@ -57,6 +57,7 @@ class StubCore: WhispCoreProtocol, @unchecked Sendable {
   func renameGroup(groupId: String, name: String) async throws { throw stub("rename_group") }
   func leaveGroup(groupId: String) async throws { throw stub("leave_group") }
   func groupInbox(groupId: String) async throws -> [InboxItem] { throw stub("group_inbox") }
+  func groupHistory(groupId: String) async throws -> [GroupHistoryEntry] { [] }
   func enqueueGroupSend(request: GroupSendRequest) async throws -> String { throw stub("enqueue_group_send") }
   func safetyStatus() async throws -> SafetyStatus { throw stub("safety_status") }
   func acceptContentPolicy() async throws { throw stub("accept_content_policy") }
