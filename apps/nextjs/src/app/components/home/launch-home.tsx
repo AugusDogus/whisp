@@ -298,12 +298,21 @@ export function LaunchHome() {
             aria-labelledby="get-heading"
             className="flex flex-col justify-between gap-5 rounded-[18px] bg-[var(--whisp-pane)] p-7 ring-1 ring-inset ring-[var(--whisp-line)] sm:flex-row sm:items-center sm:p-10 lg:px-12"
           >
-            <div className="max-w-[34ch] text-pretty text-xl font-medium leading-[1.35]">
+            <div className="max-w-[36ch] text-pretty text-xl font-medium leading-[1.35]">
               <h2 id="get-heading" className="inline">
                 Download whisp.
               </h2>{" "}
               <p className="inline font-normal text-[var(--whisp-ink-3)]">
-                Send a photo. Watch it burn.
+                Questions or bugs? Come hang out in{" "}
+                <a
+                  href={URLS.DISCORD}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="decoration-[var(--whisp-ink-3)]/40 text-[var(--whisp-ink-2)] underline underline-offset-4 transition-colors duration-150 hover:text-[var(--whisp-ink)] hover:decoration-[var(--whisp-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--whisp-ink)]"
+                >
+                  our Discord
+                </a>
+                .
               </p>
             </div>
 
