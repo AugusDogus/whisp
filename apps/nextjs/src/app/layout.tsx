@@ -13,9 +13,8 @@ export const metadata: Metadata = {
       ? "https://whisp.chat"
       : "http://localhost:3000",
   ),
-  title: "whisp: ephemeral photo and video messaging",
-  description:
-    "Post-quantum end-to-end encrypted photos and videos that disappear after viewing. Native for iOS and Android.",
+  title: "whisp",
+  description: "Ephemeral messages and photos",
   icons: [
     {
       media: "(prefers-color-scheme: light)",
@@ -28,15 +27,14 @@ export const metadata: Metadata = {
   ],
   openGraph: {
     title: "whisp",
-    description:
-      "Post-quantum end-to-end encrypted photos and videos that disappear after viewing.",
+    description: "Ephemeral messages and photos",
     url: "https://whisp.chat",
     siteName: "whisp",
-    images: ["/app-preview-dark.webp"],
+    images: ["/hero.jpg"],
   },
   twitter: {
     card: "summary_large_image",
-    images: ["/app-preview-dark.webp"],
+    images: ["/hero.jpg"],
     site: "@AugusDogus",
     creator: "@AugusDogus",
   },
@@ -63,14 +61,14 @@ export default function RootLayout(props: { children: React.ReactNode }) {
     <html lang="en" suppressHydrationWarning>
       <body
         className={cn(
-          "min-h-dvh bg-background font-sans text-foreground antialiased",
+          "min-h-screen bg-background font-sans text-foreground antialiased",
           geistSans.variable,
           geistMono.variable,
         )}
       >
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
           {props.children}
-          <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-50">
+          <div className="fixed bottom-4 right-4 z-50">
             <ThemeToggle />
           </div>
         </ThemeProvider>
