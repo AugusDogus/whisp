@@ -1,56 +1,28 @@
 import Link from "next/link";
 
 import { Logo } from "~/app/components/icons";
-import { URLS } from "~/lib/urls";
 
 export default function Footer() {
   return (
-    <footer className="w-full border-t border-border">
-      <div className="mx-auto flex max-w-5xl flex-col items-start justify-between gap-6 px-6 py-10 sm:flex-row sm:items-center">
-        <div className="flex items-center gap-2.5 text-foreground">
-          <Logo className="size-5" />
+    <footer className="flex w-full flex-row px-4 py-10 sm:px-6 sm:py-6 md:px-8 md:py-8">
+      <div className="mx-auto flex w-full max-w-7xl flex-row items-center justify-center">
+        <div className="flex flex-row items-center justify-center gap-2 text-muted-foreground">
+          <Logo className="h-6 w-6" aria-hidden="true" />
           <span className="text-sm font-semibold">whisp</span>
-        </div>
-
-        <nav
-          aria-label="Footer"
-          className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground"
-        >
-          <Link
-            href="/privacy"
-            className="transition-colors duration-150 hover:text-foreground"
-          >
-            Privacy
-          </Link>
+          <span className="text-muted-foreground">•</span>
           <Link
             href="/terms"
-            className="transition-colors duration-150 hover:text-foreground"
+            className="text-xs underline underline-offset-2 md:text-sm"
           >
             Terms
           </Link>
-          <a
-            href={URLS.GITHUB}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="transition-colors duration-150 hover:text-foreground"
+          <Link
+            href="/privacy"
+            className="text-xs underline underline-offset-2 md:text-sm"
           >
-            GitHub
-          </a>
-          <a
-            href={URLS.DISCORD}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="transition-colors duration-150 hover:text-foreground"
-          >
-            Discord
-          </a>
-          <a
-            href={URLS.SUPPORT_EMAIL}
-            className="transition-colors duration-150 hover:text-foreground"
-          >
-            support@whisp.chat
-          </a>
-        </nav>
+            Privacy
+          </Link>
+        </div>
       </div>
     </footer>
   );
