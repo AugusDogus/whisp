@@ -13,7 +13,7 @@ export default function PrivacyPage() {
           <h1 className="mb-8 text-4xl font-bold">Privacy Policy</h1>
           <div className="space-y-6 font-mono text-sm leading-relaxed">
             <p className="text-muted-foreground">
-              Last Updated: December 15, 2026
+              Last Updated: January 1, 2027
             </p>
 
             <section>
@@ -80,19 +80,39 @@ export default function PrivacyPage() {
                 2.4 Content Data
               </h3>
               <p>
-                When you send photos or videos through whisp, we temporarily
-                store this content on our servers only for the purpose of
-                delivering it to the intended recipient. This content is
-                permanently and automatically deleted from our servers
-                immediately after the recipient views it. We do not analyze,
-                scan, or use this content for any other purpose.
+                Photos, videos, and captions you send through whisp are
+                end-to-end encrypted on your device using post-quantum Messaging
+                Layer Security (MLS) before upload. We temporarily store only
+                the encrypted ciphertext on our servers to deliver it to the
+                intended recipients. Encrypted media is permanently and
+                automatically deleted from our servers immediately after it is
+                viewed (or after 90 days if left unread). Because we do not hold
+                the decryption keys, whisp cannot view, scan, or analyze your
+                photos, videos, or captions.
+              </p>
+              <p className="mt-3">
+                For direct 1:1 whisps where the sender allows replays (on by
+                default and toggleable anytime under Profile -&gt; App -&gt;
+                Allow replays), the recipient&apos;s device keeps a temporary,
+                post-quantum-encrypted copy in local app cache encrypted with a
+                memory-only key for up to 2 minutes after opening so the
+                recipient can replay it once. Replaying notifies the sender and
+                deletes the cached copy afterward. Letting 2 minutes pass,
+                closing the app, signing out, switching accounts, or resetting
+                encryption clears the cached copy automatically. Turning off
+                Allow replays prevents recipient devices from caching a replay
+                copy. Group whisps are not replayable.
               </p>
               <p className="mt-3">
                 For direct whisps, we keep a history of who sent each whisp,
-                when it was sent and when it was opened for 90 days from
-                sending. History contains no photos or videos. We keep sent and
-                received totals for the duration of the friendship. Removing or
-                blocking a friend clears this history and the totals.
+                when it was sent, when it was opened, and when it was replayed
+                for 90 days from sending. History contains no photos or videos.
+                We keep sent and received totals for the duration of the
+                friendship. Removing or blocking a friend clears this history
+                and the totals. Encrypted MLS protocol history (such as
+                acknowledged group invitations, settled operations, retired
+                sessions, and older group events) is also pruned on a 90-day
+                rolling window by daily cleanup.
               </p>
             </section>
 
@@ -163,11 +183,15 @@ export default function PrivacyPage() {
                 4.1 Ephemeral Content
               </h3>
               <p>
-                All photos and videos sent through whisp are automatically and
-                permanently deleted from our servers immediately after they are
-                viewed by the recipient. Once deleted, this content cannot be
-                recovered by anyone, including whisp. We do not maintain backups
-                of ephemeral content.
+                All encrypted photos and videos sent through whisp are
+                automatically and permanently deleted from our servers
+                immediately after all recipients view them, or after 90 days if
+                left unread. Once deleted, this content cannot be recovered by
+                anyone, including whisp. We do not maintain backups of ephemeral
+                content. When a sender allows replays on direct whisps, a
+                temporary encrypted copy may remain in the recipient&apos;s
+                local app cache for up to 2 minutes (or until replayed once) as
+                described in section 2.4.
               </p>
 
               <h3 className="mb-2 mt-4 text-lg font-semibold">
@@ -277,6 +301,14 @@ export default function PrivacyPage() {
                   7TV&apos;s privacy policy
                 </a>{" "}
                 for how 7TV handles requests.
+              </p>
+              <p className="mb-3">
+                whisp uses Sentry for crash and error reporting and PostHog for
+                product analytics (including screen/feature usage and coarse
+                location derived from IP address). Diagnostic payloads are
+                scrubbed to exclude photos, videos, captions, encryption keys,
+                signed URLs, message IDs, and search terms. Session replay is
+                disabled.
               </p>
               <p>
                 We do not share your information with any other third parties
