@@ -1,0 +1,9 @@
+whisp Warrant Canary
+Status: Pending initial hardware-key PGP signature.
+
+This endpoint will publish the quarterly PGP-clearsigned warrant canary for
+whisp.chat (whisp labs LLC) once the operator's hardware-backed OpenPGP signing
+subkey is initialized.
+
+Verification key: https://whisp.chat/pgp.asc
+Public history:   https://github.com/AugusDogus/whisp/commits/main/apps/nextjs/public/canary.asc.txt
