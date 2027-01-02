@@ -182,6 +182,12 @@ export default function Hero() {
                   Read the source code
                 </a>
                 <Link
+                  href="/canary"
+                  className="text-foreground underline decoration-border underline-offset-4 transition-colors duration-150 hover:decoration-foreground"
+                >
+                  Warrant canary
+                </Link>
+                <Link
                   href="/privacy"
                   className="text-foreground underline decoration-border underline-offset-4 transition-colors duration-150 hover:decoration-foreground"
                 >

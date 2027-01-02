@@ -28,6 +28,12 @@ export default function Footer() {
           >
             Terms
           </Link>
+          <Link
+            href="/canary"
+            className="transition-colors duration-150 hover:text-foreground"
+          >
+            Warrant canary
+          </Link>
           <a
             href={URLS.GITHUB}
             target="_blank"

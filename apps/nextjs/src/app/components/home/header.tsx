@@ -14,6 +14,7 @@ import { URLS } from "~/lib/urls";
 const navLinks = [
   { label: "How it works", href: "/#how-it-works" },
   { label: "Security", href: "/#security" },
+  { label: "Canary", href: "/canary" },
 ] as const;
 
 const socialLinks = [
