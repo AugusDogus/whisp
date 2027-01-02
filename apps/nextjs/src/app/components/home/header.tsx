@@ -11,6 +11,8 @@ import { cn } from "@acme/ui";
 import { Discord, GitHub, Logo, Twitter } from "~/app/components/icons";
 import { URLS } from "~/lib/urls";
 
+import { ThemeSwitch } from "./theme-switch";
+
 const socialItems = [
   {
     label: "GitHub",
@@ -91,8 +93,8 @@ export default function Header() {
                 menuState && "block lg:flex",
               )}
             >
-              <div className="flex w-full flex-col space-y-6 sm:flex-row sm:gap-3 sm:space-y-0 md:w-fit">
-                <div className="flex flex-row items-center justify-around gap-8 px-8 sm:pl-0">
+              <div className="flex w-full flex-col space-y-6 sm:flex-row sm:items-center sm:gap-3 sm:space-y-0 md:w-fit">
+                <div className="flex flex-row items-center justify-around gap-6 px-8 sm:pl-0">
                   {socialItems.map((item) => (
                     <a
                       className="size-4 rounded-full duration-150 hover:opacity-80"
@@ -105,6 +107,7 @@ export default function Header() {
                       <span className="sr-only">{item.label}</span>
                     </a>
                   ))}
+                  <ThemeSwitch />
                 </div>
               </div>
             </div>

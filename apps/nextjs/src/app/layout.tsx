@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 
 import { cn } from "@acme/ui";
-import { ThemeProvider, ThemeToggle } from "@acme/ui/theme";
+import { ThemeProvider } from "@acme/ui/theme";
 
 import { env } from "~/env";
 import "~/app/globals.css";
@@ -14,7 +14,8 @@ export const metadata: Metadata = {
       : "http://localhost:3000",
   ),
   title: "whisp",
-  description: "Ephemeral messages and photos",
+  description:
+    "Share moments that vanish. Privacy-first photo and video messaging for your closest friends.",
   icons: [
     {
       media: "(prefers-color-scheme: light)",
@@ -27,7 +28,8 @@ export const metadata: Metadata = {
   ],
   openGraph: {
     title: "whisp",
-    description: "Ephemeral messages and photos",
+    description:
+      "Share moments that vanish. Privacy-first photo and video messaging for your closest friends.",
     url: "https://whisp.chat",
     siteName: "whisp",
     images: ["/hero.jpg"],
@@ -42,8 +44,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "white" },
-    { media: "(prefers-color-scheme: dark)", color: "black" },
+    { media: "(prefers-color-scheme: light)", color: "#ecebf0" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b0b0d" },
   ],
 };
 
@@ -68,9 +70,6 @@ export default function RootLayout(props: { children: React.ReactNode }) {
       >
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
           {props.children}
-          <div className="fixed bottom-4 right-4 z-50">
-            <ThemeToggle />
-          </div>
         </ThemeProvider>
       </body>
     </html>
