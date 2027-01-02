@@ -13,7 +13,7 @@ export default function TermsPage() {
           <h1 className="mb-8 text-4xl font-bold">Terms of Service</h1>
           <div className="space-y-6 font-mono text-sm leading-relaxed">
             <p className="text-muted-foreground">
-              Last Updated: September 21, 2026
+              Last Updated: January 1, 2027
             </p>
 
             <section>
@@ -62,14 +62,21 @@ export default function TermsPage() {
               </h2>
               <p>
                 whisp is a privacy-first ephemeral messaging platform that
-                allows users to share photos and videos with their friends. All
-                media shared through whisp is automatically and permanently
-                deleted from our servers immediately after it has been viewed by
-                the recipient. Once deleted, content cannot be recovered by
-                whisp or any user. While we delete content from our servers
-                immediately upon viewing, we cannot control what recipients do
-                with content before or during viewing, including taking
-                screenshots or using external recording devices.
+                allows users to share end-to-end encrypted photos and videos
+                with their friends. All encrypted media shared through whisp is
+                automatically and permanently deleted from our servers
+                immediately after it has been viewed by all recipients (or after
+                90 days if left unread). Once deleted, content cannot be
+                recovered by whisp or any user. For direct 1:1 whisps, senders
+                allow recipients to replay a whisp once within 2 minutes of
+                opening by default (this setting can be turned off anytime in
+                Profile -&gt; App -&gt; Allow replays); replaying notifies the
+                sender, and the temporary on-device encrypted copy expires
+                automatically after replay or after 2 minutes. While we delete
+                content from our servers immediately upon viewing, we cannot
+                control what recipients do with content before or during
+                viewing, including taking screenshots or using external
+                recording devices.
               </p>
             </section>
 
