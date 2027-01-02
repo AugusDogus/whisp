@@ -12,6 +12,11 @@ Use lowercase **whisp** in user-facing text, app names, and brand references, in
 - Verify the artifact and installed identifier (`whisp.chat.dev`) and build number on each phone. Update in place. Use isolated test accounts and sample media for camera, save and cross-device delivery tests. Discard idle test captures in **whisp dev** as needed for updates without asking. Never interrupt active use, discard drafts in regular whisp or send to real contacts.
 - Exercise the changed flows on the phones. If one is locked, disconnected or busy, continue on the other and retry before finishing. Report actual installs, tests and remaining blockers separately. Simulator or unit tests alone do not count as physical verification.
 
+## Merging
+
+- When the user asks for a change and its PR is green, verified, and non-breaking for existing users, merge it directly without asking for a second confirmation.
+- Still ask before merging if there are unresolved design/legal/policy decisions, breaking migrations, public production store releases, or failing checks.
+
 ## Native beta releases
 
 - Ship verified native changes on `main` to all current testers automatically. Google Play open testing and TestFlight, including Public Beta review, are already authorized. Do not ask again for each beta build or store update.
