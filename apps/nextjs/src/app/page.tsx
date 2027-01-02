@@ -1,5 +1,5 @@
-import Hero from "~/app/components/home/hero";
+import { LaunchHome } from "~/app/components/home/launch-home";
 
 export default function HomePage() {
-  return <Hero />;
+  return <LaunchHome />;
 }
