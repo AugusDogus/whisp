@@ -298,9 +298,14 @@ export function LaunchHome() {
             aria-labelledby="get-heading"
             className="flex flex-col justify-between gap-5 rounded-[18px] bg-[var(--whisp-pane)] p-7 ring-1 ring-inset ring-[var(--whisp-line)] sm:flex-row sm:items-center sm:p-10 lg:px-12"
           >
-            <h2 id="get-heading" className="text-xl font-medium leading-[1.35]">
-              Download whisp
-            </h2>
+            <div className="max-w-[34ch] text-pretty text-xl font-medium leading-[1.35]">
+              <h2 id="get-heading" className="inline">
+                Download whisp.
+              </h2>{" "}
+              <p className="inline font-normal text-[var(--whisp-ink-3)]">
+                Send a photo. Watch it burn.
+              </p>
+            </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
               <a
