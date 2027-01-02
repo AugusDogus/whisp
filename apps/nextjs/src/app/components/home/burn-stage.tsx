@@ -363,12 +363,9 @@ export function BurnStage() {
         : "Friends screen shown. Tap miso, weekend, or liv to open a whisp.";
 
   return (
-    <div className="flex h-full w-full items-center justify-center px-6 py-7 sm:px-10 sm:py-9">
-      <div className="relative w-full max-w-[272px] sm:max-w-[288px]">
-        <div
-          className="relative aspect-[606/1310] w-full overflow-hidden bg-[#0B0B0D] shadow-[0_36px_80px_-24px_rgba(0,0,0,0.72),0_12px_28px_-12px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.15]"
-          style={{ borderRadius: "14% / 6.5%" }}
-        >
+    <div className="flex h-full w-full items-center justify-center p-0 md:px-10 md:py-9">
+      <div className="relative w-full md:max-w-[288px]">
+        <div className="relative aspect-[606/1310] w-full overflow-hidden rounded-[18px] bg-[#0B0B0D] md:shadow-[0_36px_80px_-24px_rgba(0,0,0,0.72),0_12px_28px_-12px_rgba(0,0,0,0.45)] md:ring-1 md:ring-white/[0.15] md:[border-radius:14%_/_6.5%]">
           {/* Underlying real native Friends screen revealed as the whisp burns away */}
           <img
             src="/showcase/ios-friends-dark.webp"

@@ -23,8 +23,7 @@ function PhoneFrame({
 }) {
   return (
     <div
-      className={`overflow-hidden bg-[#0B0B0D] shadow-[0_28px_60px_-24px_rgba(11,11,13,0.45),0_10px_24px_-12px_rgba(11,11,13,0.28)] ring-1 ring-black/10 dark:shadow-[0_32px_70px_-24px_rgba(0,0,0,0.75)] dark:ring-white/[0.12] ${className}`}
-      style={{ borderRadius: "14% / 6.5%" }}
+      className={`overflow-hidden bg-[#0B0B0D] ring-1 ring-black/10 dark:ring-white/[0.12] md:shadow-[0_28px_60px_-24px_rgba(11,11,13,0.45),0_10px_24px_-12px_rgba(11,11,13,0.28)] md:[border-radius:14%_/_6.5%] dark:md:shadow-[0_32px_70px_-24px_rgba(0,0,0,0.75)] ${className}`}
     >
       {children}
     </div>
@@ -126,17 +125,17 @@ export function LaunchHome() {
             aria-labelledby="native-heading"
             className="grid gap-3 lg:grid-cols-[minmax(0,1.45fr)_minmax(320px,1fr)]"
           >
-            <div className="flex items-center justify-center rounded-[18px] bg-[var(--whisp-stage)] p-7 ring-1 ring-inset ring-[var(--whisp-line)] sm:p-10 lg:p-12">
-              <div className="grid w-full max-w-[560px] grid-cols-2 items-end gap-4 sm:gap-7">
-                <figure className="flex flex-col items-center gap-3">
-                  <PhoneFrame className="aspect-[606/1310] w-full">
+            <div className="flex items-end justify-center overflow-hidden rounded-[18px] bg-[var(--whisp-stage)] px-4 pb-0 pt-5 ring-1 ring-inset ring-[var(--whisp-line)] md:items-center md:overflow-visible md:p-10 lg:p-12">
+              <div className="grid w-full max-w-[560px] grid-cols-2 items-end gap-3 md:gap-7">
+                <figure className="flex flex-col-reverse items-center gap-2.5 md:flex-col md:gap-3">
+                  <PhoneFrame className="h-[235px] w-full rounded-b-none rounded-t-[22px] md:aspect-[606/1310] md:h-auto">
                     <img
                       src="/showcase/ios-friends-dark.webp"
                       alt="whisp Friends screen on iOS 26 in dark mode"
                       width={606}
                       height={1310}
                       loading="lazy"
-                      className="hidden h-full w-full object-cover dark:block"
+                      className="hidden h-full w-full object-cover object-top dark:block"
                     />
                     <img
                       src="/showcase/ios-friends-light.webp"
@@ -144,7 +143,7 @@ export function LaunchHome() {
                       width={606}
                       height={1310}
                       loading="lazy"
-                      className="block h-full w-full object-cover dark:hidden"
+                      className="block h-full w-full object-cover object-top dark:hidden"
                     />
                   </PhoneFrame>
                   <figcaption className="font-mono text-xs text-[var(--whisp-ink-3)]">
@@ -152,15 +151,15 @@ export function LaunchHome() {
                   </figcaption>
                 </figure>
 
-                <figure className="flex flex-col items-center gap-3">
-                  <PhoneFrame className="aspect-[606/1347] w-[97.25%]">
+                <figure className="flex flex-col-reverse items-center gap-2.5 md:flex-col md:gap-3">
+                  <PhoneFrame className="h-[235px] w-full rounded-b-none rounded-t-[22px] md:aspect-[606/1347] md:h-auto md:w-[97.25%]">
                     <img
                       src="/showcase/android-friends-dark.webp"
                       alt="whisp Friends screen on Android in dark mode"
                       width={606}
                       height={1347}
                       loading="lazy"
-                      className="hidden h-full w-full object-cover dark:block"
+                      className="hidden h-full w-full object-cover object-top dark:block"
                     />
                     <img
                       src="/showcase/android-friends-light.webp"
@@ -168,7 +167,7 @@ export function LaunchHome() {
                       width={606}
                       height={1347}
                       loading="lazy"
-                      className="block h-full w-full object-cover dark:hidden"
+                      className="block h-full w-full object-cover object-top dark:hidden"
                     />
                   </PhoneFrame>
                   <figcaption className="font-mono text-xs text-[var(--whisp-ink-3)]">
@@ -211,15 +210,15 @@ export function LaunchHome() {
 
           {/* Chapter 2: Camera markup + Friends & groups */}
           <section className="grid gap-3 md:grid-cols-2">
-            <article className="flex flex-col justify-between gap-7 rounded-[18px] bg-[var(--whisp-pane)] p-7 ring-1 ring-inset ring-[var(--whisp-line)] sm:p-10">
+            <article className="flex flex-col justify-between gap-5 rounded-[18px] bg-[var(--whisp-pane)] p-5 ring-1 ring-inset ring-[var(--whisp-line)] md:gap-7 md:p-10">
               <div className="max-w-[34ch] text-pretty text-[19px] font-medium leading-[1.35]">
                 <h2 className="inline">Captions, drawing, and 7TV emotes.</h2>{" "}
                 <p className="inline font-normal text-[var(--whisp-ink-3)]">
                   Mark up a photo or video right after you take it.
                 </p>
               </div>
-              <div className="flex justify-center rounded-2xl bg-[var(--whisp-stage)] px-6 py-7 sm:py-9">
-                <PhoneFrame className="aspect-[460/1000] w-full max-w-[260px]">
+              <div className="flex justify-center md:rounded-2xl md:bg-[var(--whisp-stage)] md:px-6 md:py-9">
+                <PhoneFrame className="aspect-[460/1000] w-full max-w-[300px] rounded-[16px] md:max-w-[260px]">
                   <ShowcaseVideo
                     webmSrc="/showcase/ios-editor-loop.webm"
                     mp4Src="/showcase/ios-editor-loop.mp4"
@@ -232,15 +231,15 @@ export function LaunchHome() {
               </div>
             </article>
 
-            <article className="flex flex-col justify-between gap-7 rounded-[18px] bg-[var(--whisp-pane)] p-7 ring-1 ring-inset ring-[var(--whisp-line)] sm:p-10">
+            <article className="flex flex-col justify-between gap-5 rounded-[18px] bg-[var(--whisp-pane)] p-5 ring-1 ring-inset ring-[var(--whisp-line)] md:gap-7 md:p-10">
               <div className="max-w-[34ch] text-pretty text-[19px] font-medium leading-[1.35]">
                 <h2 className="inline">Send to one friend or a whole group.</h2>{" "}
                 <p className="inline font-normal text-[var(--whisp-ink-3)]">
                   Pick people, check streaks, and see when they open it.
                 </p>
               </div>
-              <div className="flex justify-center rounded-2xl bg-[var(--whisp-stage)] px-6 py-7 sm:py-9">
-                <PhoneFrame className="aspect-[460/1000] w-full max-w-[260px]">
+              <div className="flex justify-center md:rounded-2xl md:bg-[var(--whisp-stage)] md:px-6 md:py-9">
+                <PhoneFrame className="aspect-[460/1000] w-full max-w-[300px] rounded-[16px] md:max-w-[260px]">
                   <ShowcaseVideo
                     webmSrc="/showcase/ios-send-loop.webm"
                     mp4Src="/showcase/ios-send-loop.mp4"
@@ -297,16 +296,11 @@ export function LaunchHome() {
           {/* Closing download band */}
           <section
             aria-labelledby="get-heading"
-            className="flex flex-col justify-between gap-6 rounded-[18px] bg-[var(--whisp-pane)] p-7 ring-1 ring-inset ring-[var(--whisp-line)] sm:flex-row sm:items-center sm:p-10 lg:px-12"
+            className="flex flex-col justify-between gap-5 rounded-[18px] bg-[var(--whisp-pane)] p-7 ring-1 ring-inset ring-[var(--whisp-line)] sm:flex-row sm:items-center sm:p-10 lg:px-12"
           >
-            <div className="max-w-[34ch] text-pretty text-xl font-medium leading-[1.35]">
-              <h2 id="get-heading" className="inline">
-                No feed. No archive.
-              </h2>{" "}
-              <p className="inline font-normal text-[var(--whisp-ink-3)]">
-                Just photos and videos for your closest friends.
-              </p>
-            </div>
+            <h2 id="get-heading" className="text-xl font-medium leading-[1.35]">
+              Download whisp
+            </h2>
 
             <div className="flex flex-wrap items-center gap-2.5">
               <a

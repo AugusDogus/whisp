@@ -23,7 +23,7 @@ const PRIVACY_FAQ_ITEMS: readonly PrivacyFaqItem[] = [
     question:
       "View-once media deleted after opening, with one replay inside two minutes",
     answer:
-      "Encrypted media is removed from our servers as soon as everyone opens it, or after 90 days if left unread. Direct whisps allow one replay within two minutes unless the sender turns replays off, and group whisps are view-once only.",
+      "Encrypted media is removed from our servers as soon as everyone opens it, or after 90 days if left unread. Direct 1:1 whisps allow one replay within two minutes, and you can turn that off anytime via Allow replays in Profile settings. Group whisps are always view-once.",
   },
   {
     id: "logs",
