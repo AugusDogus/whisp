@@ -2,12 +2,82 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Flame, RotateCcw } from "lucide-react";
+type WhispId = "miso" | "weekend" | "liv";
 
 type BurnPhase =
-  | { kind: "ready"; replayed: boolean }
-  | { kind: "burning"; replayed: boolean }
-  | { kind: "burned"; replayed: boolean };
+  | { kind: "ready"; whispId: WhispId }
+  | { kind: "burning"; whispId: WhispId }
+  | { kind: "friends" };
+
+interface WhispSpec {
+  src: string;
+  sender: string;
+  alt: string;
+}
+
+const WHISPS: Record<WhispId, WhispSpec> = {
+  miso: {
+    src: "/showcase/ios-viewer-whisp.webp",
+    sender: "miso",
+    alt: "Viewing a photo whisp from miso on iPhone",
+  },
+  weekend: {
+    src: "/showcase/ios-viewer-whisp-3.webp",
+    sender: "weekend",
+    alt: "Viewing a group photo whisp from weekend on iPhone",
+  },
+  liv: {
+    src: "/showcase/ios-viewer-whisp-2.webp",
+    sender: "liv",
+    alt: "Viewing a photo whisp from liv on iPhone",
+  },
+};
+
+const WHISP_IDS: readonly WhispId[] = ["miso", "weekend", "liv"];
+
+interface FriendHitTarget {
+  id: string;
+  whispId: WhispId;
+  label: string;
+  className: string;
+}
+
+/**
+ * Hit targets aligned to the real unread avatars and rows in
+ * ios-friends-dark.webp / ios-friends-light.webp (606x1310).
+ */
+const FRIEND_TARGETS: readonly FriendHitTarget[] = [
+  {
+    id: "rail-miso",
+    whispId: "miso",
+    label: "Open whisp from miso",
+    className: "left-[6.5%] top-[33%] h-[13%] w-[21.5%] rounded-2xl",
+  },
+  {
+    id: "rail-weekend",
+    whispId: "weekend",
+    label: "Open group whisp from weekend",
+    className: "left-[27.5%] top-[33%] h-[13%] w-[21.5%] rounded-2xl",
+  },
+  {
+    id: "rail-liv",
+    whispId: "liv",
+    label: "Open whisp from liv",
+    className: "left-[48.2%] top-[33%] h-[13%] w-[21.5%] rounded-2xl",
+  },
+  {
+    id: "row-weekend",
+    whispId: "weekend",
+    label: "Open weekend group whisp",
+    className: "left-[4.5%] top-[62.5%] h-[10%] w-[91%] rounded-2xl",
+  },
+  {
+    id: "row-miso",
+    whispId: "miso",
+    label: "Open whisp from miso",
+    className: "left-[4.5%] top-[86.5%] h-[7.5%] w-[91%] rounded-2xl",
+  },
+];
 
 const BURN_DURATION_MS = 1180;
 const FRONT_MAX_HEIGHT = 58;
@@ -162,13 +232,18 @@ function renderBurnFrame(
 export function BurnStage() {
   const [phase, setPhase] = useState<BurnPhase>({
     kind: "ready",
-    replayed: false,
+    whispId: "miso",
   });
+  const [lastWhispId, setLastWhispId] = useState<WhispId>("miso");
+  const [openedIds, setOpenedIds] = useState<readonly WhispId[]>([]);
   const [reducedMotion, setReducedMotion] = useState(false);
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const imageRef = useRef<HTMLImageElement | null>(null);
+  const imagesRef = useRef<Partial<Record<WhispId, HTMLImageElement>>>({});
+  const activeWhispRef = useRef<WhispId>("miso");
   const rafRef = useRef<number | null>(null);
   const progressRef = useRef(0);
+  const viewerButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -178,9 +253,9 @@ export function BurnStage() {
     return () => media.removeEventListener("change", onChange);
   }, []);
 
-  const drawCurrent = useCallback((progress: number) => {
+  const drawFrame = useCallback((whispId: WhispId, progress: number) => {
     const canvas = canvasRef.current;
-    const image = imageRef.current;
+    const image = imagesRef.current[whispId];
     if (!canvas || !image || !image.complete || image.naturalWidth === 0)
       return;
     const ctx = canvas.getContext("2d");
@@ -189,22 +264,28 @@ export function BurnStage() {
   }, []);
 
   useEffect(() => {
-    const img = new window.Image();
-    img.decoding = "async";
-    img.src = "/showcase/ios-viewer-whisp.webp";
-    imageRef.current = img;
-    const handleLoad = () => {
-      drawCurrent(progressRef.current);
-    };
-    if (img.complete) {
-      handleLoad();
-    } else {
-      img.addEventListener("load", handleLoad);
+    const cleanups: (() => void)[] = [];
+    for (const id of WHISP_IDS) {
+      const img = new window.Image();
+      img.decoding = "async";
+      img.src = WHISPS[id].src;
+      imagesRef.current[id] = img;
+      const handleLoad = () => {
+        if (activeWhispRef.current === id) {
+          drawFrame(id, progressRef.current);
+        }
+      };
+      if (img.complete) {
+        handleLoad();
+      } else {
+        img.addEventListener("load", handleLoad);
+        cleanups.push(() => img.removeEventListener("load", handleLoad));
+      }
     }
     return () => {
-      img.removeEventListener("load", handleLoad);
+      for (const cleanup of cleanups) cleanup();
     };
-  }, [drawCurrent]);
+  }, [drawFrame]);
 
   useEffect(() => {
     return () => {
@@ -216,15 +297,20 @@ export function BurnStage() {
 
   const startBurn = useCallback(() => {
     if (phase.kind !== "ready") return;
-    const replayed = phase.replayed;
+    const whispId = phase.whispId;
+    activeWhispRef.current = whispId;
+
+    setOpenedIds((prev) =>
+      prev.includes(whispId) ? prev : [...prev, whispId],
+    );
 
     if (reducedMotion) {
       progressRef.current = 1;
-      setPhase({ kind: "burned", replayed });
+      setPhase({ kind: "friends" });
       return;
     }
 
-    setPhase({ kind: "burning", replayed });
+    setPhase({ kind: "burning", whispId });
     const start = performance.now();
 
     const tick = (now: number) => {
@@ -234,54 +320,54 @@ export function BurnStage() {
       }
       const elapsed = now - start;
       const t = Math.min(1, elapsed / BURN_DURATION_MS);
-      // Slight ease-out so the front leaps off the bottom edge and clears cleanly.
       const eased = 1 - Math.pow(1 - t, 1.45);
       progressRef.current = eased;
-      drawCurrent(eased);
+      drawFrame(whispId, eased);
 
       if (t < 1) {
         rafRef.current = requestAnimationFrame(tick);
       } else {
         rafRef.current = null;
-        setPhase({ kind: "burned", replayed });
+        setPhase({ kind: "friends" });
       }
     };
 
     rafRef.current = requestAnimationFrame(tick);
-  }, [drawCurrent, phase, reducedMotion]);
+  }, [drawFrame, phase, reducedMotion]);
 
-  const handleSecondaryAction = useCallback(() => {
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    if (phase.kind === "burned" && !phase.replayed) {
+  const openWhisp = useCallback(
+    (whispId: WhispId) => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      activeWhispRef.current = whispId;
       progressRef.current = 0;
-      drawCurrent(0);
-      setPhase({ kind: "ready", replayed: true });
-      return;
-    }
-    progressRef.current = 0;
-    drawCurrent(0);
-    setPhase({ kind: "ready", replayed: false });
-  }, [drawCurrent, phase]);
+      setLastWhispId(whispId);
+      drawFrame(whispId, 0);
+      setPhase({ kind: "ready", whispId });
+      requestAnimationFrame(() => {
+        viewerButtonRef.current?.focus({ preventScroll: true });
+      });
+    },
+    [drawFrame],
+  );
 
-  const isOverlayVisible = phase.kind !== "burned";
+  const displayedWhispId =
+    phase.kind === "friends" ? lastWhispId : phase.whispId;
+  const displayedWhisp = WHISPS[displayedWhispId];
+  const isViewerVisible = phase.kind !== "friends";
 
-  const statusText =
+  const liveStatus =
     phase.kind === "ready"
-      ? phase.replayed
-        ? "Replayed once. Tap the photo to burn it for good."
-        : "Tap the photo to watch it burn away."
+      ? `Showing whisp from ${displayedWhisp.sender}. Tap the photo to burn it away.`
       : phase.kind === "burning"
-        ? "Burning to ash."
-        : phase.replayed
-          ? "Gone for good."
-          : "Burned. You get one replay inside two minutes.";
+        ? `Burning whisp from ${displayedWhisp.sender}.`
+        : "Friends screen shown. Tap miso, weekend, or liv to open a whisp.";
 
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center gap-4 px-6 py-6 sm:px-10 sm:py-7">
-      <div className="relative w-full max-w-[260px] sm:max-w-[274px]">
+    <div className="flex h-full w-full items-center justify-center px-6 py-7 sm:px-10 sm:py-9">
+      <div className="relative w-full max-w-[272px] sm:max-w-[288px]">
         <div
           className="relative aspect-[606/1310] w-full overflow-hidden bg-[#0B0B0D] shadow-[0_36px_80px_-24px_rgba(0,0,0,0.72),0_12px_28px_-12px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.15]"
           style={{ borderRadius: "14% / 6.5%" }}
@@ -304,26 +390,55 @@ export function BurnStage() {
             draggable={false}
           />
 
+          {/* Directly clickable friend avatars and rows inside the Friends screen */}
+          {phase.kind === "friends" ? (
+            <div
+              role="group"
+              aria-label="Friends with whisps to open"
+              className="absolute inset-0"
+            >
+              {FRIEND_TARGETS.map((target) => {
+                const alreadyOpened = openedIds.includes(target.whispId);
+                return (
+                  <button
+                    key={target.id}
+                    type="button"
+                    onClick={() => openWhisp(target.whispId)}
+                    aria-label={
+                      alreadyOpened
+                        ? `Replay whisp from ${WHISPS[target.whispId].sender}`
+                        : target.label
+                    }
+                    className={`absolute cursor-pointer transition-colors duration-150 ease-out hover:bg-black/[0.06] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white active:bg-black/[0.12] dark:hover:bg-white/[0.08] dark:active:bg-white/[0.14] ${target.className}`}
+                  />
+                );
+              })}
+            </div>
+          ) : null}
+
           {/* Interactive burn-away photo whisp canvas */}
           <button
+            ref={viewerButtonRef}
             type="button"
             onClick={startBurn}
             disabled={phase.kind !== "ready"}
+            tabIndex={phase.kind === "ready" ? 0 : -1}
+            aria-hidden={phase.kind === "friends"}
             aria-label={
               phase.kind === "ready"
-                ? "Burn this whisp photo to reveal Friends underneath"
-                : "Whisp burned"
+                ? `Tap to burn whisp from ${displayedWhisp.sender}`
+                : `Burning whisp from ${displayedWhisp.sender}`
             }
             className={`absolute inset-0 block h-full w-full p-0 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white ${
               phase.kind === "ready" ? "cursor-pointer" : "pointer-events-none"
             } ${
               reducedMotion ? "transition-opacity duration-200 ease-out" : ""
-            } ${isOverlayVisible ? "opacity-100" : "opacity-0"}`}
+            } ${isViewerVisible ? "opacity-100" : "opacity-0"}`}
           >
-            {/* Static fallback image before canvas hydration */}
+            {/* Static fallback image before canvas hydration or while opening */}
             <img
-              src="/showcase/ios-viewer-whisp.webp"
-              alt="Viewing a received photo whisp on iPhone"
+              src={displayedWhisp.src}
+              alt={displayedWhisp.alt}
               width={606}
               height={1310}
               fetchPriority="high"
@@ -343,49 +458,9 @@ export function BurnStage() {
         </div>
       </div>
 
-      {/* Single quiet interactive control directly below the device */}
-      <div className="flex min-h-9 flex-wrap items-center justify-center gap-3">
-        {phase.kind === "ready" ? (
-          <button
-            type="button"
-            onClick={startBurn}
-            className="inline-flex h-9 items-center gap-2 rounded-full bg-white/[0.12] px-4 text-sm font-medium text-[#EFEFF3] transition-[background-color,transform] duration-150 ease-out hover:bg-white/[0.18] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white active:scale-[0.97]"
-          >
-            <Flame
-              className="size-4 text-[#F96A3E]"
-              strokeWidth={2}
-              aria-hidden="true"
-            />
-            {phase.replayed ? "Burn replay" : "Tap to burn"}
-          </button>
-        ) : phase.kind === "burning" ? (
-          <span className="inline-flex h-9 items-center gap-2 rounded-full bg-white/[0.08] px-4 text-sm text-[#A4A4AE]">
-            <Flame
-              className="size-4 text-[#F96A3E]"
-              strokeWidth={2}
-              aria-hidden="true"
-            />
-            Burning...
-          </span>
-        ) : (
-          <button
-            type="button"
-            onClick={handleSecondaryAction}
-            className="inline-flex h-9 items-center gap-2 rounded-full bg-white/[0.12] px-4 text-sm font-medium text-[#EFEFF3] transition-[background-color,transform] duration-150 ease-out hover:bg-white/[0.18] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white active:scale-[0.97]"
-          >
-            <RotateCcw
-              className="size-3.5"
-              strokeWidth={2}
-              aria-hidden="true"
-            />
-            {phase.replayed ? "Open another" : "Replay once"}
-          </button>
-        )}
-
-        <p className="text-center text-xs text-[#9E9EA8]" aria-live="polite">
-          {statusText}
-        </p>
-      </div>
+      <span className="sr-only" aria-live="polite">
+        {liveStatus}
+      </span>
     </div>
   );
 }

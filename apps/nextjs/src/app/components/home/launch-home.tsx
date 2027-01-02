@@ -6,19 +6,13 @@ import {
   GitHub,
   GooglePlayIcon,
   Logo,
-  Twitter,
 } from "~/app/components/icons";
 import { URLS } from "~/lib/urls";
 
 import { BurnStage } from "./burn-stage";
+import { PrivacyFaq } from "./privacy-faq";
+import { ShowcaseVideo } from "./showcase-video";
 import { ThemeSwitch } from "./theme-switch";
-
-const PRIVACY_FACTS = [
-  "Post-quantum MLS encryption on every 1:1 and group thread",
-  "View-once media deleted after opening, with one replay inside two minutes",
-  "No session IP addresses or user-agent logs stored on our servers",
-  "Open-source iOS, Android, and Rust core you can inspect on GitHub",
-] as const;
 
 function PhoneFrame({
   children,
@@ -159,20 +153,20 @@ export function LaunchHome() {
                 </figure>
 
                 <figure className="flex flex-col items-center gap-3">
-                  <PhoneFrame className="aspect-[606/1314] w-full">
+                  <PhoneFrame className="aspect-[606/1347] w-full">
                     <img
-                      src="/showcase/android-history-dark.webp"
-                      alt="whisp receipt history screen on Android in dark mode"
+                      src="/showcase/android-friends-dark.webp"
+                      alt="whisp Friends screen on Android in dark mode"
                       width={606}
-                      height={1314}
+                      height={1347}
                       loading="lazy"
                       className="hidden h-full w-full object-cover dark:block"
                     />
                     <img
-                      src="/showcase/android-history-light.webp"
-                      alt="whisp receipt history screen on Android in light mode"
+                      src="/showcase/android-friends-light.webp"
+                      alt="whisp Friends screen on Android in light mode"
                       width={606}
-                      height={1314}
+                      height={1347}
                       loading="lazy"
                       className="block h-full w-full object-cover dark:hidden"
                     />
@@ -184,22 +178,15 @@ export function LaunchHome() {
               </div>
             </div>
 
-            <div className="flex flex-col justify-center gap-5 rounded-[18px] bg-[var(--whisp-pane)] p-7 ring-1 ring-inset ring-[var(--whisp-line)] sm:p-10 lg:p-12">
-              <div className="max-w-[32ch] text-pretty text-xl font-medium leading-[1.35]">
+            <div className="flex flex-col justify-center rounded-[18px] bg-[var(--whisp-pane)] p-7 ring-1 ring-inset ring-[var(--whisp-line)] sm:p-10 lg:p-12">
+              <div className="max-w-[30ch] text-pretty text-xl font-medium leading-[1.35]">
                 <h2 id="native-heading" className="inline">
                   Built native for both phones.
                 </h2>{" "}
                 <p className="inline font-normal text-[var(--whisp-ink-3)]">
-                  SwiftUI and Liquid Glass on iPhone. Jetpack Compose and
-                  Material 3 Expressive on Android.
+                  SwiftUI on iPhone, Jetpack Compose on Android.
                 </p>
               </div>
-              <p className="max-w-[44ch] text-pretty text-[15px] leading-relaxed text-[var(--whisp-ink-2)]">
-                Both apps share a calm monochrome palette that picks up your
-                personal accent color from Discord. Photos show up red, videos
-                show up purple, and every whisp opens straight from your Friends
-                list.
-              </p>
             </div>
           </section>
 
@@ -207,29 +194,20 @@ export function LaunchHome() {
           <section className="grid gap-3 md:grid-cols-2">
             <article className="flex flex-col justify-between gap-7 rounded-[18px] bg-[var(--whisp-pane)] p-7 ring-1 ring-inset ring-[var(--whisp-line)] sm:p-10">
               <div className="max-w-[34ch] text-pretty text-[19px] font-medium leading-[1.35]">
-                <h2 className="inline">Snap, mark it up, send.</h2>{" "}
+                <h2 className="inline">Draw, caption, drop a 7TV emote.</h2>{" "}
                 <p className="inline font-normal text-[var(--whisp-ink-3)]">
-                  Add a caption, draw over a shot, or drop a 7TV emote from the
-                  thumb dock before it goes out.
+                  Everything sits at the bottom right where your thumb is.
                 </p>
               </div>
               <div className="flex justify-center rounded-2xl bg-[var(--whisp-stage)] px-6 py-7 sm:py-9">
-                <PhoneFrame className="aspect-[606/1310] w-full max-w-[260px]">
-                  <img
-                    src="/showcase/ios-editor-dark.webp"
-                    alt="whisp photo review screen with curved Liquid Glass editor dock in dark mode"
-                    width={606}
-                    height={1310}
-                    loading="lazy"
-                    className="hidden h-full w-full object-cover dark:block"
-                  />
-                  <img
-                    src="/showcase/ios-editor-light.webp"
-                    alt="whisp photo review screen with curved Liquid Glass editor dock in light mode"
-                    width={606}
-                    height={1310}
-                    loading="lazy"
-                    className="block h-full w-full object-cover dark:hidden"
+                <PhoneFrame className="aspect-[460/1000] w-full max-w-[260px]">
+                  <ShowcaseVideo
+                    webmSrc="/showcase/ios-editor-loop.webm"
+                    mp4Src="/showcase/ios-editor-loop.mp4"
+                    posterSrc="/showcase/ios-editor-poster.webp"
+                    alt="Drawing on a photo and dropping a 7TV emote from the bottom editor dock on iPhone"
+                    width={460}
+                    height={1000}
                   />
                 </PhoneFrame>
               </div>
@@ -237,21 +215,20 @@ export function LaunchHome() {
 
             <article className="flex flex-col justify-between gap-7 rounded-[18px] bg-[var(--whisp-pane)] p-7 ring-1 ring-inset ring-[var(--whisp-line)] sm:p-10">
               <div className="max-w-[34ch] text-pretty text-[19px] font-medium leading-[1.35]">
-                <h2 className="inline">One friend or the whole group.</h2>{" "}
+                <h2 className="inline">Send to one friend or a whole group.</h2>{" "}
                 <p className="inline font-normal text-[var(--whisp-ink-3)]">
-                  Send to a handful of friends or a group thread at once, keep
-                  streaks going, and see when someone opens or replays it.
+                  Pick people, check streaks, and see when they open it.
                 </p>
               </div>
-              <div className="flex justify-center rounded-2xl bg-[#101014] px-6 py-7 sm:py-9">
-                <PhoneFrame className="aspect-[606/1316] w-full max-w-[260px]">
-                  <img
-                    src="/showcase/ios-send-dark.webp"
-                    alt="whisp Send To sheet showing recent friends and groups"
-                    width={606}
-                    height={1316}
-                    loading="lazy"
-                    className="h-full w-full object-cover"
+              <div className="flex justify-center rounded-2xl bg-[var(--whisp-stage)] px-6 py-7 sm:py-9">
+                <PhoneFrame className="aspect-[520/1130] w-full max-w-[260px]">
+                  <ShowcaseVideo
+                    webmSrc="/showcase/ios-send-loop.webm"
+                    mp4Src="/showcase/ios-send-loop.mp4"
+                    posterSrc="/showcase/ios-send-dark.webp"
+                    alt="Picking friends and groups in the Send To sheet on iPhone"
+                    width={520}
+                    height={1130}
                   />
                 </PhoneFrame>
               </div>
@@ -269,8 +246,7 @@ export function LaunchHome() {
                   Private before it leaves your phone.
                 </h2>{" "}
                 <p className="inline font-normal text-[#9696A2]">
-                  Every photo and video is end-to-end encrypted in Rust before
-                  upload.
+                  Every photo and video is end-to-end encrypted before upload.
                 </p>
               </div>
               <p className="max-w-[46ch] text-pretty text-[15px] leading-relaxed text-[#B2B2BC]">
@@ -296,13 +272,7 @@ export function LaunchHome() {
               </div>
             </div>
 
-            <ul className="divide-y divide-white/10 border-y border-white/10 text-[15px] text-[#C8C8D2]">
-              {PRIVACY_FACTS.map((fact) => (
-                <li key={fact} className="py-3.5 leading-snug">
-                  {fact}
-                </li>
-              ))}
-            </ul>
+            <PrivacyFaq />
           </section>
 
           {/* Closing download band */}
@@ -312,10 +282,10 @@ export function LaunchHome() {
           >
             <div className="max-w-[34ch] text-pretty text-xl font-medium leading-[1.35]">
               <h2 id="get-heading" className="inline">
-                Ready when your friends are.
+                Get whisp.
               </h2>{" "}
               <p className="inline font-normal text-[var(--whisp-ink-3)]">
-                Free on iPhone and Android. Sign in with Discord.
+                Free on iPhone and Android with your Discord account.
               </p>
             </div>
 
@@ -395,10 +365,9 @@ export function LaunchHome() {
               href={URLS.TWITTER}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Twitter"
-              className="inline-flex items-center transition-colors duration-150 hover:text-[var(--whisp-ink)]"
+              className="transition-colors duration-150 hover:text-[var(--whisp-ink)]"
             >
-              <Twitter className="size-3.5" aria-hidden="true" />
+              Twitter
             </a>
           </nav>
         </footer>
