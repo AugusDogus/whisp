@@ -27,11 +27,27 @@ export function initAuth(options: {
         create: {
           before: async (session, context) => {
             await options.enforceAccount(session.userId);
-            return DiscordProfileAuth.databaseHooks.session?.create?.before?.(
+            await DiscordProfileAuth.databaseHooks.session?.create?.before?.(
               session,
               context,
             );
+            return {
+              data: {
+                ...session,
+                ipAddress: null,
+                userAgent: null,
+              },
+            };
           },
+        },
+        update: {
+          before: async (session) => ({
+            data: {
+              ...session,
+              ipAddress: null,
+              userAgent: null,
+            },
+          }),
         },
       },
     },

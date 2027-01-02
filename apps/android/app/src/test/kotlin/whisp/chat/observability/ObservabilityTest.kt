@@ -104,6 +104,7 @@ class AnalyticsScrubTest {
             ),
         )
         val properties = Analytics.scrub(event).properties.orEmpty()
+        assertEquals(true, properties["\$geoip_disable"])
         assertFalse(properties.containsKey("\$el_text"))
         assertEquals("Text", properties["\$elements_chain"])
         assertEquals("Friends", properties["\$screen_name"])

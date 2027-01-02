@@ -7,8 +7,9 @@ import WhispCore
 /// (`captureScreens: false`), touch autocapture (`captureTouches: true`), and
 /// session replay off unless the build opts in. Autocapture never reads
 /// control text or accessibility labels, which hold friends' names and captions.
-/// PostHog keeps its default IP-based location (GeoIP) and error tracking stays
-/// off. Keep `PrivacyInfo.xcprivacy` in step with what this sends.
+/// PostHog disables IP-based location (`disableGeoIp = true`), excludes display
+/// names, and keeps error tracking off. Keep `PrivacyInfo.xcprivacy` in step
+/// with what this sends.
 enum Analytics {
   static func start(_ settings: ObservabilitySettings.PostHog) {
     PostHogSDK.shared.setup(config(settings))
@@ -26,6 +27,7 @@ enum Analytics {
     config.captureElementInteractions = true
     config.captureSwiftUIElementInteractions = true
     config.captureAutocaptureElementText = false
+    config.disableGeoIp = true
     config.surveys = false
     config.sessionReplay = settings.sessionReplay
     config.sessionReplayConfig.maskAllTextInputs = true
@@ -36,10 +38,9 @@ enum Analytics {
     return config
   }
 
-  /// Same identity as the Expo app: the user id, with the name as a person
-  /// property. The native core does not expose the email the Expo app also sent.
+  /// Identify by opaque account id only (no display name or email).
   static func identify(_ account: Account) {
-    PostHogSDK.shared.identify(account.id, userProperties: ["name": account.name])
+    PostHogSDK.shared.identify(account.id)
   }
 
   static func reset() {
@@ -71,6 +72,7 @@ enum Analytics {
   /// content (its text and accessibility label) and keep the element classes.
   static func scrub(properties: [String: Any]) -> [String: Any] {
     var properties = properties
+    properties["$geoip_disable"] = true
     properties["$el_text"] = nil
     if let chain = properties["$elements_chain"] as? String {
       properties["$elements_chain"] = scrub(elementsChain: chain)

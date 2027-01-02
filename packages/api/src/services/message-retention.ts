@@ -24,7 +24,7 @@ export const MessageRetention = {
       );
     const softExpired = and(
       isNotNull(Message.deletedAt),
-      lt(Message.deletedAt, new Date(now.getTime() - 30 * 86400_000)),
+      lt(Message.deletedAt, new Date(now.getTime() - 7 * 86400_000)),
     );
     const oldUnread = and(
       isNull(Message.deletedAt),

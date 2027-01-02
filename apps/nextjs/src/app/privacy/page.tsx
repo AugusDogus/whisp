@@ -304,11 +304,12 @@ export default function PrivacyPage() {
               </p>
               <p className="mb-3">
                 whisp uses Sentry for crash and error reporting and PostHog for
-                product analytics (including screen/feature usage and coarse
-                location derived from IP address). Diagnostic payloads are
-                scrubbed to exclude photos, videos, captions, encryption keys,
-                signed URLs, message IDs, and search terms. Session replay is
-                disabled.
+                product analytics (screen and feature usage only, with IP-based
+                geolocation disabled and display names excluded). Session
+                records do not store IP addresses or User-Agent strings.
+                Diagnostic payloads are scrubbed to exclude photos, videos,
+                captions, encryption keys, signed URLs, message IDs, and search
+                terms. Session replay is disabled.
               </p>
               <p>
                 We do not share your information with any other third parties

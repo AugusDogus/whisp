@@ -552,8 +552,8 @@ private final class RejectingTransferCore: StubCore, @unchecked Sendable {
     let searchHistory = "NSPrivacyCollectedDataTypeSearchHistory"
     let both: Set = [Self.functionality, Self.analytics]
     let expected: [String: Set<String>] = [
-      // Profile name: friends see it; PostHog gets it as a person property.
-      "NSPrivacyCollectedDataTypeName": both,
+      // Profile name: friends see it; not sent to PostHog.
+      "NSPrivacyCollectedDataTypeName": [Self.functionality],
       "NSPrivacyCollectedDataTypeEmailAddress": [Self.functionality],
       // Account id: Sentry user and PostHog distinct id.
       "NSPrivacyCollectedDataTypeUserID": both,
@@ -561,10 +561,9 @@ private final class RejectingTransferCore: StubCore, @unchecked Sendable {
       "NSPrivacyCollectedDataTypeDeviceID": both,
       "NSPrivacyCollectedDataTypeOtherUserContent": [Self.functionality],
       searchHistory: [Self.functionality],
-      // PostHog: taps and screens; session replay when a build enables it; GeoIP.
+      // PostHog: taps and screens; session replay when a build enables it; GeoIP off.
       "NSPrivacyCollectedDataTypeProductInteraction": [Self.analytics],
       "NSPrivacyCollectedDataTypeOtherUsageData": [Self.analytics],
-      "NSPrivacyCollectedDataTypeCoarseLocation": [Self.analytics],
       // Sentry: crashes, errors, breadcrumbs, sessions. No performance data (no tracing or hangs).
       "NSPrivacyCollectedDataTypeCrashData": [Self.functionality],
       "NSPrivacyCollectedDataTypeOtherDiagnosticData": [Self.functionality],
@@ -576,14 +575,16 @@ private final class RejectingTransferCore: StubCore, @unchecked Sendable {
   }
 
   /// The settings behind the declarations above.
-  @Test func observabilitySendsNoPerformanceDataAndKeepsGeoIP() {
+  @Test func observabilitySendsNoPerformanceDataAndDisablesGeoIP() {
     let sentry = CrashReporting.options(.init(dsn: "https://key@o1.ingest.sentry.io/1", environment: "test"))
     #expect(!sentry.isTracingEnabled)
     #expect(!sentry.enableAppHangTracking, "Hang rate is performance data, which the manifest does not declare")
     #expect(!sentry.sendDefaultPii)
 
     let postHog = Analytics.config(.init(apiKey: "phc_test", host: nil, sessionReplay: false))
-    #expect(!postHog.disableGeoIp, "IP-based location is collected: declared as coarse location")
+    #expect(postHog.disableGeoIp, "IP-based location must stay off")
     #expect(!postHog.errorTrackingConfig.autoCapture)
+    let scrubbed = Analytics.scrub(properties: [:])
+    #expect(scrubbed["$geoip_disable"] as? Bool == true)
   }
 }

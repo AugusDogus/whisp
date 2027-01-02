@@ -129,7 +129,11 @@ async function signIn() {
     new Request(
       `http://localhost:3000/api/auth/callback/discord?code=test-code&state=${encodeURIComponent(state)}`,
       {
-        headers: { Cookie: cookie },
+        headers: {
+          Cookie: cookie,
+          "x-forwarded-for": "203.0.113.42",
+          "User-Agent": "whisp-test-agent/1.0",
+        },
       },
     ),
   );
@@ -173,6 +177,12 @@ describe("Discord OAuth profile persistence", () => {
     });
     expect(created?.discordProfileSyncedAt).toBeInstanceOf(Date);
     expect(typeof created?.discordProfileRevision).toBe("string");
+    const sessions = await db.select().from(schema.session);
+    expect(sessions.length).toBeGreaterThan(0);
+    for (const row of sessions) {
+      expect(row.ipAddress).toBeNull();
+      expect(row.userAgent).toBeNull();
+    }
 
     discordResponse = { ...baseProfile, avatar: null, username: "new_name" };
     expect((await signIn()).status).toBe(302);

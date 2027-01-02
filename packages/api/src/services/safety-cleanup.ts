@@ -1,6 +1,6 @@
 import type { PreviewScope } from "../uploadthing/preview-scope";
 
-import { lte } from "drizzle-orm";
+import { and, isNotNull, lte, ne } from "drizzle-orm";
 
 import { or, sql } from "@acme/db";
 import type { db } from "@acme/db/client";
@@ -34,7 +34,15 @@ export const SafetyCleanup = {
           or(
             lte(
               AbuseReport.createdAt,
-              new Date(now.getTime() - 30 * 86400_000),
+              new Date(now.getTime() - 14 * 86400_000),
+            ),
+            and(
+              ne(AbuseReport.status, "pending"),
+              isNotNull(AbuseReport.reviewedAt),
+              lte(
+                AbuseReport.reviewedAt,
+                new Date(now.getTime() - 7 * 86400_000),
+              ),
             ),
             sql`${AbuseReport.reporterId} is null or ${AbuseReport.reportedUserId} is null`,
           ),

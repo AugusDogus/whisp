@@ -310,30 +310,53 @@ test("account-local suspension disappears on deletion and never creates an enfor
   );
 });
 
-test("daily retention cleanup purges old reports and preserves recent pending reports", async () => {
+test("daily retention cleanup purges expired pending and reviewed reports while preserving recent ones", async () => {
   await database.insert(schema.AbuseReport).values([
     {
-      id: "old",
+      id: "old-pending",
       reporterId: "alice",
       reportedUserId: "bob",
       reason: "spam",
-      details: "Expired allegation",
-      createdAt: new Date(Date.now() - 31 * 86400_000),
+      details: "Expired pending allegation",
+      createdAt: new Date(Date.now() - 15 * 86400_000),
     },
     {
-      id: "new",
+      id: "old-reviewed",
       reporterId: "alice",
       reportedUserId: "bob",
       reason: "spam",
-      details: "Recent allegation",
+      details: "Reviewed over 7 days ago",
+      status: "dismissed",
+      createdAt: new Date(Date.now() - 10 * 86400_000),
+      reviewedAt: new Date(Date.now() - 8 * 86400_000),
+    },
+    {
+      id: "recent-pending",
+      reporterId: "alice",
+      reportedUserId: "bob",
+      reason: "spam",
+      details: "Recent pending allegation",
+      createdAt: new Date(Date.now() - 10 * 86400_000),
+    },
+    {
+      id: "recent-reviewed",
+      reporterId: "alice",
+      reportedUserId: "bob",
+      reason: "spam",
+      details: "Reviewed recently",
+      status: "dismissed",
+      createdAt: new Date(Date.now() - 10 * 86400_000),
+      reviewedAt: new Date(Date.now() - 3 * 86400_000),
     },
   ]);
   await SafetyCleanup.run(database, undefined, async () => ({ success: true }));
   expect(
-    (await database.select().from(schema.AbuseReport)).map(
-      (report) => report.id,
+    new Set(
+      (await database.select().from(schema.AbuseReport)).map(
+        (report) => report.id,
+      ),
     ),
-  ).toEqual(["new"]);
+  ).toEqual(new Set(["recent-pending", "recent-reviewed"]));
 });
 
 test("failed deletion jobs yield to files that have not been attempted", async () => {
@@ -370,7 +393,13 @@ test("storage failures do not prevent either message retention deadline", async 
       id: "soft-expired",
       senderId: "alice",
       fileUrl: "https://example.com/soft",
-      deletedAt: new Date(Date.now() - 31 * 86400_000),
+      deletedAt: new Date(Date.now() - 8 * 86400_000),
+    },
+    {
+      id: "soft-recent",
+      senderId: "alice",
+      fileUrl: "https://example.com/soft-recent",
+      deletedAt: new Date(Date.now() - 5 * 86400_000),
     },
     {
       id: "unread-expired",
@@ -381,10 +410,12 @@ test("storage failures do not prevent either message retention deadline", async 
     { id: "recent", senderId: "alice", fileUrl: "https://example.com/recent" },
   ]);
   await database.insert(schema.MessageDelivery).values(
-    ["soft-expired", "unread-expired", "recent"].map((messageId) => ({
-      messageId,
-      recipientId: "bob",
-    })),
+    ["soft-expired", "soft-recent", "unread-expired", "recent"].map(
+      (messageId) => ({
+        messageId,
+        recipientId: "bob",
+      }),
+    ),
   );
   await database.insert(schema.FileDeletion).values({ fileKey: "unavailable" });
   const result = await SafetyCleanup.run(database, undefined, async () => {
@@ -392,13 +423,19 @@ test("storage failures do not prevent either message retention deadline", async 
   });
   expect(result.failed).toBe(1);
   expect(
-    (await database.select().from(schema.Message)).map((message) => message.id),
-  ).toEqual(["recent"]);
-  expect(
-    (await database.select().from(schema.MessageDelivery)).map(
-      (delivery) => delivery.messageId,
+    new Set(
+      (await database.select().from(schema.Message)).map(
+        (message) => message.id,
+      ),
     ),
-  ).toEqual(["recent"]);
+  ).toEqual(new Set(["recent", "soft-recent"]));
+  expect(
+    new Set(
+      (await database.select().from(schema.MessageDelivery)).map(
+        (delivery) => delivery.messageId,
+      ),
+    ),
+  ).toEqual(new Set(["recent", "soft-recent"]));
   expect(await database.select().from(schema.FileDeletion)).toHaveLength(1);
 });
 

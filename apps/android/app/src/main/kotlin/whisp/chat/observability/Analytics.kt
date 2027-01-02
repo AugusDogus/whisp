@@ -32,12 +32,9 @@ object Analytics {
         PostHogAndroid.setup(context, config)
     }
 
-    /**
-     * Same identity as the Expo app: the user id, with the name as a person property.
-     * The native core does not expose the email the Expo app also sent.
-     */
+    /** Identify by opaque account id only (no display name or email). */
     fun identify(account: Account) {
-        PostHog.identify(account.id, userProperties = mapOf("name" to account.name))
+        PostHog.identify(account.id)
     }
 
     fun reset() {
@@ -61,6 +58,7 @@ object Analytics {
 
     fun scrub(event: PostHogEvent): PostHogEvent {
         val properties = event.properties ?: return event
+        properties["\$geoip_disable"] = true
         properties.remove("\$el_text")
         (properties["\$elements_chain"] as? String)?.let { properties["\$elements_chain"] = scrubElementsChain(it) }
         return event
