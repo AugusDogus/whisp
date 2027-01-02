@@ -18,7 +18,7 @@ function matchesBearer(header: string | null, secret: string | undefined) {
 }
 
 /**
- * Cleanup old messages that have been soft-deleted for more than 30 days
+ * Cleanup old messages that have been soft-deleted for more than 7 days
  * and their associated delivery records.
  *
  * This endpoint is triggered by Vercel Cron (see vercel.json).
