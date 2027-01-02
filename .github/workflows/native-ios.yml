@@ -11,7 +11,6 @@ on:
       - "tooling/ci/setup-rust/**"
       - "tooling/ci/prebuilt-core/**"
       - "tooling/ci/ios-simulator.sh"
-      - "tooling/ci/ios-test-shard.py"
       - "tooling/ci/release/ios-*.sh"
       - "tooling/ci/release/ios-sdk.py"
       - ".github/workflows/release.yml"
@@ -26,7 +25,6 @@ on:
       - "tooling/ci/setup-rust/**"
       - "tooling/ci/prebuilt-core/**"
       - "tooling/ci/ios-simulator.sh"
-      - "tooling/ci/ios-test-shard.py"
       - ".github/workflows/native-ios.yml"
   workflow_dispatch:
 
@@ -43,16 +41,9 @@ env:
   RELEASE_XCODE: "27.2"
 
 jobs:
-  # Keep the snapshot suite on its reference runtime and device. Each shard builds
-  # the app itself: a simulator's first boot takes minutes, and compiling from the
-  # caches fits inside it. A shared build job would only move that wait.
   test:
     runs-on: macos-26
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v5
 
@@ -123,13 +114,7 @@ jobs:
 
       - name: Test
         working-directory: apps/ios
-        env:
-          SHARD: ${{ matrix.shard }}
-          SHARDS: ${{ strategy.job-total }}
         run: |
-          selection="$(../../tooling/ci/ios-test-shard.py "$SHARD" "$SHARDS")"
-          tests=()
-          while read -r test; do tests+=("$test"); done <<<"$selection"
           xcrun simctl bootstatus "$UDID"
           xcodebuild test-without-building \
             -project Whisp.xcodeproj \
@@ -137,25 +122,21 @@ jobs:
             -clonedSourcePackagesDirPath build/SourcePackages \
             -destination "id=$UDID" \
             -derivedDataPath build/DerivedData \
-            -resultBundlePath build/WhispTests.xcresult \
-            "${tests[@]}"
+            -resultBundlePath build/WhispTests.xcresult
 
-      - name: Upload snapshots and test results
+      - name: Upload test results
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: ios-test-results-${{ matrix.shard }}
-          path: |
-            apps/ios/Snapshots/*.png
-            apps/ios/Snapshots/Failures/*.png
-            apps/ios/build/WhispTests.xcresult
+          name: ios-test-results
+          path: apps/ios/build/WhispTests.xcresult
           if-no-files-found: ignore
 
       # Pull requests start from main's caches. Saving their own (over 1 GB a push)
-      # would push those out of the repository's 10 GB. One shard saves for all.
+      # would push those out of the repository's 10 GB.
       - &save-packages
         name: Save Swift packages
-        if: github.event_name != 'pull_request' && strategy.job-index == 0 && steps.packages.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.packages.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: apps/ios/build/SourcePackages
@@ -163,7 +144,7 @@ jobs:
 
       - &save-compilation
         name: Save the compilation cache
-        if: github.event_name != 'pull_request' && strategy.job-index == 0 && steps.compilation.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.compilation.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: apps/ios/build/CompilationCache

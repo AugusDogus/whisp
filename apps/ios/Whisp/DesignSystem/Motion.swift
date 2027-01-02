@@ -28,7 +28,7 @@ extension Animation {
 
 extension EnvironmentValues {
   /// Freezes ambient motion (rings, glows, sparks, symbol effects) at a fixed
-  /// frame, for deterministic snapshots. Set by `SnapshotTests`.
+  /// frame for deterministic previews and tests.
   @Entry var motionFrozen = false
 
   /// True when nothing should loop: Reduce Motion is on or motion is frozen.

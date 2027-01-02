@@ -5,7 +5,6 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.roborazzi)
 }
 
 /** Validates a backend origin at configuration time so a bad value never ships. */
@@ -385,7 +384,6 @@ dependencies {
     testImplementation(libs.work.testing)
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
-    testImplementation(libs.roborazzi)
     testImplementation(libs.material.components)
     testImplementation(libs.coil.test)
 }
